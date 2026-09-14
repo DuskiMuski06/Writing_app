@@ -1,0 +1,63 @@
+{% macro render_field(field, value, error, choices) %}
+{% set name = 'f_' ~ field.key %}
+<div class="field{% if error %} is-invalid{% endif %}">
+  <label for="{{ name }}">
+    {{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}
+  </label>
+
+  {% if field.kind.value == 'longtext' %}
+    <textarea id="{{ name }}" name="{{ name }}" rows="5">{{ value or '' }}</textarea>
+
+  {% elif field.kind.value == 'number' %}
+    <input type="number" step="any" id="{{ name }}" name="{{ name }}"
+           value="{{ '' if value is none else value }}">
+
+  {% elif field.kind.value == 'date' %}
+    <input type="date" id="{{ name }}" name="{{ name }}" value="{{ value or '' }}">
+
+  {% elif field.kind.value == 'boolean' %}
+    <label class="check">
+      <input type="checkbox" id="{{ name }}" name="{{ name }}" {% if value %}checked{% endif %}>
+      <span>Yes</span>
+    </label>
+
+  {% elif field.kind.value == 'select' %}
+    <select id="{{ name }}" name="{{ name }}">
+      <option value="">—</option>
+      {% for option in field.options %}
+        <option value="{{ option }}" {% if value == option %}selected{% endif %}>{{ option }}</option>
+      {% endfor %}
+    </select>
+
+  {% elif field.kind.value == 'multiselect' %}
+    <div class="checks">
+      {% for option in field.options %}
+        <label class="check">
+          <input type="checkbox" name="{{ name }}" value="{{ option }}"
+                 {% if value and option in value %}checked{% endif %}>
+          <span>{{ option }}</span>
+        </label>
+      {% endfor %}
+    </div>
+
+  {% elif field.kind.value == 'card_ref' %}
+    <select id="{{ name }}" name="{{ name }}">
+      <option value="">—</option>
+      {% for candidate in choices %}
+        <option value="{{ candidate.id }}" {% if value == candidate.id %}selected{% endif %}>
+          {{ candidate.title }}
+        </option>
+      {% endfor %}
+    </select>
+    {% if not choices %}
+      <p class="hint">No cards of type {{ field.ref_types | join(', ') or 'any' }} exist yet.</p>
+    {% endif %}
+
+  {% else %}
+    <input type="text" id="{{ name }}" name="{{ name }}" value="{{ value or '' }}">
+  {% endif %}
+
+  {% if field.help %}<p class="hint">{{ field.help }}</p>{% endif %}
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+</div>
+{% endmacro %}

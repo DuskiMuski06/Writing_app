@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Worlds · Worldbuilder{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Worlds</h1>
+    <p class="sub">{{ worlds | length }} world{{ '' if worlds | length == 1 else 's' }}</p>
+  </div>
+</section>
+
+<details class="creator" {% if not worlds %}open{% endif %}>
+  <summary>New world</summary>
+  <form method="post" action="/worlds" class="stack">
+    <div class="field">
+      <label for="name">Name</label>
+      <input id="name" name="name" required placeholder="The Shattered Coast">
+    </div>
+    <div class="field">
+      <label for="description">Description</label>
+      <textarea id="description" name="description" rows="3"
+                placeholder="What is this world about?"></textarea>
+    </div>
+    <button class="primary" type="submit">Create world</button>
+  </form>
+</details>
+
+{% if worlds %}
+  <ul class="world-list">
+    {% for world in worlds %}
+      <li class="world-card">
+        <a class="world-link" href="/worlds/{{ world.id }}">
+          <h2>{{ world.name }}</h2>
+          {% if world.description %}<p class="desc">{{ world.description }}</p>{% endif %}
+          <p class="meta">
+            {{ world.card_count }} card{{ '' if world.card_count == 1 else 's' }}
+            {% if world.updated_at %}· updated {{ world.updated_at[:10] }}{% endif %}
+          </p>
+        </a>
+        <form method="post" action="/worlds/{{ world.id }}/delete"
+              onsubmit="return confirm('Delete “{{ world.name }}” and every card in it? This cannot be undone.')">
+          <button class="ghost danger" type="submit">Delete</button>
+        </form>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <p class="empty">No worlds yet.</p>
+{% endif %}
+{% endblock %}

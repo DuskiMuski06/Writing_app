@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "partials/field_input.html" import render_field %}
+{% block title %}New {{ card_type.name }} · {{ world.name }}{% endblock %}
+
+{% block breadcrumb %}
+  <a href="/">Worlds</a> <span class="sep">/</span>
+  <a href="/worlds/{{ world.id }}">{{ world.name }}</a> <span class="sep">/</span>
+  <span>New {{ card_type.name }}</span>
+{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>New {{ card_type.name }}</h1>
+    {% if card_type.description %}<p class="sub">{{ card_type.description }}</p>{% endif %}
+  </div>
+</section>
+
+<nav class="tabs">
+  {% for option in world.card_types %}
+    <a class="tab{% if option.id == card_type.id %} is-active{% endif %}"
+       href="/worlds/{{ world.id }}/cards/new?type={{ option.id }}">
+      {{ option.icon }} {{ option.name }}
+    </a>
+  {% endfor %}
+</nav>
+
+<form method="post" action="/worlds/{{ world.id }}/cards" class="stack card-form">
+  <input type="hidden" name="type" value="{{ card_type.id }}">
+
+  <div class="field{% if errors.get('title') %} is-invalid{% endif %}">
+    <label for="title">Title <span class="req">*</span></label>
+    <input id="title" name="title" value="{{ card.title }}" required autofocus>
+    {% if errors.get('title') %}<p class="error">{{ errors['title'] }}</p>{% endif %}
+  </div>
+
+  <div class="field">
+    <label for="description">Description</label>
+    <textarea id="description" name="description" rows="5">{{ card.description }}</textarea>
+  </div>
+
+  {% for field in card_type.fields %}
+    {{ render_field(field, card.fields.get(field.key), errors.get(field.key), ref_choices.get(field.key, [])) }}
+  {% endfor %}
+
+  <div class="field">
+    <label for="tags">Tags</label>
+    <input id="tags" name="tags" value="{{ card.tags | join(', ') }}" placeholder="comma, separated">
+  </div>
+
+  <div class="actions">
+    <button class="primary" type="submit">Create card</button>
+    <a class="ghost as-button" href="/worlds/{{ world.id }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

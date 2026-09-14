@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% from "partials/field_input.html" import render_field %}
+{% block title %}{{ card.title }} · {{ world.name }}{% endblock %}
+
+{% block breadcrumb %}
+  <a href="/">Worlds</a> <span class="sep">/</span>
+  <a href="/worlds/{{ world.id }}">{{ world.name }}</a> <span class="sep">/</span>
+  <span>{{ card.title }}</span>
+{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <span class="badge">{{ card_type.icon }} {{ card_type.name }}</span>
+    <h1>{{ card.title }}</h1>
+    <p class="meta">Updated {{ card.updated_at[:16] | replace('T', ' ') }} · <code>{{ card.id }}</code></p>
+  </div>
+  <form method="post" action="/worlds/{{ world.id }}/cards/{{ card.id }}/delete"
+        onsubmit="return confirm('Delete “{{ card.title }}”? Links pointing at it will be removed too.')">
+    <button class="ghost danger" type="submit">Delete card</button>
+  </form>
+</section>
+
+<div class="columns">
+  <form method="post" action="/worlds/{{ world.id }}/cards/{{ card.id }}" class="stack card-form">
+    <div class="field{% if errors.get('title') %} is-invalid{% endif %}">
+      <label for="title">Title <span class="req">*</span></label>
+      <input id="title" name="title" value="{{ card.title }}" required>
+      {% if errors.get('title') %}<p class="error">{{ errors['title'] }}</p>{% endif %}
+    </div>
+
+    <div class="field">
+      <label for="description">Description</label>
+      <textarea id="description" name="description" rows="6">{{ card.description }}</textarea>
+    </div>
+
+    {% for field in card_type.fields %}
+      {{ render_field(field, card.fields.get(field.key), errors.get(field.key), ref_choices.get(field.key, [])) }}
+    {% endfor %}
+
+    <div class="field">
+      <label for="tags">Tags</label>
+      <input id="tags" name="tags" value="{{ card.tags | join(', ') }}" placeholder="comma, separated">
+    </div>
+
+    <div class="actions">
+      <button class="primary" type="submit">Save changes</button>
+      <a class="ghost as-button" href="/worlds/{{ world.id }}">Back to world</a>
+    </div>
+  </form>
+
+  <aside class="side">
+    <section class="panel">
+      <h2>Links</h2>
+      {% if card.links %}
+        <ul class="link-list">
+          {% for link in card.links %}
+            {% set target = link_targets | selectattr('id', 'equalto', link.target_card_id) | first %}
+            <li>
+              <span class="relation">{{ link.relation }}</span>
+              {% if target %}
+                <a href="/worlds/{{ world.id }}/cards/{{ target.id }}">{{ target.title }}</a>
+              {% else %}
+                <span class="missing">{{ link.target_card_id }}</span>
+              {% endif %}
+              <form method="post" action="/worlds/{{ world.id }}/cards/{{ card.id }}/links/delete">
+                <input type="hidden" name="target_card_id" value="{{ link.target_card_id }}">
+                <input type="hidden" name="relation" value="{{ link.relation }}">
+                <button class="link-remove" type="submit" title="Remove link">×</button>
+              </form>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="empty small">No links yet.</p>
+      {% endif %}
+
+      <form method="post" action="/worlds/{{ world.id }}/cards/{{ card.id }}/links" class="stack tight">
+        <div class="field">
+          <label for="relation">Relation</label>
+          <input id="relation" name="relation" list="relations" placeholder="member-of">
+          <datalist id="relations">
+            {% for suggestion in RELATION_SUGGESTIONS %}<option value="{{ suggestion }}">{% endfor %}
+          </datalist>
+        </div>
+        <div class="field">
+          <label for="target">Target card</label>
+          <select id="target" name="target_card_id" required>
+            <option value="">Choose a card…</option>
+            {% for target in link_targets %}
+              <option value="{{ target.id }}">{{ target.title }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button class="ghost" type="submit" {% if not link_targets %}disabled{% endif %}>Add link</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>Referenced by</h2>
+      {% if backlinks %}
+        <ul class="link-list">
+          {% for source, relation in backlinks %}
+            <li>
+              <span class="relation">{{ relation }}</span>
+              <a href="/worlds/{{ world.id }}/cards/{{ source.id }}">{{ source.title }}</a>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="empty small">Nothing points here yet.</p>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

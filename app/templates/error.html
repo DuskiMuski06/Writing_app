@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ status }} · Worldbuilder{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>{{ status }}</h1>
+    <p class="sub">{{ message }}</p>
+  </div>
+</section>
+<p><a class="ghost as-button" href="/">Back to worlds</a></p>
+{% endblock %}

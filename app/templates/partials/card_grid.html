@@ -1,0 +1,29 @@
+<div id="card-grid">
+  {% if cards %}
+    <ul class="card-grid">
+      {% for card in cards %}
+        {% set card_type = type_map.get(card.type) %}
+        <li class="card">
+          <a href="/worlds/{{ world.id }}/cards/{{ card.id }}">
+            <span class="badge">
+              {% if card_type %}{{ card_type.icon }} {{ card_type.name }}{% else %}{{ card.type }}{% endif %}
+            </span>
+            <h3>{{ card.title }}</h3>
+            {% if card.description %}
+              <p class="desc">{{ card.description | truncate(160) }}</p>
+            {% endif %}
+            {% if card.tags %}
+              <p class="tags">
+                {% for tag in card.tags %}<span class="tag">{{ tag }}</span>{% endfor %}
+              </p>
+            {% endif %}
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">
+      {% if total %}No cards match these filters.{% else %}No cards in this world yet.{% endif %}
+    </p>
+  {% endif %}
+</div>

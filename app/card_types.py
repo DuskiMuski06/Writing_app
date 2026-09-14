@@ -1,0 +1,122 @@
+"""Seed card types copied into each new World.
+
+These are data, not code: once a world exists its types live in its own world.json
+and can be edited per-world without touching this file.
+"""
+
+from app.models import CardType, FieldDef, FieldKind
+
+CHARACTER = CardType(
+    id="character",
+    name="Character",
+    icon="@",
+    description="A person, creature, or being.",
+    fields=[
+        FieldDef(key="species", label="Species", kind=FieldKind.TEXT),
+        FieldDef(key="age", label="Age", kind=FieldKind.TEXT),
+        FieldDef(key="role", label="Role", kind=FieldKind.TEXT),
+        FieldDef(
+            key="status",
+            label="Status",
+            kind=FieldKind.SELECT,
+            options=["Alive", "Dead", "Missing", "Unknown"],
+        ),
+        FieldDef(key="faction", label="Faction", kind=FieldKind.CARD_REF, ref_types=["faction"]),
+        FieldDef(key="home", label="Home", kind=FieldKind.CARD_REF, ref_types=["place"]),
+        FieldDef(key="appearance", label="Appearance", kind=FieldKind.LONGTEXT),
+        FieldDef(key="personality", label="Personality", kind=FieldKind.LONGTEXT),
+        FieldDef(key="goals", label="Goals", kind=FieldKind.LONGTEXT),
+    ],
+)
+
+PLACE = CardType(
+    id="place",
+    name="Place",
+    icon="#",
+    description="A location of any scale.",
+    fields=[
+        FieldDef(
+            key="place_kind",
+            label="Kind",
+            kind=FieldKind.SELECT,
+            options=["Realm", "Region", "City", "Town", "Village", "Building", "Landmark"],
+        ),
+        FieldDef(
+            key="within",
+            label="Located in",
+            kind=FieldKind.CARD_REF,
+            ref_types=["place"],
+            help="The larger place that contains this one.",
+        ),
+        FieldDef(key="population", label="Population", kind=FieldKind.TEXT),
+        FieldDef(key="climate", label="Climate / terrain", kind=FieldKind.TEXT),
+        FieldDef(key="features", label="Notable features", kind=FieldKind.LONGTEXT),
+    ],
+)
+
+ITEM = CardType(
+    id="item",
+    name="Item",
+    icon="*",
+    description="An object, artifact, or document.",
+    fields=[
+        FieldDef(
+            key="item_kind",
+            label="Kind",
+            kind=FieldKind.SELECT,
+            options=["Weapon", "Armour", "Artifact", "Document", "Tool", "Other"],
+        ),
+        FieldDef(
+            key="rarity",
+            label="Rarity",
+            kind=FieldKind.SELECT,
+            options=["Common", "Uncommon", "Rare", "Legendary", "Unique"],
+        ),
+        FieldDef(key="owner", label="Owner", kind=FieldKind.CARD_REF, ref_types=["character"]),
+        FieldDef(key="origin", label="Origin", kind=FieldKind.TEXT),
+        FieldDef(key="powers", label="Powers / properties", kind=FieldKind.LONGTEXT),
+    ],
+)
+
+FACTION = CardType(
+    id="faction",
+    name="Faction",
+    icon="&",
+    description="An organised group with shared interests.",
+    fields=[
+        FieldDef(
+            key="faction_kind",
+            label="Kind",
+            kind=FieldKind.SELECT,
+            options=["Kingdom", "Guild", "Order", "Cult", "Company", "Tribe", "Other"],
+        ),
+        FieldDef(key="leader", label="Leader", kind=FieldKind.CARD_REF, ref_types=["character"]),
+        FieldDef(
+            key="headquarters",
+            label="Headquarters",
+            kind=FieldKind.CARD_REF,
+            ref_types=["place"],
+        ),
+        FieldDef(key="ideology", label="Ideology", kind=FieldKind.LONGTEXT),
+        FieldDef(key="history", label="History", kind=FieldKind.LONGTEXT),
+    ],
+)
+
+BUILTIN_CARD_TYPES: list[CardType] = [CHARACTER, PLACE, ITEM, FACTION]
+
+RELATION_SUGGESTIONS = [
+    "ally-of",
+    "enemy-of",
+    "member-of",
+    "located-in",
+    "owns",
+    "parent-of",
+    "child-of",
+    "sibling-of",
+    "created-by",
+    "related-to",
+]
+
+
+def default_card_types() -> list[CardType]:
+    return [t.model_copy(deep=True) for t in BUILTIN_CARD_TYPES]

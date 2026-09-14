@@ -1,0 +1,92 @@
+import shutil
+
+from app.card_types import default_card_types
+from app.models import CardType, World, WorldSummary, new_id, utcnow
+from app.storage import paths
+from app.storage.atomic import read_json, write_json
+
+
+class NotFound(Exception):
+    pass
+
+
+def _save(world: World) -> World:
+    write_json(paths.world_file(world.id), world.model_dump(mode="json"))
+    return world
+
+
+def get_world(world_id: str) -> World:
+    data = read_json(paths.world_file(world_id))
+    if data is None:
+        raise NotFound(f"world {world_id!r} not found")
+    return World.model_validate(data)
+
+
+def list_worlds() -> list[WorldSummary]:
+    root = paths.worlds_dir()
+    if not root.is_dir():
+        return []
+
+    summaries: list[WorldSummary] = []
+    for entry in root.iterdir():
+        if not entry.is_dir():
+            continue
+        data = read_json(entry / "world.json")
+        if data is None:
+            continue
+        cards = entry / "cards"
+        summaries.append(
+            WorldSummary(
+                id=data.get("id", entry.name),
+                name=data.get("name", entry.name),
+                description=data.get("description", ""),
+                card_count=len(list(cards.glob("*.json"))) if cards.is_dir() else 0,
+                updated_at=data.get("updated_at", ""),
+            )
+        )
+
+    summaries.sort(key=lambda w: w.updated_at, reverse=True)
+    return summaries
+
+
+def create_world(name: str, description: str = "") -> World:
+    name = name.strip() or "Untitled World"
+    world = World(
+        id=new_id(name),
+        name=name,
+        description=description.strip(),
+        card_types=default_card_types(),
+    )
+    paths.cards_dir(world.id).mkdir(parents=True, exist_ok=True)
+    return _save(world)
+
+
+def update_world(world_id: str, name: str | None = None, description: str | None = None) -> World:
+    world = get_world(world_id)
+    if name is not None and name.strip():
+        world.name = name.strip()
+    if description is not None:
+        world.description = description.strip()
+    world.updated_at = utcnow()
+    return _save(world)
+
+
+def touch(world_id: str) -> None:
+    """Bump the world's updated_at so the worlds list reflects card activity."""
+    world = get_world(world_id)
+    world.updated_at = utcnow()
+    _save(world)
+
+
+def set_card_types(world_id: str, card_types: list[CardType]) -> World:
+    world = get_world(world_id)
+    world.card_types = card_types
+    world.updated_at = utcnow()
+    return _save(world)
+
+
+def delete_world(world_id: str) -> None:
+    directory = paths.world_dir(world_id)
+    if not directory.is_dir():
+        raise NotFound(f"world {world_id!r} not found")
+    shutil.rmtree(directory)

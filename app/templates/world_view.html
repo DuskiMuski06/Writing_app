@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}{{ world.name }} · Worldbuilder{% endblock %}
+
+{% block breadcrumb %}
+  <a href="/">Worlds</a> <span class="sep">/</span> <span>{{ world.name }}</span>
+{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>{{ world.name }}</h1>
+    {% if world.description %}<p class="sub">{{ world.description }}</p>{% endif %}
+    <p class="meta">{{ total }} card{{ '' if total == 1 else 's' }}</p>
+  </div>
+  <details class="menu">
+    <summary class="primary as-button">New card</summary>
+    <ul class="menu-list">
+      {% for card_type in world.card_types %}
+        <li>
+          <a href="/worlds/{{ world.id }}/cards/new?type={{ card_type.id }}">
+            {{ card_type.icon }} {{ card_type.name }}
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  </details>
+</section>
+
+<details class="creator">
+  <summary>World settings</summary>
+  <form method="post" action="/worlds/{{ world.id }}/edit" class="stack">
+    <div class="field">
+      <label for="world-name">Name</label>
+      <input id="world-name" name="name" value="{{ world.name }}" required>
+    </div>
+    <div class="field">
+      <label for="world-desc">Description</label>
+      <textarea id="world-desc" name="description" rows="3">{{ world.description }}</textarea>
+    </div>
+    <button class="primary" type="submit">Save</button>
+  </form>
+  <p class="hint">
+    Card types for this world live in <code>data/worlds/{{ world.id }}/world.json</code> and can be
+    edited there or through <code>PUT /api/worlds/{{ world.id }}/card-types</code>.
+  </p>
+</details>
+
+<form class="filters"
+      hx-get="/worlds/{{ world.id }}"
+      hx-target="#card-grid"
+      hx-swap="outerHTML"
+      hx-trigger="change, keyup changed delay:250ms from:find input[type=search]"
+      hx-push-url="true">
+  <input type="search" name="q" value="{{ query }}" placeholder="Search cards…" aria-label="Search cards">
+  <select name="type" aria-label="Filter by type">
+    <option value="">All types</option>
+    {% for card_type in world.card_types %}
+      <option value="{{ card_type.id }}" {% if active_type == card_type.id %}selected{% endif %}>
+        {{ card_type.name }}
+      </option>
+    {% endfor %}
+  </select>
+  <select name="tag" aria-label="Filter by tag">
+    <option value="">All tags</option>
+    {% for tag in tags %}
+      <option value="{{ tag }}" {% if active_tag == tag %}selected{% endif %}>{{ tag }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="ghost">Filter</button>
+</form>
+
+{% include "partials/card_grid.html" %}
+{% endblock %}
