@@ -1,6 +1,6 @@
 {% macro render_field(field, value, error, choices) %}
 {% set name = 'f_' ~ field.key %}
-<div class="field{% if error %} is-invalid{% endif %}">
+<div class="field kind-{{ field.kind.value }}{% if error %} is-invalid{% endif %}">
   <label for="{{ name }}">
     {{ field.label }}{% if field.required %} <span class="req">*</span>{% endif %}
   </label>

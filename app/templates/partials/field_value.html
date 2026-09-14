@@ -1,0 +1,20 @@
+{% macro card_chip(world, target) %}
+<a class="ref" style="--type: {{ type_color(world.card_type(target.type) or target.type) }}"
+   href="/worlds/{{ world.id }}/cards/{{ target.id }}"><i class="dot"></i>{{ target.title }}</a>
+{% endmacro %}
+
+{% macro render_value(world, field, value, cards_by_id) %}
+{% set kind = field.kind.value %}
+{% if kind == 'card_ref' %}
+  {% set target = cards_by_id.get(value) %}
+  {% if target %}{{ card_chip(world, target) }}{% else %}<span class="missing">missing card</span>{% endif %}
+{% elif kind == 'multiselect' %}
+  <span class="chips">{% for option in value %}<span class="chip">{{ option }}</span>{% endfor %}</span>
+{% elif kind == 'boolean' %}
+  Yes
+{% elif kind == 'longtext' %}
+  <div class="prose">{{ value }}</div>
+{% else %}
+  {{ value }}
+{% endif %}
+{% endmacro %}

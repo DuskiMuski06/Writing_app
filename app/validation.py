@@ -51,7 +51,7 @@ def _coerce(field: FieldDef, value: Any) -> Any:
     return str(value).strip()
 
 
-def _is_empty(value: Any) -> bool:
+def is_empty(value: Any) -> bool:
     return value is None or value == "" or value == [] or value is False
 
 
@@ -68,7 +68,7 @@ def validate_fields(
     for field in card_type.fields:
         value = _coerce(field, raw.get(field.key))
 
-        if field.required and _is_empty(value):
+        if field.required and is_empty(value):
             errors[field.key] = f"{field.label} is required."
         elif field.kind is FieldKind.NUMBER and isinstance(value, str) and value:
             errors[field.key] = f"{field.label} must be a number."

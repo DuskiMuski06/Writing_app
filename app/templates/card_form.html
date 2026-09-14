@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from "partials/field_input.html" import render_field %}
+{% set card_url = "/worlds/" ~ world.id ~ "/cards/" ~ card.id %}
+{% block title %}{% if is_new %}New {{ card_type.name }}{% else %}Edit {{ card.title }}{% endif %} · {{ world.name }}{% endblock %}
+
+{% block breadcrumb %}
+  <a href="/">Worlds</a> <span class="sep">/</span>
+  <a href="/worlds/{{ world.id }}">{{ world.name }}</a> <span class="sep">/</span>
+  {% if is_new %}
+    <span>New {{ card_type.name }}</span>
+  {% else %}
+    <a href="{{ card_url }}">{{ card.title }}</a> <span class="sep">/</span> <span>Edit</span>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <span class="badge type" style="--type: {{ type_color(card_type) }}">
+      <i class="dot"></i>{{ card_type.icon }} {{ card_type.name }}
+    </span>
+    <h1>{% if is_new %}New {{ card_type.name }}{% else %}Edit {{ card.title }}{% endif %}</h1>
+    {% if is_new and card_type.description %}<p class="sub">{{ card_type.description }}</p>{% endif %}
+  </div>
+</section>
+
+{% if is_new %}
+<nav class="tabs" aria-label="Card type">
+  {% for option in world.card_types %}
+    <a class="tab{% if option.id == card_type.id %} is-active{% endif %}"
+       style="--type: {{ type_color(option) }}"
+       href="/worlds/{{ world.id }}/cards/new?type={{ option.id }}">
+      <i class="dot"></i>{{ option.icon }} {{ option.name }}
+    </a>
+  {% endfor %}
+</nav>
+{% endif %}
+
+<form method="post" action="{{ '/worlds/' ~ world.id ~ '/cards' if is_new else card_url }}"
+      class="stack card-form" style="--type: {{ type_color(card_type) }}">
+  {% if is_new %}<input type="hidden" name="type" value="{{ card_type.id }}">{% endif %}
+
+  {% if errors %}
+    <p class="form-alert" role="alert">
+      {{ errors | length }} field{{ '' if errors | length == 1 else 's' }} need{{ 's' if errors | length == 1 else '' }} attention.
+    </p>
+  {% endif %}
+
+  <div class="field{% if errors.get('title') %} is-invalid{% endif %}">
+    <label for="title">Title <span class="req">*</span></label>
+    <input id="title" name="title" value="{{ card.title }}" required {% if is_new %}autofocus{% endif %}>
+    {% if errors.get('title') %}<p class="error">{{ errors['title'] }}</p>{% endif %}
+  </div>
+
+  <div class="field">
+    <label for="description">Description</label>
+    <textarea id="description" name="description" rows="5">{{ card.description }}</textarea>
+  </div>
+
+  {% if card_type.fields %}
+    <fieldset class="field-grid">
+      <legend>{{ card_type.name }} details</legend>
+      {% for field in card_type.fields %}
+        {{ render_field(field, card.fields.get(field.key), errors.get(field.key), ref_choices.get(field.key, [])) }}
+      {% endfor %}
+    </fieldset>
+  {% endif %}
+
+  <div class="field">
+    <label for="tags">Tags</label>
+    <input id="tags" name="tags" value="{{ card.tags | join(', ') }}" placeholder="comma, separated">
+  </div>
+
+  <div class="actions">
+    <button class="primary" type="submit">{% if is_new %}Create card{% else %}Save changes{% endif %}</button>
+    <a class="ghost as-button" href="{{ '/worlds/' ~ world.id if is_new else card_url }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

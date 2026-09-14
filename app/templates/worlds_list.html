@@ -37,8 +37,11 @@
             {% if world.updated_at %}· updated {{ world.updated_at[:10] }}{% endif %}
           </p>
         </a>
+        {# data-confirm, not an inline JS string: a name containing ' would break the
+           script and let the form submit without asking. #}
         <form method="post" action="/worlds/{{ world.id }}/delete"
-              onsubmit="return confirm('Delete “{{ world.name }}” and every card in it? This cannot be undone.')">
+              data-confirm="Delete “{{ world.name }}” and every card in it? This cannot be undone."
+              onsubmit="return confirm(this.dataset.confirm)">
           <button class="ghost danger" type="submit">Delete</button>
         </form>
       </li>

@@ -1,29 +1,50 @@
+{% from "partials/field_value.html" import render_value %}
 <div id="card-grid">
   {% if cards %}
     <ul class="card-grid">
       {% for card in cards %}
         {% set card_type = type_map.get(card.type) %}
-        <li class="card">
-          <a href="/worlds/{{ world.id }}/cards/{{ card.id }}">
-            <span class="badge">
-              {% if card_type %}{{ card_type.icon }} {{ card_type.name }}{% else %}{{ card.type }}{% endif %}
+        <li class="card" style="--type: {{ type_color(card_type or card.type) }}">
+          <a class="card-link" href="/worlds/{{ world.id }}/cards/{{ card.id }}">
+            <span class="badge type">
+              <i class="dot"></i>{% if card_type %}{{ card_type.icon }} {{ card_type.name }}{% else %}{{ card.type }}{% endif %}
             </span>
             <h3>{{ card.title }}</h3>
             {% if card.description %}
-              <p class="desc">{{ card.description | truncate(160) }}</p>
-            {% endif %}
-            {% if card.tags %}
-              <p class="tags">
-                {% for tag in card.tags %}<span class="tag">{{ tag }}</span>{% endfor %}
-              </p>
+              <p class="desc">{{ card.description | truncate(140) }}</p>
             {% endif %}
           </a>
+          {% set summary = summary_fields(card_type, card) %}
+          {% if summary %}
+            {# Outside the card link: card_ref values render as links of their own. #}
+            <dl class="mini-facts">
+              {% for field in summary %}
+                <div><dt>{{ field.label }}</dt><dd>{{ render_value(world, field, card.fields[field.key], cards_by_id) }}</dd></div>
+              {% endfor %}
+            </dl>
+          {% endif %}
+          {% if card.tags %}
+            <p class="tags">
+              {% for tag in card.tags %}<span class="tag">{{ tag }}</span>{% endfor %}
+            </p>
+          {% endif %}
         </li>
       {% endfor %}
     </ul>
+  {% elif total %}
+    <p class="empty">No cards match these filters.</p>
   {% else %}
-    <p class="empty">
-      {% if total %}No cards match these filters.{% else %}No cards in this world yet.{% endif %}
-    </p>
+    <div class="empty-state">
+      <h2>This world is empty</h2>
+      <p class="sub">Start with whoever or whatever the story can't do without.</p>
+      <p class="actions wrap">
+        {% for card_type in world.card_types %}
+          <a class="ghost as-button" style="--type: {{ type_color(card_type) }}"
+             href="/worlds/{{ world.id }}/cards/new?type={{ card_type.id }}">
+            <i class="dot"></i>New {{ card_type.name }}
+          </a>
+        {% endfor %}
+      </p>
+    </div>
   {% endif %}
 </div>

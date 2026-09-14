@@ -17,8 +17,8 @@
     <ul class="menu-list">
       {% for card_type in world.card_types %}
         <li>
-          <a href="/worlds/{{ world.id }}/cards/new?type={{ card_type.id }}">
-            {{ card_type.icon }} {{ card_type.name }}
+          <a href="/worlds/{{ world.id }}/cards/new?type={{ card_type.id }}" style="--type: {{ type_color(card_type) }}">
+            <i class="dot"></i>{{ card_type.icon }} {{ card_type.name }}
           </a>
         </li>
       {% endfor %}
@@ -51,22 +51,29 @@
       hx-swap="outerHTML"
       hx-trigger="change, keyup changed delay:250ms from:find input[type=search]"
       hx-push-url="true">
-  <input type="search" name="q" value="{{ query }}" placeholder="Search cards…" aria-label="Search cards">
-  <select name="type" aria-label="Filter by type">
-    <option value="">All types</option>
+  <div class="filter-row">
+    <input type="search" name="q" value="{{ query }}" placeholder="Search cards…" aria-label="Search cards">
+    <select name="tag" aria-label="Filter by tag">
+      <option value="">All tags</option>
+      {% for tag in tags %}
+        <option value="{{ tag }}" {% if active_tag == tag %}selected{% endif %}>{{ tag }}</option>
+      {% endfor %}
+    </select>
+    <noscript><button type="submit" class="ghost">Filter</button></noscript>
+  </div>
+  <fieldset class="type-filter">
+    <legend class="visually-hidden">Filter by type</legend>
+    <label class="pill">
+      <input type="radio" name="type" value="" {% if not active_type %}checked{% endif %}>
+      <span>All <b>{{ total }}</b></span>
+    </label>
     {% for card_type in world.card_types %}
-      <option value="{{ card_type.id }}" {% if active_type == card_type.id %}selected{% endif %}>
-        {{ card_type.name }}
-      </option>
+      <label class="pill" style="--type: {{ type_color(card_type) }}">
+        <input type="radio" name="type" value="{{ card_type.id }}" {% if active_type == card_type.id %}checked{% endif %}>
+        <span><i class="dot"></i>{{ card_type.name }} <b>{{ type_counts.get(card_type.id, 0) }}</b></span>
+      </label>
     {% endfor %}
-  </select>
-  <select name="tag" aria-label="Filter by tag">
-    <option value="">All tags</option>
-    {% for tag in tags %}
-      <option value="{{ tag }}" {% if active_tag == tag %}selected{% endif %}>{{ tag }}</option>
-    {% endfor %}
-  </select>
-  <button type="submit" class="ghost">Filter</button>
+  </fieldset>
 </form>
 
 {% include "partials/card_grid.html" %}

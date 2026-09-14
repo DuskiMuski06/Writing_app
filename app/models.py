@@ -47,6 +47,8 @@ class CardType(BaseModel):
     id: str
     name: str
     icon: str = ""
+    # CSS colour for badges and accents; blank derives a stable colour from the id.
+    color: str = ""
     description: str = ""
     fields: list[FieldDef] = Field(default_factory=list)
 

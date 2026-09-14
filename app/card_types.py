@@ -8,6 +8,7 @@ from app.models import CardType, FieldDef, FieldKind
 
 CHARACTER = CardType(
     id="character",
+    color="#e0a040",
     name="Character",
     icon="@",
     description="A person, creature, or being.",
@@ -31,6 +32,7 @@ CHARACTER = CardType(
 
 PLACE = CardType(
     id="place",
+    color="#4fb286",
     name="Place",
     icon="#",
     description="A location of any scale.",
@@ -56,6 +58,7 @@ PLACE = CardType(
 
 ITEM = CardType(
     id="item",
+    color="#b77be0",
     name="Item",
     icon="*",
     description="An object, artifact, or document.",
@@ -80,6 +83,7 @@ ITEM = CardType(
 
 FACTION = CardType(
     id="faction",
+    color="#e06c75",
     name="Faction",
     icon="&",
     description="An organised group with shared interests.",
