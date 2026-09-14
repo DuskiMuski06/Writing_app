@@ -61,6 +61,21 @@ class Link(BaseModel):
     relation: str
 
 
+class CardImage(BaseModel):
+    id: str
+    # Relative to the card's image folder, so moving the data directory never breaks it.
+    file: str
+    original_name: str = ""
+    caption: str = ""
+    width: int = 0
+    height: int = 0
+    added_at: str = Field(default_factory=utcnow)
+
+    @property
+    def thumb_file(self) -> str:
+        return f"{self.id}.thumb.webp"
+
+
 class Card(BaseModel):
     id: str
     type: str
@@ -69,8 +84,18 @@ class Card(BaseModel):
     fields: dict[str, Any] = Field(default_factory=dict)
     tags: list[str] = Field(default_factory=list)
     links: list[Link] = Field(default_factory=list)
+    images: list[CardImage] = Field(default_factory=list)
+    # Id of one of `images`, not a separate file: changing the hero never re-uploads.
+    hero_image: str = ""
     created_at: str = Field(default_factory=utcnow)
     updated_at: str = Field(default_factory=utcnow)
+
+    def image(self, image_id: str) -> CardImage | None:
+        return next((i for i in self.images if i.id == image_id), None)
+
+    @property
+    def hero(self) -> CardImage | None:
+        return self.image(self.hero_image) if self.hero_image else None
 
 
 class World(BaseModel):

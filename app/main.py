@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.routes import api, pages
+from app.routes import api, images, pages, types
 from app.storage import paths
 from app.storage.paths import InvalidId
 from app.storage.worlds import NotFound
@@ -23,6 +23,8 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Worldbuilder", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 app.include_router(pages.router)
+app.include_router(types.router)
+app.include_router(images.router)
 app.include_router(api.router)
 
 

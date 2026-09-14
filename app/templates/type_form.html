@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% from "partials/field_def_row.html" import field_row %}
+{% set self_label = "This type" if is_new else card_type.name %}
+{% block title %}{% if is_new %}New card type{% else %}Edit {{ card_type.name }}{% endif %} · {{ world.name }}{% endblock %}
+
+{% block breadcrumb %}
+  <a href="/">Worlds</a> <span class="sep">/</span>
+  <a href="/worlds/{{ world.id }}">{{ world.name }}</a> <span class="sep">/</span>
+  <a href="/worlds/{{ world.id }}/types">Card types</a> <span class="sep">/</span>
+  <span>{% if is_new %}New{% else %}{{ card_type.name }}{% endif %}</span>
+{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>{% if is_new %}New card type{% else %}Edit {{ card_type.name }}{% endif %}</h1>
+    <p class="sub">
+      {% if is_new %}
+        Defines the fields every card of this type gets. Only this world uses it.
+      {% else %}
+        Used by {{ card_count }} card{{ '' if card_count == 1 else 's' }}. Changes apply to all of them.
+      {% endif %}
+    </p>
+  </div>
+</section>
+
+<form method="post" action="/worlds/{{ world.id }}/types{% if not is_new %}/{{ card_type.id }}{% endif %}"
+      class="stack card-form type-form" style="--type: {{ type_color(card_type) }}">
+
+  {% if errors %}
+    <p class="form-alert" role="alert">
+      {{ errors | length }} problem{{ '' if errors | length == 1 else 's' }} to fix before saving.
+    </p>
+  {% endif %}
+
+  <div class="type-basics">
+    <div class="field{% if errors.get('name') %} is-invalid{% endif %}">
+      <label for="name">Name <span class="req">*</span></label>
+      <input id="name" name="name" value="{{ card_type.name }}" required {% if is_new %}autofocus{% endif %} placeholder="e.g. Syndicate">
+      {% if errors.get('name') %}<p class="error">{{ errors['name'] }}</p>{% endif %}
+    </div>
+    <div class="field icon-field">
+      <label for="icon">Icon</label>
+      <input id="icon" name="icon" value="{{ card_type.icon }}" maxlength="8" placeholder="☠">
+    </div>
+  </div>
+
+  <div class="field">
+    <label for="description">Description</label>
+    <input id="description" name="description" value="{{ card_type.description }}" placeholder="What kind of thing is this?">
+  </div>
+
+  <fieldset class="field">
+    <legend>Colour</legend>
+    <div class="swatches">
+      <label class="swatch auto" title="Automatic">
+        <input type="radio" name="color" value="" {% if not card_type.color %}checked{% endif %}>
+        <span>Auto</span>
+      </label>
+      {% set swatches = COLOR_SWATCHES if (not card_type.color or card_type.color in COLOR_SWATCHES) else COLOR_SWATCHES + [card_type.color] %}
+      {% for color in swatches %}
+        <label class="swatch" style="--type: {{ color }}" title="{{ color }}">
+          <input type="radio" name="color" value="{{ color }}" {% if card_type.color == color %}checked{% endif %}>
+          <span class="visually-hidden">{{ color }}</span>
+        </label>
+      {% endfor %}
+    </div>
+    {% if errors.get('color') %}<p class="error">{{ errors['color'] }}</p>{% endif %}
+  </fieldset>
+
+  <section class="fields-editor">
+    <h2>Fields</h2>
+    <p class="hint">Every card also gets a title, description and tags, so there's no need to add those.</p>
+
+    <ol id="field-rows" class="field-rows">
+      {% for field in card_type.fields %}
+        {{ field_row("r" ~ loop.index0, field, field.key in locked_keys, other_types, self_ref, self_label, card_type.id, errors.get('field-' ~ loop.index0)) }}
+      {% endfor %}
+    </ol>
+    <p class="empty small no-fields">No fields yet. Cards of this type will only have a title, description and tags.</p>
+
+    <button type="button" class="ghost" data-row-action="add">+ Add field</button>
+  </section>
+
+  <div class="actions">
+    <button class="primary" type="submit">{% if is_new %}Create type{% else %}Save type{% endif %}</button>
+    <a class="ghost as-button" href="/worlds/{{ world.id }}/types">Cancel</a>
+  </div>
+</form>
+
+<template id="field-row-template">
+  {{ field_row("__ROW__", {"key": "", "label": "", "kind": FieldKind.TEXT, "required": False, "help": "", "options": [], "ref_types": []}, False, other_types, self_ref, self_label, card_type.id, None) }}
+</template>
+<script src="/static/type_editor.js" defer></script>
+{% endblock %}

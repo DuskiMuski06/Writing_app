@@ -12,6 +12,8 @@
     {% if world.description %}<p class="sub">{{ world.description }}</p>{% endif %}
     <p class="meta">{{ total }} card{{ '' if total == 1 else 's' }}</p>
   </div>
+  <div class="head-actions">
+  <a class="ghost as-button" href="/worlds/{{ world.id }}/types">Card types</a>
   <details class="menu">
     <summary class="primary as-button">New card</summary>
     <ul class="menu-list">
@@ -22,8 +24,10 @@
           </a>
         </li>
       {% endfor %}
+      <li class="menu-sep"><a href="/worlds/{{ world.id }}/types/new">+ New card type…</a></li>
     </ul>
   </details>
+  </div>
 </section>
 
 <details class="creator">
@@ -40,8 +44,8 @@
     <button class="primary" type="submit">Save</button>
   </form>
   <p class="hint">
-    Card types for this world live in <code>data/worlds/{{ world.id }}/world.json</code> and can be
-    edited there or through <code>PUT /api/worlds/{{ world.id }}/card-types</code>.
+    Card types are managed on the <a href="/worlds/{{ world.id }}/types">Card types</a> page and
+    saved in <code>data/worlds/{{ world.id }}/world.json</code>.
   </p>
 </details>
 

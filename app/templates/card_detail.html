@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% from "partials/field_value.html" import render_value, card_chip %}
+{% from "partials/image_upload.html" import upload_form %}
 {% set card_url = "/worlds/" ~ world.id ~ "/cards/" ~ card.id %}
+{% set hero = card.hero %}
 {% set filled = filled_fields(card_type, card) %}
 {% set facts = filled | rejectattr('kind.value', 'equalto', 'longtext') | list %}
 {% set sections = filled | selectattr('kind.value', 'equalto', 'longtext') | list %}
@@ -14,7 +16,10 @@
 {% endblock %}
 
 {% block content %}
-<section class="page-head card-head" style="--type: {{ type_color(card_type) }}">
+<div class="card-layout" style="--type: {{ type_color(card_type) }}">
+<div class="card-main">
+{% if image_error %}<p class="form-alert" role="alert">{{ image_error }}</p>{% endif %}
+<section class="page-head card-head">
   <div>
     <a class="badge type" href="/worlds/{{ world.id }}?type={{ card_type.id }}">
       <i class="dot"></i>{{ card_type.icon }} {{ card_type.name }}
@@ -38,8 +43,7 @@
   </div>
 </section>
 
-<div class="columns">
-  <article class="stack">
+  <article class="stack card-body">
     <section class="panel">
       {% if card.description %}
         <p class="lead prose">{{ card.description }}</p>
@@ -66,6 +70,47 @@
       </section>
     {% endfor %}
 
+    <section class="panel" id="images">
+      <div class="panel-head">
+        <h2>Images</h2>
+        {{ upload_form(card_url, "+ Add images", multiple=True) }}
+      </div>
+      {% if card.images %}
+        <ul class="gallery">
+          {% for image in card.images %}
+            {% set is_hero = image.id == card.hero_image %}
+            <li class="gallery-item{% if is_hero %} is-hero{% endif %}">
+              <a class="gallery-thumb" href="{{ card_url }}/images/{{ image.id }}" target="_blank" rel="noopener"
+                 title="Open full size{% if image.width %} ({{ image.width }}×{{ image.height }}){% endif %}">
+                <img src="{{ card_url }}/images/{{ image.id }}?thumb=1" alt="{{ image.caption or image.original_name }}"
+                     width="320" height="400" loading="lazy">
+                {% if is_hero %}<span class="hero-badge">Hero</span>{% endif %}
+              </a>
+              <form method="post" action="{{ card_url }}/images/{{ image.id }}/caption">
+                <input class="caption-input" name="caption" value="{{ image.caption }}" placeholder="Add a caption"
+                       aria-label="Caption" maxlength="300" onchange="this.form.submit()">
+              </form>
+              <div class="gallery-tools">
+                {% if not is_hero %}
+                  <form method="post" action="{{ card_url }}/hero">
+                    <input type="hidden" name="image_id" value="{{ image.id }}">
+                    <button class="ghost small" type="submit">Set as hero</button>
+                  </form>
+                {% endif %}
+                <form method="post" action="{{ card_url }}/images/{{ image.id }}/delete"
+                      data-confirm="Delete this image? This cannot be undone."
+                      onsubmit="return confirm(this.dataset.confirm)">
+                  <button class="ghost danger small" type="submit">Delete</button>
+                </form>
+              </div>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="empty small">No images yet. The first one you add becomes the hero.</p>
+      {% endif %}
+    </section>
+
     {% if orphan_fields %}
       <section class="panel">
         <h2>Other fields</h2>
@@ -85,8 +130,27 @@
       </p>
     {% endif %}
   </article>
+</div>
 
-  <aside class="side">
+  <aside class="side card-side">
+    <div class="hero{% if not hero %} is-empty{% endif %}">
+      {% if hero %}
+        <a class="hero-frame" href="{{ card_url }}/images/{{ hero.id }}" target="_blank" rel="noopener" title="Open full size">
+          <img src="{{ card_url }}/images/{{ hero.id }}" alt="{{ hero.caption or card.title }}"
+               width="{{ hero.width or 320 }}" height="{{ hero.height or 400 }}">
+        </a>
+        <div class="hero-tools">
+          {{ upload_form(card_url, "Change", as_hero=True) }}
+          <form method="post" action="{{ card_url }}/hero">
+            <input type="hidden" name="image_id" value="">
+            <button class="ghost small" type="submit" title="Stop using it as the hero. It stays under Images.">Remove</button>
+          </form>
+        </div>
+      {% else %}
+        {{ upload_form(card_url, "", as_hero=True, dropzone=True, placeholder_icon=(card_type.icon or card_type.name[:1])) }}
+      {% endif %}
+    </div>
+
     <section class="panel">
       <h2>Links</h2>
       {% if card.links %}

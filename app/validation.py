@@ -4,11 +4,15 @@ Card types are user-editable data, so the shape of `card.fields` is not known un
 runtime. This walks the type's FieldDef list instead of relying on a static model.
 """
 
+import re
 from typing import Any
 
 from app.models import CardType, FieldDef, FieldKind
 
 _TRUTHY = {"on", "true", "yes", "1"}
+
+# Colours are written into inline style attributes, so only plain hex is accepted.
+_HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 def parse_tags(raw: str | list[str] | None) -> list[str]:
@@ -99,3 +103,31 @@ def validate_fields(
                 cleaned[key] = value
 
     return cleaned, errors
+
+
+def validate_card_type(card_type: CardType, others: list[CardType]) -> dict[str, str]:
+    """Check a normalised type definition. Field errors are keyed "field-<index>"."""
+    errors: dict[str, str] = {}
+
+    if not card_type.name:
+        errors["name"] = "Name is required."
+    else:
+        clash = next((t for t in others if t.name.lower() == card_type.name.lower()), None)
+        if clash:
+            errors["name"] = f"This world already has a {clash.name} type."
+
+    if card_type.color and not _HEX_COLOR.match(card_type.color):
+        errors["color"] = "Colour must be a hex value like #e0a040."
+
+    labels: set[str] = set()
+    for index, field in enumerate(card_type.fields):
+        name = f"field-{index}"
+        if not field.label:
+            errors[name] = "Every field needs a label."
+        elif field.label.lower() in labels:
+            errors[name] = f"There is already a field called {field.label}."
+        elif field.kind in (FieldKind.SELECT, FieldKind.MULTISELECT) and not field.options:
+            errors[name] = f"{field.label} needs at least one option."
+        labels.add(field.label.lower())
+
+    return errors

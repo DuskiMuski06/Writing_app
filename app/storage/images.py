@@ -1,0 +1,144 @@
+"""Images attached to cards.
+
+Files live in data/worlds/<world>/images/<card>/ under random ids; the card's JSON
+lists them and names which one is the hero. Originals are kept byte-for-byte, and a
+small 4:5 WebP thumbnail is generated for card tiles and the gallery.
+"""
+
+import io
+import uuid
+
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+from app.models import Card, CardImage, utcnow
+from app.storage import cards, paths
+from app.storage.worlds import NotFound
+
+MAX_BYTES = 10 * 1024 * 1024
+# Header-only check before decoding, so a small file that claims enormous dimensions
+# (a "decompression bomb") is rejected without allocating the memory.
+MAX_PIXELS = 50_000_000
+
+FORMAT_EXTENSIONS = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp", "GIF": "gif"}
+MEDIA_TYPES = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
+
+THUMB_SIZE = (320, 400)  # 4:5, the hero box shape
+
+
+class InvalidImage(ValueError):
+    """`code` is stable for the UI to map to a message; str(exc) is for the API."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+def _inspect(data: bytes) -> tuple[str, Image.Image]:
+    if len(data) > MAX_BYTES:
+        raise InvalidImage("too_large", f"Images must be {MAX_BYTES // (1024 * 1024)} MB or smaller.")
+    try:
+        with Image.open(io.BytesIO(data)) as probe:
+            fmt = probe.format
+            if probe.width * probe.height > MAX_PIXELS:
+                raise InvalidImage("too_many_pixels", "That image's dimensions are too large.")
+            probe.verify()  # structural check; the image can't be used after this
+        image = Image.open(io.BytesIO(data))
+        image.load()
+    except InvalidImage:
+        raise
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        raise InvalidImage("not_image", "That file isn't a readable image.")
+
+    if fmt not in FORMAT_EXTENSIONS:
+        raise InvalidImage("unsupported", "Only PNG, JPEG, WebP and GIF images are supported.")
+    return fmt, image
+
+
+def _thumbnail(upright: Image.Image) -> Image.Image:
+    return ImageOps.fit(upright.convert("RGBA"), THUMB_SIZE, Image.Resampling.LANCZOS)
+
+
+def add_image(
+    world_id: str, card_id: str, data: bytes, original_name: str = "", as_hero: bool = False
+) -> CardImage:
+    card = cards.get_card(world_id, card_id)
+    fmt, image = _inspect(data)
+    # Phone photos store rotation in EXIF; browsers apply it when displaying the
+    # original, so the thumbnail and recorded size have to match.
+    upright = ImageOps.exif_transpose(image)
+
+    image_id = uuid.uuid4().hex[:12]
+    record = CardImage(
+        id=image_id,
+        file=f"{image_id}.{FORMAT_EXTENSIONS[fmt]}",
+        original_name=original_name[:200],
+        width=upright.width,
+        height=upright.height,
+    )
+
+    folder = paths.card_images_dir(world_id, card_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    paths.image_file(world_id, card_id, record.file).write_bytes(data)
+    _thumbnail(upright).save(
+        paths.image_file(world_id, card_id, record.thumb_file), "WEBP", quality=82
+    )
+
+    card.images.append(record)
+    if as_hero or not card.hero_image:
+        card.hero_image = record.id
+    _save(world_id, card)
+    return record
+
+
+def _save(world_id: str, card: Card) -> None:
+    card.updated_at = utcnow()
+    cards.save_card(world_id, card)
+
+
+def _get_image(card: Card, image_id: str) -> CardImage:
+    record = card.image(image_id)
+    if record is None:
+        raise NotFound(f"image {image_id!r} not found")
+    return record
+
+
+def set_hero(world_id: str, card_id: str, image_id: str) -> Card:
+    """Make an attached image the hero; an empty id clears the hero but keeps the image."""
+    card = cards.get_card(world_id, card_id)
+    if image_id:
+        _get_image(card, image_id)
+    card.hero_image = image_id
+    _save(world_id, card)
+    return card
+
+
+def set_caption(world_id: str, card_id: str, image_id: str, caption: str) -> CardImage:
+    card = cards.get_card(world_id, card_id)
+    record = _get_image(card, image_id)
+    record.caption = caption.strip()[:300]
+    _save(world_id, card)
+    return record
+
+
+def delete_image(world_id: str, card_id: str, image_id: str) -> None:
+    card = cards.get_card(world_id, card_id)
+    record = _get_image(card, image_id)
+    card.images = [i for i in card.images if i.id != image_id]
+    if card.hero_image == image_id:
+        card.hero_image = ""
+    _save(world_id, card)
+    # Files go after the JSON no longer points at them, so a failure here leaves at
+    # worst an unused file rather than a card showing a broken image.
+    for name in (record.file, record.thumb_file):
+        paths.image_file(world_id, card_id, name).unlink(missing_ok=True)
+
+
+def file_for(world_id: str, card_id: str, image_id: str, thumb: bool = False):
+    """(path, media type) of an attached image, for serving."""
+    card = cards.get_card(world_id, card_id)
+    record = _get_image(card, image_id)
+    name = record.thumb_file if thumb else record.file
+    path = paths.image_file(world_id, card_id, name)
+    if not path.is_file():
+        raise NotFound(f"image file {name!r} is missing")
+    return path, MEDIA_TYPES[name.rsplit(".", 1)[1]]

@@ -6,11 +6,14 @@ be added later without extracting logic out of view code.
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
-from app.models import Card, CardType, World, WorldSummary
+from app.models import Card, CardImage, CardType, FieldDef, World, WorldSummary
+from app.routes.images import read_upload
 from app.storage import cards as card_store
+from app.storage import images as image_store
+from app.storage import types as type_store
 from app.storage import worlds as world_store
 from app.storage.worlds import NotFound
 from app.validation import validate_fields
@@ -26,6 +29,26 @@ class WorldCreate(BaseModel):
 class WorldUpdate(BaseModel):
     name: str | None = None
     description: str | None = None
+
+
+class FieldIn(FieldDef):
+    # Omit for a new field. Pass an existing field's key to keep (and update) that field.
+    key: str = ""
+
+
+class CardTypeIn(BaseModel):
+    name: str
+    icon: str = ""
+    color: str = ""
+    description: str = ""
+    fields: list[FieldIn] = Field(default_factory=list)
+
+    def draft(self) -> CardType:
+        return CardType(
+            id="",
+            **self.model_dump(exclude={"fields"}),
+            fields=[FieldDef.model_validate(f.model_dump()) for f in self.fields],
+        )
 
 
 class CardCreate(BaseModel):
@@ -91,9 +114,29 @@ async def get_card_types(world_id: str):
     return world_store.get_world(world_id).card_types
 
 
-@router.put("/worlds/{world_id}/card-types", response_model=list[CardType])
-async def put_card_types(world_id: str, payload: list[CardType]):
-    return world_store.set_card_types(world_id, payload).card_types
+@router.post("/worlds/{world_id}/card-types", response_model=CardType, status_code=201)
+async def create_card_type(world_id: str, payload: CardTypeIn):
+    try:
+        return type_store.save_card_type(world_id, payload.draft())
+    except type_store.InvalidCardType as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+@router.put("/worlds/{world_id}/card-types/{type_id}", response_model=CardType)
+async def replace_card_type(world_id: str, type_id: str, payload: CardTypeIn):
+    """Full replacement: existing fields not listed (by key) are removed from the type."""
+    try:
+        return type_store.save_card_type(world_id, payload.draft(), type_id)
+    except type_store.InvalidCardType as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+@router.delete("/worlds/{world_id}/card-types/{type_id}", status_code=204)
+async def delete_card_type(world_id: str, type_id: str):
+    try:
+        type_store.delete_card_type(world_id, type_id)
+    except type_store.TypeInUse as exc:
+        raise HTTPException(409, str(exc))
 
 
 @router.get("/worlds/{world_id}/cards", response_model=list[Card])
@@ -147,3 +190,38 @@ async def update_card(world_id: str, card_id: str, payload: CardUpdate):
 @router.delete("/worlds/{world_id}/cards/{card_id}", status_code=204)
 async def delete_card(world_id: str, card_id: str):
     card_store.delete_card(world_id, card_id)
+
+
+class ImageUpdate(BaseModel):
+    caption: str
+
+
+class HeroUpdate(BaseModel):
+    image_id: str  # empty clears the hero; the image stays attached
+
+
+@router.post("/worlds/{world_id}/cards/{card_id}/images", response_model=CardImage, status_code=201)
+async def upload_image(
+    world_id: str, card_id: str, file: UploadFile = File(...), as_hero: bool = Form(False)
+):
+    try:
+        return image_store.add_image(
+            world_id, card_id, await read_upload(file), file.filename or "", as_hero
+        )
+    except image_store.InvalidImage as exc:
+        raise HTTPException(422, str(exc))
+
+
+@router.patch("/worlds/{world_id}/cards/{card_id}/images/{image_id}", response_model=CardImage)
+async def update_image(world_id: str, card_id: str, image_id: str, payload: ImageUpdate):
+    return image_store.set_caption(world_id, card_id, image_id, payload.caption)
+
+
+@router.delete("/worlds/{world_id}/cards/{card_id}/images/{image_id}", status_code=204)
+async def delete_image(world_id: str, card_id: str, image_id: str):
+    image_store.delete_image(world_id, card_id, image_id)
+
+
+@router.put("/worlds/{world_id}/cards/{card_id}/hero", response_model=Card)
+async def set_hero(world_id: str, card_id: str, payload: HeroUpdate):
+    return image_store.set_hero(world_id, card_id, payload.image_id)

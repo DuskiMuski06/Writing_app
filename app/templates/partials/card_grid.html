@@ -6,10 +6,18 @@
         {% set card_type = type_map.get(card.type) %}
         <li class="card" style="--type: {{ type_color(card_type or card.type) }}">
           <a class="card-link" href="/worlds/{{ world.id }}/cards/{{ card.id }}">
-            <span class="badge type">
-              <i class="dot"></i>{% if card_type %}{{ card_type.icon }} {{ card_type.name }}{% else %}{{ card.type }}{% endif %}
-            </span>
-            <h3>{{ card.title }}</h3>
+            <div class="tile-head">
+              <div>
+                <span class="badge type">
+                  <i class="dot"></i>{% if card_type %}{{ card_type.icon }} {{ card_type.name }}{% else %}{{ card.type }}{% endif %}
+                </span>
+                <h3>{{ card.title }}</h3>
+              </div>
+              {% if card.hero %}
+                <img class="tile-thumb" src="/worlds/{{ world.id }}/cards/{{ card.id }}/images/{{ card.hero.id }}?thumb=1"
+                     alt="" width="52" height="65" loading="lazy">
+              {% endif %}
+            </div>
             {% if card.description %}
               <p class="desc">{{ card.description | truncate(140) }}</p>
             {% endif %}
@@ -36,6 +44,10 @@
   {% else %}
     <div class="empty-state">
       <h2>This world is empty</h2>
+      {% if not world.card_types %}
+      <p class="sub">Cards need a type first.</p>
+      <p class="actions"><a class="primary as-button" href="/worlds/{{ world.id }}/types/new">Create a card type</a></p>
+      {% else %}
       <p class="sub">Start with whoever or whatever the story can't do without.</p>
       <p class="actions wrap">
         {% for card_type in world.card_types %}
@@ -45,6 +57,7 @@
           </a>
         {% endfor %}
       </p>
+      {% endif %}
     </div>
   {% endif %}
 </div>

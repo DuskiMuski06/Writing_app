@@ -1,3 +1,4 @@
+import shutil
 from typing import Any, Iterable
 
 from app.models import Card, FieldKind, Link, World, new_id, utcnow
@@ -6,7 +7,7 @@ from app.storage.atomic import read_json, write_json
 from app.storage.worlds import NotFound
 
 
-def _save(world_id: str, card: Card) -> Card:
+def save_card(world_id: str, card: Card) -> Card:
     write_json(paths.card_file(world_id, card.id), card.model_dump(mode="json"))
     return card
 
@@ -84,7 +85,7 @@ def create_card(
         fields=fields or {},
         tags=list(tags or []),
     )
-    _save(world_id, card)
+    save_card(world_id, card)
     worlds.touch(world_id)
     return card
 
@@ -110,7 +111,7 @@ def update_card(
     if type_id is not None:
         card.type = type_id
     card.updated_at = utcnow()
-    _save(world_id, card)
+    save_card(world_id, card)
     worlds.touch(world_id)
     return card
 
@@ -125,7 +126,7 @@ def add_link(world_id: str, card_id: str, target_card_id: str, relation: str) ->
     if not already:
         card.links.append(Link(target_card_id=target_card_id, relation=relation))
         card.updated_at = utcnow()
-        _save(world_id, card)
+        save_card(world_id, card)
     return card
 
 
@@ -137,7 +138,7 @@ def remove_link(world_id: str, card_id: str, target_card_id: str, relation: str)
         if not (link.target_card_id == target_card_id and link.relation == relation)
     ]
     card.updated_at = utcnow()
-    return _save(world_id, card)
+    return save_card(world_id, card)
 
 
 def backlinks(world_id: str, card_id: str) -> list[tuple[Card, str]]:
@@ -170,6 +171,7 @@ def delete_card(world_id: str, card_id: str) -> None:
     if not path.is_file():
         raise NotFound(f"card {card_id!r} not found")
     path.unlink()
+    shutil.rmtree(paths.card_images_dir(world_id, card_id), ignore_errors=True)
     _sweep_references(world_id, card_id)
     worlds.touch(world_id)
 
@@ -194,4 +196,4 @@ def _sweep_references(world_id: str, card_id: str) -> None:
 
         if changed:
             card.updated_at = utcnow()
-            _save(world_id, card)
+            save_card(world_id, card)

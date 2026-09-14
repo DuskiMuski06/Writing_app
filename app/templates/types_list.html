@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Card types · {{ world.name }}{% endblock %}
+
+{% block breadcrumb %}
+  <a href="/">Worlds</a> <span class="sep">/</span>
+  <a href="/worlds/{{ world.id }}">{{ world.name }}</a> <span class="sep">/</span>
+  <span>Card types</span>
+{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Card types</h1>
+    <p class="sub">The kinds of cards {{ world.name }} can hold. Each world keeps its own set.</p>
+  </div>
+  <a class="primary as-button" href="/worlds/{{ world.id }}/types/new">New type</a>
+</section>
+
+{% if error %}<p class="form-alert" role="alert">{{ error }}</p>{% endif %}
+
+{% if world.card_types %}
+  <ul class="type-list">
+    {% for card_type in world.card_types %}
+      {% set count = counts.get(card_type.id, 0) %}
+      <li class="type-row" id="type-{{ card_type.id }}" style="--type: {{ type_color(card_type) }}">
+        <span class="type-icon" aria-hidden="true">{{ card_type.icon or card_type.name[:1] }}</span>
+        <div class="type-info">
+          <h2><a href="/worlds/{{ world.id }}/types/{{ card_type.id }}">{{ card_type.name }}</a></h2>
+          {% if card_type.description %}<p class="desc">{{ card_type.description }}</p>{% endif %}
+          <p class="meta">
+            {{ card_type.fields | length }} field{{ '' if card_type.fields | length == 1 else 's' }} ·
+            <a href="/worlds/{{ world.id }}?type={{ card_type.id }}">{{ count }} card{{ '' if count == 1 else 's' }}</a>
+          </p>
+        </div>
+        <div class="head-actions">
+          <a class="ghost as-button" href="/worlds/{{ world.id }}/cards/new?type={{ card_type.id }}">New card</a>
+          <a class="ghost as-button" href="/worlds/{{ world.id }}/types/{{ card_type.id }}">Edit</a>
+          {% if count %}
+            <button class="ghost danger" type="button" disabled title="Used by {{ count }} card{{ '' if count == 1 else 's' }}">Delete</button>
+          {% else %}
+            <form method="post" action="/worlds/{{ world.id }}/types/{{ card_type.id }}/delete"
+                  data-confirm="Delete the “{{ card_type.name }}” card type?"
+                  onsubmit="return confirm(this.dataset.confirm)">
+              <button class="ghost danger" type="submit">Delete</button>
+            </form>
+          {% endif %}
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+{% else %}
+  <div class="empty-state">
+    <h2>No card types</h2>
+    <p class="sub">Cards need a type. Create one to start adding cards.</p>
+    <p class="actions"><a class="primary as-button" href="/worlds/{{ world.id }}/types/new">New type</a></p>
+  </div>
+{% endif %}
+{% endblock %}

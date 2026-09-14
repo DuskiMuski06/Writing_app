@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.datastructures import FormData
 
 from app.models import Card, CardType, FieldKind, World
+from app.routes.images import ERROR_MESSAGES as IMAGE_ERRORS
 from app.storage import cards as card_store
 from app.storage import worlds as world_store
 from app.storage.worlds import NotFound
@@ -139,7 +140,7 @@ async def world_view(
 async def new_card_form(request: Request, world_id: str, type_id: str = Query("", alias="type")):
     world = world_store.get_world(world_id)
     if not world.card_types:
-        raise NotFound("this world has no card types defined")
+        return _redirect(f"/worlds/{world_id}/types/new")
     card_type = world.card_type(type_id) or world.card_types[0]
     return _form_response(request, world, Card(id="", type=card_type.id, title=""), card_type)
 
@@ -171,7 +172,7 @@ async def create_card(request: Request, world_id: str):
 
 
 @router.get("/worlds/{world_id}/cards/{card_id}", response_class=HTMLResponse)
-async def card_detail(request: Request, world_id: str, card_id: str):
+async def card_detail(request: Request, world_id: str, card_id: str, image_error: str = ""):
     world = world_store.get_world(world_id)
     card = card_store.get_card(world_id, card_id)
     card_type = _card_type_or_404(world, card)
@@ -187,6 +188,7 @@ async def card_detail(request: Request, world_id: str, card_id: str):
             "cards_by_id": {c.id: c for c in everything},
             "link_targets": [c for c in everything if c.id != card.id],
             "backlinks": card_store.backlinks(world_id, card.id),
+            "image_error": IMAGE_ERRORS.get(image_error, ""),
             # Values kept from fields since removed from the type (see validate_fields).
             "orphan_fields": {
                 k: v for k, v in card.fields.items() if k not in defined and not is_empty(v)

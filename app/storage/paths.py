@@ -41,3 +41,18 @@ def cards_dir(world_id: str) -> Path:
 
 def card_file(world_id: str, card_id: str) -> Path:
     return cards_dir(world_id) / f"{check_id(card_id)}.json"
+
+
+def card_images_dir(world_id: str, card_id: str) -> Path:
+    return world_dir(world_id) / "images" / check_id(card_id)
+
+
+_IMAGE_FILE = re.compile(r"^[a-f0-9]{12}(\.thumb\.webp|\.(png|jpg|webp|gif))$")
+
+
+def image_file(world_id: str, card_id: str, filename: str) -> Path:
+    # Filenames come from card JSON, which is hand-editable; only names this app
+    # generates are allowed, so a doctored "file" value can't read outside the folder.
+    if not _IMAGE_FILE.match(filename):
+        raise InvalidId(f"invalid image file: {filename!r}")
+    return card_images_dir(world_id, card_id) / filename

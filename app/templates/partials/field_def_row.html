@@ -1,0 +1,75 @@
+{#
+  One editable field of a card type. `row` namespaces the inputs (field-<row>-label …);
+  the hidden "rows" input records display order. `locked` marks a field that is
+  already saved, whose kind can no longer change. `self_ref` is the value that means
+  "this type" (a placeholder until a new type is saved); `self_id` is its real id once
+  known, so a re-rendered form keeps that box ticked.
+#}
+{% macro field_row(row, field, locked, other_types, self_ref, self_label, self_id, error) %}
+{% set p = "field-" ~ row ~ "-" %}
+<li class="field-row{% if error %} is-invalid{% endif %}">
+  <input type="hidden" name="rows" value="{{ row }}">
+  <input type="hidden" name="{{ p }}key" value="{{ field.key }}">
+
+  <div class="row-main">
+    <div class="field">
+      <label for="{{ p }}label">Label</label>
+      <input type="text" id="{{ p }}label" name="{{ p }}label" value="{{ field.label }}" placeholder="e.g. Allegiance">
+    </div>
+
+    <div class="field kind-picker">
+      <label for="{{ p }}kind">Kind</label>
+      <select id="{{ p }}kind" name="{{ p }}kind" {% if locked %}disabled title="A saved field's kind can't change. Remove it and add a new field instead."{% endif %}>
+        {% for kind, label in KIND_LABELS.items() %}
+          <option value="{{ kind.value }}" {% if field.kind == kind %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <label class="check required-check">
+      <input type="checkbox" name="{{ p }}required" {% if field.required %}checked{% endif %}>
+      <span>Required</span>
+    </label>
+
+    <div class="row-tools">
+      <button type="button" class="icon-btn" data-row-action="up" title="Move up" aria-label="Move field up">↑</button>
+      <button type="button" class="icon-btn" data-row-action="down" title="Move down" aria-label="Move field down">↓</button>
+      <button type="button" class="icon-btn danger" data-row-action="remove"
+              title="{{ 'Remove field (cards keep their existing values)' if locked else 'Remove field' }}"
+              aria-label="Remove field">×</button>
+    </div>
+  </div>
+
+  <div class="row-extra">
+    <div class="field for-choices">
+      <label for="{{ p }}options">Options <span class="hint-inline">one per line</span></label>
+      <textarea id="{{ p }}options" name="{{ p }}options" rows="3">{{ field.options | join('\n') }}</textarea>
+    </div>
+
+    <fieldset class="field for-refs">
+      <legend>Can link to <span class="hint-inline">none ticked = any card</span></legend>
+      <div class="checks">
+        {% for other in other_types %}
+          <label class="check">
+            <input type="checkbox" name="{{ p }}ref_types" value="{{ other.id }}" {% if other.id in field.ref_types %}checked{% endif %}>
+            <span>{{ other.name }}</span>
+          </label>
+        {% endfor %}
+        <label class="check">
+          <input type="checkbox" name="{{ p }}ref_types" value="{{ self_ref }}"
+                 {% if self_ref in field.ref_types or (self_id and self_id in field.ref_types) %}checked{% endif %}>
+          <span>{{ self_label }}</span>
+        </label>
+      </div>
+    </fieldset>
+
+    <div class="field">
+      <label for="{{ p }}help">Help text <span class="hint-inline">optional</span></label>
+      <input type="text" id="{{ p }}help" name="{{ p }}help" value="{{ field.help }}">
+    </div>
+  </div>
+
+  {% if locked %}<p class="hint">Saved field · kind locked</p>{% endif %}
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+</li>
+{% endmacro %}

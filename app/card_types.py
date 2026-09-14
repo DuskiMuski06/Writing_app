@@ -108,6 +108,23 @@ FACTION = CardType(
 
 BUILTIN_CARD_TYPES: list[CardType] = [CHARACTER, PLACE, ITEM, FACTION]
 
+# Offered in the type editor; any hex colour is valid in world.json.
+COLOR_SWATCHES = [
+    "#e0a040", "#d9730d", "#e06c75", "#e27bb6", "#b77be0",
+    "#5b8def", "#3fb0c9", "#4fb286", "#a3a86b", "#9a8f85",
+]
+
+KIND_LABELS = {
+    FieldKind.TEXT: "Short text",
+    FieldKind.LONGTEXT: "Long text",
+    FieldKind.NUMBER: "Number",
+    FieldKind.DATE: "Date",
+    FieldKind.BOOLEAN: "Yes / no",
+    FieldKind.SELECT: "Dropdown",
+    FieldKind.MULTISELECT: "Multiple choice",
+    FieldKind.CARD_REF: "Link to card",
+}
+
 RELATION_SUGGESTIONS = [
     "ally-of",
     "enemy-of",
