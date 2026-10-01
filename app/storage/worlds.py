@@ -1,4 +1,6 @@
 import shutil
+import threading
+from contextlib import contextmanager
 
 from app.card_types import default_card_types
 from app.models import CardType, World, WorldSummary, new_id, utcnow
@@ -8,6 +10,20 @@ from app.storage.atomic import read_json, write_json
 
 class NotFound(Exception):
     pass
+
+
+# world.json is rewritten by card saves (touch), type edits and folder edits;
+# one lock per world keeps those read-modify-writes from interleaving.
+_world_locks: dict[str, threading.RLock] = {}
+_guard = threading.Lock()
+
+
+@contextmanager
+def world_lock(world_id: str):
+    with _guard:
+        lock = _world_locks.setdefault(world_id, threading.RLock())
+    with lock:
+        yield
 
 
 def _save(world: World) -> World:
@@ -62,27 +78,30 @@ def create_world(name: str, description: str = "") -> World:
 
 
 def update_world(world_id: str, name: str | None = None, description: str | None = None) -> World:
-    world = get_world(world_id)
-    if name is not None and name.strip():
-        world.name = name.strip()
-    if description is not None:
-        world.description = description.strip()
-    world.updated_at = utcnow()
-    return _save(world)
+    with world_lock(world_id):
+        world = get_world(world_id)
+        if name is not None and name.strip():
+            world.name = name.strip()
+        if description is not None:
+            world.description = description.strip()
+        world.updated_at = utcnow()
+        return _save(world)
 
 
 def touch(world_id: str) -> None:
     """Bump the world's updated_at so the worlds list reflects card activity."""
-    world = get_world(world_id)
-    world.updated_at = utcnow()
-    _save(world)
+    with world_lock(world_id):
+        world = get_world(world_id)
+        world.updated_at = utcnow()
+        _save(world)
 
 
 def set_card_types(world_id: str, card_types: list[CardType]) -> World:
-    world = get_world(world_id)
-    world.card_types = card_types
-    world.updated_at = utcnow()
-    return _save(world)
+    with world_lock(world_id):
+        world = get_world(world_id)
+        world.card_types = card_types
+        world.updated_at = utcnow()
+        return _save(world)
 
 
 def delete_world(world_id: str) -> None:

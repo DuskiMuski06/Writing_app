@@ -20,7 +20,8 @@ export function isMenuOpenFor(anchor) {
 }
 
 /**
- * items: [{ label, icon, onSelect, disabled, checked, danger, hint } | { separator: true } | { heading }]
+ * items: [{ label, icon, onSelect, disabled, checked, checkbox, danger, hint } | { separator: true } | { heading }]
+ * `checked` makes an item a radio choice; add `checkbox: true` for an on/off toggle.
  */
 export function openMenu(anchor, items, { label = "", align = "start" } = {}) {
   closeMenu();
@@ -39,7 +40,7 @@ export function openMenu(anchor, items, { label = "", align = "start" } = {}) {
     const button = h("button", {
       type: "button",
       class: `menu-item${item.danger ? " danger" : ""}`,
-      role: checkable ? "menuitemradio" : "menuitem",
+      role: item.checkbox ? "menuitemcheckbox" : checkable ? "menuitemradio" : "menuitem",
       "aria-checked": checkable ? String(Boolean(item.checked)) : null,
       disabled: item.disabled,
       tabindex: "-1",

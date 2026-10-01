@@ -44,14 +44,22 @@ export class CardSession extends EventTarget {
     // They stay in the draft, on screen, but are left out of saves until edited
     // again, so one bad value never holds back the rest of the card.
     this.invalid = new Map();
+    // For each unsaved key, the value it had before the user touched it. A change
+    // from elsewhere is only a conflict if it altered one of these.
+    this.draftBase = {};
 
     this.onStoreCard = (event) => {
       const { id: cardId, card, origin } = event.detail;
       if (cardId !== this.id || origin === this) return;
-      if (!this.base || card.revision >= this.base.revision) {
-        this.base = card;
-        this.emitChange(origin || "server");
+      if (this.base && card.revision < this.base.revision) return;
+      if (this.base && card.revision > this.base.revision && this.clashesWith(card)) {
+        // Someone else changed something we're in the middle of editing.
+        this.conflict = card;
+        this.setStatus("conflict", "This card was changed somewhere else.");
+        return;
       }
+      this.base = card;
+      this.emitChange(origin || "server");
     };
     store.addEventListener("card", this.onStoreCard);
   }
@@ -91,6 +99,7 @@ export class CardSession extends EventTarget {
   // `immediate` is for discrete actions (a toggle, a chip, a type change) that
   // have nothing to wait for; typing waits for a pause.
   edit(key, value, origin, { immediate = false } = {}) {
+    this.rememberBase(key, value);
     if (key === "fields") {
       this.draft.fields = { ...this.draft.fields, ...clone(value) };
       for (const field of Object.keys(value)) this.invalid.delete(`fields.${field}`);
@@ -102,6 +111,34 @@ export class CardSession extends EventTarget {
     if (this.status !== "conflict") this.setStatus("dirty");
     this.schedule(immediate ? 0 : DEBOUNCE_MS);
     this.emitChange(origin);
+  }
+
+  rememberBase(key, value) {
+    if (!this.base) return;
+    if (key === "fields") {
+      this.draftBase.fields ??= {};
+      for (const field of Object.keys(value)) {
+        if (!(field in this.draftBase.fields)) this.draftBase.fields[field] = clone(this.base.fields?.[field]);
+      }
+    } else if (!(key in this.draftBase)) {
+      this.draftBase[key] = clone(this.base[key]);
+    }
+  }
+
+  // The starting value of an unsaved edit (falls back to the server copy).
+  startOf(key, field) {
+    if (field !== undefined) {
+      return this.draftBase.fields && field in this.draftBase.fields ? this.draftBase.fields[field] : this.base?.fields?.[field];
+    }
+    return key in this.draftBase ? this.draftBase[key] : this.base?.[key];
+  }
+
+  // Does `card` change any value we have unsaved edits for?
+  clashesWith(card) {
+    return Object.entries(this.draft).some(([key, value]) => {
+      if (key !== "fields") return !same(card[key], this.startOf(key));
+      return Object.keys(value).some((field) => !same(card.fields?.[field], this.startOf("fields", field)));
+    });
   }
 
   fieldError(key) {
@@ -181,6 +218,7 @@ export class CardSession extends EventTarget {
     // A newer copy may already have arrived (an upload or link change that
     // landed after this save on the server); never step back to an older one.
     if (!this.base || card.revision >= this.base.revision) this.base = card;
+    this.resetDraftBase(card);
     this.recoveredFrom = null;
     this.retries = 0;
     this.persistDraft();
@@ -247,9 +285,23 @@ export class CardSession extends EventTarget {
   untouchedElsewhere(sent, server) {
     if (this.recoveredFrom !== null) return false;  // no snapshot to compare against
     return Object.entries(sent).every(([key, value]) => {
-      if (key !== "fields") return same(server[key], this.base[key]);
-      return Object.keys(value).every((field) => same(server.fields?.[field], this.base.fields?.[field]));
+      if (key !== "fields") return same(server[key], this.startOf(key));
+      return Object.keys(value).every((field) => same(server.fields?.[field], this.startOf("fields", field)));
     });
+  }
+
+  // Keep starting values only for keys still unsaved, taken from `card`.
+  resetDraftBase(card) {
+    const next = {};
+    for (const [key, value] of Object.entries(this.draft)) {
+      if (key === "fields") {
+        next.fields = {};
+        for (const field of Object.keys(value)) next.fields[field] = clone(card.fields?.[field]);
+      } else {
+        next[key] = clone(card[key]);
+      }
+    }
+    this.draftBase = next;
   }
 
   retry() {
@@ -261,6 +313,7 @@ export class CardSession extends EventTarget {
   keepMine() {
     if (!this.conflict) return;
     this.base = this.conflict;
+    this.resetDraftBase(this.conflict);  // we've seen theirs; ours goes on top
     this.conflict = null;
     this.recoveredFrom = null;
     this.store.setCard(this.base, this);
@@ -276,6 +329,7 @@ export class CardSession extends EventTarget {
     this.conflict = null;
     this.recoveredFrom = null;
     this.draft = {};
+    this.draftBase = {};
     this.invalid.clear();
     this.persistDraft();
     this.store.setCard(this.base, this);

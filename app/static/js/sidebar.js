@@ -1,20 +1,45 @@
-// The document sidebar: live search, the grouped document list and quick-create.
-// The list is one tab stop; arrow keys move within it (roving tabindex).
-import { h, icon, fold } from "./dom.js";
+// The document sidebar: live search, filter/sort, the grouped document list with
+// folders, and quick-create.
+//
+// Keyboard: the list is one tab stop and arrow keys move within it (roving
+// tabindex). On a folder, Right/Left expand/collapse, F2 renames and the Menu key
+// (or Shift+F10) opens its actions. On a card, Ctrl+Enter opens it beside.
+// Cards are filed by dragging them onto a folder, or with "Move to folder…" in
+// the card's pane menu.
+//
+// Emits "change" when something worth remembering changes (collapsed, sort,
+// filters, closed folders); persist.js saves it.
+import { api, urls } from "./api.js";
+import { confirmDialog } from "./dialogs.js";
+import { announce, fold, h, icon } from "./dom.js";
 import { allKinds, getKind } from "./kinds/index.js";
+import { openMenu } from "./menu.js";
 import { docKey } from "./store.js";
 
-export class Sidebar {
-  constructor({ store, workspace, root }) {
+const DRAG_TYPE = "application/x-worldbuilder-doc";
+const SORTS = { title: "Title A–Z", updated: "Recently updated", type: "Type" };
+const VISIBILITY = { all: "All cards", visible: "Visible only", hidden: "Hidden only" };
+
+export class Sidebar extends EventTarget {
+  constructor({ store, workspace, root, notify }) {
+    super();
     this.store = store;
     this.workspace = workspace;
     this.root = root;
+    this.notify = notify;
     this.list = root.querySelector("#doc-list");
     this.search = root.querySelector("#doc-search");
     this.quickCreate = root.querySelector("#quick-create");
+    this.filterButton = root.querySelector("#doc-filter");
+    this.folderButton = root.querySelector("#new-folder");
     this.toggleButton = document.getElementById("toggle-sidebar");
     this.query = "";
     this.focusKey = null;
+    this.sort = "title";
+    this.visibility = "all";
+    this.types = [];              // empty = every type
+    this.closedFolders = new Set();
+    this.renaming = null;         // folder id being renamed
 
     this.search.addEventListener("input", () => {
       this.query = this.search.value;
@@ -25,7 +50,7 @@ export class Sidebar {
         event.preventDefault();
         this.items()[0]?.focus();
       } else if (event.key === "Enter") {
-        const first = this.items()[0];
+        const first = this.list.querySelector(".doc-item");
         if (first) this.openItem(first, event.ctrlKey || event.metaKey);
       } else if (event.key === "Escape" && this.search.value) {
         event.preventDefault();
@@ -34,9 +59,10 @@ export class Sidebar {
         this.render();
       }
     });
+
     this.list.addEventListener("keydown", (event) => this.onListKey(event));
     this.list.addEventListener("focusin", (event) => {
-      const item = event.target.closest(".doc-item");
+      const item = event.target.closest(".doc-item, .folder-head");
       if (item) this.setRoving(item);
     });
     this.list.addEventListener("click", (event) => {
@@ -54,10 +80,42 @@ export class Sidebar {
         this.openItem(item, true);
       }
     });
+    this.enableDragging();
+
     this.toggleButton.addEventListener("click", () => this.setCollapsed(!this.collapsed));
+    this.filterButton.addEventListener("click", () => this.openFilterMenu());
+    this.folderButton.addEventListener("click", () => this.createFolder());
 
     store.addEventListener("documents", () => this.render());
+    store.addEventListener("world", () => this.render());
     this.renderQuickCreate();
+    this.render();
+  }
+
+  changed() {
+    this.dispatchEvent(new CustomEvent("change"));
+  }
+
+  // --- remembered state ---
+
+  serialize() {
+    return {
+      collapsed: this.collapsed,
+      sort: this.sort,
+      visibility: this.visibility,
+      types: this.types,
+      closedFolders: [...this.closedFolders],
+    };
+  }
+
+  restore(state) {
+    if (!state) return;
+    if (state.sort in SORTS) this.sort = state.sort;
+    if (state.visibility in VISIBILITY) this.visibility = state.visibility;
+    const known = new Set((this.store.world?.card_types || []).map((t) => t.id));
+    this.types = (state.types || []).filter((id) => known.has(id));
+    this.closedFolders = new Set(state.closedFolders || []);
+    if (state.collapsed) this.setCollapsed(true, { silent: true });
     this.render();
   }
 
@@ -65,26 +123,230 @@ export class Sidebar {
     return document.body.classList.contains("sidebar-collapsed");
   }
 
-  setCollapsed(collapsed) {
+  setCollapsed(collapsed, { silent = false } = {}) {
     document.body.classList.toggle("sidebar-collapsed", collapsed);
     this.root.inert = collapsed;
     this.toggleButton.setAttribute("aria-expanded", String(!collapsed));
     this.toggleButton.setAttribute("aria-label", collapsed ? "Show sidebar" : "Hide sidebar");
     this.workspace.emitLayout();
+    if (!silent) this.changed();
   }
 
+  // --- filtering and sorting ---
+
+  get filtered() {
+    return this.visibility !== "all" || this.types.length > 0;
+  }
+
+  matches(doc) {
+    if (doc.kind === "card") {
+      if (this.types.length && !this.types.includes(doc.type)) return false;
+      if (this.visibility === "visible" && doc.visible === false) return false;
+      if (this.visibility === "hidden" && doc.visible !== false) return false;
+    }
+    const needle = fold(this.query.trim());
+    if (!needle) return true;
+    const type = doc.kind === "card" ? this.store.cardType(doc.type) : null;
+    return [doc.title, ...(doc.aliases || []), type?.name].some((text) => fold(text).includes(needle));
+  }
+
+  compare = (a, b) => {
+    const byTitle = a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
+    if (this.sort === "updated") return (b.updated_at || "").localeCompare(a.updated_at || "") || byTitle;
+    if (this.sort === "type") {
+      const typeName = (doc) => this.store.cardType(doc.type)?.name || doc.type || "";
+      return typeName(a).localeCompare(typeName(b)) || byTitle;
+    }
+    return byTitle;
+  };
+
+  openFilterMenu() {
+    const set = (apply) => () => {
+      apply();
+      this.render();
+      this.changed();
+    };
+    const types = this.store.world?.card_types || [];
+    openMenu(this.filterButton, [
+      { heading: "Sort by" },
+      ...Object.entries(SORTS).map(([value, label]) => ({
+        label, checked: this.sort === value, onSelect: set(() => { this.sort = value; }),
+      })),
+      { separator: true },
+      { heading: "Show" },
+      ...Object.entries(VISIBILITY).map(([value, label]) => ({
+        label, checked: this.visibility === value, onSelect: set(() => { this.visibility = value; }),
+      })),
+      { separator: true },
+      { heading: "Card types" },
+      ...types.map((type) => ({
+        label: type.name,
+        checkbox: true,
+        checked: this.types.includes(type.id),
+        onSelect: set(() => {
+          this.types = this.types.includes(type.id)
+            ? this.types.filter((id) => id !== type.id)
+            : [...this.types, type.id];
+        }),
+      })),
+      { separator: true },
+      { label: "Clear filters", icon: "x", disabled: !this.filtered, onSelect: set(() => { this.visibility = "all"; this.types = []; }) },
+    ], { label: "Filter and sort" });
+  }
+
+  // --- folders ---
+
+  async createFolder() {
+    try {
+      const folder = await api.post(`${urls.world(this.store.worldId)}/folders`, { name: "New folder" });
+      this.closedFolders.delete(folder.id);
+      this.renaming = folder.id;
+      await this.store.refreshWorld();
+      announce("Folder created. Type a name and press Enter.");
+    } catch (error) {
+      this.notify(`Couldn't create the folder. ${error.message}`);
+    }
+  }
+
+  startRename(folderId) {
+    this.renaming = folderId;
+    this.render();
+  }
+
+  async finishRename(folder, name, { cancel = false } = {}) {
+    this.renaming = null;
+    name = name.trim();
+    if (cancel || !name || name === folder.name) {
+      this.render();
+      this.focusFolder(folder.id);
+      return;
+    }
+    try {
+      await api.patch(`${urls.world(this.store.worldId)}/folders/${encodeURIComponent(folder.id)}`, { name });
+      await this.store.refreshWorld();
+    } catch (error) {
+      this.notify(`Couldn't rename the folder. ${error.detail?.errors?.name || error.message}`);
+      this.render();
+    }
+    this.focusFolder(folder.id);
+  }
+
+  async deleteFolder(folder) {
+    const count = [...this.store.documents.values()].filter((doc) => doc.folder_id === folder.id).length;
+    const sure = await confirmDialog({
+      title: "Delete folder?",
+      message: count
+        ? `Delete “${folder.name}”? Its ${count} card${count === 1 ? "" : "s"} will move out of the folder; no cards are deleted.`
+        : `Delete the empty folder “${folder.name}”?`,
+      confirmLabel: "Delete folder",
+    });
+    if (!sure) return;
+    try {
+      await api.delete(`${urls.world(this.store.worldId)}/folders/${encodeURIComponent(folder.id)}`);
+      await Promise.all([this.store.refreshWorld(), this.store.refreshDocuments()]);
+      await this.store.reloadCachedCards();  // their folder_id changed on the server
+      announce(`Deleted folder ${folder.name}.`);
+    } catch (error) {
+      this.notify(`Couldn't delete the folder. ${error.message}`);
+    }
+  }
+
+  folderMenu(folder, anchor) {
+    openMenu(anchor, [
+      { label: "Rename", hint: "F2", onSelect: () => this.startRename(folder.id) },
+      { label: "Delete folder…", icon: "trash", danger: true, onSelect: () => this.deleteFolder(folder) },
+    ], { label: `Folder ${folder.name}` });
+  }
+
+  toggleFolder(folderId, open) {
+    const isOpen = !this.closedFolders.has(folderId);
+    if (open === isOpen) return;
+    if (isOpen) this.closedFolders.add(folderId);
+    else this.closedFolders.delete(folderId);
+    this.render();
+    this.focusFolder(folderId);
+    this.changed();
+  }
+
+  focusFolder(folderId) {
+    const head = this.list.querySelector(`.folder-head[data-folder="${CSS.escape(folderId)}"]`);
+    if (head) {
+      this.setRoving(head);
+      head.focus();
+    }
+  }
+
+  async moveCard(id, folderId) {
+    try {
+      await this.store.moveCard(id, folderId);
+      const folder = this.store.world?.folders?.find((f) => f.id === folderId);
+      announce(folder ? `Moved to ${folder.name}.` : "Moved out of the folder.");
+    } catch (error) {
+      this.notify(`Couldn't move the card. ${error.message}`);
+    }
+  }
+
+  // --- drag a card onto a folder (or onto "Cards" to unfile it) ---
+
+  enableDragging() {
+    const target = (event) => event.target.closest("[data-drop-folder]");
+    const clear = () => this.list.querySelectorAll(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
+    this.list.addEventListener("dragstart", (event) => {
+      const item = event.target.closest(".doc-item");
+      if (!item || item.dataset.kind !== "card") return;
+      event.dataTransfer.setData(DRAG_TYPE, item.dataset.id);
+      event.dataTransfer.setData("text/plain", item.textContent.trim());
+      event.dataTransfer.effectAllowed = "move";
+      item.classList.add("is-dragging");
+    });
+    this.list.addEventListener("dragend", () => {
+      clear();
+      this.list.querySelector(".doc-item.is-dragging")?.classList.remove("is-dragging");
+    });
+    this.list.addEventListener("dragover", (event) => {
+      const zone = target(event);
+      if (!zone || !event.dataTransfer.types.includes(DRAG_TYPE)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      if (!zone.classList.contains("is-drop-target")) {
+        clear();
+        zone.classList.add("is-drop-target");
+      }
+    });
+    this.list.addEventListener("dragleave", (event) => {
+      if (!this.list.contains(event.relatedTarget)) clear();
+    });
+    this.list.addEventListener("drop", (event) => {
+      const zone = target(event);
+      const id = event.dataTransfer.getData(DRAG_TYPE);
+      clear();
+      if (!zone || !id) return;
+      event.preventDefault();
+      this.moveCard(id, zone.dataset.dropFolder);
+    });
+  }
+
+  // --- the list ---
+
   items() {
-    return [...this.list.querySelectorAll(".doc-item")];
+    return [...this.list.querySelectorAll(".doc-item, .folder-head")];
   }
 
   openItem(item, beside) {
     this.workspace.open(item.dataset.kind, item.dataset.id, { beside });
   }
 
+  itemKey(item) {
+    return item.classList.contains("folder-head") ? `folder:${item.dataset.folder}` : docKey(item.dataset.kind, item.dataset.id);
+  }
+
   onListKey(event) {
+    if (event.target.closest(".folder-rename")) return;
     const items = this.items();
-    const index = items.indexOf(document.activeElement);
+    const current = event.target.closest(".doc-item, .folder-head");
+    const index = items.indexOf(current);
     if (index < 0) return;
+    const isFolder = current.classList.contains("folder-head");
     let next = null;
     switch (event.key) {
       case "ArrowDown": next = items[Math.min(index + 1, items.length - 1)]; break;
@@ -94,10 +356,29 @@ export class Sidebar {
         break;
       case "Home": next = items[0]; break;
       case "End": next = items.at(-1); break;
-      case "Enter":
-        if (event.ctrlKey || event.metaKey) {
+      case "ArrowRight":
+        if (isFolder) { event.preventDefault(); this.toggleFolder(current.dataset.folder, true); }
+        return;
+      case "ArrowLeft":
+        event.preventDefault();
+        if (isFolder) this.toggleFolder(current.dataset.folder, false);
+        else if (current.dataset.folderId) this.focusFolder(current.dataset.folderId);
+        return;
+      case "F2":
+        if (isFolder) { event.preventDefault(); this.startRename(current.dataset.folder); }
+        return;
+      case "ContextMenu":
+      case "F10":
+        if (isFolder && (event.key === "ContextMenu" || event.shiftKey)) {
           event.preventDefault();
-          this.openItem(items[index], true);
+          const folder = this.store.world.folders.find((f) => f.id === current.dataset.folder);
+          if (folder) this.folderMenu(folder, current);
+        }
+        return;
+      case "Enter":
+        if (!isFolder && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          this.openItem(current, true);
         }
         return;
       default: return;
@@ -109,44 +390,75 @@ export class Sidebar {
 
   setRoving(target) {
     for (const item of this.items()) item.tabIndex = item === target ? 0 : -1;
-    this.focusKey = target ? docKey(target.dataset.kind, target.dataset.id) : null;
-  }
-
-  matches(doc) {
-    const needle = fold(this.query.trim());
-    if (!needle) return true;
-    const type = doc.kind === "card" ? this.store.cardType(doc.type) : null;
-    return [doc.title, ...(doc.aliases || []), type?.name].some((text) => fold(text).includes(needle));
+    this.focusKey = target ? this.itemKey(target) : null;
   }
 
   render() {
     const activeKey = this.workspace.activeKey();
     const shown = this.workspace.shownKeys();
-    const docs = [...this.store.documents.values()].filter((doc) => this.matches(doc));
+    const searching = Boolean(this.query.trim()) || this.filtered;
+    const all = [...this.store.documents.values()];
+    const docs = all.filter((doc) => this.matches(doc));
     const groups = [];
+
+    if (this.filtered) {
+      const clear = h("button", { type: "button", class: "link-button" }, "Clear");
+      clear.addEventListener("click", () => {
+        this.visibility = "all";
+        this.types = [];
+        this.render();
+        this.changed();
+        this.filterButton.focus();
+      });
+      groups.push(h("p", { class: "doc-filter-note" }, `Filtered: ${docs.length} of ${all.length}`, " · ", clear));
+    }
 
     // Kinds in registration order: cards first, later kinds after.
     for (const kind of allKinds()) {
       if (!kind.listed || kind.placeholder) continue;
-      const ofKind = docs
-        .filter((doc) => doc.kind === kind.name)
-        .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
-      if (!ofKind.length && this.query) continue;
-      groups.push(h("section", { class: "doc-group", "aria-label": kind.label },
-        h("h2", { class: "doc-group-head" }, kind.label, h("span", { class: "count" }, ofKind.length)),
-        ofKind.length
-          ? h("ul", { class: "doc-items", role: "list" }, ofKind.map((doc) => h("li", {}, this.item(doc, kind, activeKey, shown))))
-          : h("p", { class: "doc-empty" }, `No ${kind.label.toLowerCase()} yet.`)));
+      const ofKind = docs.filter((doc) => doc.kind === kind.name).sort(this.compare);
+      const total = all.filter((doc) => doc.kind === kind.name).length;
+      if (!ofKind.length && searching) continue;
+
+      const body = [];
+      if (kind.name === "card") {
+        const folders = this.store.folders();
+        const known = new Set(folders.map((f) => f.id));
+        for (const folder of folders) {
+          const inside = ofKind.filter((doc) => doc.folder_id === folder.id);
+          if (searching && !inside.length) continue;
+          body.push(this.folderBlock(folder, inside, kind, activeKey, shown, searching));
+        }
+        const loose = ofKind.filter((doc) => !known.has(doc.folder_id));
+        if (loose.length) body.push(this.itemList(loose, kind, activeKey, shown));
+      } else if (ofKind.length) {
+        body.push(this.itemList(ofKind, kind, activeKey, shown));
+      }
+      if (!ofKind.length && !body.length) body.push(h("p", { class: "doc-empty" }, `No ${kind.label.toLowerCase()} yet.`));
+
+      const head = h("h2", { class: "doc-group-head", dataset: kind.name === "card" ? { dropFolder: "" } : {} },
+        kind.label, h("span", { class: "count" }, searching ? `${ofKind.length}/${total}` : total));
+      groups.push(h("section", { class: "doc-group", "aria-label": kind.label }, head, body));
     }
 
-    if (!groups.length) {
-      groups.push(h("p", { class: "doc-empty" }, `Nothing matches “${this.query.trim()}”.`));
+    if (!docs.length && (searching || all.length)) {
+      groups.push(h("p", { class: "doc-empty" }, this.query.trim() ? `Nothing matches “${this.query.trim()}”.` : "No cards match the filters."));
     }
+
     const hadFocus = this.list.contains(document.activeElement);
     this.list.replaceChildren(...groups);
 
+    this.filterButton.classList.toggle("has-filter", this.filtered);
+    this.filterButton.setAttribute("aria-label", this.filtered ? "Filter and sort (filters on)" : "Filter and sort");
+
+    const renameInput = this.list.querySelector(".folder-rename");
+    if (renameInput) {
+      renameInput.focus();
+      renameInput.select();
+      return;
+    }
     const items = this.items();
-    const keep = items.find((item) => docKey(item.dataset.kind, item.dataset.id) === this.focusKey)
+    const keep = items.find((item) => this.itemKey(item) === this.focusKey)
       || items.find((item) => item.getAttribute("aria-current") === "true")
       || items[0];
     this.setRoving(keep || null);
@@ -154,7 +466,70 @@ export class Sidebar {
     if (hadFocus) keep?.focus({ preventScroll: true });
   }
 
-  item(doc, kind, activeKey, shown) {
+  folderBlock(folder, docs, kind, activeKey, shown, searching) {
+    const open = searching || !this.closedFolders.has(folder.id);
+    const listId = `folder-${folder.id}`;
+    let label;
+    if (this.renaming === folder.id) {
+      label = h("input", { type: "text", class: "folder-rename", value: folder.name, maxlength: 80, "aria-label": "Folder name" });
+      let done = false;
+      const finish = (cancel) => {
+        if (done) return;
+        done = true;
+        this.finishRename(folder, label.value, { cancel });
+      };
+      label.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") { event.preventDefault(); finish(false); }
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finish(true); }
+      });
+      label.addEventListener("blur", () => finish(false));
+    } else {
+      label = h("span", { class: "folder-name" }, folder.name);
+    }
+
+    const head = h("button", {
+      type: "button",
+      class: `folder-head${open ? " is-open" : ""}`,
+      dataset: { folder: folder.id, dropFolder: folder.id },
+      "aria-expanded": String(open),
+      "aria-controls": listId,
+      title: "F2 to rename · Menu key for more · drop cards here",
+      tabindex: "-1",
+    }, icon("chevron-right", "icon small folder-chevron"), icon("folder", "icon small"),
+      this.renaming === folder.id ? null : label, h("span", { class: "count" }, docs.length));
+    const more = h("button", { type: "button", class: "icon-button folder-more", tabindex: "-1",
+      "aria-label": `Folder actions for ${folder.name}`, "aria-haspopup": "menu", "aria-expanded": "false" }, icon("more", "icon small"));
+    more.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.folderMenu(folder, more);
+    });
+    head.addEventListener("click", (event) => {
+      if (event.target.closest(".folder-rename")) return;
+      this.toggleFolder(folder.id, !open);
+    });
+    head.addEventListener("dblclick", (event) => {
+      event.preventDefault();
+      this.startRename(folder.id);
+    });
+
+    // While renaming, the input sits beside the header instead of inside the button.
+    const row = this.renaming === folder.id
+      ? h("div", { class: "folder-row is-renaming", dataset: { dropFolder: folder.id } }, icon("folder", "icon small"), label)
+      : h("div", { class: "folder-row", dataset: { dropFolder: folder.id } }, head, more);
+    return h("div", { class: "folder" },
+      row,
+      open ? (docs.length
+        ? this.itemList(docs, kind, activeKey, shown, listId, folder.id)
+        : h("p", { class: "doc-empty folder-empty", id: listId, dataset: { dropFolder: folder.id } }, "Empty. Drag cards here."))
+        : null);
+  }
+
+  itemList(docs, kind, activeKey, shown, id = null, folderId = "") {
+    return h("ul", { class: `doc-items${folderId ? " in-folder" : ""}`, role: "list", id, dataset: folderId ? { dropFolder: folderId } : {} },
+      docs.map((doc) => h("li", {}, this.item(doc, kind, activeKey, shown, folderId))));
+  }
+
+  item(doc, kind, activeKey, shown, folderId) {
     const key = docKey(doc.kind, doc.id);
     const thumb = doc.thumb
       ? h("img", { class: "doc-thumb", src: doc.thumb, alt: "", width: 24, height: 30, loading: "lazy", decoding: "async" })
@@ -162,14 +537,17 @@ export class Sidebar {
           kind.docIcon?.(doc, this.store) || icon(kind.icon, "icon small"));
     const classes = ["doc-item"];
     if (shown.has(key) && key !== activeKey) classes.push("is-shown");
+    if (doc.visible === false) classes.push("is-hidden-doc");
     return h("button", {
       type: "button",
       class: classes.join(" "),
-      dataset: { kind: doc.kind, id: doc.id },
+      dataset: { kind: doc.kind, id: doc.id, folderId },
+      draggable: doc.kind === "card" ? "true" : null,
       "aria-current": key === activeKey ? "true" : null,
       title: `${doc.title}\nCtrl-click or middle-click to open beside`,
       tabindex: "-1",
-    }, thumb, h("span", { class: "doc-title" }, doc.title));
+    }, thumb, h("span", { class: "doc-title" }, doc.title),
+      doc.visible === false ? h("span", { class: "doc-hidden", title: "Hidden", "aria-label": "hidden" }, icon("eye-off", "icon small")) : null);
   }
 
   renderQuickCreate() {

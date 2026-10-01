@@ -7,7 +7,7 @@ built, the decisions made along the way, and exactly what each remaining phase
 has to do.
 
 - **Branch:** `workspace-redesign`, which branched from `master`. Commit once per phase.
-- **Status (2026-10-01):** Phases 0–4 are done and committed. Phase 5 is next and has not been started.
+- **Status (2026-10-01):** Phases 0–5 are done and committed. Phase 6 is next.
 - **How to work:** build one phase at a time. When a phase works, report what was
   verified, then **wait for the user's go-ahead** before starting the next.
   Propose the approach for anything not settled below before building it.
@@ -19,8 +19,8 @@ has to do.
 | 2. Multiple panes | `9aa8b43` | done |
 | 3. Inline editing, autosave, migration | `c398b1d` | done |
 | 4. Aliases, type picker, properties, visibility, image | `186b288` | done |
-| 5. Workspace persistence, cross-pane sync, folders, filter/sort | none yet | **next** |
-| 6. Polish, colour sweep, accessibility pass, manual test checklist | none yet | to do |
+| 5. Workspace persistence, cross-pane sync, folders, filter/sort | (this commit) | done |
+| 6. Polish, colour sweep, accessibility pass, manual test checklist | none yet | **next** |
 
 ---
 
@@ -162,6 +162,7 @@ spec. §6 tracks those as they come up.
 | `validation.py` | `validate_field` (one field), `validate_fields(..., partial=True)` (only the given keys are checked; required fields are enforced when that field itself is edited), `validate_card_patch` (title, sections, aliases, tags, visible, fields, properties, custom_properties, with length limits), `validate_card_type`. |
 | `storage/cards.py` | `save_card` (atomic write that **bumps `revision` and `updated_at`**; `bump=False` for migration), a `card_lock(world, card)` per-card lock, `patch_card(changes, base_revision)` (raises `RevisionConflict(current)` when stale), `duplicate_card`, a link sweep on delete that re-reads under the lock. |
 | `storage/images.py` | Upload, hero, caption and delete, each a read-modify-write under `card_lock`. |
+| `storage/folders.py` | Sidebar folders in world.json (`World.folders: [{id, name}]`, one level). Create, rename, and delete (which moves its cards to the top level first). World read-modify-writes go through `worlds.world_lock` (an RLock), which `touch`, type edits and folder edits all use. API: `POST/PATCH/DELETE /api/worlds/{id}/folders[/{fid}]`; `folder_id` is patchable on cards; `GET /api/worlds/{id}/workspace` returns the world payload. |
 | `documents.py` | Sidebar summaries `{kind, id, title, type, aliases, folder_id, visible, thumb, updated_at}` and the world payload, whose types carry a resolved `tone`. |
 | `routes/pages.py` | `/` redirects to the most recently updated world, or shows a "create a world" welcome. `/worlds/{id}` serves the workspace. `/worlds/{id}/cards/{cid}` opens the workspace on that card (404 if it's missing). |
 | `routes/api.py` | Existing JSON API, plus `GET …/documents`, `POST …/cards/{id}/duplicate`, `POST`/`DELETE …/cards/{id}/links` (body `{target_card_id, relation}`), and `PATCH …/cards/{id}`. PATCH can also change `type`: the rest of the patch is checked against the new type, and `properties` is filtered to the new type's fields while all values stay stored. PATCH takes raw keys and an optional `base_revision`, allows only the `PATCHABLE` keys, returns **409 `{detail: {message, card}}`** when stale and **422 `{detail: {errors: {key: msg}}}`** when invalid. `POST …/cards` validates fields partially and accepts `sections`. |
@@ -186,10 +187,12 @@ JavaScript modules in `static/js/`:
 | `dom.js` | `h()` builds elements and only ever inserts **text nodes**. Also `icon()`, `iconButton()`, `typeIcon()` (named icon or legacy glyph), `toneVar()`, `fold()` (search normalisation), `announce()` (live region). |
 | `api.js` | `api.get/post/patch/put/delete`. `ApiError` carries `status` and `detail`. `urls.*`. |
 | `store.js` | `Store` (EventTarget). Holds world info, document summaries (event `documents`), a card cache (`loadCard`, `setCard(card, origin)` emits `card`, `removeCard` emits `card-removed`), `refreshCard(id)` (after an upload or link change), `reloadCachedCards`, and **sessions** (`session(id)`, `openSession(id)`, `hasUnsaved`, `flushAll`). |
-| `session.js` | `CardSession`: the autosave engine. `edit(key, value, origin, {immediate})`: immediate is for discrete actions (toggles, chips, type changes). A 422 sets the refused values aside in `invalid` (shown via `fieldError(key)`) and saves the rest, so one bad value never blocks the card. Never steps `base` back to an older revision., one per card and shared by every pane showing it. `base` is the last server copy; `draft` holds unsaved top-level keys (`fields` is merged per key); `card` is the two combined. `edit(key, value, origin)` debounces 600 ms, then PATCHes with `base_revision`. Edits made while a save is in flight are kept. **On 409:** if the server's values for the keys being sent still equal ours, it rebases and resends automatically; otherwise status becomes `conflict`, resolved by `keepMine()` or `loadTheirs()`. 422 waits for the next edit or Retry. Network and 5xx errors retry after 2, 5, 15, 30 and 60 s. The draft is mirrored to `localStorage` under `worldbuilder:draft:<world>:<card>` and restored on load, sending the stored base revision so stale recoveries conflict instead of overwriting. Events: `change {origin}` and `status`. |
+| `session.js` | `CardSession`: the autosave engine. `draftBase` remembers each unsaved key's starting value; an incoming newer card that changed one of those raises the conflict prompt immediately, anything else merges. `edit(key, value, origin, {immediate})`: immediate is for discrete actions (toggles, chips, type changes). A 422 sets the refused values aside in `invalid` (shown via `fieldError(key)`) and saves the rest, so one bad value never blocks the card. Never steps `base` back to an older revision., one per card and shared by every pane showing it. `base` is the last server copy; `draft` holds unsaved top-level keys (`fields` is merged per key); `card` is the two combined. `edit(key, value, origin)` debounces 600 ms, then PATCHes with `base_revision`. Edits made while a save is in flight are kept. **On 409:** if the server's values for the keys being sent still equal ours, it rebases and resends automatically; otherwise status becomes `conflict`, resolved by `keepMine()` or `loadTheirs()`. 422 waits for the next edit or Retry. Network and 5xx errors retry after 2, 5, 15, 30 and 60 s. The draft is mirrored to `localStorage` under `worldbuilder:draft:<world>:<card>` and restored on load, sending the stored base revision so stale recoveries conflict instead of overwriting. Events: `change {origin}` and `status`. |
 | `editable.js` | `makeEditable(el, {multiline, label, placeholder, onChange, onEnter, onKeyDown})` uses `contenteditable="plaintext-only"` (falling back to `true`), role textbox, plain-text paste and drop, blocked formatting and IME-safe input. `readText` walks text nodes and line breaks. `setText` replaces text while **preserving the caret offset** if the element is focused. Also `focusStart`, `focusEnd`, `selectAll`. |
 | `workspace.js` | `Workspace` manages tabs (`{key: "kind:id", kind, id}`) and panes (`{id, el, bar, title, status, scroll, body, tabKey, view, weight, maximizeButton}`). It covers `open(kind, id, {beside, focus})`, `split`, `newTab`, `show`, `closeTab`, `closePane`, `activateTab`, `addPane`, `removePane`, `setMaximized`, `layout` (rebuilds the panes and gutters), gutter resizing (pointer, arrow keys, double-click/Enter to equalise; `aria-valuenow`), tab rendering with roving tabindex (arrows, Home/End, Delete closes), and tab drag-reorder. The scroller is the focusable `role=tabpanel`. Events: `change` and `layout`. |
-| `sidebar.js` | `Sidebar` has live search (title, aliases, type name), one group per registered kind, roving focus (focus survives re-renders), Ctrl+Enter or middle-click to open beside, the quick-create row from the kind registry, and collapse (`body.sidebar-collapsed`, `inert`). |
+| `sidebar.js` | `Sidebar` (EventTarget, emits `change`) has live search (title, aliases, type name), the filter/sort menu (sort by title, updated or type; visible/hidden; type checkboxes), collapsible folders inside the Cards group (drag a card onto a folder or onto "Cards" to unfile; double-click or F2 renames; Menu key or Shift+F10 opens folder actions; Right/Left expand/collapse), roving focus over cards and folder headers (focus survives re-renders), Ctrl+Enter or middle-click to open beside, the quick-create row, and collapse. `serialize()`/`restore()` for persistence. |
+| `persist.js` | Saves each world's layout to `localStorage` under `worldbuilder:workspace:<worldId>` (v1): tabs, panes with weights, the active and maximized pane, and the sidebar state. Debounced, also written on `pagehide`. `Workspace.serialize()`/`restore(state, exists)` do the work; missing documents are dropped quietly. |
+| `sync.js` | `BroadcastChannel("worldbuilder:<worldId>")`. Saved cards go out after every save and land in other windows via `store.setCard(card, "broadcast")`. Document-list and world changes are announced and re-fetched. Received news is never re-sent. |
 | `menu.js` | `openMenu(anchor, items, {label, align})` and `menuButton()`: an ARIA menu with arrows, Home/End and Escape, returning focus to the button that opened it. |
 | `dialogs.js` | `formDialog` and `confirmDialog` on the native `<dialog>`. |
 | `kinds/index.js` | **The extension point.** `registerKind(name, {label, singular, icon, listed, placeholder, create(ctx, anchor), mount(container, id, ctx) → {destroy, focus?}, menuItems(id, ctx), docIcon, docTone, title})`. The sidebar, tabs, panes, quick-create and the pane more menu all go through it. |
@@ -212,7 +215,7 @@ is replaced, caret kept, for anything from elsewhere.
 
 ---
 
-## 4. What's done (Phases 0–4)
+## 4. What's done (Phases 0–5)
 
 ### Phase 0: theme
 - `theme.css` added.
@@ -279,31 +282,23 @@ branch; `data/backups/worlds-20261001-210130/` holds the original files.
 - every visible control having an accessible name, and a sensible tab order through the header;
 - no console errors.
 
+### Phase 5: persistence, sync, folders, filter/sort
+- **Workspace persistence** per world (`persist.js`): tabs, panes and their widths, the active and maximized pane, and the sidebar's collapsed, sort, filter and closed-folder state. A card link still opens its card on top of the restored layout.
+- **Cross-window sync** (`sync.js`) plus sharper conflict detection in `CardSession` (`draftBase`).
+- **Folders** as agreed with the user: collapsible, one level, inline naming on create, F2 or double-click rename, drag to file, "Move to folder…" in the pane menu (with "New folder…"), delete moves the cards out.
+- **Filter/sort menu** with a filtered-state indicator and a "Clear" link.
+- **Fixed:** the store no longer creates cache entries for cards it hasn't loaded (they would have lacked backlinks).
+
+**Verified** with pytest (19 tests) and Playwright in Edge on a scratch copy:
+- the layout restoring exactly, including pane weights and the collapsed sidebar;
+- a deleted card dropping out of the saved layout;
+- folder create, name, drag in, keyboard collapse and expand, F2 rename, move out via the menu;
+- sort and filter remembered across reloads, and Clear;
+- with two windows of the same world: titles and the sidebar updating live, different-key edits merging silently, a same-section edit raising the conflict prompt (Keep mine then reaching the other window), new folders appearing, and a card deleted in one window closing in the other.
+
 ---
 
 ## 5. What's next
-
-### Phase 5: workspace persistence, cross-window sync, folders, filter/sort
-
-1. **Persist the workspace per world.**
-   - In `localStorage` under `worldbuilder:workspace:<worldId>`, store the tabs in order (`{kind, id}`, skipping `newtab`), the panes (`tabKey` and `weight`), the active pane index, the maximized pane, sidebar collapsed, and later the sidebar sort/filter and collapsed folders.
-   - Save on the workspace's `change` and `layout` events and on sidebar collapse, debounced. Wrap every storage access in try/catch.
-   - Restore in `app.js` before the default `newTab()`. Drop cards that no longer exist (check `store.getDoc`) without a message. A `?open=` or card link wins: restore, then open that card.
-2. **Sync between panes.**
-   - Within one window this already works through the shared `CardSession`. Verify it with caret preservation: type in pane A while pane B shows the same card, and check that A's caret never moves.
-   - Add **cross-window/tab sync** with `BroadcastChannel("worldbuilder:<worldId>")`: post `{type: "card", card}` after each successful save (from `CardSession.saved`), and have receivers call `store.setCard(card, "server")`. The session already ignores older revisions. Also broadcast document list changes (create, delete, duplicate) so the other window refreshes its sidebar.
-   - Two windows editing the same field still go through the 409/conflict path. Test that.
-3. **Folders.**
-   - Add `folders: [{id, name}]` to `World` (with an upgrade default of `[]`) and the API: `POST /api/worlds/{w}/folders {name}`, `PATCH …/folders/{id} {name}`, and `DELETE …/folders/{id}` (moves its documents to the root).
-   - Add `"folder_id"` to `PATCHABLE` and validate that the folder exists. Include folders in the bootstrap and in `world_payload`.
-   - In the sidebar, the new-folder button creates "New folder" with an inline rename. Folders are collapsible groups inside the Cards group.
-   - Moving cards: drag a card onto a folder (HTML5 DnD), or use **"Move to folder…"** in the pane's more menu (the keyboard path).
-   - Rename by double-click or F2. Delete from a small folder menu, with a confirmation.
-   - Ask the user to confirm this folder design before building it, since the spec gave no detail.
-4. **Filter/sort menu** on the sidebar button:
-   - sort by Title A–Z, Recently updated, or Type;
-   - filter by card type (checkable items) and by Hidden/Visible;
-   - persist per world.
 
 ### Phase 6: polish, sweep, accessibility, checklist
 
@@ -342,6 +337,9 @@ branch; `data/backups/worlds-20261001-210130/` holds the original files.
 - **Changing a card's type** hides the old type's values rather than deleting them. Switching back shows them again.
 - **Removing the image** only unsets it as the card's image. The file stays attached to the card (and undo restores it).
 - **Removing a property row** clears that value (with undo), as planned.
+- **"Keep mine" after a conflict** puts your version of the conflicting part on top of the other window's. That's the explicit choice the prompt offers.
+- **Folder actions from the keyboard** are F2 (rename) and the Menu key or Shift+F10 (rename or delete) on a focused folder. The ⋯ button is for the mouse.
+- **Deleting a folder** never deletes cards; they move to the top level.
 - **Type icons in menus and the sidebar** are tinted with the type's tone (a 75% mix toward the off-white), so they stay legible on the dark surfaces.
 
 ### Not verified yet

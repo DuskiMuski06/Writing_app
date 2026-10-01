@@ -10,9 +10,10 @@ from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFil
 from pydantic import BaseModel, Field
 
 from app import documents
-from app.models import Card, CardImage, CardType, FieldDef, Section, World, WorldSummary
+from app.models import Card, CardImage, CardType, FieldDef, Folder, Section, World, WorldSummary
 from app.routes.images import read_upload
 from app.storage import cards as card_store
+from app.storage import folders as folder_store
 from app.storage import images as image_store
 from app.storage import types as type_store
 from app.storage import worlds as world_store
@@ -61,9 +62,13 @@ class CardCreate(BaseModel):
 
 
 # Keys a PATCH may change; anything else is rejected rather than silently ignored.
-PATCHABLE = {"title", "type", "sections", "aliases", "tags", "visible", "fields", "properties", "custom_properties"}
+PATCHABLE = {"folder_id", "title", "type", "sections", "aliases", "tags", "visible", "fields", "properties", "custom_properties"}
 
 MAX_RELATION = 60
+
+
+class FolderIn(BaseModel):
+    name: str = "New folder"
 
 
 class LinkIn(BaseModel):
@@ -104,6 +109,12 @@ async def get_world(world_id: str):
     return world_store.get_world(world_id)
 
 
+@router.get("/worlds/{world_id}/workspace")
+async def workspace_payload(world_id: str):
+    """The world as the workspace sees it (types with resolved tones, folders)."""
+    return documents.world_payload(world_store.get_world(world_id))
+
+
 @router.patch("/worlds/{world_id}", response_model=World)
 async def update_world(world_id: str, payload: WorldUpdate):
     return world_store.update_world(world_id, payload.name, payload.description)
@@ -142,6 +153,28 @@ async def delete_card_type(world_id: str, type_id: str):
         type_store.delete_card_type(world_id, type_id)
     except type_store.TypeInUse as exc:
         raise HTTPException(409, str(exc))
+
+
+@router.post("/worlds/{world_id}/folders", response_model=Folder, status_code=201)
+async def create_folder(world_id: str, payload: FolderIn):
+    try:
+        return folder_store.create_folder(world_id, payload.name)
+    except folder_store.InvalidFolderName as exc:
+        raise HTTPException(422, {"errors": {"name": str(exc)}})
+
+
+@router.patch("/worlds/{world_id}/folders/{folder_id}", response_model=Folder)
+async def rename_folder(world_id: str, folder_id: str, payload: FolderIn):
+    try:
+        return folder_store.rename_folder(world_id, folder_id, payload.name)
+    except folder_store.InvalidFolderName as exc:
+        raise HTTPException(422, {"errors": {"name": str(exc)}})
+
+
+@router.delete("/worlds/{world_id}/folders/{folder_id}")
+async def delete_folder(world_id: str, folder_id: str):
+    """Delete a folder; its cards move to the top level (their ids are returned)."""
+    return {"moved": folder_store.delete_folder(world_id, folder_id)}
 
 
 @router.get("/worlds/{world_id}/documents")
@@ -211,6 +244,11 @@ async def update_card(world_id: str, card_id: str, payload: dict[str, Any] = Bod
     changes, errors = validate_card_patch(payload, card_type, card.fields, index)
     if errors:
         raise HTTPException(422, {"errors": errors})
+    if "folder_id" in payload:
+        folder_id = payload["folder_id"]
+        if folder_id != "" and not any(f.id == folder_id for f in world.folders):
+            raise HTTPException(422, {"errors": {"folder_id": "That folder doesn't exist."}})
+        changes["folder_id"] = folder_id
     if "type" in payload:
         changes["type"] = card_type.id
         # Only the new type's fields show as rows. Values of the old type's fields

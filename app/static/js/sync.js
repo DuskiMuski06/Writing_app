@@ -1,0 +1,45 @@
+// Keeps other browser windows/tabs of the same world in step.
+//
+// After a save, the new card goes out on a BroadcastChannel; other windows put it
+// in their store, where each card's session decides whether it merges quietly or,
+// if it touches something being edited there, raises the usual conflict prompt.
+// Document-list and world changes (create, delete, folders) are announced too, and
+// the receivers re-fetch. Anything received is marked `remote`/"broadcast" so it
+// is never sent back out.
+
+export function startSync(store) {
+  if (!("BroadcastChannel" in window) || !store.worldId) return null;
+  const channel = new BroadcastChannel(`worldbuilder:${store.worldId}`);
+  const post = (message) => {
+    try {
+      channel.postMessage(message);
+    } catch {
+      // A closed channel (page unloading) has nobody left to tell.
+    }
+  };
+
+  store.addEventListener("card", (event) => {
+    const { card, origin } = event.detail;
+    if (origin !== "broadcast" && card) post({ type: "card", card });
+  });
+  store.addEventListener("documents-refreshed", (event) => {
+    if (!event.detail.remote) post({ type: "documents" });
+  });
+  store.addEventListener("world", (event) => {
+    if (!event.detail.remote) post({ type: "world" });
+  });
+
+  channel.addEventListener("message", ({ data }) => {
+    if (data?.type === "card" && data.card?.id) {
+      if (store.getDoc("card", data.card.id) || store.cards.has(data.card.id)) {
+        store.setCard(data.card, "broadcast");
+      }
+    } else if (data?.type === "documents") {
+      store.refreshDocuments({ remote: true }).catch(() => {});
+    } else if (data?.type === "world") {
+      store.refreshWorld({ remote: true }).catch(() => {});
+    }
+  });
+
+  return channel;
+}

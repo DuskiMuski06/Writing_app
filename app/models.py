@@ -140,11 +140,18 @@ class Card(BaseModel):
         return self.image(self.hero_image) if self.hero_image else None
 
 
+class Folder(BaseModel):
+    """A named group of documents in the sidebar. One level deep."""
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex[:10])
+    name: str = "New folder"
+
+
 class World(BaseModel):
     id: str
     name: str
     description: str = ""
     card_types: list[CardType] = Field(default_factory=list)
+    folders: list[Folder] = Field(default_factory=list)
     created_at: str = Field(default_factory=utcnow)
     updated_at: str = Field(default_factory=utcnow)
 

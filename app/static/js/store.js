@@ -6,6 +6,10 @@
 //   "documents"  {}                       the summary list changed
 //   "card"       { id, card, origin }     a card's full data changed
 //   "card-removed" { id }
+//   "world"      { remote }               world info (folders, types) changed
+//   "documents-refreshed" { remote }      the list was re-fetched from the server
+// `remote` is true when the news came from another window (see sync.js), so it
+// isn't echoed back.
 import { api, urls } from "./api.js";
 import { CardSession } from "./session.js";
 
@@ -51,8 +55,43 @@ export class Store extends EventTarget {
     this.emit("documents");
   }
 
-  async refreshDocuments() {
+  async refreshDocuments({ remote = false } = {}) {
     this.setDocuments(await api.get(urls.documents(this.worldId)));
+    if (remote) {
+      // Another window deleted something we may have open.
+      for (const id of [...this.cards.keys()]) {
+        if (!this.getDoc("card", id)) this.removeCard(id);
+      }
+    }
+    this.emit("documents-refreshed", { remote });
+  }
+
+  async refreshWorld({ remote = false } = {}) {
+    this.world = await api.get(`${urls.world(this.worldId)}/workspace`);
+    this.emit("world", { remote });
+  }
+
+  folders() {
+    return [...(this.world?.folders || [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  }
+
+  // File a card in a folder ("" for none). Goes through the card's editing session
+  // when it's open, so the move joins its other unsaved edits in order.
+  async moveCard(id, folderId) {
+    const summary = this.getDoc("card", id);
+    if (!summary || summary.folder_id === folderId) return;
+    this.upsertDoc({ ...summary, folder_id: folderId });  // show it moved straight away
+    const session = this.sessions.get(id);
+    if (session?.base) {
+      session.edit("folder_id", folderId, "move", { immediate: true });
+      return;
+    }
+    try {
+      this.setCard(await api.patch(urls.card(this.worldId, id), { folder_id: folderId }), "server");
+    } catch (error) {
+      this.upsertDoc(summary);
+      throw error;
+    }
   }
 
   // --- cards ---
@@ -100,9 +139,10 @@ export class Store extends EventTarget {
 
   // A newer version of a card arrived (from a save, or another view).
   setCard(card, origin = null) {
-    const entry = this.cards.get(card.id) || { backlinks: [] };
-    entry.card = card;
-    this.cards.set(card.id, entry);
+    // Only cards already loaded are cached: a cache entry also carries backlinks,
+    // which a bare card can't supply.
+    const entry = this.cards.get(card.id);
+    if (entry && (!entry.card || card.revision >= entry.card.revision)) entry.card = card;
     const summary = this.getDoc("card", card.id);
     if (summary) {
       this.upsertDoc({
@@ -110,6 +150,8 @@ export class Store extends EventTarget {
         title: card.title,
         type: card.type,
         aliases: card.aliases || [],
+        folder_id: card.folder_id || "",
+        visible: card.visible !== false,
         updated_at: card.updated_at,
       });
     }

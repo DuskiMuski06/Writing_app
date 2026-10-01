@@ -216,6 +216,7 @@ export class Workspace extends EventTarget {
     pane.title = h("span", { class: "pane-title" });
     pane.status = h("span", { class: "pane-status", role: "status" });
     const more = iconButton("more", "More actions", { "aria-haspopup": "menu", "aria-expanded": "false" });
+    pane.moreButton = more;  // menus opened from a pane action (e.g. "Move to folder…") anchor here
     more.addEventListener("click", () => {
       if (isMenuOpenFor(more)) closeMenu();
       else openMenu(more, this.paneMenu(pane), { label: "Pane actions", align: "end" });
@@ -379,6 +380,42 @@ export class Workspace extends EventTarget {
       this.emitLayout();
     });
     return gutter;
+  }
+
+  // --- saving and restoring the layout (see persist.js) ---
+
+  serialize() {
+    return {
+      tabs: this.tabs.filter((tab) => tab.kind !== "newtab").map(({ kind, id }) => ({ kind, id })),
+      panes: this.panes.map((pane) => ({ key: pane.tabKey, weight: Math.round(pane.weight * 1000) / 1000 })),
+      active: this.panes.indexOf(this.activePane),
+      maximized: this.panes.indexOf(this.maximized),
+    };
+  }
+
+  // Rebuild tabs and panes from a saved layout, keeping only documents that still
+  // exist (`exists(kind, id)`). Returns false if nothing could be restored.
+  restore(state, exists) {
+    const tabs = (state?.tabs || [])
+      .filter((tab) => getKind(tab.kind)?.mount && exists(tab.kind, tab.id))
+      .map((tab) => ({ key: docKey(tab.kind, tab.id), kind: tab.kind, id: tab.id }));
+    if (!tabs.length) return false;
+    this.tabs = tabs;
+
+    let panes = (state.panes || []).filter((pane) => pane && this.tab(pane.key));
+    if (!panes.length) panes = [{ key: tabs[0].key, weight: 1 }];
+    const created = panes.map((_, index) => this.addPane(index));
+    created.forEach((pane, index) => {
+      const weight = Number(panes[index].weight);
+      pane.weight = weight > 0 && weight < 100 ? weight : 1;
+      this.show(pane, panes[index].key);
+    });
+    this.layout();
+    this.setActive(created[state.active] || created[0], { force: true });
+    if (created[state.maximized]) this.setMaximized(created[state.maximized]);
+    this.renderTabs();
+    this.changed();
+    return true;
   }
 
   // --- tab bar ---

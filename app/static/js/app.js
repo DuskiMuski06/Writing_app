@@ -6,8 +6,10 @@ import { api, urls } from "./api.js";
 import { confirmDialog, formDialog } from "./dialogs.js";
 import { announce, h, icon } from "./dom.js";
 import { menuButton } from "./menu.js";
+import { loadWorkspace, startPersistence } from "./persist.js";
 import { Sidebar } from "./sidebar.js";
 import { Store } from "./store.js";
+import { startSync } from "./sync.js";
 import { Workspace } from "./workspace.js";
 
 const data = JSON.parse(document.getElementById("bootstrap").textContent);
@@ -134,7 +136,7 @@ if (!store.world) {
     newTabButton: document.getElementById("new-tab"),
     notify,
   });
-  const sidebar = new Sidebar({ store, workspace, root: document.getElementById("sidebar") });
+  const sidebar = new Sidebar({ store, workspace, root: document.getElementById("sidebar"), notify });
   workspace.addEventListener("change", () => sidebar.render());
 
   document.getElementById("open-settings").addEventListener("click", worldSettings);
@@ -151,8 +153,15 @@ if (!store.world) {
     { label: "Card types…", icon: "shapes", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/types`; } },
   ], { label: "World" });
 
+  // Bring back this world's last layout; a card link (?open= or /cards/<id>) then
+  // opens on top of it.
+  const saved = loadWorkspace(store.worldId);
+  sidebar.restore(saved?.sidebar);
+  const restored = workspace.restore(saved, (kind, id) => Boolean(store.getDoc(kind, id)));
   if (data.open && store.getDoc("card", data.open)) workspace.open("card", data.open);
-  else workspace.newTab();
+  else if (!restored) workspace.newTab();
+  startPersistence({ worldId: store.worldId, workspace, sidebar });
+  startSync(store);
 
   // Save what's pending when the tab is hidden or closed, and warn before leaving
   // with edits that haven't reached the server yet.

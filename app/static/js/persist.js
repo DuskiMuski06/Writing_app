@@ -1,0 +1,45 @@
+// Remembers each world's workspace in localStorage: open tabs and their order, the
+// panes with their widths, which pane is active or maximized, and the sidebar
+// (collapsed, sort, filters, closed folders). Restored on the next visit;
+// documents that no longer exist are dropped quietly.
+//
+// Storage can be missing or full (private windows, quotas): every access is
+// wrapped, and the app works the same without it.
+
+const VERSION = 1;
+const keyFor = (worldId) => `worldbuilder:workspace:${worldId}`;
+
+export function loadWorkspace(worldId) {
+  try {
+    const state = JSON.parse(localStorage.getItem(keyFor(worldId)) || "null");
+    return state?.v === VERSION ? state : null;
+  } catch {
+    return null;
+  }
+}
+
+export function startPersistence({ worldId, workspace, sidebar }) {
+  let timer = null;
+  const write = () => {
+    clearTimeout(timer);
+    timer = null;
+    try {
+      localStorage.setItem(keyFor(worldId), JSON.stringify({
+        v: VERSION,
+        ...workspace.serialize(),
+        sidebar: sidebar.serialize(),
+      }));
+    } catch {
+      // Not saved this time; the workspace itself is unaffected.
+    }
+  };
+  const schedule = () => {
+    clearTimeout(timer);
+    timer = setTimeout(write, 250);
+  };
+  workspace.addEventListener("change", schedule);
+  workspace.addEventListener("layout", schedule);
+  sidebar.addEventListener("change", schedule);
+  // Don't lose the last change to the debounce when the page goes away.
+  window.addEventListener("pagehide", () => { if (timer) write(); });
+}
