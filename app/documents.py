@@ -1,0 +1,48 @@
+"""The workspace's view of a world: every openable document, whatever its kind.
+
+Only cards exist today. Canvases, timelines and relation trees will add their own
+summaries here, so the sidebar, tabs and quick-open never need to know which kinds
+exist; they read `kind` and look up how to show it on the client.
+"""
+
+from typing import Any
+
+from app.models import Card, CardType, World
+from app.storage import cards as card_store
+from app.templating import type_tone
+
+
+def card_type_payload(card_type: CardType) -> dict[str, Any]:
+    data = card_type.model_dump(mode="json", exclude={"color"})
+    data["tone"] = type_tone(card_type)
+    return data
+
+
+def world_payload(world: World) -> dict[str, Any]:
+    return {
+        "id": world.id,
+        "name": world.name,
+        "description": world.description,
+        "card_types": [card_type_payload(t) for t in world.card_types],
+    }
+
+
+def card_summary(world_id: str, card: Card) -> dict[str, Any]:
+    hero = card.hero
+    return {
+        "kind": "card",
+        "id": card.id,
+        "title": card.title,
+        "type": card.type,
+        "aliases": list(getattr(card, "aliases", [])),
+        "folder_id": getattr(card, "folder_id", ""),
+        "thumb": (
+            f"/worlds/{world_id}/cards/{card.id}/images/{hero.id}?thumb=1" if hero else ""
+        ),
+        "updated_at": card.updated_at,
+    }
+
+
+def list_documents(world_id: str) -> list[dict[str, Any]]:
+    # Cards come first; later kinds are appended after them in their own groups.
+    return [card_summary(world_id, card) for card in card_store.all_cards(world_id)]

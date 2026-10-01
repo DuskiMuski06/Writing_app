@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ world.name ~ " · " if world else "" }}Worldbuilder</title>
+  <link rel="stylesheet" href="/static/css/theme.css">
+  <link rel="stylesheet" href="/static/css/workspace.css">
+  {# tojson escapes <, > and &, so card text can't close this tag or inject markup. #}
+  <script type="application/json" id="bootstrap">{{ bootstrap | tojson }}</script>
+  <script type="module" src="/static/js/app.js"></script>
+</head>
+<body class="workspace">
+  {% include "partials/icons.html" %}
+
+  <nav class="rail" aria-label="Worlds">
+    <ul class="rail-worlds" id="rail-worlds"></ul>
+    <button class="rail-button" type="button" id="new-world" aria-label="New world" title="New world">
+      <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+    </button>
+    <div class="rail-spacer"></div>
+    <button class="rail-button" type="button" id="open-settings" aria-label="World settings" title="World settings"
+            {% if not world %}disabled{% endif %}>
+      <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
+    </button>
+  </nav>
+
+  <header class="topbar">
+    <div class="topbar-lead">
+      <button class="icon-button" type="button" id="toggle-sidebar" aria-label="Hide sidebar"
+              aria-controls="sidebar" aria-expanded="true" title="Toggle sidebar">
+        <svg class="icon" aria-hidden="true"><use href="#i-panel-left"/></svg>
+      </button>
+      <button class="world-menu-button" type="button" id="world-menu" aria-haspopup="menu" aria-expanded="false"
+              {% if not world %}disabled{% endif %}>
+        <span class="world-menu-name">{{ world.name if world else "No world" }}</span>
+        <svg class="icon small" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+      </button>
+    </div>
+    <div class="tabstrip">
+      <div class="tabs" role="tablist" aria-label="Open documents" id="tabs"></div>
+      <button class="icon-button new-tab" type="button" id="new-tab" aria-label="New tab" title="New tab"
+              {% if not world %}disabled{% endif %}>
+        <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <aside class="sidebar" id="sidebar" aria-label="Documents">
+    <div class="sidebar-tools">
+      <label class="search">
+        <svg class="icon small" aria-hidden="true"><use href="#i-search"/></svg>
+        <input type="search" id="doc-search" placeholder="Search documents" aria-label="Search documents"
+               autocomplete="off" spellcheck="false">
+      </label>
+      <button class="icon-button" type="button" id="doc-filter" aria-label="Filter and sort" title="Filter and sort"
+              aria-haspopup="menu" aria-expanded="false">
+        <svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg>
+      </button>
+      <button class="icon-button" type="button" id="new-folder" aria-label="New folder" title="New folder">
+        <svg class="icon" aria-hidden="true"><use href="#i-folder-plus"/></svg>
+      </button>
+    </div>
+    <div class="doc-list" id="doc-list"></div>
+    <div class="quick-create" id="quick-create" role="group" aria-label="Create"></div>
+  </aside>
+
+  <main class="main" id="main" aria-label="Open documents">
+    <div class="panes" id="panes"></div>
+  </main>
+
+  <div class="live-region visually-hidden" aria-live="polite" id="announcer"></div>
+</body>
+</html>

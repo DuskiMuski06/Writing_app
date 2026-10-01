@@ -1,0 +1,99 @@
+// One copy of the world's data on the client. Views read from here and listen for
+// changes rather than keeping their own copies, so a card shown in two places
+// can't drift.
+//
+// Events (CustomEvent, detail shown):
+//   "documents"  {}                       the summary list changed
+//   "card"       { id, card, origin }     a card's full data changed
+//   "card-removed" { id }
+import { api, urls } from "./api.js";
+
+export const docKey = (kind, id) => `${kind}:${id}`;
+
+export class Store extends EventTarget {
+  constructor({ world, worlds, documents }) {
+    super();
+    this.world = world;
+    this.worlds = worlds;
+    this.documents = new Map();
+    this.cards = new Map();       // id -> { card, backlinks }
+    this.pending = new Map();     // id -> in-flight load promise
+    this.setDocuments(documents);
+  }
+
+  emit(type, detail = {}) {
+    this.dispatchEvent(new CustomEvent(type, { detail }));
+  }
+
+  get worldId() {
+    return this.world?.id;
+  }
+
+  cardType(typeId) {
+    return this.world?.card_types.find((t) => t.id === typeId) || null;
+  }
+
+  // --- document summaries (sidebar, tabs) ---
+
+  setDocuments(list) {
+    this.documents = new Map(list.map((doc) => [docKey(doc.kind, doc.id), doc]));
+    this.emit("documents");
+  }
+
+  getDoc(kind, id) {
+    return this.documents.get(docKey(kind, id)) || null;
+  }
+
+  upsertDoc(summary) {
+    this.documents.set(docKey(summary.kind, summary.id), summary);
+    this.emit("documents");
+  }
+
+  async refreshDocuments() {
+    this.setDocuments(await api.get(urls.documents(this.worldId)));
+  }
+
+  // --- cards ---
+
+  async loadCard(id, { force = false } = {}) {
+    if (!force && this.cards.has(id)) return this.cards.get(id);
+    if (this.pending.has(id)) return this.pending.get(id);
+    const promise = api.get(urls.card(this.worldId, id))
+      .then((data) => {
+        this.cards.set(id, data);
+        return data;
+      })
+      .finally(() => this.pending.delete(id));
+    this.pending.set(id, promise);
+    return promise;
+  }
+
+  cachedCard(id) {
+    return this.cards.get(id)?.card || null;
+  }
+
+  // A newer version of a card arrived (from a save, or another view).
+  setCard(card, origin = null) {
+    const entry = this.cards.get(card.id) || { backlinks: [] };
+    entry.card = card;
+    this.cards.set(card.id, entry);
+    const summary = this.getDoc("card", card.id);
+    if (summary) {
+      this.upsertDoc({
+        ...summary,
+        title: card.title,
+        type: card.type,
+        aliases: card.aliases || [],
+        updated_at: card.updated_at,
+      });
+    }
+    this.emit("card", { id: card.id, card, origin });
+  }
+
+  removeCard(id) {
+    this.cards.delete(id);
+    this.documents.delete(docKey("card", id));
+    this.emit("card-removed", { id });
+    this.emit("documents");
+  }
+}

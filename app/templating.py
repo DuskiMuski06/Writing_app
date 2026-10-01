@@ -19,14 +19,19 @@ TONE_COUNT = 6
 _BUILTIN_TONES = {"character": 1, "place": 2, "item": 3, "faction": 6}
 
 
-def type_color(card_type: CardType | str | None) -> str:
+def type_tone(card_type: CardType | str | None) -> int:
+    """1..TONE_COUNT, picking one of the --tone-N variables in theme.css."""
     type_id = card_type.id if isinstance(card_type, CardType) else (card_type or "")
     tone = _BUILTIN_TONES.get(type_id)
     if tone is None:
         # crc32 rather than hash(): Python salts str hashes per process, which would
         # reshuffle custom-type tones on every restart.
         tone = zlib.crc32(type_id.encode()) % TONE_COUNT + 1
-    return f"var(--tone-{tone})"
+    return tone
+
+
+def type_color(card_type: CardType | str | None) -> str:
+    return f"var(--tone-{type_tone(card_type)})"
 
 
 def filled_fields(card_type: CardType, card: Card) -> list[FieldDef]:

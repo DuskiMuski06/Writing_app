@@ -1,0 +1,151 @@
+// Workspace entry point: reads the server's bootstrap data and wires the shell.
+import "./kinds/card.js";
+import "./kinds/placeholders.js";
+import "./kinds/newtab.js";
+import { api, urls } from "./api.js";
+import { confirmDialog, formDialog } from "./dialogs.js";
+import { announce, h, icon } from "./dom.js";
+import { menuButton } from "./menu.js";
+import { Sidebar } from "./sidebar.js";
+import { Store } from "./store.js";
+import { Workspace } from "./workspace.js";
+
+const data = JSON.parse(document.getElementById("bootstrap").textContent);
+const store = new Store(data);
+
+// --- notifications ---
+
+const toasts = h("div", { class: "toasts", role: "status", "aria-live": "polite" });
+document.body.append(toasts);
+function notify(message) {
+  const toast = h("div", { class: "toast" }, icon("alert", "icon small"), h("span", {}, message));
+  toasts.append(toast);
+  setTimeout(() => toast.remove(), 6000);
+}
+
+// --- worlds ---
+
+const worldUrl = (id) => `/worlds/${encodeURIComponent(id)}`;
+
+function monogram(name) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? words[0][0] + words[1][0] : (words[0] || "?").slice(0, 2);
+  return letters.toUpperCase();
+}
+
+function renderRail() {
+  const list = document.getElementById("rail-worlds");
+  list.replaceChildren(...store.worlds.map((world) => {
+    const current = world.id === store.worldId;
+    const link = h("a", {
+      class: `rail-world${current ? " is-current" : ""}`,
+      href: worldUrl(world.id),
+      "aria-label": world.name,
+      "aria-current": current ? "page" : null,
+      title: world.name,
+    }, h("span", { "aria-hidden": "true" }, monogram(world.name)));
+    return h("li", {}, link);
+  }));
+}
+
+async function newWorld() {
+  await formDialog({
+    title: "New world",
+    submitLabel: "Create world",
+    fields: [
+      { name: "name", label: "Name", required: true, placeholder: "The Shattered Coast" },
+      { name: "description", label: "Description", multiline: true, placeholder: "What is this world about?" },
+    ],
+    onSubmit: async (values) => {
+      const world = await api.post("/api/worlds", values);
+      window.location.href = worldUrl(world.id);
+    },
+  });
+}
+
+function worldSettings() {
+  const world = store.world;
+  const deleteButton = h("button", { type: "button", class: "button danger ghost" }, icon("trash", "icon small"), "Delete world");
+  deleteButton.addEventListener("click", async () => {
+    const sure = await confirmDialog({
+      title: "Delete world?",
+      message: `Delete “${world.name}” and every card in it? This can't be undone.`,
+      confirmLabel: "Delete world",
+    });
+    if (!sure) return;
+    try {
+      await api.delete(urls.world(world.id));
+      window.location.href = "/";
+    } catch (error) {
+      notify(`Couldn't delete the world. ${error.message}`);
+    }
+  });
+
+  formDialog({
+    title: "World settings",
+    fields: [
+      { name: "name", label: "Name", value: world.name, required: true },
+      { name: "description", label: "Description", value: world.description, multiline: true },
+    ],
+    extras: [
+      h("a", { class: "button ghost", href: `${worldUrl(world.id)}/types` }, "Card types…"),
+      deleteButton,
+    ],
+    onSubmit: async (values) => {
+      const saved = await api.patch(urls.world(world.id), values);
+      world.name = saved.name;
+      world.description = saved.description;
+      const summary = store.worlds.find((w) => w.id === world.id);
+      if (summary) summary.name = saved.name;
+      document.querySelector(".world-menu-name").textContent = saved.name;
+      document.title = `${saved.name} · Worldbuilder`;
+      renderRail();
+      announce("World settings saved.");
+    },
+  });
+}
+
+renderRail();
+document.getElementById("new-world").addEventListener("click", newWorld);
+
+if (!store.world) {
+  // No worlds yet: an empty workspace that invites creating one.
+  document.body.classList.add("no-world");
+  const start = h("button", { type: "button", class: "button primary" }, icon("plus", "icon small"), "Create a world");
+  start.addEventListener("click", newWorld);
+  document.getElementById("panes").append(h("div", { class: "welcome" },
+    h("h1", {}, "Worldbuilder"),
+    h("p", {}, "Worlds hold your cards: characters, places, items and anything else you invent."),
+    start));
+} else {
+  const workspace = new Workspace({
+    store,
+    tabsEl: document.getElementById("tabs"),
+    panesEl: document.getElementById("panes"),
+    newTabButton: document.getElementById("new-tab"),
+    notify,
+  });
+  const sidebar = new Sidebar({ store, workspace, root: document.getElementById("sidebar") });
+  workspace.addEventListener("change", () => sidebar.render());
+
+  document.getElementById("open-settings").addEventListener("click", worldSettings);
+  menuButton(document.getElementById("world-menu"), () => [
+    { heading: "Switch world" },
+    ...store.worlds.map((world) => ({
+      label: world.name,
+      checked: world.id === store.worldId,
+      onSelect: () => { if (world.id !== store.worldId) window.location.href = worldUrl(world.id); },
+    })),
+    { separator: true },
+    { label: "New world…", icon: "plus", onSelect: newWorld },
+    { label: "World settings…", icon: "settings", onSelect: worldSettings },
+    { label: "Card types…", icon: "shapes", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/types`; } },
+    // Temporary: the old pages are the only place to edit cards until inline editing lands.
+    { label: "Classic view", icon: "book", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/classic`; } },
+  ], { label: "World" });
+
+  if (data.open && store.getDoc("card", data.open)) workspace.open("card", data.open);
+  else workspace.newTab();
+
+  window.worldbuilder = { store, workspace, sidebar };  // handy from the devtools console
+}

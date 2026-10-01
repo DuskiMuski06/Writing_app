@@ -50,7 +50,7 @@
 </details>
 
 <form class="filters"
-      hx-get="/worlds/{{ world.id }}"
+      hx-get="/worlds/{{ world.id }}/classic"
       hx-target="#card-grid"
       hx-swap="outerHTML"
       hx-trigger="change, keyup changed delay:250ms from:find input[type=search]"

@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
+from app import documents
 from app.models import Card, CardImage, CardType, FieldDef, World, WorldSummary
 from app.routes.images import read_upload
 from app.storage import cards as card_store
@@ -137,6 +138,13 @@ async def delete_card_type(world_id: str, type_id: str):
         type_store.delete_card_type(world_id, type_id)
     except type_store.TypeInUse as exc:
         raise HTTPException(409, str(exc))
+
+
+@router.get("/worlds/{world_id}/documents")
+async def list_documents(world_id: str):
+    """Every openable document in the world, as small summaries for the sidebar."""
+    world_store.get_world(world_id)
+    return documents.list_documents(world_id)
 
 
 @router.get("/worlds/{world_id}/cards", response_model=list[Card])

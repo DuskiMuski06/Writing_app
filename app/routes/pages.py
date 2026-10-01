@@ -4,6 +4,7 @@ from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.datastructures import FormData
 
+from app.documents import list_documents, world_payload
 from app.models import Card, CardType, FieldKind, World
 from app.routes.images import ERROR_MESSAGES as IMAGE_ERRORS
 from app.storage import cards as card_store
@@ -84,11 +85,22 @@ def _form_response(
     )
 
 
+def _workspace_response(request: Request, world: World | None, open_card: str = ""):
+    context: dict = {"world": world, "bootstrap": {
+        "world": world_payload(world) if world else None,
+        "worlds": [w.model_dump(mode="json") for w in world_store.list_worlds()],
+        "documents": list_documents(world.id) if world else [],
+        "open": open_card,
+    }}
+    return templates.TemplateResponse(request, "workspace.html", context)
+
+
 @router.get("/", response_class=HTMLResponse)
-async def worlds_index(request: Request):
-    return templates.TemplateResponse(
-        request, "worlds_list.html", {"worlds": world_store.list_worlds()}
-    )
+async def index(request: Request):
+    worlds = world_store.list_worlds()  # most recently updated first
+    if worlds:
+        return _redirect(f"/worlds/{worlds[0].id}")
+    return _workspace_response(request, None)
 
 
 @router.post("/worlds")
@@ -110,6 +122,11 @@ async def delete_world(world_id: str):
 
 
 @router.get("/worlds/{world_id}", response_class=HTMLResponse)
+async def workspace(request: Request, world_id: str, open: str = Query("")):
+    return _workspace_response(request, world_store.get_world(world_id), open)
+
+
+@router.get("/worlds/{world_id}/classic", response_class=HTMLResponse)
 async def world_view(
     request: Request,
     world_id: str,
