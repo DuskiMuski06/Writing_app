@@ -20,7 +20,7 @@ has to do.
 | 3. Inline editing, autosave, migration | `c398b1d` | done |
 | 4. Aliases, type picker, properties, visibility, image | `186b288` | done |
 | 5. Workspace persistence, cross-pane sync, folders, filter/sort | `023b99a` | done |
-| 6. Polish, colour sweep, accessibility pass, manual test checklist | (this commit) | done |
+| 6. Polish, colour sweep, accessibility pass, manual test checklist | `6cad8b7` | done |
 
 ---
 
