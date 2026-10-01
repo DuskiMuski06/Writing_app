@@ -19,7 +19,7 @@ has to do.
 | 2. Multiple panes | `9aa8b43` | done |
 | 3. Inline editing, autosave, migration | `c398b1d` | done |
 | 4. Aliases, type picker, properties, visibility, image | `186b288` | done |
-| 5. Workspace persistence, cross-pane sync, folders, filter/sort | (this commit) | done |
+| 5. Workspace persistence, cross-pane sync, folders, filter/sort | `023b99a` | done |
 | 6. Polish, colour sweep, accessibility pass, manual test checklist | none yet | **next** |
 
 ---
