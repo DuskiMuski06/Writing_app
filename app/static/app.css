@@ -1,39 +1,16 @@
+/* Legacy page styles (worlds list, card editor, type editor). Colours and fonts come
+   from theme.css; the workspace has its own stylesheet. */
 :root {
-  color-scheme: dark;
-  --bg: #11131a;
-  --surface: #181b24;   /* opaque: only for things that float, like dropdown menus */
-  --text: #e4e7ef;
-  --muted: #949bb0;
-  --accent: #7c9cff;
-  --accent-soft: #7c9cff22;
-  --on-accent: #0c1224;
-  --danger: #ff7b72;
+  --muted: var(--text-muted);
   --radius: 12px;
   --maxw: 1080px;
-  /* Everything else is a tint of the text colour over whatever sits behind it, so
-     panels and inputs blend into the page (and into a future background image). */
-  --hairline: color-mix(in srgb, var(--text) 10%, transparent);
-  --glass: color-mix(in srgb, var(--text) 3.5%, transparent);
-  --soft: color-mix(in srgb, var(--text) 6%, transparent);
-  --soft-2: color-mix(in srgb, var(--text) 10%, transparent);
+  --glass: var(--surface-soft);
+  --soft: color-mix(in srgb, var(--surface) 70%, transparent);
+  --soft-2: var(--surface);
   /* Overridden inline per card type; this is the fallback for untyped elements. */
-  --type: var(--muted);
+  --type: var(--text-muted);
   /* How far an invisible input's hover area extends past its text. */
   --input-bleed: 10px;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --bg: #f6f7fa;
-    --surface: #ffffff;
-    --text: #1a1d26;
-    --muted: #5f6678;
-    --accent: #3559d6;
-    --accent-soft: #3559d61a;
-    --on-accent: #ffffff;
-    --danger: #c7362f;
-  }
 }
 
 * { box-sizing: border-box; }
@@ -42,12 +19,12 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 15px/1.6 var(--font-sans);
 }
 
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
-code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .85em; }
+code { font-family: var(--font-mono); font-size: .85em; }
 
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
@@ -157,7 +134,7 @@ button.small, .as-button.small { padding: 4px 12px; font-size: 13px; }
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
   min-width: 200px;
-  box-shadow: 0 16px 40px -8px #0008;
+  box-shadow: var(--shadow-float);
   z-index: 5;
 }
 .menu-list a { display: block; padding: 7px 10px; border-radius: 8px; color: var(--text); }
@@ -469,7 +446,7 @@ a.tag:hover { color: var(--text); background: var(--soft-2); text-decoration: no
   border-radius: 16px;
   overflow: hidden;
 }
-.hero-frame { background: var(--soft); box-shadow: 0 18px 50px -20px #000a; }
+.hero-frame { background: var(--soft); box-shadow: var(--shadow); }
 .hero-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .hero-tools { display: flex; gap: 4px; justify-content: flex-end; }
 
@@ -545,7 +522,7 @@ a.tag:hover { color: var(--text); background: var(--soft-2); text-decoration: no
   padding: 2px 7px;
   border-radius: 999px;
   background: var(--type);
-  color: #11131a;
+  color: var(--on-accent);
 }
 .caption-input { font-size: 12px; padding: 3px 8px; }
 .gallery-tools { display: flex; gap: 2px; flex-wrap: wrap; }

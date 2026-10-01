@@ -1,4 +1,3 @@
-import re
 import zlib
 from pathlib import Path
 
@@ -11,21 +10,23 @@ from app.validation import is_empty
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 
 # Short, scannable values worth surfacing on a card tile; prose stays on the detail page.
-_HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
-
 _SUMMARY_KINDS = {FieldKind.SELECT, FieldKind.CARD_REF, FieldKind.NUMBER, FieldKind.DATE, FieldKind.TEXT}
 
 
+# Card types are told apart by the palette's three accents and their tints (the
+# --tone-N variables in theme.css), never by new hues.
+TONE_COUNT = 6
+_BUILTIN_TONES = {"character": 1, "place": 2, "item": 3, "faction": 6}
+
+
 def type_color(card_type: CardType | str | None) -> str:
-    if isinstance(card_type, CardType):
-        if _HEX_COLOR.match(card_type.color):
-            return card_type.color
-        seed = card_type.id
-    else:
-        seed = card_type or ""
-    # crc32 rather than hash(): Python salts str hashes per process, which would
-    # reshuffle custom-type colours on every restart.
-    return f"hsl({zlib.crc32(seed.encode()) % 360} 55% 58%)"
+    type_id = card_type.id if isinstance(card_type, CardType) else (card_type or "")
+    tone = _BUILTIN_TONES.get(type_id)
+    if tone is None:
+        # crc32 rather than hash(): Python salts str hashes per process, which would
+        # reshuffle custom-type tones on every restart.
+        tone = zlib.crc32(type_id.encode()) % TONE_COUNT + 1
+    return f"var(--tone-{tone})"
 
 
 def filled_fields(card_type: CardType, card: Card) -> list[FieldDef]:

@@ -1,0 +1,71 @@
+/*
+  The only file in the project that names colours. Everything else uses these
+  variables, so the whole palette can be retuned here.
+
+  Contrast (WCAG 2.x, measured against --bg #1D1A1C / --surface #2C343B):
+    --text        13.8 / 10.1   body text
+    --text-muted   6.9 /  5.0   secondary text
+    --accent       6.4 /  4.7   AA as text; also fills with --on-accent text (6.4)
+    --accent-2    10.0 /  7.3   AA as text
+    --accent-3     2.8 /  2.0   FAILS as text: fills, borders, underlines only.
+                                Text that should read as tertiary uses --accent-3-text.
+    --border       2.4 /  1.8   FAILS as text: hairlines and disabled states only.
+*/
+:root {
+  color-scheme: dark;
+
+  /* Palette. No other hues anywhere in the app. */
+  --bg: #1D1A1C;
+  --surface: #2C343B;
+  --border: #525861;
+  --accent: #CD9320;
+  --accent-2: #D0C867;
+  --accent-3: #665B7C;
+  /* Derived warm off-white for text, plus a dimmer variant. */
+  --text: #ECE5D8;
+  --text-muted: #A9A398;
+
+  /* Derived roles: tints, shades and translucency of the palette above. */
+  --surface-glass: color-mix(in srgb, var(--surface) 72%, transparent);
+  --surface-soft: color-mix(in srgb, var(--surface) 40%, transparent);
+  --surface-raised: var(--surface);   /* opaque: menus and modals that float over content */
+  --hairline: color-mix(in srgb, var(--border) 45%, transparent);
+  --hairline-strong: color-mix(in srgb, var(--border) 80%, transparent);
+  --on-accent: var(--bg);
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+  --accent-2-soft: color-mix(in srgb, var(--accent-2) 14%, transparent);
+  --accent-3-soft: color-mix(in srgb, var(--accent-3) 45%, transparent);
+  --accent-3-text: color-mix(in srgb, var(--accent-3) 50%, var(--text));   /* 5.0:1 on --surface */
+  --text-disabled: var(--border);
+  --shadow-color: color-mix(in srgb, var(--bg) 80%, transparent);
+  --shadow: 0 12px 32px -12px var(--shadow-color);
+  --shadow-float: 0 18px 48px -10px var(--shadow-color);
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  /* There is no red in the palette: problems use the primary accent plus an icon and words. */
+  --danger: var(--accent);
+
+  /* Card-type tones: the three accents and their tints, never new hues. */
+  --tone-1: var(--accent);
+  --tone-2: var(--accent-2);
+  --tone-3: var(--accent-3);
+  --tone-4: color-mix(in srgb, var(--accent) 55%, var(--text));
+  --tone-5: color-mix(in srgb, var(--accent-2) 60%, var(--bg));
+  --tone-6: color-mix(in srgb, var(--accent-3) 55%, var(--text));
+
+  /* Type. Serif for writing, sans-serif for the UI around it. Local fonts only. */
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  --text-xs: 11px;
+  --text-sm: 12.5px;
+  --text-ui: 13.5px;
+  --text-body: 17px;
+  --text-h2: 22px;
+  --text-title: 34px;
+
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-pill: 999px;
+}
+
+::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--text); }
