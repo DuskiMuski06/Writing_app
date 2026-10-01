@@ -7,6 +7,7 @@ exist; they read `kind` and look up how to show it on the client.
 
 from typing import Any
 
+from app.card_types import RELATION_SUGGESTIONS
 from app.models import Card, CardType, World
 from app.storage import cards as card_store
 from app.templating import type_tone
@@ -24,6 +25,7 @@ def world_payload(world: World) -> dict[str, Any]:
         "name": world.name,
         "description": world.description,
         "card_types": [card_type_payload(t) for t in world.card_types],
+        "relation_suggestions": RELATION_SUGGESTIONS,
     }
 
 

@@ -116,6 +116,14 @@ export class Store extends EventTarget {
     this.emit("card", { id: card.id, card, origin });
   }
 
+  // Fetch one card again after a change that didn't go through its session
+  // (image upload, links), and tell every view.
+  async refreshCard(id) {
+    const data = await this.loadCard(id, { force: true });
+    this.setCard(data.card, "server");
+    return data;
+  }
+
   // Fetch every cached card again, e.g. after a change on the server touched several.
   async reloadCachedCards() {
     await Promise.all([...this.cards.keys()].map(async (id) => {

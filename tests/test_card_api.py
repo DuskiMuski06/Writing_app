@@ -71,3 +71,53 @@ def test_card_link_page_opens_workspace(client, world):
     page = client.get(f"/worlds/{world['id']}/cards/{card['id']}")
     assert page.status_code == 200 and '"open": "' + card["id"] in page.text.replace("\\u0022", '"')
     assert client.get(f"/worlds/{world['id']}/cards/missing-card").status_code == 404
+
+
+def test_type_change_hides_but_keeps_old_values(client, world):
+    card = new_card(client, world, fields={"species": "Human"})
+    client.patch(card_url(world, card), json={"properties": ["species"]})
+    moved = client.patch(card_url(world, card), json={"type": "place"})
+    assert moved.status_code == 200, moved.text
+    saved = moved.json()
+    assert saved["type"] == "place" and saved["properties"] == []
+    assert saved["fields"]["species"] == "Human"  # kept, just not shown
+    back = client.patch(card_url(world, card), json={"type": "character", "properties": ["species"]}).json()
+    assert back["properties"] == ["species"] and back["fields"]["species"] == "Human"
+    assert client.patch(card_url(world, card), json={"type": "dragon"}).status_code == 422
+
+
+def test_fields_are_checked_against_the_new_type(client, world):
+    card = new_card(client, world)
+    ok = client.patch(card_url(world, card), json={"type": "place", "fields": {"place_kind": "City"}})
+    assert ok.status_code == 200 and ok.json()["fields"]["place_kind"] == "City"
+    bad = client.patch(card_url(world, card), json={"type": "item", "fields": {"place_kind": "City"}})
+    assert bad.status_code == 422
+
+
+def test_visible_and_custom_properties(client, world):
+    card = new_card(client, world)
+    saved = client.patch(card_url(world, card), json={
+        "visible": False,
+        "custom_properties": [{"id": "p1", "label": " Motto ", "value": "Ever upward"}],
+    }).json()
+    assert saved["visible"] is False
+    assert saved["custom_properties"] == [{"id": "p1", "label": "Motto", "value": "Ever upward"}]
+    assert client.patch(card_url(world, card), json={"visible": "no"}).status_code == 422
+
+
+def test_links_add_remove_and_backlinks(client, world):
+    ada = new_card(client, world)
+    house = client.post(f"/api/worlds/{world['id']}/cards", json={"type": "faction", "title": "House"}).json()
+    added = client.post(card_url(world, ada) + "/links", json={"target_card_id": house["id"], "relation": "member-of"})
+    assert added.status_code == 200
+    assert added.json()["links"] == [{"target_card_id": house["id"], "relation": "member-of"}]
+    assert added.json()["revision"] > ada["revision"]
+    back = client.get(card_url(world, house)).json()["backlinks"]
+    assert back == [{"card_id": ada["id"], "title": "Ada", "relation": "member-of"}]
+
+    assert client.post(card_url(world, ada) + "/links", json={"target_card_id": ada["id"]}).status_code == 422
+    assert client.post(card_url(world, ada) + "/links", json={"target_card_id": "no-such-card"}).status_code == 422
+
+    removed = client.request("DELETE", card_url(world, ada) + "/links",
+                             json={"target_card_id": house["id"], "relation": "member-of"})
+    assert removed.status_code == 200 and removed.json()["links"] == []

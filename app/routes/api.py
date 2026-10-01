@@ -61,7 +61,14 @@ class CardCreate(BaseModel):
 
 
 # Keys a PATCH may change; anything else is rejected rather than silently ignored.
-PATCHABLE = {"title", "sections", "aliases", "tags", "visible", "fields", "properties", "custom_properties"}
+PATCHABLE = {"title", "type", "sections", "aliases", "tags", "visible", "fields", "properties", "custom_properties"}
+
+MAX_RELATION = 60
+
+
+class LinkIn(BaseModel):
+    target_card_id: str
+    relation: str = ""
 
 
 def _card_type_or_400(world: World, type_id: str) -> CardType:
@@ -195,10 +202,21 @@ async def update_card(world_id: str, card_id: str, payload: dict[str, Any] = Bod
     world = world_store.get_world(world_id)
     card = card_store.get_card(world_id, card_id)
     card_type = _card_type_or_400(world, card.type)
+    if "type" in payload:
+        new_type = world.card_type(str(payload["type"]))
+        if new_type is None:
+            raise HTTPException(422, {"errors": {"type": "That card type doesn't exist in this world."}})
+        card_type = new_type  # the rest of the patch is checked against the new type
     index = card_store.card_index(world_id) if "fields" in payload else None
     changes, errors = validate_card_patch(payload, card_type, card.fields, index)
     if errors:
         raise HTTPException(422, {"errors": errors})
+    if "type" in payload:
+        changes["type"] = card_type.id
+        # Only the new type's fields show as rows. Values of the old type's fields
+        # stay stored, so switching back brings them back.
+        shown = changes.get("properties", card.properties)
+        changes["properties"] = [key for key in shown if card_type.field(key) is not None]
     try:
         return card_store.patch_card(world_id, card_id, changes, base_revision)
     except card_store.RevisionConflict as exc:
@@ -206,6 +224,27 @@ async def update_card(world_id: str, card_id: str, payload: dict[str, Any] = Bod
             "message": "This card was saved somewhere else since you started editing.",
             "card": exc.current.model_dump(mode="json"),
         })
+
+
+@router.post("/worlds/{world_id}/cards/{card_id}/links", response_model=Card)
+async def add_link(world_id: str, card_id: str, payload: LinkIn):
+    """Link this card to another one with a named relation (ally-of, member-of, …)."""
+    card_store.get_card(world_id, card_id)
+    relation = " ".join(payload.relation.split())
+    if len(relation) > MAX_RELATION:
+        raise HTTPException(422, {"errors": {"relation": f"Relations can be at most {MAX_RELATION} characters."}})
+    if payload.target_card_id == card_id:
+        raise HTTPException(422, {"errors": {"target_card_id": "A card can't link to itself."}})
+    try:
+        card_store.get_card(world_id, payload.target_card_id)
+    except NotFound:
+        raise HTTPException(422, {"errors": {"target_card_id": "That card no longer exists."}})
+    return card_store.add_link(world_id, card_id, payload.target_card_id, relation)
+
+
+@router.delete("/worlds/{world_id}/cards/{card_id}/links", response_model=Card)
+async def remove_link(world_id: str, card_id: str, payload: LinkIn = Body(...)):
+    return card_store.remove_link(world_id, card_id, payload.target_card_id, payload.relation)
 
 
 @router.post("/worlds/{world_id}/cards/{card_id}/duplicate", response_model=Card, status_code=201)

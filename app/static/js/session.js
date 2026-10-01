@@ -40,6 +40,10 @@ export class CardSession extends EventTarget {
     this.inflight = null;
     this.again = false;
     this.retries = 0;
+    // Values the server refused (422), by error key ("title", "fields.status", …).
+    // They stay in the draft, on screen, but are left out of saves until edited
+    // again, so one bad value never holds back the rest of the card.
+    this.invalid = new Map();
 
     this.onStoreCard = (event) => {
       const { id: cardId, card, origin } = event.detail;
@@ -84,13 +88,42 @@ export class CardSession extends EventTarget {
 
   // --- editing ---
 
-  edit(key, value, origin) {
-    if (key === "fields") this.draft.fields = { ...this.draft.fields, ...clone(value) };
-    else this.draft[key] = clone(value);
+  // `immediate` is for discrete actions (a toggle, a chip, a type change) that
+  // have nothing to wait for; typing waits for a pause.
+  edit(key, value, origin, { immediate = false } = {}) {
+    if (key === "fields") {
+      this.draft.fields = { ...this.draft.fields, ...clone(value) };
+      for (const field of Object.keys(value)) this.invalid.delete(`fields.${field}`);
+    } else {
+      this.draft[key] = clone(value);
+      this.invalid.delete(key);
+    }
     this.persistDraft();
     if (this.status !== "conflict") this.setStatus("dirty");
-    this.schedule();
+    this.schedule(immediate ? 0 : DEBOUNCE_MS);
     this.emitChange(origin);
+  }
+
+  fieldError(key) {
+    return this.invalid.get(`fields.${key}`) || "";
+  }
+
+  // The draft minus values the server has already refused.
+  sendable() {
+    const payload = clone(this.draft);
+    for (const key of this.invalid.keys()) {
+      if (key.startsWith("fields.")) {
+        if (payload.fields) delete payload.fields[key.slice(7)];
+      } else {
+        delete payload[key];
+      }
+    }
+    if (payload.fields && !Object.keys(payload.fields).length) delete payload.fields;
+    return payload;
+  }
+
+  showInvalid() {
+    this.setStatus("error", this.invalid.values().next().value);
   }
 
   schedule(delay = DEBOUNCE_MS) {
@@ -113,7 +146,11 @@ export class CardSession extends EventTarget {
     }
     if (!Object.keys(this.draft).length || this.status === "conflict" || !this.base) return;
 
-    const sent = clone(this.draft);
+    const sent = this.sendable();
+    if (!Object.keys(sent).length) {
+      if (this.invalid.size) this.showInvalid();
+      return;
+    }
     const baseRevision = this.recoveredFrom ?? this.base.revision;
     this.setStatus("saving");
     this.inflight = api.patch(urls.card(this.store.worldId, this.id), { base_revision: baseRevision, ...sent })
@@ -141,14 +178,18 @@ export class CardSession extends EventTarget {
         delete this.draft[key];
       }
     }
-    this.base = card;
+    // A newer copy may already have arrived (an upload or link change that
+    // landed after this save on the server); never step back to an older one.
+    if (!this.base || card.revision >= this.base.revision) this.base = card;
     this.recoveredFrom = null;
     this.retries = 0;
     this.persistDraft();
-    this.store.setCard(card, this);
-    if (Object.keys(this.draft).length) {
+    this.store.setCard(this.base, this);
+    if (Object.keys(this.sendable()).length) {
       this.setStatus("dirty");
       this.schedule();
+    } else if (this.invalid.size) {
+      this.showInvalid();
     } else {
       this.setStatus("saved");
     }
@@ -176,7 +217,19 @@ export class CardSession extends EventTarget {
       return;
     }
     if (error.status === 422) {
+      // Set aside each refused value we can pin to something we sent, and save the rest.
+      const errors = error.detail?.errors || {};
+      let pinned = 0;
+      for (const [key, message] of Object.entries(errors)) {
+        const sentIt = key.startsWith("fields.") ? sent.fields && key.slice(7) in sent.fields : key in sent;
+        if (sentIt) {
+          this.invalid.set(key, message);
+          pinned += 1;
+        }
+      }
       this.setStatus("error", errorMessage(error));  // waits for the next edit or Retry
+      if (pinned && Object.keys(this.sendable()).length) this.schedule(0);
+      this.emitChange("server");  // lets views show the message next to the value
       return;
     }
     // Network or server trouble: keep retrying with growing gaps.
@@ -223,6 +276,7 @@ export class CardSession extends EventTarget {
     this.conflict = null;
     this.recoveredFrom = null;
     this.draft = {};
+    this.invalid.clear();
     this.persistDraft();
     this.store.setCard(this.base, this);
     this.setStatus("saved");

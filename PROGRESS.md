@@ -1,0 +1,383 @@
+# Workspace redesign: progress and handoff
+
+This is the working record for reworking Worldbuilder's interface into a dark,
+tabbed workspace with a document sidebar and side-by-side editable panes. It
+holds the requirements (the original request only existed in a chat), what's
+built, the decisions made along the way, and exactly what each remaining phase
+has to do.
+
+- **Branch:** `workspace-redesign`, which branched from `master`. Commit once per phase.
+- **Status (2026-10-01):** Phases 0–4 are done and committed. Phase 5 is next and has not been started.
+- **How to work:** build one phase at a time. When a phase works, report what was
+  verified, then **wait for the user's go-ahead** before starting the next.
+  Propose the approach for anything not settled below before building it.
+
+| Phase | Commit | Status |
+|---|---|---|
+| 0. Theme foundation | `27ae9df` | done |
+| 1. Shell | `557eff7` | done |
+| 2. Multiple panes | `9aa8b43` | done |
+| 3. Inline editing, autosave, migration | `c398b1d` | done |
+| 4. Aliases, type picker, properties, visibility, image | (this commit) | done |
+| 5. Workspace persistence, cross-pane sync, folders, filter/sort | none yet | **next** |
+| 6. Polish, colour sweep, accessibility pass, manual test checklist | none yet | to do |
+
+---
+
+## 1. The requirements
+
+### Stack (fixed)
+- The app is **FastAPI**, Jinja2 and JSON files on disk. The request said "Flask", and the user agreed to keep FastAPI.
+- The frontend is plain JavaScript ES modules: no build step and no framework.
+- Python lives in `.venv`. Run the app with `python run.py`, which serves on port 8000 with reload.
+
+### Palette (the only hues allowed)
+Black is the dominant colour and should cover roughly 60–70% of any screen.
+
+| Role | Hex | Variable |
+|---|---|---|
+| Page background | #1D1A1C | `--bg` |
+| Surfaces: panels, cards, sidebar, modals | #2C343B | `--surface` |
+| Muted slate: borders, dividers, disabled states | #525861 | `--border` |
+| Primary accent: buttons, active tab, active sidebar item, focus rings | #CD9320 | `--accent` |
+| Secondary accent: hover, selected items, badges, small emphasis | #D0C867 | `--accent-2` |
+| Tertiary accent: links, tags, alias chips, card-type labels, relationship elements | #665B7C | `--accent-3` |
+
+- One derived off-white for text is allowed, plus a dimmer variant: `--text` #ECE5D8 and `--text-muted` #A9A398.
+- Tints, shades and alpha versions are fine. No other hues.
+- **Hex values may appear only in `app/static/css/theme.css`.**
+- Panels are semi-transparent #2C343B over #1D1A1C, with no solid boxes or heavy borders. Separation comes from a faint #525861 hairline or a soft shadow.
+- Body text must meet WCAG AA. An accent that fails as text is used only for fills, borders or large text.
+- Card types are told apart by the three accents and their tints (`--tone-1` … `--tone-6`), never by new hues.
+- Active = primary accent. Hover and selected = secondary. Links, tags, alias chips and type labels = tertiary.
+- Focus rings must be clearly visible.
+
+**Measured contrast** (documented at the top of `theme.css`):
+
+| Colour | On --bg | On --surface | Result |
+|---|---|---|---|
+| `--text` | 13.8 | 10.1 | passes |
+| `--text-muted` | 6.9 | 5.0 | passes |
+| `--accent` | 6.4 | 4.7 | passes as text |
+| `--accent-2` | 10.0 | 7.3 | passes |
+| `--accent-3` | 2.8 | 2.0 | **fails** as text: fills, borders and underlines only |
+| `--border` | 2.4 | 1.8 | **fails** as text |
+
+- Link and reference text uses `--accent-3-text`, a 50% mix of `--accent-3` toward `--text` (5.0:1 on surface).
+- Chips are an `--accent-3` fill with `--text` on top.
+- There is **no red in the palette**, so `--danger` = `--accent` plus an icon and words.
+
+### Typography
+- Serif (`--font-serif`) for titles, section headings and body text.
+- Sans-serif (`--font-sans`) for UI chrome.
+- Local font stacks only, no web fonts.
+
+### Layout, top to bottom and left to right
+1. **Icon rail**, far left: a worlds switcher at the top, "+" new world, settings at the bottom.
+2. **Tab bar:**
+   - a world-name dropdown on the left, then open-document tabs, then "+" for a new tab;
+   - each tab has an icon, a truncated title and a close control, and the active tab is distinct;
+   - tabs reorder by drag.
+3. **Left sidebar** (collapsible):
+   - a "Search documents" field that filters live;
+   - a filter/sort button and a new-folder button;
+   - a scrollable list (thumbnail or icon plus title), with cards first and room for other kinds later;
+   - a quick-create icon row at the bottom.
+   - Clicking a document opens it in the active pane. Ctrl/Cmd-click or middle-click opens it in a new pane beside.
+4. **Main area:** panes side by side with equal shares, a thin draggable gutter between them, and independent vertical scrolling.
+
+### Panes
+- Each pane is a full card view.
+- Top-right controls: close, maximize/restore, and a "more" menu (delete, duplicate).
+- Opening a card that's already open focuses its pane.
+- Closing a pane gives its space to the others.
+- At least 3 panes are supported. Below a minimum width, panes scroll horizontally instead of shrinking.
+
+### Card view (everything edited in place; no Edit button anywhere)
+- **Title:** a large serif heading, editable.
+- **Type badge** beside the title (icon plus type name). Clicking it opens a type picker.
+- **Visibility toggle** (eye icon), stored on the card. It only needs to persist.
+- **Aliases:** a tag icon, removable chips, and "+ Add". Enter commits a chip.
+- **"+ Add property":** adds one of the type's fields, or a custom one, as an editable row.
+- **Image** on the right of the header, using the existing per-card upload. Clicking it lets the user replace it.
+- **Sections:** an ordered list. Each has an editable serif heading with a hairline rule under it and an editable multi-line body that grows with its content (no inner scrollbar). Sections can be added, deleted and reordered.
+
+### Editing and saving
+- `contenteditable` (or equivalent), with no edit/save screens.
+- Autosave with about a 600 ms debounce to a JSON endpoint. The server validates through `app/validation.py`, writes atomically (temp file then rename), and returns the updated card.
+- A saved/saving/error indicator per pane. On failure, keep the text and allow retry. Never silently drop edits.
+- Paste is plain text only. Everything is escaped on render, and user text is never injected as HTML.
+- If the same card is open in two panes, edits in one update the other without moving the caret in the one being edited.
+- A revision or `updated_at` check stops an out-of-date save from silently overwriting a newer one.
+
+### Data model
+- `sections: [{id, heading, body}]`, `aliases: [str]`, `visible: bool`, and anything else the layout needs.
+- A migration that loses no data. Flexible fields stay as properties. Long text moves into a first section.
+- Back up the data folder before migrating.
+
+### Workspace state
+- Persist the open cards, tab order, pane widths and the sidebar's collapsed state in `localStorage`, per world, and restore them on load.
+- Cards that no longer exist are dropped quietly.
+
+### Accessibility
+- Everything works from the keyboard: tab through controls, Enter and Escape in chip inputs.
+- Ctrl/Cmd+W is skipped because the browser owns it (decided).
+- Every icon-only button has an `aria-label`. Tabs and the tab list have the right roles.
+
+### Do not add in this pass
+Link-mentions (auto-linking alias text), canvas, timeline or relation-tree
+features. Leave clean extension points; they exist, see §3.
+
+### Required final report (after Phase 6)
+List what was verified, what couldn't be verified, where the palette couldn't
+meet contrast and what was done instead, and anything that differs from this
+spec. §6 tracks those as they come up.
+
+---
+
+## 2. Decisions made with the user
+
+1. **Keep FastAPI**, not Flask.
+2. **"Duplicate"** in the pane's more menu copies the card into a new "Copy of …" card, images included, and opens it beside. A separate **"Open in split"** item shows the same card in a second pane. That's the only way to get one card in two panes, since opening an already-shown card focuses it.
+3. **The description migration** splits the old free-text `description` into sections on heading-like lines. It must **keep the original text exactly**, which the user stressed. The split is accepted only if joining it back reproduces the text (with `\r\n` changed to `\n`). Otherwise everything goes into one "Overview" section. Verified on the real House Ksum card: 4 sections, rebuilt text identical.
+4. **Old features not in the spec:**
+   - Tags become a chip row next to aliases.
+   - Links and backlinks move to a small pane footer in the tertiary accent. They're read-only so far; adding and removing them is Phase 4.
+   - Clicking the hero image lets you replace or remove it. Other attached images and captions stay in the data with no UI.
+5. **Ctrl/Cmd+W:** skipped.
+6. **Commits:** one per phase on `workspace-redesign`.
+7. **Alias mention-linking** stays deferred. Aliases are only chips in this pass. Keep them trimmed and de-duplicated so they can drive linking later.
+
+---
+
+## 3. Architecture as built
+
+### Backend (`app/`)
+
+| File | Role |
+|---|---|
+| `schema_upgrade.py` | Pure dict functions with no app imports: `upgrade_card` (schema 1→2: description→sections plus the new fields), `upgrade_card_type` (hex `color` → `tone`, glyph → icon name), `split_sections`, `default_tone`. The models call these on every load, so an old file anywhere still reads correctly. |
+| `models.py` | Pydantic models. **Card:** `sections[Section]`, `aliases`, `visible`, `fields` (values by key), `properties` (field keys shown as rows, in order), `custom_properties[{id,label,value}]`, `tags`, `links`, `images`, `hero_image`, `folder_id`, `revision`, `schema_version=2`. **CardType:** `tone` (0 = automatic, 1–6 = `--tone-N`), `resolved_tone`. |
+| `migrations.py` | At startup (`main.py` lifespan), and only if some file is out of date, it copies `data/worlds` to `data/backups/worlds-<timestamp>/` and rewrites what's stale. `python -m app.migrations --dry-run` previews. A second run does nothing. |
+| `validation.py` | `validate_field` (one field), `validate_fields(..., partial=True)` (only the given keys are checked; required fields are enforced when that field itself is edited), `validate_card_patch` (title, sections, aliases, tags, visible, fields, properties, custom_properties, with length limits), `validate_card_type`. |
+| `storage/cards.py` | `save_card` (atomic write that **bumps `revision` and `updated_at`**; `bump=False` for migration), a `card_lock(world, card)` per-card lock, `patch_card(changes, base_revision)` (raises `RevisionConflict(current)` when stale), `duplicate_card`, a link sweep on delete that re-reads under the lock. |
+| `storage/images.py` | Upload, hero, caption and delete, each a read-modify-write under `card_lock`. |
+| `documents.py` | Sidebar summaries `{kind, id, title, type, aliases, folder_id, visible, thumb, updated_at}` and the world payload, whose types carry a resolved `tone`. |
+| `routes/pages.py` | `/` redirects to the most recently updated world, or shows a "create a world" welcome. `/worlds/{id}` serves the workspace. `/worlds/{id}/cards/{cid}` opens the workspace on that card (404 if it's missing). |
+| `routes/api.py` | Existing JSON API, plus `GET …/documents`, `POST …/cards/{id}/duplicate`, `POST`/`DELETE …/cards/{id}/links` (body `{target_card_id, relation}`), and `PATCH …/cards/{id}`. PATCH can also change `type`: the rest of the patch is checked against the new type, and `properties` is filtered to the new type's fields while all values stay stored. PATCH takes raw keys and an optional `base_revision`, allows only the `PATCHABLE` keys, returns **409 `{detail: {message, card}}`** when stale and **422 `{detail: {errors: {key: msg}}}`** when invalid. `POST …/cards` validates fields partially and accepts `sections`. |
+| `routes/types.py` and the `type_form`/`types_list` templates | The old card-type editor pages, kept. Colour swatches are now a tone picker (`TONES` in `card_types.py`), and icons are named icons (`TYPE_ICONS`) with a datalist. |
+| `routes/images.py` | Only serves image files now, plus `read_upload`. Uploads go through `/api`. |
+
+Deleted in Phase 3: the old card, card-form, world and worlds-list pages, their
+partials, the htmx script, and the HTML form routes for images and links.
+
+### Frontend (`app/static/`)
+
+- **`css/theme.css`** holds every colour, font and radius token, the derived roles (`--surface-glass`, `--hairline`, `--accent-3-text`, `--focus-ring`, `--tone-1…6`, …), and the contrast notes.
+- **`css/workspace.css`** styles the shell, panes and card view, editing and status, menus, dialogs and toasts.
+- **`app.css`** is the legacy stylesheet, now used only by the card-type pages and `error.html`. Its colours are already all variables, but it still has rules for deleted pages, which Phase 6 prunes.
+- **`templates/workspace.html`** is the shell. It embeds bootstrap data with `{{ bootstrap | tojson }}` and loads `js/app.js` as a module. `partials/icons.html` is an inline SVG sprite (`#i-name`, about 45 icons, all stroke and `currentColor`); `base.html` includes it too.
+
+JavaScript modules in `static/js/`:
+
+| Module | Role |
+|---|---|
+| `app.js` | Entry point. Bootstrap, the rail (world monograms), the world menu, new-world and settings dialogs, `notify(message, {action, run})` toasts, and flushing saves when the page is hidden or closed (`visibilitychange`, `beforeunload`). Exposes `window.worldbuilder = {store, workspace, sidebar}` for debugging. |
+| `dom.js` | `h()` builds elements and only ever inserts **text nodes**. Also `icon()`, `iconButton()`, `typeIcon()` (named icon or legacy glyph), `toneVar()`, `fold()` (search normalisation), `announce()` (live region). |
+| `api.js` | `api.get/post/patch/put/delete`. `ApiError` carries `status` and `detail`. `urls.*`. |
+| `store.js` | `Store` (EventTarget). Holds world info, document summaries (event `documents`), a card cache (`loadCard`, `setCard(card, origin)` emits `card`, `removeCard` emits `card-removed`), `refreshCard(id)` (after an upload or link change), `reloadCachedCards`, and **sessions** (`session(id)`, `openSession(id)`, `hasUnsaved`, `flushAll`). |
+| `session.js` | `CardSession`: the autosave engine. `edit(key, value, origin, {immediate})`: immediate is for discrete actions (toggles, chips, type changes). A 422 sets the refused values aside in `invalid` (shown via `fieldError(key)`) and saves the rest, so one bad value never blocks the card. Never steps `base` back to an older revision., one per card and shared by every pane showing it. `base` is the last server copy; `draft` holds unsaved top-level keys (`fields` is merged per key); `card` is the two combined. `edit(key, value, origin)` debounces 600 ms, then PATCHes with `base_revision`. Edits made while a save is in flight are kept. **On 409:** if the server's values for the keys being sent still equal ours, it rebases and resends automatically; otherwise status becomes `conflict`, resolved by `keepMine()` or `loadTheirs()`. 422 waits for the next edit or Retry. Network and 5xx errors retry after 2, 5, 15, 30 and 60 s. The draft is mirrored to `localStorage` under `worldbuilder:draft:<world>:<card>` and restored on load, sending the stored base revision so stale recoveries conflict instead of overwriting. Events: `change {origin}` and `status`. |
+| `editable.js` | `makeEditable(el, {multiline, label, placeholder, onChange, onEnter, onKeyDown})` uses `contenteditable="plaintext-only"` (falling back to `true`), role textbox, plain-text paste and drop, blocked formatting and IME-safe input. `readText` walks text nodes and line breaks. `setText` replaces text while **preserving the caret offset** if the element is focused. Also `focusStart`, `focusEnd`, `selectAll`. |
+| `workspace.js` | `Workspace` manages tabs (`{key: "kind:id", kind, id}`) and panes (`{id, el, bar, title, status, scroll, body, tabKey, view, weight, maximizeButton}`). It covers `open(kind, id, {beside, focus})`, `split`, `newTab`, `show`, `closeTab`, `closePane`, `activateTab`, `addPane`, `removePane`, `setMaximized`, `layout` (rebuilds the panes and gutters), gutter resizing (pointer, arrow keys, double-click/Enter to equalise; `aria-valuenow`), tab rendering with roving tabindex (arrows, Home/End, Delete closes), and tab drag-reorder. The scroller is the focusable `role=tabpanel`. Events: `change` and `layout`. |
+| `sidebar.js` | `Sidebar` has live search (title, aliases, type name), one group per registered kind, roving focus (focus survives re-renders), Ctrl+Enter or middle-click to open beside, the quick-create row from the kind registry, and collapse (`body.sidebar-collapsed`, `inert`). |
+| `menu.js` | `openMenu(anchor, items, {label, align})` and `menuButton()`: an ARIA menu with arrows, Home/End and Escape, returning focus to the button that opened it. |
+| `dialogs.js` | `formDialog` and `confirmDialog` on the native `<dialog>`. |
+| `kinds/index.js` | **The extension point.** `registerKind(name, {label, singular, icon, listed, placeholder, create(ctx, anchor), mount(container, id, ctx) → {destroy, focus?}, menuItems(id, ctx), docIcon, docTone, title})`. The sidebar, tabs, panes, quick-create and the pane more menu all go through it. |
+| `kinds/card.js` | `CardView`: editable title and sections (keyed reconciliation, so nodes only move when out of place and focus is never lost), the type-picker badge, the visibility toggle, alias and tag chip rows, the properties editor, `HeroImage` (replace, remove with undo, drop to upload) and `LinksFooter` (add and remove links, "Referenced by"). Every part is built once and updated in place. Also the pane-header status renderer, card `create` (type menu, then opens with the title selected) and `menuItems` (Duplicate, Delete). |
+| `chips.js` | `chipEditor({label, singular, iconName, onChange})`: an editable chip row. Enter or comma commits, Escape cancels, Backspace in an empty input removes the last chip, blur commits. Chips are keyed by value. |
+| `properties.js` | `PropertiesEditor`: keyed property rows with a control per field kind (text, longtext, number, date, boolean, select, multiselect toggles, card_ref picker plus open button), custom properties with an editable label, "+ Add property" menu, remove with undo, per-row error messages. A half-typed number is caught locally and never sent. |
+| `kinds/newtab.js` | The "+" tab: quick-open search, recent documents, create buttons. Used up when it opens something. |
+| `kinds/placeholders.js` | Canvas, timeline and relation tree registered as disabled placeholders. |
+
+The rule for view updates is in `CardView.update(origin)`. Text in the focused
+editable is not replaced when the change is the user's own edit
+(`origin === view`) or the echo of their own save (`origin === session`). It
+is replaced, caret kept, for anything from elsewhere.
+
+### Tests
+- Install with `pip install -r requirements-dev.txt` (pytest, httpx, playwright).
+- Run `python -m pytest -q`. 14 tests in `tests/test_migration.py` and `tests/test_card_api.py`.
+- `tests/conftest.py` points `paths.DATA_DIR` at a temp folder; tests never touch real data.
+- Don't put the user's real prose in tests. `data/` is gitignored on purpose.
+
+---
+
+## 4. What's done (Phases 0–4)
+
+### Phase 0: theme
+- `theme.css` added.
+- `app.css` uses theme variables.
+- Light mode removed.
+- Type colours come from the palette tones.
+
+### Phase 1: shell
+- **Rail and world handling:** world monograms; new-world and world-settings dialogs (rename, description, delete with a confirmation, link to card types); the world menu (switch, new, settings, card types).
+- **Tabs and new tab:** tabs with icon, truncated title and close. The new tab is a quick-open search.
+- **Sidebar:** live search; cards grouped with thumbnail or tone icon; the active item marked in the primary accent, cards showing in other panes in the secondary; the quick-create row; collapse.
+- **Empty state:** a "create a world" welcome when there are no worlds.
+- **Placeholders:** the filter/sort and new-folder buttons are rendered but **do nothing yet** (Phase 5).
+
+### Phase 2: panes
+- **Opening:** beside via Ctrl/Cmd-click, middle-click, Ctrl+Enter, or Ctrl-click in the new tab. An already-open card gets its pane focused, with an announcement.
+- **Pane header:** the card title (shown only when there are several panes), the save status, and more / maximize / close.
+- **More menu:** Open in split, Duplicate card, Delete card (with confirmation).
+- **Sizing:** the gutter resizes by mouse and keyboard. `--pane-min` is 340px, with horizontal scroll below that. Side padding shrinks with pane width (`clamp(…, 5cqi, …)`).
+- **Tabs:** drag-reorder.
+
+### Phase 3: editing, autosave, migration
+- **The data model** in §3.
+- **Migration** with backup, tested on a scratch copy of the real data.
+- **Inline editing** of title, section headings and section bodies. Sections can be added, moved (focus stays on the button) and deleted with Undo.
+- **Autosave** with status, retry, conflict handling and localStorage recovery, all as described in §3.
+- **New cards** are created with one empty section and open with the title selected.
+
+**Verified** with pytest (14 tests) and Playwright in Edge against a scratch
+copy of the data:
+- title, body and newline saves;
+- HTML paste stored as plain text;
+- `<img onerror>` typed into a section staying text;
+- move and delete-with-undo;
+- automatic merge of a non-overlapping outside change;
+- the conflict prompt plus Keep mine;
+- offline error and retry;
+- an offline edit surviving a reload and then saving;
+- live updates between split panes;
+- the type-editor pages rendering and saving a tone.
+
+**The user's real data has been migrated since.** They ran the app from this
+branch; `data/backups/worlds-20261001-210130/` holds the original files.
+
+### Phase 4: aliases, type picker, properties, visibility, image
+- **Aliases and tags** are editable chip rows (`chips.js`).
+- **Type badge** opens a type picker, with icons in each type's tone, the current type checked, and "Manage card types…". Changing type has Undo. Values of the old type's fields stay stored, just hidden.
+- **Visibility** is an eye toggle with `aria-pressed`.
+- **Properties** are edited in place with a control per field kind, plus custom properties, "+ Add property", and remove with Undo (`properties.js`).
+- **Image:** click to replace or remove (remove has Undo; the file stays attached), drop a file on it, or click the empty box to pick one.
+- **Links footer:** add a link (relation with suggestions, card picker) and remove links. The linked card's "Referenced by" updates live.
+- **Server:** `type` is now patchable, the links JSON endpoints exist, and the world payload carries `relation_suggestions`.
+- **Fixed along the way:** `h()` set inline styles by assignment, which silently ignores custom properties. Type tones (`--tone`) never reached sidebar icons, tab icons, references or menus in Phases 1–3. It now uses `setProperty`.
+
+**Verified** with pytest (18 tests) and Playwright in Edge on a scratch copy:
+- the chip keyboard flow (Enter, comma, Escape, Backspace, remove-focus);
+- the visibility toggle;
+- every property kind saving correct values (number, date, boolean, multiselect in option order, select, card_ref, longtext, custom);
+- a half-typed number showing an inline error without being sent;
+- remove and undo;
+- type change and undo (values kept);
+- image remove, undo and replace via an upload;
+- link add and remove, including the target's "Referenced by";
+- every visible control having an accessible name, and a sensible tab order through the header;
+- no console errors.
+
+---
+
+## 5. What's next
+
+### Phase 5: workspace persistence, cross-window sync, folders, filter/sort
+
+1. **Persist the workspace per world.**
+   - In `localStorage` under `worldbuilder:workspace:<worldId>`, store the tabs in order (`{kind, id}`, skipping `newtab`), the panes (`tabKey` and `weight`), the active pane index, the maximized pane, sidebar collapsed, and later the sidebar sort/filter and collapsed folders.
+   - Save on the workspace's `change` and `layout` events and on sidebar collapse, debounced. Wrap every storage access in try/catch.
+   - Restore in `app.js` before the default `newTab()`. Drop cards that no longer exist (check `store.getDoc`) without a message. A `?open=` or card link wins: restore, then open that card.
+2. **Sync between panes.**
+   - Within one window this already works through the shared `CardSession`. Verify it with caret preservation: type in pane A while pane B shows the same card, and check that A's caret never moves.
+   - Add **cross-window/tab sync** with `BroadcastChannel("worldbuilder:<worldId>")`: post `{type: "card", card}` after each successful save (from `CardSession.saved`), and have receivers call `store.setCard(card, "server")`. The session already ignores older revisions. Also broadcast document list changes (create, delete, duplicate) so the other window refreshes its sidebar.
+   - Two windows editing the same field still go through the 409/conflict path. Test that.
+3. **Folders.**
+   - Add `folders: [{id, name}]` to `World` (with an upgrade default of `[]`) and the API: `POST /api/worlds/{w}/folders {name}`, `PATCH …/folders/{id} {name}`, and `DELETE …/folders/{id}` (moves its documents to the root).
+   - Add `"folder_id"` to `PATCHABLE` and validate that the folder exists. Include folders in the bootstrap and in `world_payload`.
+   - In the sidebar, the new-folder button creates "New folder" with an inline rename. Folders are collapsible groups inside the Cards group.
+   - Moving cards: drag a card onto a folder (HTML5 DnD), or use **"Move to folder…"** in the pane's more menu (the keyboard path).
+   - Rename by double-click or F2. Delete from a small folder menu, with a confirmation.
+   - Ask the user to confirm this folder design before building it, since the spec gave no detail.
+4. **Filter/sort menu** on the sidebar button:
+   - sort by Title A–Z, Recently updated, or Type;
+   - filter by card type (checkable items) and by Hidden/Visible;
+   - persist per world.
+
+### Phase 6: polish, sweep, accessibility, checklist
+
+1. **Leftover-colour sweep.** Search the whole project (`app/`, templates, JS, CSS, `type_editor.js`) for hex values, `rgb(`/`hsl(` and named colours (`white`, `black`, `red`, `transparent` is fine). Only `theme.css` may contain hex. Known spots: none in `app.css` any more, but re-check. Inline styles in templates use `var(--tone-N)` already.
+2. **Prune `app.css`:** remove rules for deleted pages (`.card-grid`, `.card-layout`, `.hero*`, `.gallery*`, `.filters`, `.pill`, `.world-list`, …). Keep what `types_list.html`, `type_form.html`, `field_def_row.html` and `error.html` use. Consider restyling the type pages toward the workspace look; at minimum, give them a link back to the workspace.
+3. **Accessibility pass:**
+   - Tab through everything.
+   - Check that every icon-only button has an `aria-label`.
+   - Tab roles, `aria-selected` and `aria-controls`.
+   - Separator values on gutters.
+   - Menus and dialogs: focus return.
+   - Live-region announcements.
+   - Focus rings everywhere (`:focus-visible`). Editable regions show a ring on any focus by design.
+   - `prefers-reduced-motion` (already global).
+   - Contrast of every new element in Phase 4/5 UI.
+   - Replace the ↑ ↓ × glyph buttons in `field_def_row.html` with sprite icons.
+4. **Favicon:** an SVG built from palette variables isn't possible in a favicon, so use `theme-color` or a data-URI SVG whose colours are commented as an exception. Ask the user, or skip it and note why. Right now `/favicon.ico` returns 404, which is the only console error.
+5. **Manual test checklist** for the user: a step-by-step list covering every phase's features, keyboard paths, conflict and offline cases, migration with backup, and persistence. Write it in a file (e.g. `docs/manual-test-checklist.md`) or in the final message.
+6. **Final report**, per §1. Use §6 below.
+
+---
+
+## 6. Running notes for the final report
+
+### Contrast exceptions
+- **`--accent-3`** is never used as text. It appears as a fill (chips and type badges, with `--text` on top) and in underlines. Link and reference text uses `--accent-3-text`, a 50% tint toward the off-white.
+- **`--border`** is never used as text. Secondary text uses `--text-muted`.
+- **No red:** destructive actions and errors use the primary accent plus an icon and an explicit label.
+
+### Behaves differently from the spec
+- **Ctrl/Cmd+W** isn't implemented, because the browser reserves it.
+- **The old card pages were removed in Phase 3, not 6.** They edited the `description` field, which no longer exists.
+- **Closing behaviour.** The pane close button closes the pane and its tab, unless another pane still shows that card. Closing a tab first shows a hidden tab in that pane, and removes the pane only if there's nothing left to show.
+- **Text normalisation.** Titles and headings are trimmed and kept on one line. Section bodies keep all whitespace, and line endings are normalised to `\n`.
+- **The new-tab page** ("Open something", with quick-open search) is an addition. The spec only said "+ for a new tab".
+- **Changing a card's type** hides the old type's values rather than deleting them. Switching back shows them again.
+- **Removing the image** only unsets it as the card's image. The file stays attached to the card (and undo restores it).
+- **Removing a property row** clears that value (with undo), as planned.
+- **Type icons in menus and the sidebar** are tinted with the type's tone (a 75% mix toward the off-white), so they stay legible on the dark surfaces.
+
+### Not verified yet
+- Firefox and Safari. Everything was tested in Edge/Chromium only.
+- Tab drag in Firefox, which may not start a drag from a `<button>`.
+- Screen-reader output (only the ARIA attributes were checked).
+- In automation, Chromium logs "Blocked attempt to show a 'beforeunload' confirmation panel…" because there's no user gesture. It's harmless.
+
+---
+
+## 7. Working notes for whoever continues
+
+### Never test against the real data
+- Copy `data/worlds` to a scratch folder and start the server with `WORLDBUILDER_DATA=<scratch>/data/worlds` on another port (8765 was used).
+- The migration writes its backup next to whichever data folder is in use.
+
+### Server
+- `uvicorn --reload` is unreliable on Windows here: it hung after an import error.
+- Run without reload and restart after Python changes. Stop it with PowerShell:
+  `Get-CimInstance Win32_Process -Filter "Name='python.exe'" | ? { $_.CommandLine -like '*uvicorn*8765*' } | % { Stop-Process -Id $_.ProcessId -Force }`.
+- JS and CSS changes need no restart.
+
+### Shell quirks
+- **Git Bash path conversion:** it rewrites arguments starting with `/` into Windows paths. Prefix with `MSYS_NO_PATHCONV=1` when passing URL paths.
+- **Long heredocs:** they sometimes fail in Git Bash. Write edit scripts to a file in the scratchpad and run them with `.venv/Scripts/python.exe`.
+- **Escapes:** inside `<<'EOF'` heredocs, Python string `\n` escapes inside triple-quoted replacement text became real newlines once. Check the result.
+
+### Playwright and Edge work
+- `p.chromium.launch(channel="msedge")`.
+- Use `page.on("dialog", lambda d: d.accept())` for `beforeunload`.
+- For paste tests, dispatch a `ClipboardEvent('paste')` built from a `DataTransfer`.
+- `window.worldbuilder` exposes the store and workspace for assertions, e.g. `worldbuilder.store.sessions.get(id).status`.
+
+### Style of the codebase
+- Comments explain *why*, at about the density already present.
+- Escaping is by construction: `h()` and `textContent` only, never `innerHTML` with data.
+- Every write goes through `storage/atomic.write_json`.
+- Every card read-modify-write goes inside `cards.card_lock`.
+- Re-read this file and `git log` before starting. Check the scratch data and server are fresh. Then propose the Phase 4 approach, or go if the user has already approved it as described in §5.

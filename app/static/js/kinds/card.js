@@ -1,22 +1,22 @@
 // The card document: a full card view inside a pane, edited in place.
 //
 // The view owns no card data. It reads `session.card` (server copy + unsaved
-// edits) and reports edits with session.edit(); the session autosaves. Editable
-// regions are created once and updated in place, so re-rendering never moves the
-// caret of the region being typed in.
+// edits) and reports edits with session.edit(); the session autosaves. Every
+// part is built once and updated in place, so re-rendering never moves the caret
+// or focus of whatever the user is working in.
 import { api, urls } from "../api.js";
+import { chipEditor } from "../chips.js";
 import { confirmDialog } from "../dialogs.js";
-import { announce, append, h, icon, iconButton, typeIcon, toneVar } from "../dom.js";
+import { announce, h, icon, iconButton, typeIcon, toneVar, uid } from "../dom.js";
 import { focusEnd, focusStart, makeEditable, selectAll, setText } from "../editable.js";
 import { openMenu } from "../menu.js";
+import { PropertiesEditor } from "../properties.js";
 import { registerKind } from "./index.js";
 
 // Same shape the server generates: 10 lowercase hex characters.
 const newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 10);
 
-function isEmpty(value) {
-  return value == null || value === "" || value === false || (Array.isArray(value) && !value.length);
-}
+const IMAGE_TYPES = "image/png,image/jpeg,image/webp,image/gif";
 
 function cardRef(ctx, cardId) {
   const doc = ctx.store.getDoc("card", cardId);
@@ -29,59 +29,8 @@ function cardRef(ctx, cardId) {
   return button;
 }
 
-function renderValue(ctx, field, value) {
-  if (isEmpty(value)) return h("span", { class: "prop-empty" }, "—");
-  switch (field.kind) {
-    case "card_ref": return cardRef(ctx, value);
-    case "multiselect": return h("span", { class: "chips" }, value.map((v) => h("span", { class: "chip" }, v)));
-    case "boolean": return value ? "Yes" : "No";
-    case "longtext": return h("div", { class: "prop-prose" }, value);
-    default: return String(value);
-  }
-}
-
-function chipRow(label, iconName, values, className) {
-  if (!values?.length) return null;
-  return h("div", { class: `chip-row ${className}`, role: "group", "aria-label": label },
-    icon(iconName, "icon small chip-row-icon"),
-    values.map((value) => h("span", { class: "chip" }, value)));
-}
-
-function properties(ctx, card, type) {
-  const rows = (card.properties || []).map((key) => {
-    const field = type?.fields.find((f) => f.key === key) || { key, label: key, kind: "text" };
-    return h("div", { class: "prop" }, h("dt", {}, field.label), h("dd", {}, renderValue(ctx, field, card.fields?.[key])));
-  });
-  for (const custom of card.custom_properties || []) {
-    rows.push(h("div", { class: "prop" }, h("dt", {}, custom.label || "Untitled"), h("dd", {}, custom.value || "—")));
-  }
-  return rows.length ? h("dl", { class: "props" }, rows) : null;
-}
-
-function heroImage(ctx, card, type) {
-  const hero = card.images?.find((image) => image.id === card.hero_image);
-  if (!hero) {
-    return h("figure", { class: "card-image is-empty", "aria-label": "No image" },
-      typeIcon(type, "icon card-image-glyph"));
-  }
-  return h("figure", { class: "card-image" },
-    h("img", { src: urls.image(ctx.store.worldId, card.id, hero.id), alt: hero.caption || card.title,
-      width: hero.width || null, height: hero.height || null, decoding: "async" }));
-}
-
-function linksFooter(ctx, card, backlinks) {
-  if (!card.links?.length && !backlinks?.length) return null;
-  const list = (items) => h("ul", { class: "link-list" }, items);
-  return h("footer", { class: "card-links" },
-    card.links?.length ? h("section", {},
-      h("h3", {}, "Links"),
-      list(card.links.map((link) => h("li", {}, h("span", { class: "relation" }, link.relation),
-        cardRef(ctx, link.target_card_id))))) : null,
-    backlinks?.length ? h("section", {},
-      h("h3", {}, "Referenced by"),
-      list(backlinks.map((link) => h("li", {}, h("span", { class: "relation" }, link.relation),
-        cardRef(ctx, link.card_id))))) : null);
-}
+// A type's icon in its palette tone, for menus that list card types.
+const toneIcon = (type) => h("span", { class: "tone-icon", style: { "--tone": toneVar(type) } }, typeIcon(type));
 
 // --- save status in the pane header ---
 
@@ -106,15 +55,231 @@ function renderStatus(target, session) {
   if (status !== "saving" && status !== "dirty") session.recovered = false;
 }
 
+// --- the hero image: click to replace or remove, drop a file to upload ---
+
+class HeroImage {
+  constructor(view) {
+    this.view = view;
+    this.input = h("input", { type: "file", accept: IMAGE_TYPES, hidden: true, tabindex: "-1" });
+    this.button = h("button", { type: "button", class: "card-image" });
+    this.root = h("div", { class: "card-image-slot" }, this.button, this.input);
+
+    this.button.addEventListener("click", () => {
+      if (this.hero) {
+        openMenu(this.button, [
+          { label: "Replace image…", icon: "image", onSelect: () => this.input.click() },
+          { label: "Remove image", icon: "trash", onSelect: () => this.remove() },
+        ], { label: "Image" });
+      } else {
+        this.input.click();
+      }
+    });
+    this.input.addEventListener("change", () => {
+      const [file] = this.input.files;
+      this.input.value = "";
+      if (file) this.upload(file);
+    });
+    const hasFiles = (event) => [...(event.dataTransfer?.types || [])].includes("Files");
+    this.button.addEventListener("dragover", (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      this.root.classList.add("is-dropping");
+    });
+    this.button.addEventListener("dragleave", () => this.root.classList.remove("is-dropping"));
+    this.button.addEventListener("drop", (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      this.root.classList.remove("is-dropping");
+      const file = event.dataTransfer.files[0];
+      if (file) this.upload(file);
+    });
+  }
+
+  get cardUrl() {
+    return urls.card(this.view.ctx.store.worldId, this.view.id);
+  }
+
+  update(card, type) {
+    const hero = card.images?.find((image) => image.id === card.hero_image) || null;
+    const key = `${hero?.id || ""}|${type?.id || ""}`;
+    this.hero = hero;
+    if (this.key === key) return;
+    this.key = key;
+    this.button.classList.toggle("is-empty", !hero);
+    this.button.setAttribute("aria-label", hero ? "Image options" : "Add an image");
+    this.button.setAttribute("aria-haspopup", hero ? "menu" : "false");
+    this.button.setAttribute("aria-expanded", "false");
+    this.button.title = hero ? "Replace or remove the image (or drop a file here)" : "Add an image (or drop a file here)";
+    this.button.replaceChildren(hero
+      ? h("img", { src: urls.image(this.view.ctx.store.worldId, card.id, hero.id), alt: hero.caption || card.title,
+          width: hero.width || null, height: hero.height || null, decoding: "async" })
+      : h("span", { class: "card-image-empty" }, typeIcon(type, "icon card-image-glyph"),
+          h("span", { class: "card-image-hint" }, icon("image", "icon small"), "Add image")));
+  }
+
+  async upload(file) {
+    const { ctx } = this.view;
+    this.root.classList.add("is-uploading");
+    this.button.setAttribute("aria-busy", "true");
+    const form = new FormData();
+    form.append("file", file);
+    form.append("as_hero", "true");
+    try {
+      await api.post(`${this.cardUrl}/images`, form);
+      await ctx.store.refreshCard(this.view.id);
+      await ctx.store.refreshDocuments();  // sidebar thumbnail
+      announce("Image updated.");
+    } catch (error) {
+      ctx.notify(`Couldn't use that image. ${error.message}`);
+    } finally {
+      this.root.classList.remove("is-uploading");
+      this.button.removeAttribute("aria-busy");
+    }
+  }
+
+  async remove() {
+    const { ctx } = this.view;
+    const previous = this.hero?.id;
+    try {
+      ctx.store.setCard(await api.put(`${this.cardUrl}/hero`, { image_id: "" }), "server");
+      await ctx.store.refreshDocuments();
+      this.button.focus();
+      ctx.notify("Image removed. It stays attached to the card.", {
+        action: "Undo",
+        run: async () => {
+          ctx.store.setCard(await api.put(`${this.cardUrl}/hero`, { image_id: previous }), "server");
+          await ctx.store.refreshDocuments();
+        },
+      });
+    } catch (error) {
+      ctx.notify(`Couldn't remove the image. ${error.message}`);
+    }
+  }
+}
+
+// --- links to other cards, and the cards that point here ---
+
+class LinksFooter {
+  constructor(view) {
+    this.view = view;
+    const { ctx } = view;
+    this.list = h("ul", { class: "link-list" });
+    this.backList = h("ul", { class: "link-list" });
+    this.back = h("section", { class: "backlinks" }, h("h3", {}, "Referenced by"), this.backList);
+
+    const listId = `${view.uid}-relations`;
+    this.relation = h("input", { type: "text", class: "link-input", list: listId, maxlength: 60,
+      placeholder: "related-to", "aria-label": "Relation", autocomplete: "off" });
+    this.target = h("select", { class: "link-input", "aria-label": "Card to link to", required: true });
+    const submit = h("button", { type: "submit", class: "button primary small" }, "Add link");
+    const cancel = h("button", { type: "button", class: "button ghost small" }, "Cancel");
+    this.form = h("form", { class: "link-form", hidden: true },
+      this.relation,
+      h("datalist", { id: listId }, (ctx.store.world?.relation_suggestions || []).map((r) => h("option", { value: r }))),
+      this.target, submit, cancel);
+    this.addButton = h("button", { type: "button", class: "button ghost add-link" }, icon("plus", "icon small"), "Add link");
+
+    this.addButton.addEventListener("click", () => this.openForm());
+    cancel.addEventListener("click", () => this.closeForm());
+    this.form.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        this.closeForm();
+      }
+    });
+    this.form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      this.add();
+    });
+
+    this.root = h("footer", { class: "card-links" },
+      h("section", { class: "links" }, h("h3", {}, "Links"), this.list, this.form, this.addButton),
+      this.back);
+  }
+
+  openForm() {
+    const { store } = this.view.ctx;
+    const docs = [...store.documents.values()]
+      .filter((doc) => doc.kind === "card" && doc.id !== this.view.id)
+      .sort((a, b) => a.title.localeCompare(b.title));
+    this.target.replaceChildren(h("option", { value: "" }, "Choose a card…"), ...docs.map((doc) => h("option", { value: doc.id }, doc.title)));
+    this.relation.value = "";
+    this.form.hidden = false;
+    this.addButton.hidden = true;
+    this.relation.focus();
+  }
+
+  closeForm() {
+    this.form.hidden = true;
+    this.addButton.hidden = false;
+    this.addButton.focus();
+  }
+
+  async add() {
+    const { ctx } = this.view;
+    if (!this.target.value) {
+      this.target.focus();
+      return;
+    }
+    const targetId = this.target.value;
+    try {
+      const card = await api.post(`${urls.card(ctx.store.worldId, this.view.id)}/links`,
+        { target_card_id: targetId, relation: this.relation.value });
+      ctx.store.setCard(card, "server");
+      this.closeForm();
+      announce("Link added.");
+      if (ctx.store.cards.has(targetId)) ctx.store.refreshCard(targetId);  // its "Referenced by"
+    } catch (error) {
+      ctx.notify(`Couldn't add the link. ${error.detail?.errors ? Object.values(error.detail.errors)[0] : error.message}`);
+    }
+  }
+
+  async remove(link) {
+    const { ctx } = this.view;
+    try {
+      const card = await api.delete(`${urls.card(ctx.store.worldId, this.view.id)}/links`, link);
+      ctx.store.setCard(card, "server");
+      this.addButton.focus();
+      announce("Link removed.");
+      if (ctx.store.cards.has(link.target_card_id)) ctx.store.refreshCard(link.target_card_id);
+    } catch (error) {
+      ctx.notify(`Couldn't remove the link. ${error.message}`);
+    }
+  }
+
+  update(card, backlinks = []) {
+    const { ctx } = this.view;
+    const title = (id) => ctx.store.getDoc("card", id)?.title || "";
+    const signature = JSON.stringify([card.links, backlinks, card.links.map((l) => title(l.target_card_id)),
+      backlinks.map((l) => title(l.card_id))]);
+    if (signature === this.signature) return;
+    this.signature = signature;
+    // Don't pull a focused remove button out from under the keyboard.
+    if (this.list.contains(document.activeElement)) this.addButton.focus();
+
+    this.list.replaceChildren(...card.links.map((link) => {
+      const remove = iconButton("x", `Remove link ${link.relation} ${title(link.target_card_id) || "missing card"}`,
+        { class: "icon-button link-remove" });
+      remove.addEventListener("click", () => this.remove(link));
+      return h("li", {}, h("span", { class: "relation" }, link.relation), cardRef(ctx, link.target_card_id), remove);
+    }));
+    this.back.hidden = !backlinks.length;
+    this.backList.replaceChildren(...backlinks.map((link) =>
+      h("li", {}, h("span", { class: "relation" }, link.relation), cardRef(ctx, link.card_id))));
+  }
+}
+
 // --- the view ---
 
 class CardView {
   constructor(container, id, ctx) {
     this.id = id;
     this.ctx = ctx;
+    this.uid = uid("card-");
     this.session = null;
     this.alive = true;
-    this.sectionEls = new Map();  // section id -> { root, heading, body }
+    this.sectionEls = new Map();  // section id -> { root, heading, body, up, down }
     this.pendingFocus = null;
 
     this.root = h("article", { class: "card-view", "aria-busy": "true" },
@@ -123,11 +288,9 @@ class CardView {
 
     this.onChange = (event) => this.update(event.detail.origin);
     this.onStatus = () => renderStatus(ctx.pane?.status, this.session);
-    this.onStore = (event) => {
-      // Other cards' titles show up in references; refresh the read-only parts.
-      if (event.type === "documents" && this.session) this.renderParts();
-    };
-    ctx.store.addEventListener("documents", this.onStore);
+    // Other cards' titles show up in references and pickers.
+    this.onDocuments = () => { if (this.title) this.renderParts(false); };
+    ctx.store.addEventListener("documents", this.onDocuments);
 
     ctx.store.openSession(id)
       .then((session) => {
@@ -152,8 +315,8 @@ class CardView {
 
   // Build the persistent structure once.
   build() {
-    const card = this.card;
     this.root.removeAttribute("aria-busy");
+    const edit = (key, immediate = true) => (value) => this.session.edit(key, value, this, { immediate });
 
     this.title = makeEditable(h("span", { class: "card-title-text" }), {
       label: "Card title",
@@ -161,23 +324,39 @@ class CardView {
       onChange: (text) => this.session.edit("title", text, this),
       onEnter: () => this.focusFirstSection(),
     });
-    setText(this.title, card.title);
 
-    this.meta = h("div", { class: "card-meta" });
-    this.extras = h("div", { class: "card-extras" });
-    this.image = h("div", { class: "card-image-slot" });
+    this.typeButton = h("button", { type: "button", class: "type-badge", "aria-haspopup": "menu", "aria-expanded": "false" });
+    this.typeButton.addEventListener("click", () => this.openTypeMenu());
+    this.eyeButton = h("button", { type: "button", class: "visibility", "aria-label": "Visible to readers" });
+    this.eyeButton.addEventListener("click", () => {
+      const visible = this.card.visible === false;
+      this.session.edit("visible", visible, this, { immediate: true });
+      announce(visible ? "Card is visible." : "Card is hidden.");
+    });
+
+    this.aliases = chipEditor({ label: "Aliases", singular: "alias", iconName: "tag", className: "aliases", onChange: edit("aliases") });
+    this.tags = chipEditor({ label: "Tags", singular: "tag", iconName: "hash", className: "tags", onChange: edit("tags") });
+    this.properties = new PropertiesEditor(this);
+    this.image = new HeroImage(this);
+    this.links = new LinksFooter(this);
     this.sectionsEl = h("div", { class: "sections" });
     this.addSection = h("button", { type: "button", class: "button ghost add-section" }, icon("plus", "icon small"), "Add section");
     this.addSection.addEventListener("click", () => this.insertSection(this.card.sections.length));
-    this.footer = h("div", { class: "card-footer" });
+    this.stamp = h("p", { class: "card-stamp" });
 
     this.root.replaceChildren(
       h("header", { class: "card-head" },
-        h("div", { class: "card-head-main" }, this.meta, h("h1", { class: "card-title" }, this.title), this.extras),
-        this.image),
+        h("div", { class: "card-head-main" },
+          h("div", { class: "card-meta" }, this.typeButton, this.eyeButton),
+          h("h1", { class: "card-title" }, this.title),
+          this.aliases.root,
+          this.tags.root,
+          this.properties.root),
+        this.image.root),
       this.sectionsEl,
       this.addSection,
-      this.footer,
+      this.links.root,
+      this.stamp,
     );
     this.update("server");
     if (this.pendingFocus) this.focus(this.pendingFocus);
@@ -194,38 +373,69 @@ class CardView {
       if (ownEcho && el === document.activeElement) return;
       setText(el, text);
     };
+    if (origin !== this) apply(this.title, card.title);
+    this.syncSections(card.sections, origin !== this ? apply : null);
+    this.renderParts(ownEcho);
+  }
+
+  renderParts(ownEcho) {
+    const card = this.card;
     const type = this.ctx.store.cardType(card.type);
     this.root.style.setProperty("--tone", toneVar(type));
 
-    if (origin !== this) apply(this.title, card.title);
-    this.syncSections(card.sections, origin !== this ? apply : null);
-    this.renderParts();
+    this.typeButton.replaceChildren(typeIcon(type, "icon small"), type?.name || card.type, icon("chevron-down", "icon small type-badge-caret"));
+    this.typeButton.setAttribute("aria-label", `Card type: ${type?.name || card.type}. Change type`);
+
+    const visible = card.visible !== false;
+    this.eyeButton.setAttribute("aria-pressed", String(visible));
+    this.eyeButton.classList.toggle("is-hidden", !visible);
+    this.eyeButton.title = visible ? "Visible to readers. Click to hide." : "Hidden from readers. Click to show.";
+    this.eyeButton.replaceChildren(icon(visible ? "eye" : "eye-off", "icon small"));
+
+    this.aliases.update(card.aliases);
+    this.tags.update(card.tags);
+    this.properties.update(card, type, ownEcho);
+    this.image.update(card, type);
+    this.links.update(card, this.ctx.store.cards.get(this.id)?.backlinks || []);
+    this.stamp.textContent = `Updated ${card.updated_at.slice(0, 16).replace("T", " ")}`;
   }
 
-  renderParts() {
+  // --- type ---
+
+  openTypeMenu() {
     const card = this.card;
-    const type = this.ctx.store.cardType(card.type);
-    const visible = card.visible !== false;
-    this.meta.replaceChildren(
-      h("span", { class: "type-badge" }, typeIcon(type, "icon small"), type?.name || card.type),
-      h("span", { class: `visibility${visible ? "" : " is-hidden"}`, title: visible ? "Visible" : "Hidden",
-        role: "img", "aria-label": visible ? "Visible" : "Hidden" }, icon(visible ? "eye" : "eye-off", "icon small")));
-    this.extras.replaceChildren();
-    append(this.extras, [
-      chipRow("Aliases", "tag", card.aliases, "aliases"),
-      chipRow("Tags", "hash", card.tags, "tags"),
-      properties(this.ctx, card, type),
-    ]);
-    const heroKey = `${card.hero_image}`;
-    if (this.image.dataset.hero !== heroKey || !this.image.firstChild) {
-      this.image.dataset.hero = heroKey;
-      this.image.replaceChildren(heroImage(this.ctx, card, type));
-    }
-    this.footer.replaceChildren();
-    append(this.footer, [
-      linksFooter(this.ctx, card, this.ctx.store.cards.get(this.id)?.backlinks),
-      h("p", { class: "card-stamp" }, `Updated ${card.updated_at.slice(0, 16).replace("T", " ")}`),
-    ]);
+    const { store } = this.ctx;
+    openMenu(this.typeButton, [
+      { heading: "Card type" },
+      ...(store.world?.card_types || []).map((type) => ({
+        label: type.name,
+        icon: toneIcon(type),
+        checked: type.id === card.type,
+        onSelect: () => this.changeType(type),
+      })),
+      { separator: true },
+      { label: "Manage card types…", icon: "settings", onSelect: () => { window.location.href = `/worlds/${encodeURIComponent(store.worldId)}/types`; } },
+    ], { label: "Card type" });
+  }
+
+  async changeType(type) {
+    const before = this.card;
+    if (type.id === before.type) return;
+    const { store } = this.ctx;
+    const oldType = store.cardType(before.type);
+    // Pending field edits belong to the old type; save them against it first.
+    await this.session.flush();
+    const keep = before.properties.filter((key) => type.fields.some((f) => f.key === key));
+    this.session.edit("properties", keep, this, { immediate: true });
+    this.session.edit("type", type.id, this, { immediate: true });
+    this.typeButton.focus();
+    this.ctx.notify(`Changed to ${type.name}.${oldType && before.properties.length !== keep.length ? ` ${oldType.name}-only values are kept, just hidden.` : ""}`, {
+      action: "Undo",
+      run: () => {
+        this.session.edit("type", before.type, this, { immediate: true });
+        this.session.edit("properties", before.properties, this, { immediate: true });
+      },
+    });
   }
 
   // --- sections ---
@@ -315,7 +525,7 @@ class CardView {
     const to = from + delta;
     if (from < 0 || to < 0 || to >= sections.length) return;
     sections.splice(to, 0, ...sections.splice(from, 1));
-    this.session.edit("sections", sections, this);
+    this.session.edit("sections", sections, this, { immediate: true });
     this.syncSections(this.card.sections, null);
     // Keep focus on the control that moved, unless it's now disabled at an end.
     const parts = this.sectionEls.get(id);
@@ -328,7 +538,7 @@ class CardView {
     const index = sections.findIndex((s) => s.id === id);
     if (index < 0) return;
     const [removed] = sections.splice(index, 1);
-    this.session.edit("sections", sections, this);
+    this.session.edit("sections", sections, this, { immediate: true });
     this.syncSections(this.card.sections, null);
     const next = this.card.sections[Math.min(index, this.card.sections.length - 1)];
     if (next) this.sectionEls.get(next.id)?.heading.focus();
@@ -341,7 +551,7 @@ class CardView {
         run: () => {
           const restored = this.sectionsCopy();
           restored.splice(Math.min(index, restored.length), 0, removed);
-          this.session.edit("sections", restored, this);
+          this.session.edit("sections", restored, this, { immediate: true });
           this.syncSections(this.card.sections, null);
           this.sectionEls.get(removed.id)?.heading.focus();
         },
@@ -369,7 +579,7 @@ class CardView {
 
   destroy() {
     this.alive = false;
-    this.ctx.store.removeEventListener("documents", this.onStore);
+    this.ctx.store.removeEventListener("documents", this.onDocuments);
     if (this.session) {
       this.session.removeEventListener("change", this.onChange);
       this.session.removeEventListener("status", this.onStatus);
@@ -387,7 +597,7 @@ function create(ctx, anchor) {
   const types = ctx.store.world?.card_types || [];
   openMenu(anchor, types.map((type) => ({
     label: type.name,
-    icon: typeIcon(type),
+    icon: toneIcon(type),
     onSelect: async () => {
       try {
         const card = await api.post(urls.cards(ctx.store.worldId), {

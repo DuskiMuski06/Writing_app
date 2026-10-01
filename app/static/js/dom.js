@@ -9,7 +9,12 @@ export function h(tag, props = {}, ...children) {
     if (value == null || value === false) continue;
     if (key === "class") el.className = value;
     else if (key === "dataset") Object.assign(el.dataset, value);
-    else if (key === "style") Object.assign(el.style, value);
+    else if (key === "style") {
+      // setProperty, not assignment: custom properties (--tone) are ignored otherwise.
+      for (const [name, styleValue] of Object.entries(value)) {
+        if (styleValue !== "" && styleValue != null) el.style.setProperty(name, styleValue);
+      }
+    }
     else if (key.startsWith("on") && typeof value === "function") {
       el.addEventListener(key.slice(2), value);
     } else if (value === true) el.setAttribute(key, "");
