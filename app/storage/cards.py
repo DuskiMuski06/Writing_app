@@ -1,13 +1,42 @@
 import shutil
+import threading
+from collections import defaultdict
+from contextlib import contextmanager
 from typing import Any, Iterable
 
-from app.models import Card, FieldKind, Link, World, new_id, utcnow
+from app.models import Card, FieldKind, Link, Section, World, new_id, utcnow
 from app.storage import paths, worlds
 from app.storage.atomic import read_json, write_json
 from app.storage.worlds import NotFound
 
 
-def save_card(world_id: str, card: Card) -> Card:
+class RevisionConflict(Exception):
+    """A write was based on an older revision than the one on disk."""
+
+    def __init__(self, current: Card):
+        super().__init__(f"card {current.id!r} has changed since the revision being edited")
+        self.current = current
+
+
+# One lock per card file, so a read-modify-write can't interleave with another
+# write to the same card (two tabs autosaving, an upload landing mid-edit).
+_locks: defaultdict[tuple[str, str], threading.Lock] = defaultdict(threading.Lock)
+_locks_guard = threading.Lock()
+
+
+@contextmanager
+def card_lock(world_id: str, card_id: str):
+    with _locks_guard:
+        lock = _locks[(world_id, card_id)]
+    with lock:
+        yield
+
+
+def save_card(world_id: str, card: Card, bump: bool = True) -> Card:
+    """Write the card atomically. Every real change bumps its revision."""
+    if bump:
+        card.revision += 1
+        card.updated_at = utcnow()
     write_json(paths.card_file(world_id, card.id), card.model_dump(mode="json"))
     return card
 
@@ -39,8 +68,10 @@ def card_index(world_id: str) -> dict[str, str]:
 
 
 def _matches(card: Card, query: str) -> bool:
-    haystack = [card.title, card.description, " ".join(card.tags)]
+    haystack = [card.title, " ".join(card.aliases), " ".join(card.tags)]
+    haystack.extend(f"{s.heading} {s.body}" for s in card.sections)
     haystack.extend(str(value) for value in card.fields.values())
+    haystack.extend(f"{p.label} {p.value}" for p in card.custom_properties)
     return query in " ".join(haystack).lower()
 
 
@@ -72,46 +103,41 @@ def create_card(
     world_id: str,
     type_id: str,
     title: str,
-    description: str = "",
     fields: dict[str, Any] | None = None,
     tags: Iterable[str] | None = None,
+    sections: list[Section] | None = None,
 ) -> Card:
     title = title.strip() or "Untitled"
     card = Card(
         id=new_id(title),
         type=type_id,
         title=title,
-        description=description.strip(),
         fields=fields or {},
         tags=list(tags or []),
+        sections=sections or [],
     )
     save_card(world_id, card)
     worlds.touch(world_id)
     return card
 
 
-def update_card(
-    world_id: str,
-    card_id: str,
-    title: str | None = None,
-    description: str | None = None,
-    fields: dict[str, Any] | None = None,
-    tags: Iterable[str] | None = None,
-    type_id: str | None = None,
+def patch_card(
+    world_id: str, card_id: str, changes: dict[str, Any], base_revision: int | None = None
 ) -> Card:
-    card = get_card(world_id, card_id)
-    if title is not None and title.strip():
-        card.title = title.strip()
-    if description is not None:
-        card.description = description.strip()
-    if fields is not None:
-        card.fields = fields
-    if tags is not None:
-        card.tags = list(tags)
-    if type_id is not None:
-        card.type = type_id
-    card.updated_at = utcnow()
-    save_card(world_id, card)
+    """Apply already-validated changes to top-level card attributes.
+
+    `fields` merges into the existing values (only the keys given change); every
+    other key replaces the attribute. With `base_revision`, the write is refused
+    with RevisionConflict if the card has been saved since that revision.
+    """
+    with card_lock(world_id, card_id):
+        card = get_card(world_id, card_id)
+        if base_revision is not None and base_revision != card.revision:
+            raise RevisionConflict(card)
+        data = card.model_dump(mode="json")
+        for key, value in changes.items():
+            data[key] = {**data["fields"], **value} if key == "fields" else value
+        card = save_card(world_id, Card.model_validate(data))
     worlds.touch(world_id)
     return card
 
@@ -119,10 +145,10 @@ def update_card(
 def duplicate_card(world_id: str, card_id: str) -> Card:
     """A full copy under a new id, titled "Copy of …", images included."""
     source = get_card(world_id, card_id)
-    now = utcnow()
     title = f"Copy of {source.title}"
     copy = source.model_copy(
-        deep=True, update={"id": new_id(title), "title": title, "created_at": now, "updated_at": now}
+        deep=True,
+        update={"id": new_id(title), "title": title, "created_at": utcnow(), "revision": 0},
     )
     images = paths.card_images_dir(world_id, source.id)
     if images.is_dir():
@@ -134,28 +160,28 @@ def duplicate_card(world_id: str, card_id: str) -> Card:
 
 
 def add_link(world_id: str, card_id: str, target_card_id: str, relation: str) -> Card:
-    card = get_card(world_id, card_id)
     relation = relation.strip() or "related-to"
-    already = any(
-        link.target_card_id == target_card_id and link.relation == relation
-        for link in card.links
-    )
-    if not already:
-        card.links.append(Link(target_card_id=target_card_id, relation=relation))
-        card.updated_at = utcnow()
-        save_card(world_id, card)
+    with card_lock(world_id, card_id):
+        card = get_card(world_id, card_id)
+        already = any(
+            link.target_card_id == target_card_id and link.relation == relation
+            for link in card.links
+        )
+        if not already:
+            card.links.append(Link(target_card_id=target_card_id, relation=relation))
+            save_card(world_id, card)
     return card
 
 
 def remove_link(world_id: str, card_id: str, target_card_id: str, relation: str) -> Card:
-    card = get_card(world_id, card_id)
-    card.links = [
-        link
-        for link in card.links
-        if not (link.target_card_id == target_card_id and link.relation == relation)
-    ]
-    card.updated_at = utcnow()
-    return save_card(world_id, card)
+    with card_lock(world_id, card_id):
+        card = get_card(world_id, card_id)
+        card.links = [
+            link
+            for link in card.links
+            if not (link.target_card_id == target_card_id and link.relation == relation)
+        ]
+        return save_card(world_id, card)
 
 
 def backlinks(world_id: str, card_id: str) -> list[tuple[Card, str]]:
@@ -193,24 +219,29 @@ def delete_card(world_id: str, card_id: str) -> None:
     worlds.touch(world_id)
 
 
+def _strip_reference(world: World, card: Card, card_id: str) -> bool:
+    changed = False
+    kept = [link for link in card.links if link.target_card_id != card_id]
+    if len(kept) != len(card.links):
+        card.links = kept
+        changed = True
+    card_type = world.card_type(card.type)
+    if card_type is not None:
+        for field in card_type.fields:
+            if field.kind is FieldKind.CARD_REF and card.fields.get(field.key) == card_id:
+                card.fields[field.key] = ""
+                changed = True
+    return changed
+
+
 def _sweep_references(world_id: str, card_id: str) -> None:
     """Strip references to a deleted card so no dangling pointers survive on disk."""
     world: World = worlds.get_world(world_id)
     for card in all_cards(world_id):
-        changed = False
-
-        kept = [link for link in card.links if link.target_card_id != card_id]
-        if len(kept) != len(card.links):
-            card.links = kept
-            changed = True
-
-        card_type = world.card_type(card.type)
-        if card_type is not None:
-            for field in card_type.fields:
-                if field.kind is FieldKind.CARD_REF and card.fields.get(field.key) == card_id:
-                    card.fields[field.key] = ""
-                    changed = True
-
-        if changed:
-            card.updated_at = utcnow()
-            save_card(world_id, card)
+        if not _strip_reference(world, card.model_copy(deep=True), card_id):
+            continue
+        # Re-read under the lock so an edit saved in between isn't overwritten.
+        with card_lock(world_id, card.id):
+            fresh = get_card(world_id, card.id)
+            if _strip_reference(world, fresh, card_id):
+                save_card(world_id, fresh)

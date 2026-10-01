@@ -7,6 +7,7 @@
 //   "card"       { id, card, origin }     a card's full data changed
 //   "card-removed" { id }
 import { api, urls } from "./api.js";
+import { CardSession } from "./session.js";
 
 export const docKey = (kind, id) => `${kind}:${id}`;
 
@@ -18,6 +19,7 @@ export class Store extends EventTarget {
     this.documents = new Map();
     this.cards = new Map();       // id -> { card, backlinks }
     this.pending = new Map();     // id -> in-flight load promise
+    this.sessions = new Map();    // id -> CardSession (autosave), shared by all views
     this.setDocuments(documents);
   }
 
@@ -72,6 +74,30 @@ export class Store extends EventTarget {
     return this.cards.get(id)?.card || null;
   }
 
+  session(id) {
+    let session = this.sessions.get(id);
+    if (!session) {
+      session = new CardSession(this, id);
+      this.sessions.set(id, session);
+    }
+    return session;
+  }
+
+  // The card's editing session, with its server copy loaded.
+  async openSession(id) {
+    const session = this.session(id);
+    if (!session.base) session.setBase((await this.loadCard(id)).card);
+    return session;
+  }
+
+  get hasUnsaved() {
+    return [...this.sessions.values()].some((session) => session.hasUnsaved);
+  }
+
+  flushAll() {
+    return Promise.all([...this.sessions.values()].map((session) => session.flush()));
+  }
+
   // A newer version of a card arrived (from a save, or another view).
   setCard(card, origin = null) {
     const entry = this.cards.get(card.id) || { backlinks: [] };
@@ -103,6 +129,8 @@ export class Store extends EventTarget {
   }
 
   removeCard(id) {
+    this.sessions.get(id)?.dispose();
+    this.sessions.delete(id);
     this.cards.delete(id);
     this.documents.delete(docKey("card", id));
     this.emit("card-removed", { id });

@@ -99,7 +99,7 @@ def _normalise(
         id=type_id,
         name=draft.name.strip(),
         icon=draft.icon.strip()[:8],
-        color=draft.color.strip(),
+        tone=draft.tone,
         description=draft.description.strip(),
         fields=fields,
     )

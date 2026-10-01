@@ -13,8 +13,8 @@ from app.templating import type_tone
 
 
 def card_type_payload(card_type: CardType) -> dict[str, Any]:
-    data = card_type.model_dump(mode="json", exclude={"color"})
-    data["tone"] = type_tone(card_type)
+    data = card_type.model_dump(mode="json")
+    data["tone"] = type_tone(card_type)  # resolved, never 0
     return data
 
 
@@ -34,8 +34,9 @@ def card_summary(world_id: str, card: Card) -> dict[str, Any]:
         "id": card.id,
         "title": card.title,
         "type": card.type,
-        "aliases": list(getattr(card, "aliases", [])),
-        "folder_id": getattr(card, "folder_id", ""),
+        "aliases": card.aliases,
+        "folder_id": card.folder_id,
+        "visible": card.visible,
         "thumb": (
             f"/worlds/{world_id}/cards/{card.id}/images/{hero.id}?thumb=1" if hero else ""
         ),

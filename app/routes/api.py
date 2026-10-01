@@ -6,18 +6,18 @@ be added later without extracting logic out of view code.
 
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from app import documents
-from app.models import Card, CardImage, CardType, FieldDef, World, WorldSummary
+from app.models import Card, CardImage, CardType, FieldDef, Section, World, WorldSummary
 from app.routes.images import read_upload
 from app.storage import cards as card_store
 from app.storage import images as image_store
 from app.storage import types as type_store
 from app.storage import worlds as world_store
 from app.storage.worlds import NotFound
-from app.validation import validate_fields
+from app.validation import validate_card_patch, validate_fields
 
 router = APIRouter(prefix="/api", tags=["api"])
 
@@ -40,7 +40,7 @@ class FieldIn(FieldDef):
 class CardTypeIn(BaseModel):
     name: str
     icon: str = ""
-    color: str = ""
+    tone: int = Field(default=0, ge=0, le=6)
     description: str = ""
     fields: list[FieldIn] = Field(default_factory=list)
 
@@ -55,16 +55,13 @@ class CardTypeIn(BaseModel):
 class CardCreate(BaseModel):
     type: str
     title: str
-    description: str = ""
     fields: dict[str, Any] = Field(default_factory=dict)
     tags: list[str] = Field(default_factory=list)
+    sections: list[Section] = Field(default_factory=list)
 
 
-class CardUpdate(BaseModel):
-    title: str | None = None
-    description: str | None = None
-    fields: dict[str, Any] | None = None
-    tags: list[str] | None = None
+# Keys a PATCH may change; anything else is rejected rather than silently ignored.
+PATCHABLE = {"title", "sections", "aliases", "tags", "visible", "fields", "properties", "custom_properties"}
 
 
 def _card_type_or_400(world: World, type_id: str) -> CardType:
@@ -74,14 +71,14 @@ def _card_type_or_400(world: World, type_id: str) -> CardType:
     return card_type
 
 
-def _validate_or_422(
-    world_id: str, card_type: CardType, raw: dict[str, Any], existing: dict[str, Any] | None = None
-) -> dict[str, Any]:
+def _validate_or_422(world_id: str, card_type: CardType, raw: dict[str, Any]) -> dict[str, Any]:
+    # Partial: a new card may leave required fields for later; they're enforced
+    # when that field itself is edited.
     values, errors = validate_fields(
-        card_type, raw, existing=existing, card_index=card_store.card_index(world_id)
+        card_type, raw, card_index=card_store.card_index(world_id), partial=True
     )
     if errors:
-        raise HTTPException(422, {"field_errors": errors})
+        raise HTTPException(422, {"errors": {f"fields.{k}": v for k, v in errors.items()}})
     return values
 
 
@@ -164,7 +161,7 @@ async def create_card(world_id: str, payload: CardCreate):
     card_type = _card_type_or_400(world, payload.type)
     values = _validate_or_422(world_id, card_type, payload.fields)
     return card_store.create_card(
-        world_id, card_type.id, payload.title, payload.description, values, payload.tags
+        world_id, card_type.id, payload.title, values, payload.tags, payload.sections
     )
 
 
@@ -181,18 +178,34 @@ async def get_card(world_id: str, card_id: str):
 
 
 @router.patch("/worlds/{world_id}/cards/{card_id}", response_model=Card)
-async def update_card(world_id: str, card_id: str, payload: CardUpdate):
+async def update_card(world_id: str, card_id: str, payload: dict[str, Any] = Body(...)):
+    """Change some of a card's attributes; keys left out are untouched.
+
+    Send `base_revision` (the revision the edit started from) to have the write
+    refused with 409 if someone saved the card in the meantime. The 409 body
+    carries the current card so the client can show or merge it.
+    """
+    base_revision = payload.pop("base_revision", None)
+    if base_revision is not None and (isinstance(base_revision, bool) or not isinstance(base_revision, int)):
+        raise HTTPException(422, {"errors": {"base_revision": "base_revision must be an integer."}})
+    unknown = sorted(set(payload) - PATCHABLE)
+    if unknown:
+        raise HTTPException(422, {"errors": {key: f"{key!r} can't be changed here." for key in unknown}})
+
     world = world_store.get_world(world_id)
     card = card_store.get_card(world_id, card_id)
     card_type = _card_type_or_400(world, card.type)
-    values = (
-        _validate_or_422(world_id, card_type, payload.fields, existing=card.fields)
-        if payload.fields is not None
-        else None
-    )
-    return card_store.update_card(
-        world_id, card_id, payload.title, payload.description, values, payload.tags
-    )
+    index = card_store.card_index(world_id) if "fields" in payload else None
+    changes, errors = validate_card_patch(payload, card_type, card.fields, index)
+    if errors:
+        raise HTTPException(422, {"errors": errors})
+    try:
+        return card_store.patch_card(world_id, card_id, changes, base_revision)
+    except card_store.RevisionConflict as exc:
+        raise HTTPException(409, {
+            "message": "This card was saved somewhere else since you started editing.",
+            "card": exc.current.model_dump(mode="json"),
+        })
 
 
 @router.post("/worlds/{world_id}/cards/{card_id}/duplicate", response_model=Card, status_code=201)

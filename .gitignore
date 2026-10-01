@@ -5,6 +5,7 @@ __pycache__/
 
 # World content is user data, not source.
 data/worlds/
+data/backups/
 
 .vscode/
 .idea/

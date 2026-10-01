@@ -10,7 +10,7 @@ import uuid
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from app.models import Card, CardImage, utcnow
+from app.models import Card, CardImage
 from app.storage import cards, paths
 from app.storage.worlds import NotFound
 
@@ -83,15 +83,16 @@ def add_image(
         paths.image_file(world_id, card_id, record.thumb_file), "WEBP", quality=82
     )
 
-    card.images.append(record)
-    if as_hero or not card.hero_image:
-        card.hero_image = record.id
-    _save(world_id, card)
+    with cards.card_lock(world_id, card_id):
+        card = cards.get_card(world_id, card_id)  # re-read: it may have changed while decoding
+        card.images.append(record)
+        if as_hero or not card.hero_image:
+            card.hero_image = record.id
+        _save(world_id, card)
     return record
 
 
 def _save(world_id: str, card: Card) -> None:
-    card.updated_at = utcnow()
     cards.save_card(world_id, card)
 
 
@@ -104,29 +105,32 @@ def _get_image(card: Card, image_id: str) -> CardImage:
 
 def set_hero(world_id: str, card_id: str, image_id: str) -> Card:
     """Make an attached image the hero; an empty id clears the hero but keeps the image."""
-    card = cards.get_card(world_id, card_id)
-    if image_id:
-        _get_image(card, image_id)
-    card.hero_image = image_id
-    _save(world_id, card)
+    with cards.card_lock(world_id, card_id):
+        card = cards.get_card(world_id, card_id)
+        if image_id:
+            _get_image(card, image_id)
+        card.hero_image = image_id
+        _save(world_id, card)
     return card
 
 
 def set_caption(world_id: str, card_id: str, image_id: str, caption: str) -> CardImage:
-    card = cards.get_card(world_id, card_id)
-    record = _get_image(card, image_id)
-    record.caption = caption.strip()[:300]
-    _save(world_id, card)
+    with cards.card_lock(world_id, card_id):
+        card = cards.get_card(world_id, card_id)
+        record = _get_image(card, image_id)
+        record.caption = caption.strip()[:300]
+        _save(world_id, card)
     return record
 
 
 def delete_image(world_id: str, card_id: str, image_id: str) -> None:
-    card = cards.get_card(world_id, card_id)
-    record = _get_image(card, image_id)
-    card.images = [i for i in card.images if i.id != image_id]
-    if card.hero_image == image_id:
-        card.hero_image = ""
-    _save(world_id, card)
+    with cards.card_lock(world_id, card_id):
+        card = cards.get_card(world_id, card_id)
+        record = _get_image(card, image_id)
+        card.images = [i for i in card.images if i.id != image_id]
+        if card.hero_image == image_id:
+            card.hero_image = ""
+        _save(world_id, card)
     # Files go after the JSON no longer points at them, so a failure here leaves at
     # worst an unused file rather than a card showing a broken image.
     for name in (record.file, record.thumb_file):

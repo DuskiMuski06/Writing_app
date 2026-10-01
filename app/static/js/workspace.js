@@ -98,7 +98,7 @@ export class Workspace extends EventTarget {
     if (existing) {
       if (this.maximized && this.maximized !== existing) this.setMaximized(null);
       this.setActive(existing);
-      existing.view?.focus?.();
+      if (focus) existing.view?.focus?.(focus === true ? undefined : focus);
       announce(`${this.tabTitle(this.tab(key))} is already open.`);
       return existing;
     }
@@ -154,7 +154,7 @@ export class Workspace extends EventTarget {
     this.renderPaneBar(pane);
 
     this.setActive(pane, { force: true });
-    if (focus) pane.view.focus?.();
+    if (focus) pane.view.focus?.(focus === true ? undefined : focus);
   }
 
   // A pane whose tab is closed shows the nearest tab nobody is looking at, or goes

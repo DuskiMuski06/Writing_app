@@ -395,7 +395,6 @@ body.is-resizing .pane { pointer-events: none; }
 .card-section + .card-section { margin-top: 30px; }
 .section-heading {
   margin: 0 0 12px; padding-bottom: 6px;
-  border-bottom: 1px solid var(--hairline);
   font-family: var(--font-serif); font-size: var(--text-h2); font-weight: 600; line-height: 1.25;
 }
 .section-body {
@@ -417,6 +416,58 @@ body.is-resizing .pane { pointer-events: none; }
 .link-list li { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .relation { color: var(--text-muted); font-size: var(--text-sm); min-width: 88px; }
 .card-stamp { margin: 40px 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+
+/* ---------- in-place editing ---------- */
+
+.editable {
+  display: block;
+  min-width: 2ch;
+  border-radius: 4px;
+  outline: 1px solid transparent; outline-offset: 4px;
+  caret-color: var(--accent);
+  cursor: text;
+  transition: outline-color 120ms ease, background-color 120ms ease;
+}
+.editable:hover { outline-color: var(--hairline); }
+/* Editing regions show a clear ring while focused, mouse or keyboard alike. */
+.editable:focus, .editable:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.editable:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-muted);
+  font-style: italic;
+  pointer-events: none;
+}
+.card-title-text { white-space: pre-wrap; }
+.section-heading-text { flex: 1; min-width: 0; white-space: pre-wrap; }
+.section-body { min-height: 1.7em; }
+
+.section-head { display: flex; align-items: flex-end; gap: 8px; border-bottom: 1px solid var(--hairline); margin-bottom: 12px; }
+.section-head .section-heading { flex: 1; min-width: 0; margin: 0; padding-bottom: 6px; border-bottom: 0; display: flex; }
+.section-tools { display: flex; gap: 2px; padding-bottom: 4px; opacity: 0; transition: opacity 120ms ease; }
+.card-section:hover .section-tools, .section-tools:focus-within, .card-section:focus-within .section-tools { opacity: 1; }
+.section-tool { width: 26px; height: 26px; }
+.section-tool .icon { width: 15px; height: 15px; }
+@media (hover: none) { .section-tools { opacity: 1; } }
+
+.add-section { margin-top: 22px; }
+.has-no-sections .add-section { margin-top: 30px; }
+.prop-empty { color: var(--text-muted); }
+
+/* Save status in the pane header. */
+.pane-status:empty { display: none; }
+.pane-status .icon { color: var(--text-muted); }
+.pane-status[data-status="saved"] { color: var(--text-muted); }
+.pane-status[data-status="saved"] .icon { color: var(--accent-2); }
+.pane-status[data-status="error"], .pane-status[data-status="conflict"] { color: var(--text); }
+.pane-status[data-status="error"] .icon, .pane-status[data-status="conflict"] .icon { color: var(--accent); }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-2); }
+.status-text { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status-action {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border: 1px solid var(--hairline-strong); border-radius: 6px;
+  background: none; color: var(--text); font-size: var(--text-sm); font-weight: 600;
+}
+.status-action:hover { border-color: var(--accent-2); color: var(--accent-2); }
 
 @container (max-width: 600px) {
   .card-head { grid-template-columns: minmax(0, 1fr); gap: 18px; }
@@ -508,3 +559,9 @@ body.is-resizing .pane { pointer-events: none; }
   box-shadow: inset 3px 0 0 var(--accent), var(--shadow-float);
 }
 .toast .icon { color: var(--accent); }
+.toast-action {
+  margin-left: 6px; padding: 3px 10px;
+  border: 1px solid var(--accent); border-radius: 6px;
+  background: none; color: var(--accent); font-weight: 600;
+}
+.toast-action:hover { background: var(--accent-2); border-color: var(--accent-2); color: var(--on-accent); }

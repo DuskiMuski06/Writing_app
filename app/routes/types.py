@@ -4,6 +4,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.datastructures import FormData
 
+from app.card_types import TONES
 from app.models import CardType, FieldDef, FieldKind, World
 from app.storage import types as type_store
 from app.storage import worlds as world_store
@@ -18,6 +19,14 @@ def _kind(value: object) -> FieldKind:
         return FieldKind(str(value))
     except ValueError:
         return FieldKind.TEXT
+
+
+def _tone(value: object) -> int:
+    try:
+        tone = int(str(value))
+    except ValueError:
+        return 0
+    return tone if tone in TONES else 0
 
 
 def _draft_from_form(form: FormData) -> CardType:
@@ -46,7 +55,7 @@ def _draft_from_form(form: FormData) -> CardType:
         id="",
         name=str(form.get("name", "")),
         icon=str(form.get("icon", "")),
-        color=str(form.get("color", "")),
+        tone=_tone(form.get("tone")),
         description=str(form.get("description", "")),
         fields=fields,
     )

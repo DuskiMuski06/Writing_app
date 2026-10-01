@@ -23,7 +23,7 @@
     {% for card_type in world.card_types %}
       {% set count = counts.get(card_type.id, 0) %}
       <li class="type-row" id="type-{{ card_type.id }}" style="--type: {{ type_color(card_type) }}">
-        <span class="type-icon" aria-hidden="true">{{ card_type.icon or card_type.name[:1] }}</span>
+        <span class="type-icon" aria-hidden="true">{% if card_type.icon in TYPE_ICONS %}<svg class="icon"><use href="#i-{{ card_type.icon }}"/></svg>{% else %}{{ card_type.icon or card_type.name[:1] }}{% endif %}</span>
         <div class="type-info">
           <h2><a href="/worlds/{{ world.id }}/types/{{ card_type.id }}">{{ card_type.name }}</a></h2>
           {% if card_type.description %}<p class="desc">{{ card_type.description }}</p>{% endif %}
@@ -33,7 +33,6 @@
           </p>
         </div>
         <div class="head-actions">
-          <a class="ghost as-button" href="/worlds/{{ world.id }}/cards/new?type={{ card_type.id }}">New card</a>
           <a class="ghost as-button" href="/worlds/{{ world.id }}/types/{{ card_type.id }}">Edit</a>
           {% if count %}
             <button class="ghost danger" type="button" disabled title="Used by {{ count }} card{{ '' if count == 1 else 's' }}">Delete</button>

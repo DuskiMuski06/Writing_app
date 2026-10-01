@@ -4,7 +4,9 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from app import schema_upgrade
 
 
 def utcnow() -> str:
@@ -47,10 +49,20 @@ class CardType(BaseModel):
     id: str
     name: str
     icon: str = ""
-    # CSS colour for badges and accents; blank derives a stable colour from the id.
-    color: str = ""
+    # Which palette tone (--tone-1 … --tone-6 in theme.css) marks this type; 0 picks
+    # one from the id. Types are told apart by the palette's accents, never new hues.
+    tone: int = Field(default=0, ge=0, le=schema_upgrade.TONE_COUNT)
     description: str = ""
     fields: list[FieldDef] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _upgrade(cls, data: Any) -> Any:
+        return schema_upgrade.upgrade_card_type(data)
+
+    @property
+    def resolved_tone(self) -> int:
+        return self.tone or schema_upgrade.default_tone(self.id)
 
     def field(self, key: str) -> FieldDef | None:
         return next((f for f in self.fields if f.key == key), None)
@@ -76,19 +88,49 @@ class CardImage(BaseModel):
         return f"{self.id}.thumb.webp"
 
 
+class Section(BaseModel):
+    id: str = Field(default_factory=schema_upgrade.new_section_id)
+    heading: str = ""
+    body: str = ""  # plain text; newlines are kept, markup is never interpreted
+
+
+class CustomProperty(BaseModel):
+    """A one-off labelled value on a single card, outside its type's fields."""
+    id: str = Field(default_factory=schema_upgrade.new_section_id)
+    label: str = ""
+    value: str = ""
+
+
 class Card(BaseModel):
     id: str
     type: str
     title: str
-    description: str = ""
+    sections: list[Section] = Field(default_factory=list)
+    aliases: list[str] = Field(default_factory=list)
+    visible: bool = True
+    # Values for the type's fields, by key. Values of fields since removed from the
+    # type are kept (see validation.validate_fields).
     fields: dict[str, Any] = Field(default_factory=dict)
+    # Which field keys are shown as property rows, in order.
+    properties: list[str] = Field(default_factory=list)
+    custom_properties: list[CustomProperty] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
     links: list[Link] = Field(default_factory=list)
     images: list[CardImage] = Field(default_factory=list)
     # Id of one of `images`, not a separate file: changing the hero never re-uploads.
     hero_image: str = ""
+    folder_id: str = ""
+    # Bumped on every save; a write based on an older revision is refused, so two
+    # editors can't silently overwrite each other.
+    revision: int = 0
+    schema_version: int = schema_upgrade.CARD_SCHEMA
     created_at: str = Field(default_factory=utcnow)
     updated_at: str = Field(default_factory=utcnow)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _upgrade(cls, data: Any) -> Any:
+        return schema_upgrade.upgrade_card(data)
 
     def image(self, image_id: str) -> CardImage | None:
         return next((i for i in self.images if i.id == image_id), None)

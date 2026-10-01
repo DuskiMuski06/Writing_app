@@ -8,9 +8,9 @@ from app.models import CardType, FieldDef, FieldKind
 
 CHARACTER = CardType(
     id="character",
-    color="#e0a040",
+    tone=1,
     name="Character",
-    icon="@",
+    icon="user",
     description="A person, creature, or being.",
     fields=[
         FieldDef(key="species", label="Species", kind=FieldKind.TEXT),
@@ -32,9 +32,9 @@ CHARACTER = CardType(
 
 PLACE = CardType(
     id="place",
-    color="#4fb286",
+    tone=2,
     name="Place",
-    icon="#",
+    icon="map-pin",
     description="A location of any scale.",
     fields=[
         FieldDef(
@@ -58,9 +58,9 @@ PLACE = CardType(
 
 ITEM = CardType(
     id="item",
-    color="#b77be0",
+    tone=3,
     name="Item",
-    icon="*",
+    icon="gem",
     description="An object, artifact, or document.",
     fields=[
         FieldDef(
@@ -83,9 +83,9 @@ ITEM = CardType(
 
 FACTION = CardType(
     id="faction",
-    color="#e06c75",
+    tone=6,
     name="Faction",
-    icon="&",
+    icon="shield",
     description="An organised group with shared interests.",
     fields=[
         FieldDef(
@@ -108,11 +108,19 @@ FACTION = CardType(
 
 BUILTIN_CARD_TYPES: list[CardType] = [CHARACTER, PLACE, ITEM, FACTION]
 
-# Offered in the type editor; any hex colour is valid in world.json.
-COLOR_SWATCHES = [
-    "#e0a040", "#d9730d", "#e06c75", "#e27bb6", "#b77be0",
-    "#5b8def", "#3fb0c9", "#4fb286", "#a3a86b", "#9a8f85",
-]
+# Palette tones a card type can use (the --tone-N variables in theme.css): the three
+# accents and a tint or shade of each. 0 means "pick one from the type's id".
+TONES = {
+    1: "Amber",
+    2: "Gold",
+    3: "Dusk violet",
+    4: "Light amber",
+    5: "Olive",
+    6: "Lavender",
+}
+
+# Icons a type can show (names in templates/partials/icons.html).
+TYPE_ICONS = ["user", "map-pin", "gem", "shield", "flag", "crown", "book", "star", "shapes"]
 
 KIND_LABELS = {
     FieldKind.TEXT: "Short text",

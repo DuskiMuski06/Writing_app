@@ -17,10 +17,19 @@ const store = new Store(data);
 
 const toasts = h("div", { class: "toasts", role: "status", "aria-live": "polite" });
 document.body.append(toasts);
-function notify(message) {
-  const toast = h("div", { class: "toast" }, icon("alert", "icon small"), h("span", {}, message));
+// A short message in the corner; with `action` it offers one button (e.g. Undo).
+function notify(message, { action, run } = {}) {
+  const toast = h("div", { class: "toast" }, icon(action ? "check" : "alert", "icon small"), h("span", {}, message));
+  if (action) {
+    const button = h("button", { type: "button", class: "toast-action" }, action);
+    button.addEventListener("click", () => {
+      toast.remove();
+      run();
+    });
+    toast.append(button);
+  }
   toasts.append(toast);
-  setTimeout(() => toast.remove(), 6000);
+  setTimeout(() => toast.remove(), action ? 10000 : 6000);
 }
 
 // --- worlds ---
@@ -140,12 +149,22 @@ if (!store.world) {
     { label: "New world…", icon: "plus", onSelect: newWorld },
     { label: "World settings…", icon: "settings", onSelect: worldSettings },
     { label: "Card types…", icon: "shapes", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/types`; } },
-    // Temporary: the old pages are the only place to edit cards until inline editing lands.
-    { label: "Classic view", icon: "book", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/classic`; } },
   ], { label: "World" });
 
   if (data.open && store.getDoc("card", data.open)) workspace.open("card", data.open);
   else workspace.newTab();
+
+  // Save what's pending when the tab is hidden or closed, and warn before leaving
+  // with edits that haven't reached the server yet.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") store.flushAll();
+  });
+  window.addEventListener("beforeunload", (event) => {
+    if (!store.hasUnsaved) return;
+    store.flushAll();
+    event.preventDefault();
+    event.returnValue = "";
+  });
 
   window.worldbuilder = { store, workspace, sidebar };  // handy from the devtools console
 }

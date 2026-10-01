@@ -41,7 +41,8 @@
     </div>
     <div class="field icon-field">
       <label for="icon">Icon</label>
-      <input id="icon" name="icon" value="{{ card_type.icon }}" maxlength="8" placeholder="☠">
+      <input id="icon" name="icon" value="{{ card_type.icon }}" maxlength="16" placeholder="shield" list="type-icons">
+      <datalist id="type-icons">{% for name in TYPE_ICONS %}<option value="{{ name }}">{% endfor %}</datalist>
     </div>
   </div>
 
@@ -51,33 +52,31 @@
   </div>
 
   <fieldset class="field">
-    <legend>Colour</legend>
+    <legend>Tone</legend>
     <div class="swatches">
       <label class="swatch auto" title="Automatic">
-        <input type="radio" name="color" value="" {% if not card_type.color %}checked{% endif %}>
+        <input type="radio" name="tone" value="0" {% if not card_type.tone %}checked{% endif %}>
         <span>Auto</span>
       </label>
-      {% set swatches = COLOR_SWATCHES if (not card_type.color or card_type.color in COLOR_SWATCHES) else COLOR_SWATCHES + [card_type.color] %}
-      {% for color in swatches %}
-        <label class="swatch" style="--type: {{ color }}" title="{{ color }}">
-          <input type="radio" name="color" value="{{ color }}" {% if card_type.color == color %}checked{% endif %}>
-          <span class="visually-hidden">{{ color }}</span>
+      {% for tone, label in TONES.items() %}
+        <label class="swatch" style="--type: var(--tone-{{ tone }})" title="{{ label }}">
+          <input type="radio" name="tone" value="{{ tone }}" {% if card_type.tone == tone %}checked{% endif %}>
+          <span class="visually-hidden">{{ label }}</span>
         </label>
       {% endfor %}
     </div>
-    {% if errors.get('color') %}<p class="error">{{ errors['color'] }}</p>{% endif %}
   </fieldset>
 
   <section class="fields-editor">
     <h2>Fields</h2>
-    <p class="hint">Every card also gets a title, description and tags, so there's no need to add those.</p>
+    <p class="hint">Every card also gets a title, sections, aliases and tags, so there's no need to add those.</p>
 
     <ol id="field-rows" class="field-rows">
       {% for field in card_type.fields %}
         {{ field_row("r" ~ loop.index0, field, field.key in locked_keys, other_types, self_ref, self_label, card_type.id, errors.get('field-' ~ loop.index0)) }}
       {% endfor %}
     </ol>
-    <p class="empty small no-fields">No fields yet. Cards of this type will only have a title, description and tags.</p>
+    <p class="empty small no-fields">No fields yet. Cards of this type will only have a title, sections, aliases and tags.</p>
 
     <button type="button" class="ghost" data-row-action="add">+ Add field</button>
   </section>
