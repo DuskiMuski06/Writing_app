@@ -18,7 +18,7 @@ has to do.
 | 1. Shell | `557eff7` | done |
 | 2. Multiple panes | `9aa8b43` | done |
 | 3. Inline editing, autosave, migration | `c398b1d` | done |
-| 4. Aliases, type picker, properties, visibility, image | (this commit) | done |
+| 4. Aliases, type picker, properties, visibility, image | `186b288` | done |
 | 5. Workspace persistence, cross-pane sync, folders, filter/sort | none yet | **next** |
 | 6. Polish, colour sweep, accessibility pass, manual test checklist | none yet | to do |
 
