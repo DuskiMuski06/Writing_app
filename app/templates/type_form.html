@@ -4,9 +4,9 @@
 {% block title %}{% if is_new %}New card type{% else %}Edit {{ card_type.name }}{% endif %} · {{ world.name }}{% endblock %}
 
 {% block breadcrumb %}
-  <a href="/">Worlds</a> <span class="sep">/</span>
-  <a href="/worlds/{{ world.id }}">{{ world.name }}</a> <span class="sep">/</span>
-  <a href="/worlds/{{ world.id }}/types">Card types</a> <span class="sep">/</span>
+  <a href="/">Worlds</a> <span class="sep" aria-hidden="true">/</span>
+  <a href="/worlds/{{ world.id }}">{{ world.name }}</a> <span class="sep" aria-hidden="true">/</span>
+  <a href="/worlds/{{ world.id }}/types">Card types</a> <span class="sep" aria-hidden="true">/</span>
   <span>{% if is_new %}New{% else %}{{ card_type.name }}{% endif %}</span>
 {% endblock %}
 

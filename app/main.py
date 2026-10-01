@@ -4,6 +4,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import migrations
 from app.routes import api, images, pages, types
@@ -36,6 +37,15 @@ def _error(request: Request, message: str, status: int):
     return templates.TemplateResponse(
         request, "error.html", {"message": message, "status": status}, status_code=status
     )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def handle_http_error(request: Request, exc: StarletteHTTPException):
+    # API callers get JSON as before; people in a browser get the themed page.
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=getattr(exc, "headers", None))
+    message = "That page doesn't exist." if exc.status_code == 404 else str(exc.detail)
+    return _error(request, message, exc.status_code)
 
 
 @app.exception_handler(NotFound)

@@ -7,7 +7,7 @@ built, the decisions made along the way, and exactly what each remaining phase
 has to do.
 
 - **Branch:** `workspace-redesign`, which branched from `master`. Commit once per phase.
-- **Status (2026-10-01):** Phases 0–5 are done and committed. Phase 6 is next.
+- **Status (2026-10-01):** All phases (0–6) are done and committed. The redesign is complete; §5 lists what's deliberately left for later.
 - **How to work:** build one phase at a time. When a phase works, report what was
   verified, then **wait for the user's go-ahead** before starting the next.
   Propose the approach for anything not settled below before building it.
@@ -20,7 +20,7 @@ has to do.
 | 3. Inline editing, autosave, migration | `c398b1d` | done |
 | 4. Aliases, type picker, properties, visibility, image | `186b288` | done |
 | 5. Workspace persistence, cross-pane sync, folders, filter/sort | `023b99a` | done |
-| 6. Polish, colour sweep, accessibility pass, manual test checklist | none yet | **next** |
+| 6. Polish, colour sweep, accessibility pass, manual test checklist | (this commit) | done |
 
 ---
 
@@ -215,7 +215,7 @@ is replaced, caret kept, for anything from elsewhere.
 
 ---
 
-## 4. What's done (Phases 0–5)
+## 4. What's done (Phases 0–6)
 
 ### Phase 0: theme
 - `theme.css` added.
@@ -296,28 +296,28 @@ branch; `data/backups/worlds-20261001-210130/` holds the original files.
 - sort and filter remembered across reloads, and Clear;
 - with two windows of the same world: titles and the sidebar updating live, different-key edits merging silently, a same-section edit raising the conflict prompt (Keep mine then reaching the other window), new folders appearing, and a card deleted in one window closing in the other.
 
+### Phase 6: polish, sweep, accessibility, checklist
+- **Colour sweep:** no hex, `rgb()`/`hsl()` or named colours anywhere in `app/` outside `theme.css`. Icons use `currentColor`. The only hex in the repo outside `theme.css` is a test fixture in `tests/test_migration.py` that stands for old schema-1 data, so the migration test can check it's converted.
+- **`app.css` rewritten** (661 → about 200 lines) for the remaining standalone pages only: the card-type list and editor, and the error page. It uses the workspace's look: serif headings, translucent panels, the same buttons, inputs and focus rings. The type editor's ↑ ↓ × glyph buttons are now sprite icons.
+- **Favicon:** served at `/favicon.svg` (with `/favicon.ico` redirecting to it), built at runtime from the colours in `theme.css`, so the palette still lives in one file. Both page templates link it.
+- **Errors:** browser requests to unknown pages get the themed error page ("Back to the workspace") instead of a bare JSON 404. `/api/…` errors stay JSON.
+- **Accessibility pass** (automated in Edge, see `p6.py` in §7):
+  - every visible control has an accessible name, on the workspace, the type pages, menus and dialogs;
+  - every Tab stop shows a focus indicator (the search box and gutters draw theirs on a container or pseudo-element);
+  - measured text contrast is at or above AA everywhere: workspace, split view, menus, dialogs, type pages. Fixed along the way: the breadcrumb separators on the type pages used slate (2.4:1); they now use `--text-muted` and are hidden from screen readers.
+- **Manual test checklist:** `docs/manual-test-checklist.md`.
+- **Regression:** re-ran the Phase 3 (offline recovery), 4 and 5 browser suites after the changes; all pass. pytest: 19 tests.
+
 ---
 
-## 5. What's next
+## 5. What's left for later
 
-### Phase 6: polish, sweep, accessibility, checklist
-
-1. **Leftover-colour sweep.** Search the whole project (`app/`, templates, JS, CSS, `type_editor.js`) for hex values, `rgb(`/`hsl(` and named colours (`white`, `black`, `red`, `transparent` is fine). Only `theme.css` may contain hex. Known spots: none in `app.css` any more, but re-check. Inline styles in templates use `var(--tone-N)` already.
-2. **Prune `app.css`:** remove rules for deleted pages (`.card-grid`, `.card-layout`, `.hero*`, `.gallery*`, `.filters`, `.pill`, `.world-list`, …). Keep what `types_list.html`, `type_form.html`, `field_def_row.html` and `error.html` use. Consider restyling the type pages toward the workspace look; at minimum, give them a link back to the workspace.
-3. **Accessibility pass:**
-   - Tab through everything.
-   - Check that every icon-only button has an `aria-label`.
-   - Tab roles, `aria-selected` and `aria-controls`.
-   - Separator values on gutters.
-   - Menus and dialogs: focus return.
-   - Live-region announcements.
-   - Focus rings everywhere (`:focus-visible`). Editable regions show a ring on any focus by design.
-   - `prefers-reduced-motion` (already global).
-   - Contrast of every new element in Phase 4/5 UI.
-   - Replace the ↑ ↓ × glyph buttons in `field_def_row.html` with sprite icons.
-4. **Favicon:** an SVG built from palette variables isn't possible in a favicon, so use `theme-color` or a data-URI SVG whose colours are commented as an exception. Ask the user, or skip it and note why. Right now `/favicon.ico` returns 404, which is the only console error.
-5. **Manual test checklist** for the user: a step-by-step list covering every phase's features, keyboard paths, conflict and offline cases, migration with backup, and persistence. Write it in a file (e.g. `docs/manual-test-checklist.md`) or in the final message.
-6. **Final report**, per §1. Use §6 below.
+Nothing in the spec is outstanding. These were deliberately left out of this pass:
+- **Alias mention-linking** (mentions of a card's title or aliases in other cards' text linking back to it). Aliases are stored trimmed and de-duplicated, ready for it.
+- **Canvas, timeline and relation-tree documents.** They're registered as disabled placeholders in `kinds/placeholders.js`. A real one needs `mount` and `create`, plus a summary in `documents.list_documents`, and the sidebar, tabs, panes, persistence and quick-create pick it up.
+- **Ctrl/Cmd+W.** The browser reserves it.
+- **Further testing:** Firefox and Safari, and a real screen reader (see §6, "Not verified").
+- **The attached-images gallery and captions** (decision 4). The data is kept, but there's no UI beyond the hero image.
 
 ---
 
@@ -347,6 +347,7 @@ branch; `data/backups/worlds-20261001-210130/` holds the original files.
 - Tab drag in Firefox, which may not start a drag from a `<button>`.
 - Screen-reader output (only the ARIA attributes were checked).
 - In automation, Chromium logs "Blocked attempt to show a 'beforeunload' confirmation panel…" because there's no user gesture. It's harmless.
+- Touch devices: the hover-only controls (section tools, property remove, folder ⋯) are always shown when the device has no hover, but nothing was tried on a real tablet.
 
 ---
 
