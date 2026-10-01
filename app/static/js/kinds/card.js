@@ -1,7 +1,8 @@
 // The card document: a full card view inside a pane.
 import { api, urls } from "../api.js";
 import { openMenu } from "../menu.js";
-import { append, h, icon, typeIcon, toneVar } from "../dom.js";
+import { confirmDialog } from "../dialogs.js";
+import { announce, append, h, icon, typeIcon, toneVar } from "../dom.js";
 import { registerKind } from "./index.js";
 
 function isEmpty(value) {
@@ -154,6 +155,48 @@ function create(ctx, anchor) {
   })), { label: "New card of type" });
 }
 
+// Card actions in the pane's "more" menu.
+function menuItems(id, ctx) {
+  const { store } = ctx;
+  return [
+    {
+      label: "Duplicate card", icon: "copy",
+      onSelect: async () => {
+        try {
+          const copy = await api.post(`${urls.card(store.worldId, id)}/duplicate`);
+          await store.refreshDocuments();
+          ctx.open("card", copy.id, { beside: true });
+          announce(`Created ${copy.title}.`);
+        } catch (error) {
+          ctx.notify(`Couldn't duplicate the card. ${error.message}`);
+        }
+      },
+    },
+    { separator: true },
+    {
+      label: "Delete card…", icon: "trash", danger: true,
+      onSelect: async () => {
+        const title = store.getDoc("card", id)?.title || "this card";
+        const sure = await confirmDialog({
+          title: "Delete card?",
+          message: `Delete “${title}”? Links pointing at it from other cards will be removed too. This can't be undone.`,
+          confirmLabel: "Delete card",
+        });
+        if (!sure) return;
+        try {
+          await api.delete(urls.card(store.worldId, id));
+          store.removeCard(id);
+          // The server also stripped links to it from other cards.
+          await Promise.all([store.refreshDocuments(), store.reloadCachedCards()]);
+          announce(`Deleted ${title}.`);
+        } catch (error) {
+          ctx.notify(`Couldn't delete the card. ${error.message}`);
+        }
+      },
+    },
+  ];
+}
+
 registerKind("card", {
   label: "Cards",
   singular: "Card",
@@ -162,4 +205,5 @@ registerKind("card", {
   docTone: (doc, store) => toneVar(store.cardType(doc.type)),
   mount,
   create,
+  menuItems,
 });

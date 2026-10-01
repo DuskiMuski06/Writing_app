@@ -35,6 +35,10 @@ export class Sidebar {
       }
     });
     this.list.addEventListener("keydown", (event) => this.onListKey(event));
+    this.list.addEventListener("focusin", (event) => {
+      const item = event.target.closest(".doc-item");
+      if (item) this.setRoving(item);
+    });
     this.list.addEventListener("click", (event) => {
       const item = event.target.closest(".doc-item");
       if (item) this.openItem(item, event.ctrlKey || event.metaKey);
@@ -138,6 +142,7 @@ export class Sidebar {
     if (!groups.length) {
       groups.push(h("p", { class: "doc-empty" }, `Nothing matches “${this.query.trim()}”.`));
     }
+    const hadFocus = this.list.contains(document.activeElement);
     this.list.replaceChildren(...groups);
 
     const items = this.items();
@@ -145,6 +150,8 @@ export class Sidebar {
       || items.find((item) => item.getAttribute("aria-current") === "true")
       || items[0];
     this.setRoving(keep || null);
+    // Re-rendering replaces the buttons; put keyboard focus back where it was.
+    if (hadFocus) keep?.focus({ preventScroll: true });
   }
 
   item(doc, kind, activeKey, shown) {

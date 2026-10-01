@@ -1,16 +1,20 @@
 // Tabs and panes.
 //
-// A tab is an open document. A pane shows one tab. The active pane's tab is the
-// selected tab; other tabs are either shown in another pane or waiting in the
-// tab bar. Opening a document that is already shown focuses its pane instead of
-// opening it twice.
+// A tab is an open document. A pane shows one tab, side by side with the other
+// panes. The active pane's tab is the selected tab; other tabs are either shown
+// in another pane or waiting in the tab bar. Opening a document that is already
+// shown focuses its pane instead of opening it twice; "Open in split" is the one
+// deliberate way to show the same document in two panes.
 //
-// Emits "change" whenever the open/shown/active set changes.
-import { h, icon, uid } from "./dom.js";
+// Events: "change" when the open/shown/active set changes, "layout" when pane
+// sizes change.
+import { h, icon, iconButton, uid, announce } from "./dom.js";
 import { getKind } from "./kinds/index.js";
+import { closeMenu, isMenuOpenFor, openMenu } from "./menu.js";
 import { docKey } from "./store.js";
 
 const tabDomId = (key) => `tab-${key.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+const KEY_STEP = 32;  // px a focused gutter moves per arrow press
 
 export class Workspace extends EventTarget {
   constructor({ store, tabsEl, panesEl, newTabButton, notify }) {
@@ -19,8 +23,9 @@ export class Workspace extends EventTarget {
     this.tabsEl = tabsEl;
     this.panesEl = panesEl;
     this.tabs = [];      // [{ key, kind, id }]
-    this.panes = [];     // [{ id, el, scroll, body, tabKey, view, weight }]
+    this.panes = [];     // see addPane()
     this.activePane = null;
+    this.maximized = null;
     this.ctx = {
       store,
       workspace: this,
@@ -37,7 +42,12 @@ export class Workspace extends EventTarget {
       const tab = event.target.closest(".tab");
       if (tab && event.button === 1) this.closeTab(tab.dataset.key);
     });
-    store.addEventListener("documents", () => this.renderTabs());
+    this.enableTabDragging();
+
+    store.addEventListener("documents", () => {
+      this.renderTabs();
+      for (const pane of this.panes) this.renderPaneBar(pane);
+    });
     store.addEventListener("card-removed", (event) => this.closeTab(docKey("card", event.detail.id)));
   }
 
@@ -65,6 +75,13 @@ export class Workspace extends EventTarget {
     return getKind(tab.kind)?.title?.() || "Untitled";
   }
 
+  tabIcon(tab) {
+    const kind = getKind(tab.kind);
+    const doc = this.store.getDoc(tab.kind, tab.id);
+    return h("span", { class: "tab-icon", style: { "--tone": doc ? kind?.docTone?.(doc, this.store) || "" : "" } },
+      doc && kind?.docIcon ? kind.docIcon(doc, this.store) : icon(kind?.icon || "file", "icon small"));
+  }
+
   changed() {
     this.dispatchEvent(new CustomEvent("change"));
   }
@@ -79,21 +96,37 @@ export class Workspace extends EventTarget {
     const key = docKey(kind, id);
     const existing = this.paneShowing(key);
     if (existing) {
+      if (this.maximized && this.maximized !== existing) this.setMaximized(null);
       this.setActive(existing);
       existing.view?.focus?.();
+      announce(`${this.tabTitle(this.tab(key))} is already open.`);
       return existing;
     }
 
-    const pane = this.activePane || this.panes[0] || this.addPane();
-    const current = pane.tabKey ? this.tab(pane.tabKey) : null;
+    const from = this.activePane || this.panes[0] || null;
+    const current = from?.tabKey ? this.tab(from.tabKey) : null;
     if (!this.tab(key)) {
       const at = current ? this.tabs.indexOf(current) + 1 : this.tabs.length;
       this.tabs.splice(at, 0, { key, kind, id });
     }
-    // A blank "new tab" is used up by whatever it opens.
-    if (current?.kind === "newtab") this.tabs.splice(this.tabs.indexOf(current), 1);
+
+    let pane;
+    if (beside && from) {
+      pane = this.addPane(this.panes.indexOf(from) + 1);
+    } else {
+      pane = from || this.addPane();
+      // A blank "new tab" is used up by whatever it opens in its place.
+      if (current?.kind === "newtab" && current.key !== key) this.tabs.splice(this.tabs.indexOf(current), 1);
+    }
     this.show(pane, key, { focus });
     return pane;
+  }
+
+  // Show the pane's document again in a new pane beside it.
+  split(pane) {
+    if (!pane?.tabKey) return;
+    const copy = this.addPane(this.panes.indexOf(pane) + 1);
+    this.show(copy, pane.tabKey);
   }
 
   newTab() {
@@ -118,62 +151,100 @@ export class Workspace extends EventTarget {
     pane.view = kind?.mount
       ? kind.mount(pane.body, tab.id, { ...this.ctx, pane })
       : { destroy() {} };
+    this.renderPaneBar(pane);
 
     this.setActive(pane, { force: true });
     if (focus) pane.view.focus?.();
   }
 
+  // A pane whose tab is closed shows the nearest tab nobody is looking at, or goes
+  // away if there's nothing left to show and other panes remain.
   closeTab(key, { restoreFocus = false } = {}) {
     const index = this.tabs.findIndex((tab) => tab.key === key);
     if (index < 0) return;
-    const pane = this.paneShowing(key);
     this.tabs.splice(index, 1);
 
-    if (pane) {
+    for (const pane of this.panes.filter((p) => p.tabKey === key)) {
       const shown = this.shownKeys();
-      // Prefer the neighbour to the right, then to the left, that isn't already shown.
       const next = [...this.tabs.slice(index), ...this.tabs.slice(0, index).reverse()]
         .find((tab) => !shown.has(tab.key));
       if (next) this.show(pane, next.key);
       else if (this.panes.length > 1) this.removePane(pane);
-      else this.newTab();
+      else {
+        pane.tabKey = null;
+        this.newTab();
+      }
     }
     this.renderTabs();
     this.changed();
     if (restoreFocus) this.tabsEl.querySelector('[role="tab"][aria-selected="true"]')?.focus();
   }
 
+  // The pane's close button: the pane goes, and so does its tab unless another
+  // pane is still showing that document.
+  closePane(pane) {
+    const key = pane.tabKey;
+    const elsewhere = this.panes.some((p) => p !== pane && p.tabKey === key);
+    if (this.panes.length > 1) {
+      this.removePane(pane);
+      if (!elsewhere && key) this.tabs = this.tabs.filter((tab) => tab.key !== key);
+      this.renderTabs();
+      this.changed();
+      this.activePane?.scroll.focus({ preventScroll: true });
+    } else if (key) {
+      this.closeTab(key);
+    }
+  }
+
   activateTab(key) {
     const pane = this.paneShowing(key);
     if (pane) {
+      if (this.maximized && this.maximized !== pane) this.setMaximized(pane);
       this.setActive(pane);
       return;
     }
-    const tab = this.tab(key);
-    if (tab) this.show(this.activePane || this.panes[0] || this.addPane(), key);
+    if (this.tab(key)) this.show(this.activePane || this.panes[0] || this.addPane(), key);
   }
 
   // --- panes ---
 
   addPane(index = this.panes.length) {
+    if (this.maximized) this.setMaximized(null);
     const id = uid("pane-");
-    const el = h("section", { class: "pane", id });
-    // The scroller is the tab panel: focusable, so arrow keys and Page Up/Down scroll it.
-    const scroll = h("div", { class: "pane-scroll", id: `${id}-panel`, role: "tabpanel", tabindex: "0" });
-    const body = h("div", { class: "pane-body" });
-    scroll.append(body);
-    el.append(scroll);
-    const pane = { id, el, scroll, body, tabKey: null, view: null, weight: 1 };
-    el.addEventListener("pointerdown", () => this.setActive(pane));
-    el.addEventListener("focusin", () => this.setActive(pane));
+    const pane = { id, tabKey: null, view: null, weight: 1 };
 
-    const before = this.panes[index]?.el || null;
-    this.panesEl.insertBefore(el, before);
+    pane.title = h("span", { class: "pane-title" });
+    pane.status = h("span", { class: "pane-status", role: "status" });
+    const more = iconButton("more", "More actions", { "aria-haspopup": "menu", "aria-expanded": "false" });
+    more.addEventListener("click", () => {
+      if (isMenuOpenFor(more)) closeMenu();
+      else openMenu(more, this.paneMenu(pane), { label: "Pane actions", align: "end" });
+    });
+    pane.maximizeButton = iconButton("maximize", "Maximize pane", { "aria-pressed": "false" });
+    pane.maximizeButton.addEventListener("click", () => this.setMaximized(this.maximized === pane ? null : pane));
+    const close = iconButton("x", "Close pane");
+    close.addEventListener("click", () => this.closePane(pane));
+
+    pane.bar = h("div", { class: "pane-bar" },
+      pane.title, pane.status,
+      h("div", { class: "pane-controls" }, more, pane.maximizeButton, close));
+    // The scroller is the tab panel: focusable, so arrow keys and Page Up/Down scroll it.
+    pane.scroll = h("div", { class: "pane-scroll", id: `${id}-panel`, role: "tabpanel", tabindex: "0" });
+    pane.body = h("div", { class: "pane-body" });
+    pane.scroll.append(pane.body);
+    pane.el = h("section", { class: "pane", id }, pane.bar, pane.scroll);
+    pane.el.addEventListener("pointerdown", () => this.setActive(pane));
+    pane.el.addEventListener("focusin", () => this.setActive(pane));
+
     this.panes.splice(index, 0, pane);
+    // New panes share the width equally with the others.
+    for (const other of this.panes) other.weight = 1;
+    this.layout();
     return pane;
   }
 
   removePane(pane) {
+    if (this.maximized === pane) this.setMaximized(null);
     pane.view?.destroy();
     pane.el.remove();
     const index = this.panes.indexOf(pane);
@@ -182,6 +253,40 @@ export class Workspace extends EventTarget {
       this.activePane = null;
       this.setActive(this.panes[Math.max(0, index - 1)] || null, { force: true });
     }
+    this.layout();
+  }
+
+  paneMenu(pane) {
+    const tab = pane.tabKey ? this.tab(pane.tabKey) : null;
+    const kind = tab ? getKind(tab.kind) : null;
+    const kindItems = kind?.menuItems?.(tab.id, { ...this.ctx, pane }) || [];
+    return [
+      { label: "Open in split", icon: "columns", disabled: !tab || tab.kind === "newtab", onSelect: () => this.split(pane) },
+      ...kindItems,
+    ];
+  }
+
+  renderPaneBar(pane) {
+    const tab = pane.tabKey ? this.tab(pane.tabKey) : null;
+    if (!tab) {
+      pane.title.replaceChildren();
+      return;
+    }
+    pane.title.replaceChildren(this.tabIcon(tab), h("span", { class: "pane-title-text" }, this.tabTitle(tab)));
+  }
+
+  setMaximized(pane) {
+    this.maximized = pane;
+    this.panesEl.classList.toggle("has-maximized", Boolean(pane));
+    for (const other of this.panes) {
+      const isMax = other === pane;
+      other.el.classList.toggle("is-maximized", isMax);
+      other.maximizeButton.setAttribute("aria-pressed", String(isMax));
+      other.maximizeButton.setAttribute("aria-label", isMax ? "Restore pane" : "Maximize pane");
+      other.maximizeButton.title = isMax ? "Restore pane" : "Maximize pane";
+      other.maximizeButton.querySelector("use").setAttribute("href", isMax ? "#i-restore" : "#i-maximize");
+    }
+    if (pane) this.setActive(pane);
     this.emitLayout();
   }
 
@@ -191,6 +296,89 @@ export class Workspace extends EventTarget {
     for (const other of this.panes) other.el.classList.toggle("is-active", other === pane);
     this.renderTabs();
     this.changed();
+  }
+
+  // Rebuild the pane row: panes in order with a draggable gutter between each pair.
+  layout() {
+    const children = [];
+    this.panes.forEach((pane, index) => {
+      pane.el.style.setProperty("--weight", pane.weight);
+      if (index > 0) children.push(this.gutter(this.panes[index - 1], pane));
+      children.push(pane.el);
+    });
+    this.panesEl.replaceChildren(...children);
+    this.panesEl.classList.toggle("is-split", this.panes.length > 1);
+    this.emitLayout();
+  }
+
+  gutter(left, right) {
+    const gutter = h("div", {
+      class: "gutter", role: "separator", tabindex: "0",
+      "aria-orientation": "vertical", "aria-label": "Resize panes",
+      "aria-controls": `${left.id} ${right.id}`,
+      title: "Drag to resize · double-click to make equal",
+    });
+    const sync = () => {
+      const share = left.weight / (left.weight + right.weight);
+      gutter.setAttribute("aria-valuenow", String(Math.round(share * 100)));
+    };
+    sync();
+    gutter.setAttribute("aria-valuemin", "0");
+    gutter.setAttribute("aria-valuemax", "100");
+
+    const resizeBy = (dx) => {
+      const leftPx = left.el.getBoundingClientRect().width;
+      const rightPx = right.el.getBoundingClientRect().width;
+      const min = parseFloat(getComputedStyle(left.el).minWidth) || 0;
+      const total = leftPx + rightPx;
+      const nextLeft = Math.min(Math.max(leftPx + dx, min), total - min);
+      const weight = left.weight + right.weight;
+      left.weight = (weight * nextLeft) / total;
+      right.weight = weight - left.weight;
+      left.el.style.setProperty("--weight", left.weight);
+      right.el.style.setProperty("--weight", right.weight);
+      sync();
+    };
+
+    gutter.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      gutter.setPointerCapture(event.pointerId);
+      gutter.classList.add("is-dragging");
+      document.body.classList.add("is-resizing");
+      let lastX = event.clientX;
+      const move = (moveEvent) => {
+        resizeBy(moveEvent.clientX - lastX);
+        lastX = moveEvent.clientX;
+      };
+      const end = () => {
+        gutter.removeEventListener("pointermove", move);
+        gutter.classList.remove("is-dragging");
+        document.body.classList.remove("is-resizing");
+        this.emitLayout();
+      };
+      gutter.addEventListener("pointermove", move);
+      gutter.addEventListener("pointerup", end, { once: true });
+      gutter.addEventListener("pointercancel", end, { once: true });
+    });
+    gutter.addEventListener("dblclick", () => {
+      const weight = (left.weight + right.weight) / 2;
+      left.weight = right.weight = weight;
+      left.el.style.setProperty("--weight", weight);
+      right.el.style.setProperty("--weight", weight);
+      sync();
+      this.emitLayout();
+    });
+    gutter.addEventListener("keydown", (event) => {
+      const step = event.shiftKey ? KEY_STEP * 4 : KEY_STEP;
+      if (event.key === "ArrowLeft") resizeBy(-step);
+      else if (event.key === "ArrowRight") resizeBy(step);
+      else if (event.key === "Enter") gutter.dispatchEvent(new MouseEvent("dblclick"));
+      else return;
+      event.preventDefault();
+      this.emitLayout();
+    });
+    return gutter;
   }
 
   // --- tab bar ---
@@ -204,8 +392,6 @@ export class Workspace extends EventTarget {
 
     this.tabsEl.replaceChildren(...this.tabs.map((tab) => {
       const title = this.tabTitle(tab);
-      const kind = getKind(tab.kind);
-      const doc = this.store.getDoc(tab.kind, tab.id);
       const selected = tab.key === activeKey;
       const pane = this.paneShowing(tab.key);
 
@@ -218,10 +404,7 @@ export class Workspace extends EventTarget {
         "aria-controls": pane ? pane.scroll.id : null,
         tabindex: selected ? "0" : "-1",
         title,
-      },
-        h("span", { class: "tab-icon", style: { "--tone": doc ? kind?.docTone?.(doc, this.store) || "" : "" } },
-          doc && kind?.docIcon ? kind.docIcon(doc, this.store) : icon(kind?.icon || "file", "icon small")),
-        h("span", { class: "tab-title" }, title));
+      }, this.tabIcon(tab), h("span", { class: "tab-title" }, title));
       button.addEventListener("click", () => this.activateTab(tab.key));
 
       const close = h("button", { type: "button", class: "tab-close", tabindex: "-1", "aria-label": `Close ${title}`, title: "Close (Delete)" },
@@ -234,7 +417,8 @@ export class Workspace extends EventTarget {
       const classes = ["tab"];
       if (selected) classes.push("is-selected");
       else if (shown.has(tab.key)) classes.push("is-shown");
-      return h("div", { class: classes.join(" "), role: "presentation", dataset: { key: tab.key } }, button, close);
+      return h("div", { class: classes.join(" "), role: "presentation", draggable: "true", dataset: { key: tab.key } },
+        button, close);
     }));
 
     if (hadFocus) this.tabsEl.querySelector(`.tab[data-key="${CSS.escape(hadFocus)}"] [role="tab"]`)?.focus();
@@ -260,5 +444,58 @@ export class Workspace extends EventTarget {
     event.preventDefault();
     for (const button of buttons) button.tabIndex = button === target ? 0 : -1;
     target.focus();
+  }
+
+  // Drag a tab along the bar to reorder it.
+  enableTabDragging() {
+    let dragged = null;
+    const clearMarks = () => {
+      for (const el of this.tabsEl.querySelectorAll(".drop-before, .drop-after")) {
+        el.classList.remove("drop-before", "drop-after");
+      }
+    };
+    const placement = (event) => {
+      const target = event.target.closest(".tab");
+      if (!target || target.dataset.key === dragged) return null;
+      const rect = target.getBoundingClientRect();
+      return { target, after: event.clientX > rect.left + rect.width / 2 };
+    };
+
+    this.tabsEl.addEventListener("dragstart", (event) => {
+      const tab = event.target.closest(".tab");
+      if (!tab) return;
+      dragged = tab.dataset.key;
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", this.tabTitle(this.tab(dragged)));
+      tab.classList.add("is-dragging");
+    });
+    this.tabsEl.addEventListener("dragover", (event) => {
+      if (!dragged) return;
+      event.preventDefault();
+      clearMarks();
+      const spot = placement(event);
+      if (spot) spot.target.classList.add(spot.after ? "drop-after" : "drop-before");
+    });
+    this.tabsEl.addEventListener("dragleave", (event) => {
+      if (!this.tabsEl.contains(event.relatedTarget)) clearMarks();
+    });
+    this.tabsEl.addEventListener("drop", (event) => {
+      if (!dragged) return;
+      event.preventDefault();
+      const spot = placement(event);
+      clearMarks();
+      if (!spot) return;
+      const moving = this.tab(dragged);
+      this.tabs.splice(this.tabs.indexOf(moving), 1);
+      const at = this.tabs.findIndex((tab) => tab.key === spot.target.dataset.key) + (spot.after ? 1 : 0);
+      this.tabs.splice(at, 0, moving);
+      this.renderTabs();
+      this.changed();
+    });
+    this.tabsEl.addEventListener("dragend", () => {
+      dragged = null;
+      clearMarks();
+      this.tabsEl.querySelector(".is-dragging")?.classList.remove("is-dragging");
+    });
   }
 }

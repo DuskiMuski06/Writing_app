@@ -116,6 +116,23 @@ def update_card(
     return card
 
 
+def duplicate_card(world_id: str, card_id: str) -> Card:
+    """A full copy under a new id, titled "Copy of …", images included."""
+    source = get_card(world_id, card_id)
+    now = utcnow()
+    title = f"Copy of {source.title}"
+    copy = source.model_copy(
+        deep=True, update={"id": new_id(title), "title": title, "created_at": now, "updated_at": now}
+    )
+    images = paths.card_images_dir(world_id, source.id)
+    if images.is_dir():
+        # Image ids are random, so the copies keep theirs; only the folder differs.
+        shutil.copytree(images, paths.card_images_dir(world_id, copy.id))
+    save_card(world_id, copy)
+    worlds.touch(world_id)
+    return copy
+
+
 def add_link(world_id: str, card_id: str, target_card_id: str, relation: str) -> Card:
     card = get_card(world_id, card_id)
     relation = relation.strip() or "related-to"

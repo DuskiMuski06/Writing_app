@@ -195,6 +195,11 @@ async def update_card(world_id: str, card_id: str, payload: CardUpdate):
     )
 
 
+@router.post("/worlds/{world_id}/cards/{card_id}/duplicate", response_model=Card, status_code=201)
+async def duplicate_card(world_id: str, card_id: str):
+    return card_store.duplicate_card(world_id, card_id)
+
+
 @router.delete("/worlds/{world_id}/cards/{card_id}", status_code=204)
 async def delete_card(world_id: str, card_id: str):
     card_store.delete_card(world_id, card_id)

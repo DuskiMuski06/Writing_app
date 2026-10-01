@@ -90,6 +90,18 @@ export class Store extends EventTarget {
     this.emit("card", { id: card.id, card, origin });
   }
 
+  // Fetch every cached card again, e.g. after a change on the server touched several.
+  async reloadCachedCards() {
+    await Promise.all([...this.cards.keys()].map(async (id) => {
+      try {
+        const data = await this.loadCard(id, { force: true });
+        this.emit("card", { id, card: data.card, origin: "server" });
+      } catch {
+        // Gone or unreachable: the views showing it report that themselves.
+      }
+    }));
+  }
+
   removeCard(id) {
     this.cards.delete(id);
     this.documents.delete(docKey("card", id));
