@@ -29,7 +29,9 @@ function whenText(calendar, entry) {
 // --- the entry dialog ---
 
 // `entry` edits an existing entry; `initial` pre-fills a new one (e.g. a start date).
-function entryDialog(ctx, { entry = null, initial = null, calendar, lanes, onSave, onDelete }) {
+// `onLostFocus` runs after closing if focus fell to the page: saving redraws the
+// timeline under the dialog, so the button that opened it may be gone.
+function entryDialog(ctx, { entry = null, initial = null, calendar, lanes, onSave, onDelete, onLostFocus }) {
   const id = uid("tl-");
   const dialog = h("dialog", { class: "dialog tl-dialog", "aria-labelledby": `${id}-title` });
   const close = iconButton("x", "Close", { class: "icon-button dialog-close" });
@@ -111,7 +113,10 @@ function entryDialog(ctx, { entry = null, initial = null, calendar, lanes, onSav
       save.disabled = false;
     }
   });
-  dialog.addEventListener("close", () => setTimeout(() => dialog.remove(), 0));
+  dialog.addEventListener("close", () => setTimeout(() => {
+    dialog.remove();
+    if (!document.activeElement || document.activeElement === document.body) onLostFocus?.();
+  }, 0));
   document.body.append(dialog);
   dialog.showModal();
   (entry ? title : card.value ? start : title).focus();
@@ -369,6 +374,7 @@ class TimelineView {
   }
 
   edit(entry, initial = null) {
+    let saved = entry?.id || null;
     entryDialog(this.ctx, {
       entry,
       initial,
@@ -379,11 +385,25 @@ class TimelineView {
           ? await api.patch(`${this.url}/entries/${encodeURIComponent(entry.id)}`, values)
           : await api.post(`${this.url}/entries`, values);
         this.apply(result.document);
-        this.focusEntry = result.entry_id;
+        saved = result.entry_id;
+        this.focusEntry = saved;
+        this.axis.makeCurrent(saved);  // the next Tab into the axis lands on it
         announce(entry ? "Entry saved." : "Entry added.");
       },
       onDelete: entry ? () => this.remove(entry) : null,
+      onLostFocus: () => this.focusOn(saved),
     });
+  }
+
+  // Focus an entry in whichever layout is showing, or Add entry when it isn't shown.
+  focusOn(entryId) {
+    if (!this.alive || !this.doc) return;
+    if (this.doc.data.layout === "axis") {
+      if (!entryId || !this.axis.focusKey(entryId)) this.addButton.focus();
+    } else {
+      const row = entryId && this.list.querySelector(`.tl-row[data-entry="${CSS.escape(entryId)}"]`);
+      (row?.querySelector(".tl-title") || this.addButton).focus();
+    }
   }
 
   async remove(entry) {

@@ -31,6 +31,8 @@ const BAR_H = 28;
 const BAR_GAP = 8;
 const MIN_TICK_PX = 84;     // ticks at least this far apart
 const DRAG_SLOP = 4;
+const FIT_PAD = 150;        // fit leaves this much each side: labels are centred on their dots
+const REVEAL_MARGIN = 120;  // a focused entry closer than this to an edge scrolls into view
 const NICE = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 50000, 100000];
 
 // A label pill's width, estimated from its text (an icon adds 20px).
@@ -151,9 +153,8 @@ export class TimelineAxis {
     if (!this.width || !this.calendar) return;
     const [from, to] = this.extent();
     const span = Math.max(to - from, 1);
-    const pad = 150;  // labels are centred on their dots: room for half a label each side
-    const k = Math.max((this.width - pad * 2) / span, 1e-6);
-    this.setView({ x: pad - from * k, k }, { quiet });
+    const k = Math.max((this.width - FIT_PAD * 2) / span, 1e-6);
+    this.setView({ x: FIT_PAD - from * k, k }, { quiet });
   }
 
   // Zoom so that `years` fit across the width, keeping the middle where it is.
@@ -367,7 +368,18 @@ export class TimelineAxis {
         this.mode === "sequence" ? "No entries yet." : "Nothing dated to show yet. Double-click here to add an entry at that date."));
     }
     this.canvas.replaceChildren(...nodes);
-    if (hadFocus) this.itemEls.get(hadFocus)?.focus({ preventScroll: true });
+    // Focus goes back to the same entry; that isn't the user moving to it, so the
+    // view stays where it is (see reveal).
+    if (hadFocus) this.restoreFocus(hadFocus);
+  }
+
+  restoreFocus(key) {
+    this.restoring = true;
+    try {
+      this.itemEls.get(key)?.focus({ preventScroll: true });
+    } finally {
+      this.restoring = false;
+    }
   }
 
   offscreen() {
@@ -491,7 +503,7 @@ export class TimelineAxis {
       this.itemEls.get(this.current)?.setAttribute("tabindex", "-1");
       this.current = key;
       event.target.setAttribute("tabindex", "0");
-      if (event.target.matches(":focus-visible")) this.reveal(this.itemFor(event.target));
+      if (!this.restoring && event.target.matches(":focus-visible")) this.reveal(this.itemFor(event.target));
     });
     body.addEventListener("keydown", (event) => {
       const el = event.target.closest(".tla-item");
@@ -516,11 +528,12 @@ export class TimelineAxis {
     else this.onEdit(item.entry);
   }
 
-  // Keep a keyboard-focused entry on screen.
+  // Keep a keyboard-focused entry on screen. The margin is inside fit's padding,
+  // so moving through a fitted timeline never shifts it.
   reveal(item) {
     if (!item) return;
     const px = this.pxOf(item.start);
-    if (px > 160 && px < this.width - 160) return;
+    if (px > REVEAL_MARGIN && px < this.width - REVEAL_MARGIN) return;
     this.setView({ ...this.view, x: this.view.x + (this.width / 3 - px) });
   }
 
@@ -564,6 +577,23 @@ export class TimelineAxis {
 
   focus() {
     (this.itemEls?.get(this.current) || this.body).focus?.();
+  }
+
+  // Make an entry the axis's Tab stop without focusing it (say, one just added).
+  makeCurrent(key) {
+    const el = this.itemEls?.get(key);
+    if (!el) return;
+    this.itemEls.get(this.current)?.setAttribute("tabindex", "-1");
+    this.current = key;
+    el.setAttribute("tabindex", "0");
+  }
+
+  // Focus one entry (say, after its dialog closes), bringing it into view.
+  // False when it isn't on the axis (filtered out, or undated).
+  focusKey(key) {
+    const el = this.itemEls?.get(key);
+    el?.focus();
+    return Boolean(el);
   }
 
   destroy() {
