@@ -523,9 +523,9 @@ The user approved the relations view and asked for **saved relation trees as a s
 ### A. Saved relation trees
 | Step | Commit | Status |
 |---|---|---|
-| S1. Shared document storage, API, sidebar group, folders for every kind | (this commit) | done |
-| S2. Save as tree, open, rename, duplicate, delete, autosave, sync | none yet | next |
-| S3. Checks and checklist | none yet | |
+| S1. Shared document storage, API, sidebar group, folders for every kind | 0823497 | done |
+| S2. Save as tree, open, rename, duplicate, delete, autosave, sync | (this commit) | done |
+| S3. Checks and checklist | none yet | next |
 
 **S1 as built**
 - **`models.Document`** is `{id, kind, title, folder_id, data, revision, schema_version, created_at, updated_at}`. The files are `data/worlds/<w>/documents/<id>.json`, via `paths.documents_dir` and `paths.document_file`.
@@ -548,3 +548,31 @@ The user approved the relations view and asked for **saved relation trees as a s
 - **Testing note:** after Playwright's simulated HTML5 `drag_to`, its next mouse click doesn't reach the page, so `s1.py` confirms the dialog with a DOM click. The same mouse click works without a preceding drag (`s1dbg.py`).
 - **Verified:** pytest 36 (`tests/test_documents.py` is new); Edge `s1.py` (the group lists the tree, it files into a folder and back, the other window follows, cards still file, folder delete moves both kinds out, no duplicate ids); the p5 suite still passes.
 
+**S2 as built**
+- **`RelationsView(container, id, ctx, source)`:**
+  - The `source` gives `{live, state, save(snapshot)}`. `tabSource` (the live view) keeps settings in `tab.state` as before; a saved tree's source PATCHes them.
+  - `settings()`/`viewOf()` turn anything saved into valid settings, and `fromTreeData`/`toTreeData` convert between the view's camelCase and the document's snake_case.
+  - `applyRemote(snapshot)` shows settings saved elsewhere without refitting.
+  - The live view's toolbar has **Save as tree…** (`.rel-save`, through `getKind("tree").saveAs`, which avoids a circular import). It suggests "<centre card> relations" or "<world> relations".
+- **`kinds/tree.js`:**
+  - `mount` fetches the document, then builds the view. Changes go out as one PATCH after 600 ms with no `base_revision` (last write wins, since tree settings are small). A failure shows a toast with Retry. Closing the pane flushes.
+  - It registers a flusher in `store.flushers`, so `store.flushAll()` and `hasUnsaved` (page hide, beforeunload) cover it.
+  - `menuItems`: Rename… (F2), Duplicate tree, Move to folder…, Delete tree… (confirm; "only the saved view goes").
+  - `create` is a quick-create menu: **Show relations** (the live whole-world view, `openWorldRelations`) or **New relation tree…**.
+  - The kind options are `createMenu`, `fullBleed`, `rename` and `saveAs`.
+- **The live `relations` kind** is now `listed: false`; quick-create reaches it through the tree menu.
+- **Store:**
+  - `setDocument(doc, origin)` updates the summary and emits `document`;
+  - `refreshDocuments()` emits `doc-removed` for saved documents that disappeared, and the workspace closes their tabs;
+  - `flushers` is a set of other autosaving views.
+- **Sync:** posts `{type: "document", doc}` and applies it with origin `"broadcast"`. Deletions spread through the usual `documents` refresh.
+- **`folders.js`:** `moveToFolderMenu(kind, id, ctx)` is shared by cards and trees. It anchors to `ctx.anchor` or the pane's ⋯ button.
+- **Sidebar:**
+  - F2 on a document whose kind has `rename` renames it;
+  - the Menu key or Shift+F10 on any document opens its kind's `menuItems` (`docMenu`);
+  - the quick-create and new-tab buttons use `kind.createMenu` for `aria-haspopup`.
+- **Dialogs:** `formDialog` now focuses its first field, with the text selected. Before, the browser focused the close button, so Enter closed the dialog instead of submitting. This also improves the New world and World settings dialogs.
+- **Verified:**
+  - Edge `s2.py`: save-as with the suggested name, the settings stored, the tab and sidebar entry, focus on the centre card, depth autosaved, a second window opening it and following a mode change, rename from the pane menu (other window's title follows), F2 and the Menu key in the sidebar, move to a new folder, duplicate and delete (the tab closes in both windows), a last change saved on close, restore after reload, both quick-create items, no unnamed controls or low contrast, no console errors;
+  - r3, p4 and p5 re-run and pass (r3 now opens the live view through the quick-create menu);
+  - pytest 36.

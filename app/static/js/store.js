@@ -8,6 +8,8 @@
 //   "card-removed" { id }
 //   "world"      { remote }               world info (folders, types) changed
 //   "documents-refreshed" { remote }      the list was re-fetched from the server
+//   "document"   { doc, origin }          a saved document (relation tree…) changed
+//   "doc-removed" { kind, id }            a saved document is gone
 // `remote` is true when the news came from another window (see sync.js), so it
 // isn't echoed back.
 import { api, urls } from "./api.js";
@@ -24,6 +26,7 @@ export class Store extends EventTarget {
     this.cards = new Map();       // id -> { card, backlinks }
     this.pending = new Map();     // id -> in-flight load promise
     this.sessions = new Map();    // id -> CardSession (autosave), shared by all views
+    this.flushers = new Set();    // other autosaving views: { flush(), pending }
     this.setDocuments(documents);
   }
 
@@ -56,7 +59,12 @@ export class Store extends EventTarget {
   }
 
   async refreshDocuments({ remote = false } = {}) {
+    const before = [...this.documents.values()].filter((doc) => doc.kind !== "card");
     this.setDocuments(await api.get(urls.documents(this.worldId)));
+    // Saved documents that went away (deleted here or in another window) close.
+    for (const doc of before) {
+      if (!this.getDoc(doc.kind, doc.id)) this.emit("doc-removed", { kind: doc.kind, id: doc.id });
+    }
     if (remote) {
       // Another window deleted something we may have open.
       for (const id of [...this.cards.keys()]) {
@@ -147,11 +155,21 @@ export class Store extends EventTarget {
   }
 
   get hasUnsaved() {
-    return [...this.sessions.values()].some((session) => session.hasUnsaved);
+    return [...this.sessions.values()].some((session) => session.hasUnsaved)
+      || [...this.flushers].some((flusher) => flusher.pending);
   }
 
   flushAll() {
-    return Promise.all([...this.sessions.values()].map((session) => session.flush()));
+    return Promise.all([...this.sessions.values(), ...this.flushers].map((saver) => saver.flush()));
+  }
+
+  // A saved document (not a card) came back from the server, or from another
+  // window. Its sidebar entry and tab titles follow; views showing it decide what
+  // to do with the rest (`origin` lets a view skip its own saves).
+  setDocument(doc, origin = null) {
+    const summary = this.getDoc(doc.kind, doc.id);
+    if (summary) this.upsertDoc({ ...summary, title: doc.title, folder_id: doc.folder_id, updated_at: doc.updated_at });
+    this.emit("document", { doc, origin });
   }
 
   // A newer version of a card arrived (from a save, or another view).

@@ -28,6 +28,9 @@ export function startSync(store) {
   store.addEventListener("world", (event) => {
     if (!event.detail.remote) post({ type: "world" });
   });
+  store.addEventListener("document", (event) => {
+    if (event.detail.origin !== "broadcast" && event.detail.doc) post({ type: "document", doc: event.detail.doc });
+  });
 
   channel.addEventListener("message", ({ data }) => {
     if (data?.type === "card" && data.card?.id) {
@@ -36,6 +39,8 @@ export function startSync(store) {
       }
     } else if (data?.type === "documents") {
       store.refreshDocuments({ remote: true }).catch(() => {});
+    } else if (data?.type === "document" && data.doc?.id) {
+      if (store.getDoc(data.doc.kind, data.doc.id)) store.setDocument(data.doc, "broadcast");
     } else if (data?.type === "world") {
       store.refreshWorld({ remote: true }).catch(() => {});
     }

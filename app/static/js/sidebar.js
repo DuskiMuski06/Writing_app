@@ -262,6 +262,14 @@ export class Sidebar extends EventTarget {
     ], { label: `Folder ${folder.name}` });
   }
 
+  // A document's own actions (the same as its pane's ⋯ menu), from the keyboard.
+  docMenu(item) {
+    const kind = getKind(item.dataset.kind);
+    const ctx = { ...this.workspace.ctx, anchor: item };
+    const items = kind?.menuItems?.(item.dataset.id, ctx) || [];
+    if (items.length) openMenu(item, items, { label: `Actions for ${item.textContent.trim()}` });
+  }
+
   toggleFolder(folderId, open) {
     const isOpen = !this.closedFolders.has(folderId);
     if (open === isOpen) return;
@@ -370,14 +378,22 @@ export class Sidebar extends EventTarget {
         else if (current.dataset.folderId) this.focusFolder(current.dataset.folderId);
         return;
       case "F2":
-        if (isFolder) { event.preventDefault(); this.startRename(current.dataset.folder); }
+        if (isFolder) { event.preventDefault(); this.startRename(current.dataset.folder); return; }
+        // Documents with a name of their own (relation trees) rename here too.
+        if (getKind(current.dataset.kind)?.rename) {
+          event.preventDefault();
+          getKind(current.dataset.kind).rename(this.workspace.ctx, current.dataset.id);
+        }
         return;
       case "ContextMenu":
       case "F10":
-        if (isFolder && (event.key === "ContextMenu" || event.shiftKey)) {
-          event.preventDefault();
+        if (event.key === "F10" && !event.shiftKey) return;
+        event.preventDefault();
+        if (isFolder) {
           const folder = this.store.world.folders.find((f) => f.id === current.dataset.folder);
           if (folder) this.folderMenu(folder, current);
+        } else {
+          this.docMenu(current);
         }
         return;
       case "Enter":
@@ -558,7 +574,7 @@ export class Sidebar extends EventTarget {
       const label = ready ? kind.actionLabel || `New ${kind.singular.toLowerCase()}` : `New ${kind.singular.toLowerCase()} (coming later)`;
       const button = h("button", {
         type: "button", class: "icon-button", "aria-label": label, title: label,
-        disabled: !ready, "aria-haspopup": kind.name === "card" ? "menu" : null, "aria-expanded": kind.name === "card" ? "false" : null,
+        disabled: !ready, "aria-haspopup": kind.createMenu ? "menu" : null, "aria-expanded": kind.createMenu ? "false" : null,
       }, icon(kind.icon));
       if (ready) button.addEventListener("click", () => getKind(kind.name).create(this.workspace.ctx, button));
       return button;

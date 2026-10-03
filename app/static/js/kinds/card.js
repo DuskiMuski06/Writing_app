@@ -6,10 +6,11 @@
 // or focus of whatever the user is working in.
 import { api, urls } from "../api.js";
 import { chipEditor } from "../chips.js";
-import { confirmDialog, formDialog } from "../dialogs.js";
+import { confirmDialog } from "../dialogs.js";
 import { announce, h, icon, iconButton, typeIcon, toneVar, uid } from "../dom.js";
 import { focusEnd, focusStart, makeEditable, selectAll, setText } from "../editable.js";
 import { openMenu } from "../menu.js";
+import { moveToFolderMenu } from "../folders.js";
 import { PropertiesEditor } from "../properties.js";
 import { DEFAULT_RELATION, reading, readingChoices, resolve } from "../relations.js";
 import { registerKind } from "./index.js";
@@ -684,42 +685,13 @@ function create(ctx, anchor) {
   })), { label: "New card of type" });
 }
 
-// "Move to folder…": a second menu listing the world's folders.
-function moveToFolderMenu(id, ctx) {
-  const { store } = ctx;
-  const anchor = ctx.pane?.moreButton;
-  if (!anchor) return;
-  const current = store.getDoc("card", id)?.folder_id || "";
-  const move = (folderId) => store.moveCard(id, folderId)
-    .then(() => announce(folderId ? `Moved to ${store.world.folders.find((f) => f.id === folderId)?.name}.` : "Moved out of the folder."))
-    .catch((error) => ctx.notify(`Couldn't move the card. ${error.message}`));
-  openMenu(anchor, [
-    { heading: "Move to folder" },
-    { label: "No folder", checked: current === "", onSelect: () => move("") },
-    ...store.folders().map((folder) => ({ label: folder.name, checked: current === folder.id, onSelect: () => move(folder.id) })),
-    { separator: true },
-    {
-      label: "New folder…", icon: "folder-plus",
-      onSelect: () => formDialog({
-        title: "New folder",
-        submitLabel: "Create and move",
-        fields: [{ name: "name", label: "Folder name", required: true, placeholder: "Great Houses" }],
-        onSubmit: async ({ name }) => {
-          const folder = await api.post(`${urls.world(store.worldId)}/folders`, { name });
-          await store.refreshWorld();
-          await move(folder.id);
-        },
-      }),
-    },
-  ], { label: "Move to folder", align: "end" });
-}
 
 // Card actions in the pane's "more" menu.
 function menuItems(id, ctx) {
   const { store } = ctx;
   return [
     { label: "Show relations", icon: "tree", onSelect: () => showRelations(ctx, id) },
-    { label: "Move to folder…", icon: "folder", onSelect: () => moveToFolderMenu(id, ctx) },
+    { label: "Move to folder…", icon: "folder", onSelect: () => moveToFolderMenu("card", id, ctx) },
     {
       label: "Duplicate card", icon: "copy",
       onSelect: async () => {
@@ -766,6 +738,7 @@ registerKind("card", {
   docIcon: (doc, store) => typeIcon(store.cardType(doc.type), "icon small"),
   docTone: (doc, store) => toneVar(store.cardType(doc.type)),
   mount: (container, id, ctx) => new CardView(container, id, ctx),
+  createMenu: true,
   create,
   menuItems,
 });

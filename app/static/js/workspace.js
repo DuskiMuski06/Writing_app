@@ -49,6 +49,7 @@ export class Workspace extends EventTarget {
       for (const pane of this.panes) this.renderPaneBar(pane);
     });
     store.addEventListener("card-removed", (event) => this.closeTab(docKey("card", event.detail.id)));
+    store.addEventListener("doc-removed", (event) => this.closeTab(docKey(event.detail.kind, event.detail.id)));
   }
 
   // --- queries ---

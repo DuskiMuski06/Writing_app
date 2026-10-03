@@ -10,14 +10,17 @@
 //   Outline  the same relations as text, grouped by type: quick to scan, and the
 //            way to read them with a screen reader.
 //
-// It's a live view, not a saved document. Its tab keeps its own settings (layout,
-// centre card, depth, filters, zoom) in `tab.state`, saved with the workspace.
+// Two ways in. The live view ("Show relations") keeps its settings (layout, centre
+// card, depth, filters, zoom) in its tab's `tab.state`, saved with the workspace.
+// A saved relation tree (kinds/tree.js) is the same view whose settings live in a
+// named document on the server. The view doesn't care which: it gets a `source`
+// with the starting settings and a `save(snapshot)` to call when they change.
 // Dragging cards around only lasts until the layout is redrawn; keeping
 // positions is the canvas's job.
 import { api, urls } from "../api.js";
 import { announce, h, icon, iconButton, toneVar, typeIcon, uid } from "../dom.js";
 import { closeMenu, isMenuOpenFor, openMenu } from "../menu.js";
-import { registerKind } from "./index.js";
+import { getKind, registerKind } from "./index.js";
 
 const WORLD = "world";       // tab id of the whole-world view
 const COL_W = 250;           // tree: distance between columns
@@ -44,6 +47,42 @@ function hash(text) {
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// View settings from whatever was saved, with anything missing or wrong replaced
+// by defaults. `focus` is the card to centre on when nothing says otherwise.
+function settings(saved = {}, focus = "") {
+  return {
+    mode: ["tree", "graph", "outline"].includes(saved.mode) ? saved.mode : focus ? "tree" : "graph",
+    focus: typeof saved.focus === "string" ? saved.focus : focus,
+    depth: [1, 2, 3].includes(saved.depth) ? saved.depth : 2,
+    hiddenRelations: Array.isArray(saved.hiddenRelations) ? saved.hiddenRelations : [],
+    hiddenTypes: Array.isArray(saved.hiddenTypes) ? saved.hiddenTypes : [],
+    fields: saved.fields !== false,
+  };
+}
+
+const viewOf = (saved) => (saved?.view && Number.isFinite(saved.view.k) ? { ...saved.view } : null);
+
+// A saved tree's document data (snake_case, see app/doc_kinds.py TreeData) to the
+// view's snapshot ({ ...settings, view }) and back.
+export function fromTreeData(data = {}) {
+  return {
+    ...settings({ ...data, hiddenRelations: data.hidden_relations, hiddenTypes: data.hidden_types }),
+    view: viewOf(data),
+  };
+}
+
+export function toTreeData(snapshot) {
+  return {
+    mode: snapshot.mode,
+    focus: snapshot.focus,
+    depth: snapshot.depth,
+    hidden_relations: snapshot.hiddenRelations,
+    hidden_types: snapshot.hiddenTypes,
+    fields: snapshot.fields,
+    view: snapshot.view || null,
+  };
+}
 
 // --- layouts (positions are node centres, in stage pixels) ---
 
@@ -202,8 +241,22 @@ function boxExit(center, half, dx, dy) {
 
 // --- the view ---
 
-class RelationsView {
-  constructor(container, id, ctx) {
+// The live view's source: settings live in the tab, saved with the workspace layout.
+function tabSource(ctx, id) {
+  const saved = ctx.tab?.state || {};
+  return {
+    live: true,
+    state: { ...settings(saved, id === WORLD ? "" : id), view: viewOf(saved) },
+    save(snapshot) {
+      if (!ctx.tab) return;
+      ctx.tab.state = snapshot;
+      ctx.workspace.tabChanged(ctx.tab.key);  // the title follows the centre card
+    },
+  };
+}
+
+export class RelationsView {
+  constructor(container, id, ctx, source = tabSource(ctx, id)) {
     this.ctx = ctx;
     this.id = id;
     this.uid = uid("rel-");
@@ -218,16 +271,9 @@ class RelationsView {
     this.fittedKey = null;
     this.view = null;
 
-    const saved = ctx.tab?.state || {};
-    this.state = {
-      mode: ["tree", "graph", "outline"].includes(saved.mode) ? saved.mode : id === WORLD ? "graph" : "tree",
-      focus: typeof saved.focus === "string" ? saved.focus : id === WORLD ? "" : id,
-      depth: [1, 2, 3].includes(saved.depth) ? saved.depth : 2,
-      hiddenRelations: Array.isArray(saved.hiddenRelations) ? saved.hiddenRelations : [],
-      hiddenTypes: Array.isArray(saved.hiddenTypes) ? saved.hiddenTypes : [],
-      fields: saved.fields !== false,
-    };
-    if (saved.view && Number.isFinite(saved.view.k)) this.view = { ...saved.view };
+    this.source = source;
+    this.state = settings(source.state);
+    this.view = viewOf(source.state);
 
     this.build(container);
     this.onData = () => this.scheduleLoad();
@@ -279,9 +325,16 @@ class RelationsView {
     this.zoomLabel = h("span", { class: "rel-zoom-label", "aria-hidden": "true" }, "100%");
     this.zoomTools = h("div", { class: "rel-zoom", role: "group", "aria-label": "Zoom" }, zoomOut, this.zoomLabel, zoomIn, fit);
 
+    // The live view can be kept as a named relation tree (kinds/tree.js).
+    let saveAs = null;
+    if (this.source.live && getKind("tree")?.saveAs) {
+      saveAs = h("button", { type: "button", class: "button ghost small rel-save" }, icon("plus", "icon small"), "Save as tree…");
+      saveAs.addEventListener("click", () => getKind("tree").saveAs(this.ctx, this.snapshot(), this.suggestedName()));
+    }
+
     this.toolbar = h("div", { class: "rel-toolbar" },
       h("div", { class: "rel-modes", role: "group", "aria-label": "Layout" }, this.modeButtons),
-      this.centre, this.depth, this.filterButton,
+      this.centre, this.depth, this.filterButton, saveAs,
       h("span", { class: "rel-spacer" }),
       this.zoomTools);
     this.summary = h("p", { class: "rel-summary" });
@@ -301,6 +354,11 @@ class RelationsView {
     this.root = h("div", { class: "rel-view" }, this.toolbar, this.summary, this.canvas, this.outline, this.message);
     container.append(this.root);
     this.bindCanvas();
+  }
+
+  suggestedName() {
+    const focus = this.state.focus && this.doc(this.state.focus)?.title;
+    return focus ? `${focus} relations` : `${this.ctx.store.world?.name || "World"} relations`;
   }
 
   // --- data ---
@@ -328,11 +386,21 @@ class RelationsView {
     this.loadTimer = setTimeout(() => this.load(), 400);
   }
 
+  snapshot() {
+    return { ...this.state, view: this.view ? { ...this.view } : null };
+  }
+
   save() {
-    const tab = this.ctx.tab;
-    if (!tab) return;
-    tab.state = { ...this.state, ...(this.view ? { view: { ...this.view } } : {}) };
-    this.ctx.workspace.tabChanged(tab.key);
+    this.source.save(this.snapshot());
+  }
+
+  // Settings changed somewhere else (a saved tree edited in another pane or
+  // window): show them, keeping the zoom they were saved with.
+  applyRemote(snapshot) {
+    this.state = settings(snapshot);
+    this.view = viewOf(snapshot);
+    this.layoutKey = undefined;  // redraw as on first load: use the saved view, don't refit
+    this.render();
   }
 
   get types() {
@@ -1016,11 +1084,18 @@ export function showRelations(ctx, cardId) {
   pane?.view?.centreOn?.(cardId);
 }
 
+export const openWorldRelations = (ctx) => {
+  const active = ctx.workspace.activeKey();
+  ctx.open("relations", WORLD, { beside: Boolean(active) && !active.startsWith("newtab:"), focus: true });
+};
+
+// The live view. Not listed itself: the "Relation trees" quick-create menu
+// (kinds/tree.js) offers it next to "New relation tree…".
 registerKind("relations", {
   label: "Relations",
   singular: "Relations",
-  actionLabel: "Show relations",
   icon: "tree",
+  listed: false,
   documents: false,
   fullBleed: true,
   exists: (id, store) => id === WORLD || Boolean(store.getDoc("card", id)),
@@ -1030,8 +1105,4 @@ registerKind("relations", {
     return title ? `Relations · ${title}` : "Relations";
   },
   mount: (container, id, ctx) => new RelationsView(container, id, ctx),
-  create: (ctx) => {
-    const active = ctx.workspace.activeKey();
-    ctx.open("relations", WORLD, { beside: Boolean(active) && !active.startsWith("newtab:"), focus: true });
-  },
 });

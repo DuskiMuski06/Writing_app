@@ -58,6 +58,11 @@ export function formDialog({ title, fields, submitLabel = "Save", extras = [], o
     dialog.append(form);
     document.body.append(dialog);
     dialog.showModal();
+    // The browser would focus the first control, the close button; start in the
+    // first field instead, with its text selected so typing replaces a suggestion.
+    const first = form.querySelector("input, textarea");
+    first?.focus();
+    first?.select?.();
   });
 }
 
