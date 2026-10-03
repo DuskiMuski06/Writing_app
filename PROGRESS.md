@@ -401,8 +401,8 @@ Requested 2026-10-03 as three separate features, each proposed and confirmed bef
 |---|---|---|
 | R1. Data: relation types, world upgrade, `/relations` graph endpoint, duplicate-safe `add_link`, tests | b25dda4 | done |
 | R2. Editing: link picker with types and direction preview, reverse labels in the footer, Relation types editor, sync | b9586b2 | done |
-| R3. View: tree and graph layouts in SVG, pan and zoom, filters, "Show relations", keyboard, outline list | (this commit) | done |
-| R4. Checks: accessibility, contrast, checklist additions | none yet | next |
+| R3. View: tree and graph layouts in SVG, pan and zoom, filters, "Show relations", keyboard, outline list | 655786d | done |
+| R4. Checks: accessibility, contrast, checklist additions | (this commit) | done |
 
 ### R1 as built
 - **`app/relations.py`:**
@@ -478,3 +478,35 @@ Requested 2026-10-03 as three separate features, each proposed and confirmed bef
   - Edge (scratch data, `r3.py`): tree placement, depth, re-centring, arrow keys and Enter, graph selection labels, no overlaps, filters, zoom buttons, pan, Ctrl+wheel, card drag without selecting, outline, live update, the reload restoring mode, centre and zoom, quick-create, no unnamed controls and no low-contrast text in any of the three layouts, and no console errors;
   - the p5 persistence suite still passes;
   - pytest: 31 tests.
+
+### R4 as built
+- **Fixes from the pass:**
+  - A newly opened relations pane now takes keyboard focus once its data arrives (`focusWhenReady`), so "Show relations" puts focus on the centre card. `showRelations` opens with `focus: true`.
+  - Full-bleed panes take their panel out of the Tab order (`pane.scroll.tabIndex = -1`).
+  - Filter toggles are announced with the new summary.
+  - Dimmed graph lines go from 40% to 55% opacity, which brings them to 3:1.
+- **Measured (`r4.py`, Edge):**
+  - lines and arrowheads against the page are 4.45:1 normally, 3.01:1 dimmed and 9.98:1 lit;
+  - the focus ring is 6.4:1;
+  - no unnamed controls and no text below AA in the tree, graph, outline, empty-state message, Relation types page or Card types page;
+  - the keyboard path works from card → Show relations → centre card → arrows → Enter, and Shift+Tab walks the toolbar with rings at every stop;
+  - the filter menu works by keyboard (checkbox roles with state, Escape returns focus);
+  - at 900 px wide the toolbar wraps inside the pane, with no page-level horizontal scroll.
+- **Checklist:** `docs/manual-test-checklist.md` 2.6 and 5.13 are updated, and sections 12 (relationships and relation types) and 13 (relations view) are new.
+- **Regression:** p4 (on clean data) and p5 pass. pytest: 31 tests.
+
+### Relation Tree: final report
+- **Verified:** everything above. It was verified in Edge only, on scratch copies of the data. The user's real data hasn't been migrated yet: it gets `relation_types` (with a backup) on the next start.
+- **Not verified:**
+  - Firefox and Safari;
+  - a real screen reader (roles, names and announcements are checked, but not how they sound);
+  - touch: pan and drag use pointer events, but pinch-zoom isn't implemented;
+  - very large worlds: the force layout is O(n²) per round, fine for hundreds of related cards but untested beyond a dozen or so.
+- **Contrast exceptions:** card boxes are 1.4–1.7:1 against the page, the same as sidebar items. Each card is identified by its text and type icon, which pass AA. No new colours were added.
+- **Different from the proposal:**
+  - the tree reads left to right instead of in top-down rows (explained to the user, with a per-type "which end is higher" setting offered if they want vertical);
+  - the graph labels only the selected or hovered card's relations;
+  - the tree is never fitted below 75%;
+  - card positions dragged by hand aren't saved (by design: that's the canvas).
+- **Next:** if the user approves the look, saved, named relation trees become their own feature. Then propose the Timeline.
+

@@ -27,7 +27,7 @@ Run through this in your own browser after starting the app with `python run.py`
 - [ ] **2.3** Search for nonsense. It says "Nothing matches …".
 - [ ] **2.4** Click the panel button at the far left of the tab bar. The sidebar collapses and the button's label changes. Click again to bring it back.
 - [ ] **2.5** ⌨ Tab into the search box, press ↓ to reach the list, and use ↑ ↓ Home End. Enter opens the focused card, and Ctrl+Enter opens it in a new pane beside the current one.
-- [ ] **2.6** The quick-create row at the bottom has a working **New card** button. Canvas, timeline and relation tree are greyed out ("coming later").
+- [ ] **2.6** The quick-create row at the bottom has a working **New card** button and a working **Show relations** button (the branching icon). Canvas and timeline are greyed out ("coming later").
 
 ## 3. Tabs and panes
 
@@ -76,7 +76,7 @@ Use a test card for these. Create one with **New card** → pick a type; its tit
   - With an image, a menu offers **Replace image…** and **Remove image**. Remove has Undo.
   - Replacing via the file picker updates the image and the sidebar thumbnail.
   - Dragging an image file from your desktop onto the box uploads it.
-- [ ] **5.13** **+ Add link** at the bottom: type a relation (suggestions appear), pick a card and Add. Open that other card: it shows the link under "Referenced by". Remove the link with its **×**; it disappears from both cards.
+- [ ] **5.13** **+ Add link** at the bottom: type a relation (suggestions appear), pick a card and Add. Open that other card: it shows the link under "Referenced by", read from its side (see section 12). Remove the link with its **×**; it disappears from both cards.
 
 ## 6. Pane menu actions
 
@@ -139,3 +139,48 @@ Open the same world in two browser tabs or windows (A and B), showing the same c
   - icon-only buttons announce their names ("Close pane", "Remove alias …");
   - tabs announce as tabs with "selected";
   - save status changes are announced.
+
+## 12. Relationships and relation types
+
+Use three throwaway cards: two places (say "Varn" and "Kalud") and two characters ("Ada" and "Bea").
+
+- [ ] **12.1** On Varn, **+ Add link**: the relation box suggests both readings of each type ("located in" and "contains", "parent of" and "child of"…).
+- [ ] **12.2** Type "located in" and pick Kalud. The line under the boxes reads **Varn → located in → Kalud**. Add it: the Links list shows "located in Kalud".
+- [ ] **12.3** Open Kalud. Under "Referenced by" it reads **contains Varn**, not "located-in".
+- [ ] **12.4** On Kalud, add "contains" → Varn. A message says **Already linked: Kalud → contains → Varn**, the form stays open and nothing is added.
+- [ ] **12.5** On Ada, add "ally of" → Bea (the preview uses — instead of →). On Bea, adding "ally of" → Ada says it's already linked.
+- [ ] **12.6** On Ada, type a new name such as "sworn to". A checkbox offers **Also save "sworn to" as a relation type**. Tick it and add the link to Bea. On Bea it reads **← sworn to Ada**.
+- [ ] **12.7** Give a character a **Home** (a card-link property) pointing at Varn. Varn's "Referenced by" shows **home of** that character.
+- [ ] **12.8** World menu → **Relation types…** (also linked from the Card types page, which now lists the types as chips).
+  - Give "sworn to" the reverse reading "sworn by" and save.
+  - Back in the workspace, without reloading, Bea now shows **sworn by Ada**.
+- [ ] **12.9** On the Relation types page, tick **Two-way** on a row: its reverse box greys out. Add a row named "Contains" and save: the page says the name is already used and keeps what you typed.
+- [ ] **12.10** Remove a type that links use and save. Those links stay, now reading as plain text ("← …" from the other card).
+
+## 13. Relations view
+
+Use a world with some relationships, e.g. the cards from section 12, plus a few card-link properties (Located in, Faction, Leader…).
+
+- [ ] **13.1** On a card, click **Show relations** (next to the LINKS heading, or in the pane's ⋯ menu). A pane opens beside it titled **Relations · <card>**, as a **Tree** centred on the card (amber outline).
+- [ ] **13.2** The tree reads left to right: what the card says about others is on its right, what others say about it is on its left. Lines from properties are dashed, one-way relations have arrows, and two-way ones don't.
+- [ ] **13.3** Change **steps** from 2 to 1 and 3. Fewer or more cards appear.
+- [ ] **13.4** Click another card in the tree. The tree re-centres on it and the tab title changes. Double-click a card: it opens in a pane beside.
+- [ ] **13.5** Click **Graph**. Every related card in the world appears. Click one: its lines turn yellow and show their labels. Hover another to see its labels. Escape (with a card focused) clears the selection.
+- [ ] **13.6** Click **Outline**. Relations are listed by type ("located in · reverse: contains"). Clicking a name opens that card.
+- [ ] **13.7** Zoom with − / + and **Fit**, and with Ctrl + mouse wheel. Drag the empty background to pan, and use the mouse wheel to scroll around.
+- [ ] **13.8** Drag a card in the graph. It moves (and its lines follow) without being selected. It goes back when the layout redraws, e.g. after a filter change.
+- [ ] **13.9** Open the filter button:
+  - untick a relation type: its lines disappear, the button gets an amber dot, and the summary says "Filtered · Clear";
+  - untick **Card-link properties**: the dashed lines go;
+  - untick a card type: its cards go;
+  - **Clear** restores everything.
+- [ ] **13.10** With the view open, add a link on some card in another pane. Within a second the view shows it.
+- [ ] **13.11** Reload the page. The relations tab comes back with the same layout, centre card, filters and zoom.
+- [ ] **13.12** The **Show relations** button in the sidebar's bottom row opens **Relations** for the whole world.
+- [ ] **13.13** ⌨ Keyboard only:
+  - Tab to **Show relations** on a card and press Enter: focus lands on the centre card.
+  - Arrow keys move along relations, and Space centres on the focused card.
+  - Enter opens the focused card.
+  - "+", "-" and "0" zoom and fit.
+  - Shift+Tab walks back through zoom, filter, steps and the layout buttons, each with a visible ring.
+- [ ] **13.14** A card with no relationships shows "<card> has no relationships yet." with a **Show the whole world** button.

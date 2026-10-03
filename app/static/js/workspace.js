@@ -150,6 +150,8 @@ export class Workspace extends EventTarget {
     const kind = getKind(tab.kind);
     // Views that draw their own surface (relations) fill the pane edge to edge.
     pane.el.classList.toggle("is-full-bleed", Boolean(kind?.fullBleed));
+    // Such a view scrolls itself, so its panel isn't a scroller worth a Tab stop.
+    pane.scroll.tabIndex = kind?.fullBleed ? -1 : 0;
     pane.view = kind?.mount
       ? kind.mount(pane.body, tab.id, { ...this.ctx, pane, tab })
       : { destroy() {} };

@@ -792,8 +792,9 @@ select.rel-depth { font-size: var(--text-sm); }
 .rel-line { fill: none; stroke: color-mix(in srgb, var(--text-muted) 75%, transparent); stroke-width: 1.5; }
 .rel-arrow { fill: color-mix(in srgb, var(--text-muted) 75%, transparent); }
 .rel-edge.is-field .rel-line { stroke-dasharray: 5 4; }
-.has-lit .rel-edge:not(.is-lit) .rel-line { stroke: color-mix(in srgb, var(--text-muted) 40%, transparent); }
-.has-lit .rel-edge:not(.is-lit) .rel-arrow { fill: color-mix(in srgb, var(--text-muted) 40%, transparent); }
+/* Dimmed, not hidden: still 3:1 against the page, so the lines stay readable. */
+.has-lit .rel-edge:not(.is-lit) .rel-line { stroke: color-mix(in srgb, var(--text-muted) 55%, transparent); }
+.has-lit .rel-edge:not(.is-lit) .rel-arrow { fill: color-mix(in srgb, var(--text-muted) 55%, transparent); }
 .rel-edge.is-lit .rel-line { stroke: var(--accent-2); stroke-width: 2; }
 .rel-edge.is-lit .rel-arrow { fill: var(--accent-2); }
 

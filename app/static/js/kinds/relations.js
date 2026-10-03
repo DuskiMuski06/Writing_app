@@ -314,7 +314,12 @@ class RelationsView {
       if (!this.data) this.showMessage(`Couldn't load the relations. ${error.message}`, { retry: true });
       return;
     }
-    if (this.alive) this.render();
+    if (!this.alive) return;
+    this.render();
+    if (this.focusWhenReady) {
+      this.focusWhenReady = false;
+      this.focus();
+    }
   }
 
   // Card saves, renames, deletions and type changes can all change what's drawn.
@@ -941,25 +946,32 @@ class RelationsView {
       label: type.label,
       checkbox: true,
       checked: !hiddenRelations.includes(type.id),
-      onSelect: () => { this.state.hiddenRelations = toggle(this.state.hiddenRelations, type.id); this.save(); this.render(); },
+      onSelect: () => this.applyFilter("hiddenRelations", toggle(hiddenRelations, type.id), `${hiddenRelations.includes(type.id) ? "Showing" : "Hiding"} “${type.label}”.`),
     }));
     const typeItems = (this.ctx.store.world?.card_types || []).map((type) => ({
       label: type.name,
       icon: h("span", { class: "tone-icon", style: { "--tone": toneVar(type) } }, typeIcon(type)),
       checkbox: true,
       checked: !hiddenTypes.includes(type.id),
-      onSelect: () => { this.state.hiddenTypes = toggle(this.state.hiddenTypes, type.id); this.save(); this.render(); },
+      onSelect: () => this.applyFilter("hiddenTypes", toggle(hiddenTypes, type.id), `${hiddenTypes.includes(type.id) ? "Showing" : "Hiding"} ${type.name} cards.`),
     }));
     return [
       { heading: "Relations" },
       ...(relationItems.length ? relationItems : [{ label: "None yet", disabled: true }]),
       { label: "Card-link properties", checkbox: true, checked: fields, hint: "dashed",
-        onSelect: () => { this.state.fields = !this.state.fields; this.save(); this.render(); } },
+        onSelect: () => this.applyFilter("fields", !fields, fields ? "Hiding relations from card-link properties." : "Showing relations from card-link properties.") },
       { separator: true },
       { heading: "Card types" },
       ...typeItems,
       ...(this.filtersActive() ? [{ separator: true }, { label: "Show everything", icon: "x", onSelect: () => this.clearFilters() }] : []),
     ];
+  }
+
+  applyFilter(key, value, message) {
+    this.state[key] = value;
+    this.save();
+    this.render();
+    announce(`${message} ${this.summary.textContent.split(" · Filtered")[0]}.`);
   }
 
   clearFilters() {
@@ -974,6 +986,11 @@ class RelationsView {
   // --- pane hooks ---
 
   focus() {
+    // Asked before the first draw (a freshly opened pane): focus once there's something to focus.
+    if (!this.data) {
+      this.focusWhenReady = true;
+      return;
+    }
     const node = this.nodeEls.get(this.current);
     if (node && !this.canvas.hidden) node.focus();
     else this.modeButtons.find((b) => b.classList.contains("is-on"))?.focus();
@@ -995,7 +1012,7 @@ class RelationsView {
 // "Show relations" for a card: open its relations view beside it, or bring an
 // already open one forward and centre it on the card.
 export function showRelations(ctx, cardId) {
-  const pane = ctx.open("relations", cardId, { beside: true });
+  const pane = ctx.open("relations", cardId, { beside: true, focus: true });
   pane?.view?.centreOn?.(cardId);
 }
 
