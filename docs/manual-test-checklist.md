@@ -27,7 +27,7 @@ Run through this in your own browser after starting the app with `python run.py`
 - [ ] **2.3** Search for nonsense. It says "Nothing matches …".
 - [ ] **2.4** Click the panel button at the far left of the tab bar. The sidebar collapses and the button's label changes. Click again to bring it back.
 - [ ] **2.5** ⌨ Tab into the search box, press ↓ to reach the list, and use ↑ ↓ Home End. Enter opens the focused card, and Ctrl+Enter opens it in a new pane beside the current one.
-- [ ] **2.6** The quick-create row at the bottom has a working **New card** button and a working **Show relations** button (the branching icon). Canvas and timeline are greyed out ("coming later").
+- [ ] **2.6** The quick-create row at the bottom has a working **New card** button and a **Relation trees** button (the branching icon) that offers **Show relations** and **New relation tree…**. Canvas and timeline are greyed out ("coming later").
 
 ## 3. Tabs and panes
 
@@ -176,7 +176,7 @@ Use a world with some relationships, e.g. the cards from section 12, plus a few 
   - **Clear** restores everything.
 - [ ] **13.10** With the view open, add a link on some card in another pane. Within a second the view shows it.
 - [ ] **13.11** Reload the page. The relations tab comes back with the same layout, centre card, filters and zoom.
-- [ ] **13.12** The **Show relations** button in the sidebar's bottom row opens **Relations** for the whole world.
+- [ ] **13.12** The **Relation trees** button in the sidebar's bottom row → **Show relations** opens **Relations** for the whole world.
 - [ ] **13.13** ⌨ Keyboard only:
   - Tab to **Show relations** on a card and press Enter: focus lands on the centre card.
   - Arrow keys move along relations, and Space centres on the focused card.
@@ -184,3 +184,21 @@ Use a world with some relationships, e.g. the cards from section 12, plus a few 
   - "+", "-" and "0" zoom and fit.
   - Shift+Tab walks back through zoom, filter, steps and the layout buttons, each with a visible ring.
 - [ ] **13.14** A card with no relationships shows "<card> has no relationships yet." with a **Show the whole world** button.
+
+## 14. Saved relation trees
+
+- [ ] **14.1** In a Relations view (section 13), click **Save as tree…**.
+  - The name box starts with a suggestion ("<card> relations"), already selected.
+  - Type "Ksum family" and press Enter. The tree opens in a tab named **Ksum family** and appears in the sidebar under **RELATION TREES**.
+- [ ] **14.2** In the saved tree, change the layout, steps, a filter and the zoom, then wait a second. Close the tab and reopen it from the sidebar: everything is as you left it.
+- [ ] **14.3** Make a change and close the pane straight away. Reopen it: the change was kept.
+- [ ] **14.4** Open the same tree in a second browser window. Change the layout in the first window: the second follows within a second or two.
+- [ ] **14.5** Pane **⋯ → Rename…**: the tab, the pane title and the sidebar update (also in the second window). Try a name of just spaces: the dialog says **A document needs a name.** and stays open.
+- [ ] **14.6** ⌨ In the sidebar, focus the tree and press **F2**: the rename dialog opens. Press **Shift+F10** (or the Menu key): its actions menu opens (Rename, Duplicate, Move to folder, Delete).
+- [ ] **14.7** **⋯ → Move to folder…** → a folder (or **New folder…**). The tree moves into it under RELATION TREES. Drag it onto the RELATION TREES heading to take it out again.
+- [ ] **14.8** **⋯ → Duplicate tree**: "Copy of …" opens beside, with the same settings.
+- [ ] **14.9** **⋯ → Delete tree…**: the question says only the saved view goes, and focus starts on **Cancel**. Delete it: its tab closes (also in the second window), and the cards and their links are untouched.
+- [ ] **14.10** The sidebar's **Relation trees** button → **New relation tree…**: it suggests "<world> relations" and opens a whole-world graph.
+- [ ] **14.11** Stop the server, change a saved tree's layout, and wait. A message says **Couldn't save "…". Can't reach the server.** with **Retry**. Start the server and press Retry: it saves.
+- [ ] **14.12** Delete the card a saved tree is centred on. The tree falls back to the whole world instead of breaking.
+

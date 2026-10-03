@@ -3,7 +3,10 @@
 
 export class ApiError extends Error {
   constructor(status, detail) {
-    super(typeof detail === "string" ? detail : `Request failed (${status})`);
+    // The message is something a person can read: the server's text, or the first
+    // of its field errors ("A document needs a name."), before a bare status code.
+    const first = detail?.errors && Object.values(detail.errors)[0];
+    super(typeof detail === "string" ? detail : first || detail?.message || `Request failed (${status})`);
     this.status = status;
     this.detail = detail;
   }

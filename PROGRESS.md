@@ -524,8 +524,8 @@ The user approved the relations view and asked for **saved relation trees as a s
 | Step | Commit | Status |
 |---|---|---|
 | S1. Shared document storage, API, sidebar group, folders for every kind | 0823497 | done |
-| S2. Save as tree, open, rename, duplicate, delete, autosave, sync | (this commit) | done |
-| S3. Checks and checklist | none yet | next |
+| S2. Save as tree, open, rename, duplicate, delete, autosave, sync | 16430d6 | done |
+| S3. Checks and checklist | (this commit) | done |
 
 **S1 as built**
 - **`models.Document`** is `{id, kind, title, folder_id, data, revision, schema_version, created_at, updated_at}`. The files are `data/worlds/<w>/documents/<id>.json`, via `paths.documents_dir` and `paths.document_file`.
@@ -576,3 +576,30 @@ The user approved the relations view and asked for **saved relation trees as a s
   - Edge `s2.py`: save-as with the suggested name, the settings stored, the tab and sidebar entry, focus on the centre card, depth autosaved, a second window opening it and following a mode change, rename from the pane menu (other window's title follows), F2 and the Menu key in the sidebar, move to a new folder, duplicate and delete (the tab closes in both windows), a last change saved on close, restore after reload, both quick-create items, no unnamed controls or low contrast, no console errors;
   - r3, p4 and p5 re-run and pass (r3 now opens the live view through the quick-create menu);
   - pytest 36.
+
+**S3 as built**
+- **Fix:** `ApiError` messages now use the server's first field error, or its `message`, before falling back to "Request failed (status)". So dialogs and toasts read e.g. "A document needs a name." instead of "Request failed (422)".
+- **Checked in Edge (`s3.py`):**
+  - keyboard only, from the quick-create button (`aria-haspopup="menu"`) through the menu and the name dialog (suggestion selected) to the tree opening, with focus inside it and "Saved as …" announced;
+  - a blank name is refused with a readable message and the dialog stays open; Escape returns focus to the sidebar item;
+  - Delete asks first with focus on Cancel;
+  - a failed PATCH shows a toast with Retry, and Retry saves;
+  - a deleted centre card falls back to the whole world;
+  - no unnamed controls and no low-contrast text; every Tab stop in the pane shows a ring (the probe's `KAHS` entry is `<body>` after Tab leaves the page);
+  - the sidebar group is labelled.
+- **Checklist:** 2.6 and 13.12 are updated; section 14 (saved relation trees) is new.
+
+### Saved relation trees: final report
+- **Verified:** pytest 36; Edge `s1.py`, `s2.py` and `s3.py`; r3, p4 and p5 regressions. Everything ran on scratch copies of the data; the user's data is untouched.
+- **Not verified:**
+  - Firefox and Safari;
+  - a real screen reader;
+  - touch;
+  - two windows saving the same tree at the same moment. It's last-write-wins by design, and the losing window follows the winner on its next broadcast.
+- **Contrast:** no new colours. The only new control is the "Save as tree…" ghost button, which passes AA.
+- **Different from the proposal:**
+  - The live Relations view moved off the quick-create row and into the Relation trees button's menu, so there aren't two tree icons side by side.
+  - Rename uses a dialog, not an inline edit like folders.
+  - Tree saves are last-write-wins (no revision check), since tree settings are small and easy to set again.
+- **Next:** Timeline step T1 (world calendar and the World date field kind).
+
