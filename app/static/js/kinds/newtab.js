@@ -14,7 +14,7 @@ function mount(container, _id, ctx) {
     const ready = typeof kind.create === "function";
     const button = h("button", { type: "button", class: "button ghost", disabled: !ready,
       "aria-haspopup": kind.name === "card" ? "menu" : null, "aria-expanded": kind.name === "card" ? "false" : null },
-      icon(kind.icon, "icon small"), ready ? `New ${kind.singular.toLowerCase()}` : `${kind.singular} (later)`);
+      icon(kind.icon, "icon small"), ready ? kind.actionLabel || `New ${kind.singular.toLowerCase()}` : `${kind.singular} (later)`);
     if (ready) button.addEventListener("click", () => getKind(kind.name).create(ctx, button));
     creators.append(button);
   }

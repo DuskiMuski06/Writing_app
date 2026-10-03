@@ -13,6 +13,7 @@ import { openMenu } from "../menu.js";
 import { PropertiesEditor } from "../properties.js";
 import { DEFAULT_RELATION, reading, readingChoices, resolve } from "../relations.js";
 import { registerKind } from "./index.js";
+import { showRelations } from "./relations.js";
 
 // Same shape the server generates: 10 lowercase hex characters.
 const newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 10);
@@ -210,8 +211,10 @@ class LinksFooter {
       this.add();
     });
 
+    const show = h("button", { type: "button", class: "button ghost small show-relations" }, icon("tree", "icon small"), "Show relations");
+    show.addEventListener("click", () => showRelations(view.ctx, view.id));
     this.root = h("footer", { class: "card-links" },
-      h("section", { class: "links" }, h("h3", {}, "Links"), this.list, this.form, this.addButton),
+      h("section", { class: "links" }, h("div", { class: "links-head" }, h("h3", {}, "Links"), show), this.list, this.form, this.addButton),
       this.back);
   }
 
@@ -715,6 +718,7 @@ function moveToFolderMenu(id, ctx) {
 function menuItems(id, ctx) {
   const { store } = ctx;
   return [
+    { label: "Show relations", icon: "tree", onSelect: () => showRelations(ctx, id) },
     { label: "Move to folder…", icon: "folder", onSelect: () => moveToFolderMenu(id, ctx) },
     {
       label: "Duplicate card", icon: "copy",

@@ -400,9 +400,9 @@ Requested 2026-10-03 as three separate features, each proposed and confirmed bef
 | Step | Commit | Status |
 |---|---|---|
 | R1. Data: relation types, world upgrade, `/relations` graph endpoint, duplicate-safe `add_link`, tests | b25dda4 | done |
-| R2. Editing: link picker with types and direction preview, reverse labels in the footer, Relation types editor, sync | (this commit) | done |
-| R3. View: tree and graph layouts in SVG, pan and zoom, filters, "Show relations", keyboard, outline list | none yet | next |
-| R4. Checks: accessibility, contrast, checklist additions | none yet | |
+| R2. Editing: link picker with types and direction preview, reverse labels in the footer, Relation types editor, sync | b9586b2 | done |
+| R3. View: tree and graph layouts in SVG, pan and zoom, filters, "Show relations", keyboard, outline list | (this commit) | done |
+| R4. Checks: accessibility, contrast, checklist additions | none yet | next |
 
 ### R1 as built
 - **`app/relations.py`:**
@@ -439,3 +439,42 @@ Requested 2026-10-03 as three separate features, each proposed and confirmed bef
   - pytest: 31 tests;
   - Edge (scratch data): `r2.py` covers the picker, preview, reverse labels, the duplicate notice, save-as-type, the editor (Two-way, clash re-render), cross-window refresh, field backlinks, names and contrast on every new surface, and Escape focus;
   - the p4 and p5 suites were re-run after the `[hidden]` change and pass.
+
+### R3 as built
+- **The kind** is `relations` (`static/js/kinds/relations.js`). It replaces the `tree` placeholder.
+  - Its tab id is `world` (the whole world) or a card id (where it starts centred).
+  - Kind options: `fullBleed`, `documents: false` (no sidebar group), `exists`, `title(id, store, state)` and `actionLabel: "Show relations"`. The sidebar quick-create and the new-tab page use `actionLabel`.
+- **Workspace hooks:**
+  - `ctx.tab` is passed to `mount`;
+  - `tab.state` is serialised and restored with the layout;
+  - `workspace.tabChanged(key)` re-renders the tab and pane titles and persists;
+  - `.pane.is-full-bleed` drops the pane padding and scroll;
+  - `app.js` restores a tab if `kind.exists(id, store)` says so (default: the store lists it).
+- **View state** (in `tab.state`): `mode` (`tree`, `graph` or `outline`), `focus` (the centre or selected card, "" for none), `depth` (1–3), `hiddenRelations`, `hiddenTypes`, `fields`, and `view {x, y, k}`.
+- **Tree layout** (a deliberate change from the proposal's "rows"; it was reported to the user):
+  - It reads left to right like sentences: the centre card's own relations (and two-way ones) go right, relations pointing at it go left, and further steps continue outward on the same side.
+  - Rows are a tidy tree: leaves take consecutive rows, and a parent sits at its children's middle.
+  - Labels sit at t = 0.72 toward the outer card.
+  - Fitting never zooms a tree below 75%, and keeps the centre card in view.
+- **Graph layout:**
+  - Fruchterman–Reingold with a deterministic start (positions from an id hash), 320 rounds, then an overlap pass sized to the card boxes.
+  - Later refreshes start from the previous positions (80 gentle rounds), and new cards start beside a neighbour.
+  - Labels show only for the selected or hovered card's relations (they light in `--accent-2`).
+- **Drawing:**
+  - Cards are HTML buttons on a transformed stage. Lines are SVG cubic curves, solid for links and dashed for fields, with a drawn arrowhead for one-way types.
+  - Several relations between the same pair fan out (`FAN`).
+  - A faint dot grid pans and zooms with the stage.
+- **Interaction:**
+  - Click centres (tree) or selects (graph). Double-click, Enter or Ctrl-click opens the card beside.
+  - Arrow keys move along relations (falling back to the nearest card in that direction). Space centres, Home goes to the centre card, Escape clears the graph selection, and + − 0 zoom and fit.
+  - Wheel pans and Ctrl+wheel zooms at the cursor. Dragging the background pans; dragging a card moves it until the layout changes (not saved).
+  - The cards are a single Tab stop (roving tabindex).
+- **Filters menu:** used relation types, "Card-link properties" (dashed) and card types. It shows a dot when on, and the summary says "Filtered · Clear".
+- **Outline:** relations grouped by type in registry order, with refs that open the card.
+- **Live:** the view re-fetches `/relations` (400 ms debounce) on the store's `card`, `documents` and `world` events.
+- **"Show relations"** is in the card's ⋯ menu and its links footer (`showRelations` opens beside, or brings an open one forward and centres it). The sidebar's quick-create tree button opens the whole world.
+- **New sprite icon:** `minus`.
+- **Verified:**
+  - Edge (scratch data, `r3.py`): tree placement, depth, re-centring, arrow keys and Enter, graph selection labels, no overlaps, filters, zoom buttons, pan, Ctrl+wheel, card drag without selecting, outline, live update, the reload restoring mode, centre and zoom, quick-create, no unnamed controls and no low-contrast text in any of the three layouts, and no console errors;
+  - the p5 persistence suite still passes;
+  - pytest: 31 tests.

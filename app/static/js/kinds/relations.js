@@ -1,0 +1,1020 @@
+// The relations view: how cards are related, from the world's links and
+// card-reference fields (GET /relations, see app/relations.py). Three layouts:
+//
+//   Tree     centred on one card and read left to right like sentences: what the
+//            card says about others sits to its right ("Varn → located in →
+//            Kalud"), what others say about it to its left. Further steps carry on
+//            outward on the same side.
+//   Graph    every related card in the world, spread out by a small force layout.
+//            Selecting a card lights its relations and their labels.
+//   Outline  the same relations as text, grouped by type: quick to scan, and the
+//            way to read them with a screen reader.
+//
+// It's a live view, not a saved document. Its tab keeps its own settings (layout,
+// centre card, depth, filters, zoom) in `tab.state`, saved with the workspace.
+// Dragging cards around only lasts until the layout is redrawn; keeping
+// positions is the canvas's job.
+import { api, urls } from "../api.js";
+import { announce, h, icon, iconButton, toneVar, typeIcon, uid } from "../dom.js";
+import { closeMenu, isMenuOpenFor, openMenu } from "../menu.js";
+import { registerKind } from "./index.js";
+
+const WORLD = "world";       // tab id of the whole-world view
+const COL_W = 250;           // tree: distance between columns
+const ROW_H = 64;            // tree: distance between rows
+const IDEAL = 170;           // graph: preferred length of a relation
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 2.5;
+const TREE_MIN_FIT = 0.75;   // a tree is never fitted smaller than this: labels stay readable
+const FAN = 32;              // px between relations that join the same two cards
+const DRAG_SLOP = 4;         // px a press may move and still count as a click
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svg(tag, attrs = {}) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value));
+  return el;
+}
+
+// A stable number in [0, 1) per id, so layouts come out the same every time.
+function hash(text) {
+  let x = 2166136261;
+  for (const ch of text) x = Math.imul(x ^ ch.codePointAt(0), 16777619);
+  return (x >>> 0) / 4294967296;
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// --- layouts (positions are node centres, in stage pixels) ---
+
+function adjacencyOf(edges) {
+  const adjacency = new Map();
+  const add = (id, entry) => {
+    if (!adjacency.has(id)) adjacency.set(id, []);
+    adjacency.get(id).push(entry);
+  };
+  for (const edge of edges) {
+    add(edge.source, { edge, other: edge.target, out: true });
+    add(edge.target, { edge, other: edge.source, out: false });
+  }
+  return adjacency;
+}
+
+// Tree around `focus`, at most `depth` steps out. Returns id -> { x, y, col }.
+function treeLayout(focus, edges, depth, typeOf, titleOf) {
+  const adjacency = adjacencyOf(edges);
+  const nodes = new Map([[focus, { col: 0, row: 0, children: [] }]]);
+  let frontier = [focus];
+  for (let step = 1; step <= depth && frontier.length; step++) {
+    const next = [];
+    for (const id of frontier) {
+      const here = nodes.get(id);
+      const links = [...(adjacency.get(id) || [])].sort((a, b) =>
+        typeOf(a.edge).label.localeCompare(typeOf(b.edge).label) || titleOf(a.other).localeCompare(titleOf(b.other)));
+      for (const { edge, other, out } of links) {
+        if (nodes.has(other)) continue;
+        // From the centre: its own relations go right, others' relations left.
+        const side = here.col === 0 ? (out || typeOf(edge).symmetric ? 1 : -1) : Math.sign(here.col);
+        nodes.set(other, { col: here.col + side, row: 0, children: [] });
+        here.children.push(other);
+        next.push(other);
+      }
+    }
+    frontier = next;
+  }
+
+  // Rows: each leaf takes the next free row; a parent sits level with the middle
+  // of its children. Each side is then centred on the focus card.
+  const root = nodes.get(focus);
+  for (const side of [1, -1]) {
+    let row = 0;
+    const place = (id) => {
+      const node = nodes.get(id);
+      if (!node.children.length) {
+        node.row = row++;
+        return;
+      }
+      node.children.forEach(place);
+      node.row = (nodes.get(node.children[0]).row + nodes.get(node.children.at(-1)).row) / 2;
+    };
+    const roots = root.children.filter((id) => Math.sign(nodes.get(id).col) === side);
+    roots.forEach(place);
+    const shift = (row - 1) / 2;
+    const move = (id) => {
+      nodes.get(id).row -= shift;
+      nodes.get(id).children.forEach(move);
+    };
+    roots.forEach(move);
+  }
+  return new Map([...nodes].map(([id, node]) => [id, { x: node.col * COL_W, y: node.row * ROW_H, col: node.col }]));
+}
+
+// Force layout (Fruchterman–Reingold) for the whole world. `previous` positions
+// are kept as the starting point, so a refresh only nudges cards that changed.
+function forceLayout(ids, edges, previous, widthOf) {
+  const known = ids.filter((id) => previous.has(id));
+  const settled = known.length > 0 && known.length >= ids.length * 0.6;
+  const radius = (IDEAL * Math.sqrt(ids.length)) / 2;
+  const index = new Map(ids.map((id, i) => [id, i]));
+  const pos = ids.map((id, i) => {
+    const old = previous.get(id);
+    if (old) return { x: old.x, y: old.y };
+    const angle = (i / ids.length) * Math.PI * 2 + hash(id);
+    return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
+  });
+  if (settled) {
+    // A newcomer starts beside a card it's related to.
+    for (const edge of edges) {
+      for (const [mine, theirs] of [[edge.source, edge.target], [edge.target, edge.source]]) {
+        if (!previous.has(mine) && previous.has(theirs) && index.has(mine)) {
+          const anchor = previous.get(theirs);
+          const angle = hash(mine) * Math.PI * 2;
+          pos[index.get(mine)] = { x: anchor.x + Math.cos(angle) * IDEAL, y: anchor.y + Math.sin(angle) * IDEAL };
+        }
+      }
+    }
+  }
+  const links = edges.map((e) => [index.get(e.source), index.get(e.target)]).filter(([a, b]) => a != null && b != null);
+
+  const rounds = settled ? 80 : 320;
+  let heat = settled ? IDEAL * 0.3 : IDEAL * 1.5;
+  const cooling = heat / rounds;
+  for (let round = 0; round < rounds; round++) {
+    const push = pos.map(() => ({ x: 0, y: 0 }));
+    for (let a = 0; a < pos.length; a++) {
+      for (let b = a + 1; b < pos.length; b++) {
+        let dx = pos[a].x - pos[b].x;
+        let dy = pos[a].y - pos[b].y;
+        if (!dx && !dy) dx = hash(ids[a] + ids[b]) - 0.5;
+        const d = Math.max(Math.hypot(dx, dy), 1);
+        const force = (IDEAL * IDEAL) / d;
+        push[a].x += (dx / d) * force; push[a].y += (dy / d) * force;
+        push[b].x -= (dx / d) * force; push[b].y -= (dy / d) * force;
+      }
+    }
+    for (const [a, b] of links) {
+      const dx = pos[a].x - pos[b].x;
+      const dy = pos[a].y - pos[b].y;
+      const d = Math.max(Math.hypot(dx, dy), 1);
+      const force = (d * d) / IDEAL;
+      push[a].x -= (dx / d) * force; push[a].y -= (dy / d) * force;
+      push[b].x += (dx / d) * force; push[b].y += (dy / d) * force;
+    }
+    pos.forEach((p, i) => {
+      // A gentle pull to the middle keeps separate clusters from drifting apart.
+      const x = push[i].x - p.x * 0.04;
+      const y = push[i].y - p.y * 0.04;
+      const length = Math.hypot(x, y) || 1;
+      const step = Math.min(length, heat);
+      p.x += (x / length) * step;
+      p.y += (y / length) * step;
+    });
+    heat = Math.max(heat - cooling, 1);
+  }
+
+  // Cards are wide and short; nudge apart any whose boxes still overlap.
+  for (let pass = 0; pass < 12; pass++) {
+    let moved = false;
+    for (let a = 0; a < pos.length; a++) {
+      for (let b = a + 1; b < pos.length; b++) {
+        const needX = (widthOf(ids[a]) + widthOf(ids[b])) / 2 + 16;
+        const dx = pos[b].x - pos[a].x;
+        const dy = pos[b].y - pos[a].y;
+        if (Math.abs(dx) < needX && Math.abs(dy) < 44) {
+          const shift = (44 - Math.abs(dy)) / 2 + 1;
+          const dir = dy >= 0 ? 1 : -1;
+          pos[a].y -= dir * shift;
+          pos[b].y += dir * shift;
+          moved = true;
+        }
+      }
+    }
+    if (!moved) break;
+  }
+  return new Map(ids.map((id, i) => [id, pos[i]]));
+}
+
+// Where a line from a box's centre towards (dx, dy) leaves the box.
+function boxExit(center, half, dx, dy) {
+  const scale = Math.min(dx ? half.w / Math.abs(dx) : Infinity, dy ? half.h / Math.abs(dy) : Infinity);
+  return { x: center.x + dx * scale, y: center.y + dy * scale };
+}
+
+// --- the view ---
+
+class RelationsView {
+  constructor(container, id, ctx) {
+    this.ctx = ctx;
+    this.id = id;
+    this.uid = uid("rel-");
+    this.alive = true;
+    this.data = null;
+    this.positions = new Map();   // graph layout, kept between redraws so cards don't jump
+    this.moved = new Map();       // cards dragged by hand since the last layout change
+    this.layout = new Map();      // what's on screen now: id -> { x, y, col }
+    this.nodeEls = new Map();
+    this.current = "";            // the node that takes Tab (roving tabindex)
+    this.hover = "";
+    this.fittedKey = null;
+    this.view = null;
+
+    const saved = ctx.tab?.state || {};
+    this.state = {
+      mode: ["tree", "graph", "outline"].includes(saved.mode) ? saved.mode : id === WORLD ? "graph" : "tree",
+      focus: typeof saved.focus === "string" ? saved.focus : id === WORLD ? "" : id,
+      depth: [1, 2, 3].includes(saved.depth) ? saved.depth : 2,
+      hiddenRelations: Array.isArray(saved.hiddenRelations) ? saved.hiddenRelations : [],
+      hiddenTypes: Array.isArray(saved.hiddenTypes) ? saved.hiddenTypes : [],
+      fields: saved.fields !== false,
+    };
+    if (saved.view && Number.isFinite(saved.view.k)) this.view = { ...saved.view };
+
+    this.build(container);
+    this.onData = () => this.scheduleLoad();
+    ctx.store.addEventListener("card", this.onData);
+    ctx.store.addEventListener("documents", this.onData);
+    ctx.store.addEventListener("world", this.onData);
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.edgesStale && !this.canvas.hidden) {
+        this.drawEdges();
+        this.applyLit();
+      }
+      if (this.pendingFit) this.fit();
+    });
+    this.resizeObserver.observe(this.canvas);
+    this.load();
+  }
+
+  // --- building ---
+
+  build(container) {
+    const modeButton = (mode, label, iconName) => {
+      const button = h("button", { type: "button", class: "rel-mode", "aria-pressed": "false", dataset: { mode } },
+        icon(iconName, "icon small"), label);
+      button.addEventListener("click", () => this.setMode(mode));
+      return button;
+    };
+    this.modeButtons = [modeButton("tree", "Tree", "tree"), modeButton("graph", "Graph", "globe"), modeButton("outline", "Outline", "file")];
+
+    this.centre = h("div", { class: "rel-centre" });
+    this.depth = h("select", { class: "link-input rel-depth", "aria-label": "Steps out from the centre card" },
+      [1, 2, 3].map((n) => h("option", { value: String(n) }, plural(n, "step"))));
+    this.depth.addEventListener("change", () => {
+      this.state.depth = Number(this.depth.value);
+      this.save();
+      this.render();
+    });
+    this.filterButton = iconButton("filter", "Filter relations", { class: "icon-button rel-filter", "aria-haspopup": "menu", "aria-expanded": "false" });
+    this.filterButton.addEventListener("click", () => {
+      if (isMenuOpenFor(this.filterButton)) closeMenu();
+      else openMenu(this.filterButton, this.filterItems(), { label: "Filter relations" });
+    });
+
+    const zoomOut = iconButton("minus", "Zoom out", { class: "icon-button" });
+    const zoomIn = iconButton("plus", "Zoom in", { class: "icon-button" });
+    const fit = iconButton("maximize", "Fit to view", { class: "icon-button" });
+    zoomOut.addEventListener("click", () => this.zoomBy(1 / 1.25));
+    zoomIn.addEventListener("click", () => this.zoomBy(1.25));
+    fit.addEventListener("click", () => this.fit());
+    this.zoomLabel = h("span", { class: "rel-zoom-label", "aria-hidden": "true" }, "100%");
+    this.zoomTools = h("div", { class: "rel-zoom", role: "group", "aria-label": "Zoom" }, zoomOut, this.zoomLabel, zoomIn, fit);
+
+    this.toolbar = h("div", { class: "rel-toolbar" },
+      h("div", { class: "rel-modes", role: "group", "aria-label": "Layout" }, this.modeButtons),
+      this.centre, this.depth, this.filterButton,
+      h("span", { class: "rel-spacer" }),
+      this.zoomTools);
+    this.summary = h("p", { class: "rel-summary" });
+
+    this.edgeLayer = svg("svg", { class: "rel-edges", "aria-hidden": "true" });
+    this.labelLayer = h("div", { class: "rel-labels", "aria-hidden": "true" });
+    this.nodeLayer = h("div", { class: "rel-nodes" });
+    this.stage = h("div", { class: "rel-stage" }, this.edgeLayer, this.labelLayer, this.nodeLayer);
+    const helpId = `${this.uid}-help`;
+    this.canvas = h("div", { class: "rel-canvas", role: "group", "aria-label": "Relations", "aria-describedby": helpId },
+      this.stage,
+      h("p", { class: "visually-hidden", id: helpId },
+        "Arrow keys move between related cards. Enter opens the card, Space centres on it. Plus and minus zoom, 0 fits everything in view."));
+    this.message = h("div", { class: "rel-message", hidden: true });
+    this.outline = h("div", { class: "rel-outline", hidden: true });
+
+    this.root = h("div", { class: "rel-view" }, this.toolbar, this.summary, this.canvas, this.outline, this.message);
+    container.append(this.root);
+    this.bindCanvas();
+  }
+
+  // --- data ---
+
+  async load() {
+    clearTimeout(this.loadTimer);
+    try {
+      this.data = await api.get(`${urls.world(this.ctx.store.worldId)}/relations`);
+    } catch (error) {
+      if (!this.alive) return;
+      if (!this.data) this.showMessage(`Couldn't load the relations. ${error.message}`, { retry: true });
+      return;
+    }
+    if (this.alive) this.render();
+  }
+
+  // Card saves, renames, deletions and type changes can all change what's drawn.
+  scheduleLoad() {
+    clearTimeout(this.loadTimer);
+    this.loadTimer = setTimeout(() => this.load(), 400);
+  }
+
+  save() {
+    const tab = this.ctx.tab;
+    if (!tab) return;
+    tab.state = { ...this.state, ...(this.view ? { view: { ...this.view } } : {}) };
+    this.ctx.workspace.tabChanged(tab.key);
+  }
+
+  get types() {
+    return new Map((this.data?.relation_types || []).map((t) => [t.id, t]));
+  }
+
+  typeOf(edge) {
+    return this.types.get(edge.type) || { id: edge.type, label: edge.type.replace(/-/g, " "), inverse: "", symmetric: false };
+  }
+
+  doc(id) {
+    return this.ctx.store.getDoc("card", id);
+  }
+
+  title(id) {
+    return this.doc(id)?.title || "Missing card";
+  }
+
+  filtersActive() {
+    return this.state.hiddenRelations.length > 0 || this.state.hiddenTypes.length > 0 || !this.state.fields;
+  }
+
+  // Edges left after the filters, between cards that still exist. The centre card
+  // always stays, even if its card type is filtered out.
+  visibleEdges() {
+    const { hiddenRelations, hiddenTypes, fields, focus } = this.state;
+    const shown = (id) => {
+      const doc = this.doc(id);
+      return Boolean(doc) && (id === focus || !hiddenTypes.includes(doc.type));
+    };
+    return (this.data?.edges || []).filter((edge) =>
+      !hiddenRelations.includes(edge.type) && (fields || edge.origin !== "field") && shown(edge.source) && shown(edge.target));
+  }
+
+  // --- rendering ---
+
+  render() {
+    if (!this.data) return;
+    if (this.state.focus && !this.doc(this.state.focus)) this.state.focus = "";  // deleted meanwhile
+    if (!this.state.focus && this.state.mode === "tree") this.state.mode = "graph";
+    this.renderToolbar();
+
+    const edges = this.visibleEdges();
+    const { mode, focus, depth } = this.state;
+    this.root.classList.toggle("is-graph", mode === "graph");
+    this.root.classList.toggle("is-tree", mode === "tree");
+
+    let ids;
+    let shownEdges = edges;
+    if (focus && mode !== "graph") {
+      const tree = treeLayout(focus, edges, depth, (e) => this.typeOf(e), (id) => this.title(id));
+      ids = [...tree.keys()];
+      const inTree = new Set(ids);
+      shownEdges = edges.filter((e) => inTree.has(e.source) && inTree.has(e.target));
+      this.layout = tree;
+    } else {
+      ids = [...new Set(edges.flatMap((e) => [e.source, e.target]))];
+    }
+    this.renderSummary(ids, shownEdges);
+
+    if (!(this.data.edges || []).length) {
+      this.showMessage("No relationships yet. Add one with “Add link” at the bottom of a card, or fill in a card-link property such as Located in.");
+      return;
+    }
+    if (focus && ids.length === 1 && mode !== "graph") {
+      this.showMessage(`${this.title(focus)} has no relationships${this.filtersActive() ? " with these filters" : " yet"}.`, { clear: this.filtersActive() });
+      return;
+    }
+    if (!ids.length) {
+      this.showMessage("Nothing matches these filters.", { clear: true });
+      return;
+    }
+    this.message.hidden = true;
+
+    if (mode === "outline") {
+      this.canvas.hidden = true;
+      this.zoomTools.hidden = true;
+      this.outline.hidden = false;
+      this.renderOutline(shownEdges);
+      return;
+    }
+    this.outline.hidden = true;
+    this.canvas.hidden = false;
+    this.zoomTools.hidden = false;
+
+    const layoutKey = JSON.stringify([mode, mode === "graph" ? "" : focus, depth, this.state.hiddenRelations, this.state.hiddenTypes, this.state.fields]);
+    if (layoutKey !== this.layoutKey) this.moved.clear();
+    if (mode === "graph") {
+      const widthOf = (id) => 46 + Math.min(this.title(id).length, 26) * 7.4;
+      this.positions = forceLayout(ids.sort(), shownEdges, this.positions, widthOf);
+      this.layout = new Map(this.positions);
+    }
+    for (const [id, at] of this.moved) if (this.layout.has(id)) this.layout.set(id, { ...this.layout.get(id), ...at });
+
+    this.drawNodes(ids);
+    this.shownEdges = shownEdges;
+    this.drawEdges();
+    this.applyLit();
+
+    if (layoutKey !== this.layoutKey) {
+      const first = this.layoutKey === undefined;
+      this.layoutKey = layoutKey;
+      if (first && this.view) this.applyView();
+      else this.fit();
+    } else {
+      this.applyView();
+    }
+  }
+
+  showMessage(text, { retry = false, clear = false } = {}) {
+    this.canvas.hidden = true;
+    this.outline.hidden = true;
+    this.zoomTools.hidden = true;
+    const actions = [];
+    if (retry) {
+      const button = h("button", { type: "button", class: "button ghost small" }, icon("retry", "icon small"), "Retry");
+      button.addEventListener("click", () => this.load());
+      actions.push(button);
+    }
+    if (clear) {
+      const button = h("button", { type: "button", class: "button ghost small" }, "Clear filters");
+      button.addEventListener("click", () => this.clearFilters());
+      actions.push(button);
+    }
+    if (this.state.focus && this.state.mode !== "graph") {
+      const button = h("button", { type: "button", class: "button ghost small" }, icon("globe", "icon small"), "Show the whole world");
+      button.addEventListener("click", () => this.centreOn(""));
+      actions.push(button);
+    }
+    this.message.replaceChildren(h("p", {}, text), actions.length ? h("p", { class: "rel-message-actions" }, actions) : null);
+    this.message.hidden = false;
+  }
+
+  renderToolbar() {
+    const { mode, focus, depth } = this.state;
+    for (const button of this.modeButtons) {
+      const on = button.dataset.mode === mode;
+      button.setAttribute("aria-pressed", String(on));
+      button.classList.toggle("is-on", on);
+    }
+    const tree = this.modeButtons[0];
+    tree.disabled = !focus;
+    tree.title = focus ? "" : "Select a card first, then switch to Tree";
+
+    if (focus) {
+      const doc = this.doc(focus);
+      const type = this.ctx.store.cardType(doc?.type);
+      const open = h("button", { type: "button", class: "ref", style: { "--tone": toneVar(type) }, title: "Open the card" },
+        typeIcon(type, "icon small"), this.title(focus));
+      open.addEventListener("click", (event) => this.openCard(focus, event));
+      const clear = iconButton("x", mode === "graph" ? "Clear selection" : "Show the whole world", { class: "icon-button small rel-centre-clear" });
+      clear.addEventListener("click", () => this.centreOn(""));
+      this.centre.replaceChildren(h("span", { class: "rel-centre-label" }, mode === "graph" ? "Selected" : "Centred on"), open, clear);
+    } else {
+      this.centre.replaceChildren(h("span", { class: "rel-centre-label" }, "Whole world"));
+    }
+    this.depth.value = String(depth);
+    this.depth.hidden = !focus || mode === "graph";
+    this.filterButton.classList.toggle("has-filter", this.filtersActive());
+    this.filterButton.setAttribute("aria-label", this.filtersActive() ? "Filter relations (filters on)" : "Filter relations");
+  }
+
+  renderSummary(ids, edges) {
+    const { mode, focus, depth } = this.state;
+    const parts = [];
+    if (focus && mode !== "graph") parts.push(`${plural(ids.length - 1, "card")} within ${plural(depth, "step")}`);
+    else parts.push(plural(ids.length, "card"));
+    parts.push(plural(edges.length, "relation"));
+    if (!focus || mode === "graph") {
+      const unrelated = [...this.ctx.store.documents.values()].filter((d) => d.kind === "card" && !ids.includes(d.id)).length;
+      if (unrelated) parts.push(`${plural(unrelated, "card")} without relations not shown`);
+    }
+    const children = [parts.join(" · ")];
+    if (this.filtersActive()) {
+      const clear = h("button", { type: "button", class: "link-button" }, "Clear");
+      clear.addEventListener("click", () => this.clearFilters());
+      children.push(" · Filtered · ", clear);
+    }
+    this.summary.replaceChildren(...children);
+  }
+
+  drawNodes(ids) {
+    const { store } = this.ctx;
+    const hadFocus = this.nodeLayer.contains(document.activeElement) ? document.activeElement.dataset.id : "";
+    const counts = new Map();
+    for (const edge of this.visibleEdges()) {
+      counts.set(edge.source, (counts.get(edge.source) || 0) + 1);
+      counts.set(edge.target, (counts.get(edge.target) || 0) + 1);
+    }
+    if (!ids.includes(this.current)) this.current = ids.includes(this.state.focus) ? this.state.focus : ids[0];
+
+    this.nodeEls = new Map();
+    this.nodeLayer.replaceChildren(...ids.map((id) => {
+      const doc = this.doc(id);
+      const type = store.cardType(doc?.type);
+      const at = this.layout.get(id);
+      const isFocus = id === this.state.focus;
+      const n = counts.get(id) || 0;
+      const node = h("button", {
+        type: "button",
+        class: `rel-node${isFocus ? " is-focus" : ""}${doc?.visible === false ? " is-hidden-card" : ""}`,
+        tabindex: id === this.current ? "0" : "-1",
+        dataset: { id },
+        style: { "--tone": toneVar(type), left: `${at.x}px`, top: `${at.y}px` },
+        "aria-label": `${doc?.title || "Missing card"}, ${type?.name || "card"}${isFocus ? ", centre" : ""}. ${plural(n, "relation")}.`,
+      },
+        h("span", { class: "rel-node-icon" }, typeIcon(type, "icon small")),
+        h("span", { class: "rel-node-title" }, doc?.title || "Missing card"),
+        doc?.visible === false ? icon("eye-off", "icon small rel-node-flag") : null);
+      this.nodeEls.set(id, node);
+      return node;
+    }));
+    if (hadFocus && this.nodeEls.has(hadFocus)) this.nodeEls.get(hadFocus).focus({ preventScroll: true });
+    else if (hadFocus) this.nodeEls.get(this.current)?.focus({ preventScroll: true });
+  }
+
+  // Lines between cards, with an arrowhead for one-way relations and a label
+  // reading from source to target. Field relations are dashed.
+  drawEdges() {
+    const half = new Map([...this.nodeEls].map(([id, el]) => [id, { w: el.offsetWidth / 2 + 4, h: el.offsetHeight / 2 + 4 }]));
+    this.edgesStale = [...this.nodeEls.values()].some((el) => !el.offsetWidth);
+    const paths = [];
+    const labels = [];
+    this.edgeEls = [];
+    // Several relations between the same two cards fan out instead of overlapping.
+    const pairKey = (e) => [e.source, e.target].sort().join("|");
+    const pairs = new Map();
+    for (const edge of this.shownEdges) pairs.set(pairKey(edge), [...(pairs.get(pairKey(edge)) || []), edge]);
+    for (const edge of this.shownEdges) {
+      const a = this.layout.get(edge.source);
+      const b = this.layout.get(edge.target);
+      if (!a || !b) continue;
+      const type = this.typeOf(edge);
+      let start, end, c1, c2;
+      if (this.state.mode === "tree" && a.col !== b.col) {
+        const dir = Math.sign(b.x - a.x);
+        start = { x: a.x + dir * half.get(edge.source).w, y: a.y };
+        end = { x: b.x - dir * half.get(edge.target).w, y: b.y };
+        const mid = (start.x + end.x) / 2;
+        c1 = { x: mid, y: start.y };
+        c2 = { x: mid, y: end.y };
+      } else if (this.state.mode === "tree") {
+        // Same column: bow out to the side, away from the centre.
+        const out = (a.col >= 0 ? 1 : -1);
+        start = { x: a.x + out * half.get(edge.source).w, y: a.y };
+        end = { x: b.x + out * half.get(edge.target).w, y: b.y };
+        const bow = out * (50 + Math.abs(b.y - a.y) * 0.25);
+        c1 = { x: start.x + bow, y: start.y };
+        c2 = { x: end.x + bow, y: end.y };
+      } else {
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        start = boxExit(a, half.get(edge.source), dx, dy);
+        end = boxExit(b, half.get(edge.target), -dx, -dy);
+        c1 = { x: start.x + (end.x - start.x) / 3, y: start.y + (end.y - start.y) / 3 };
+        c2 = { x: start.x + ((end.x - start.x) * 2) / 3, y: start.y + ((end.y - start.y) * 2) / 3 };
+      }
+      const siblings = pairs.get(pairKey(edge));
+      if (siblings.length > 1) {
+        // Offset both control points sideways; the sign follows a fixed pair order so
+        // edges pointing either way between the two cards still spread apart.
+        const offset = (siblings.indexOf(edge) - (siblings.length - 1) / 2) * FAN * (4 / 3);
+        const [first] = [edge.source, edge.target].sort();
+        const flip = first === edge.source ? 1 : -1;
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        const length = Math.hypot(dx, dy) || 1;
+        const nx = (-dy / length) * offset * flip;
+        const ny = (dx / length) * offset * flip;
+        c1 = { x: c1.x + nx, y: c1.y + ny };
+        c2 = { x: c2.x + nx, y: c2.y + ny };
+      }
+      const classes = `rel-edge${edge.origin === "field" ? " is-field" : ""}`;
+      const group = svg("g", { class: classes });
+      group.append(svg("path", { d: `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`, class: "rel-line" }));
+      if (!type.symmetric) {
+        const angle = Math.atan2(end.y - c2.y, end.x - c2.x);
+        const size = 8;
+        const p1 = { x: end.x - size * Math.cos(angle - 0.45), y: end.y - size * Math.sin(angle - 0.45) };
+        const p2 = { x: end.x - size * Math.cos(angle + 0.45), y: end.y - size * Math.sin(angle + 0.45) };
+        group.append(svg("path", { d: `M${end.x},${end.y} L${p1.x},${p1.y} L${p2.x},${p2.y} Z`, class: "rel-arrow" }));
+      }
+      paths.push(group);
+      // Labels sit on the curve. In a tree, lines bunch up where they leave a card
+      // with many relations, so each label moves toward its outer card, where the
+      // rows are spread apart; elsewhere it sits at the middle.
+      let t = 0.5;
+      if (this.state.mode === "tree" && a.col !== b.col) t = Math.abs(b.col) > Math.abs(a.col) ? 0.72 : 0.28;
+      const u = 1 - t;
+      const mid = {
+        x: u * u * u * start.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * end.x,
+        y: u * u * u * start.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * end.y,
+      };
+      const label = h("span", { class: `rel-edge-label${edge.origin === "field" ? " is-field" : ""}`, style: { left: `${mid.x}px`, top: `${mid.y}px` } },
+        type.label);
+      labels.push(label);
+      this.edgeEls.push({ edge, group, label });
+    }
+    this.edgeLayer.replaceChildren(...paths);
+    this.labelLayer.replaceChildren(...labels);
+  }
+
+  // Graph: the selected card (and the one under the pointer or keyboard) light up
+  // their relations and show their labels.
+  applyLit() {
+    const lit = new Set([this.state.mode === "graph" ? this.state.focus : "", this.hover].filter(Boolean));
+    const near = new Set();
+    for (const { edge, group, label } of this.edgeEls || []) {
+      const on = lit.has(edge.source) || lit.has(edge.target);
+      group.classList.toggle("is-lit", on);
+      label.classList.toggle("is-lit", on);
+      if (on) near.add(edge.source).add(edge.target);
+    }
+    for (const [id, el] of this.nodeEls) el.classList.toggle("is-near", near.has(id) && !lit.has(id));
+    this.stage.classList.toggle("has-lit", lit.size > 0);
+  }
+
+  renderOutline(edges) {
+    const { store } = this.ctx;
+    const ref = (id) => {
+      const doc = this.doc(id);
+      const type = store.cardType(doc?.type);
+      const button = h("button", { type: "button", class: "ref", style: { "--tone": toneVar(type) }, title: "Open (Ctrl-click to open beside)" },
+        typeIcon(type, "icon small"), this.title(id));
+      button.addEventListener("click", (event) => this.openCard(id, event));
+      return button;
+    };
+    const order = [...this.types.keys()];
+    const groups = new Map();
+    for (const edge of edges) {
+      if (!groups.has(edge.type)) groups.set(edge.type, []);
+      groups.get(edge.type).push(edge);
+    }
+    const sorted = [...groups].sort(([a], [b]) => {
+      const ia = order.indexOf(a);
+      const ib = order.indexOf(b);
+      return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || a.localeCompare(b);
+    });
+    const byTitle = (a, b) => this.title(a.source).localeCompare(this.title(b.source)) || this.title(a.target).localeCompare(this.title(b.target));
+    this.outline.replaceChildren(...sorted.map(([typeId, list]) => {
+      const type = this.typeOf({ type: typeId });
+      const note = type.symmetric ? "two-way" : type.inverse ? `reverse: ${type.inverse}` : "";
+      return h("section", { class: "rel-outline-group" },
+        h("h3", {}, type.label, note ? h("span", { class: "rel-outline-note" }, note) : null),
+        h("ul", { class: "link-list" }, list.sort(byTitle).map((edge) =>
+          h("li", {}, ref(edge.source), h("span", { class: "relation" }, type.label), ref(edge.target),
+            edge.origin === "field" ? h("span", { class: "rel-outline-note" }, "from a property") : null))));
+    }));
+  }
+
+  // --- pan and zoom ---
+
+  applyView() {
+    if (!this.view) return;
+    const { x, y, k } = this.view;
+    this.stage.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+    this.canvas.style.setProperty("--grid", `${24 * k}px`);
+    this.canvas.style.backgroundPosition = `${x}px ${y}px`;
+    this.zoomLabel.textContent = `${Math.round(k * 100)}%`;
+  }
+
+  setView(view, { persist = true } = {}) {
+    this.view = { x: view.x, y: view.y, k: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.k)) };
+    this.applyView();
+    if (persist) {
+      clearTimeout(this.viewTimer);
+      this.viewTimer = setTimeout(() => this.save(), 300);
+    }
+  }
+
+  // Zoom keeping the stage point under (cx, cy) (canvas pixels) where it is.
+  zoomBy(factor, cx = this.canvas.clientWidth / 2, cy = this.canvas.clientHeight / 2) {
+    const view = this.view || { x: 0, y: 0, k: 1 };
+    const k = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.k * factor));
+    const ratio = k / view.k;
+    this.setView({ x: cx - (cx - view.x) * ratio, y: cy - (cy - view.y) * ratio, k });
+  }
+
+  fit() {
+    const width = this.canvas.clientWidth;
+    const height = this.canvas.clientHeight;
+    if (!width || !height || !this.nodeEls.size) {
+      this.pendingFit = true;  // not laid out yet (hidden pane): fit once it has a size
+      return;
+    }
+    this.pendingFit = false;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [id, el] of this.nodeEls) {
+      const at = this.layout.get(id);
+      minX = Math.min(minX, at.x - el.offsetWidth / 2);
+      maxX = Math.max(maxX, at.x + el.offsetWidth / 2);
+      minY = Math.min(minY, at.y - el.offsetHeight / 2);
+      maxY = Math.max(maxY, at.y + el.offsetHeight / 2);
+    }
+    const pad = 48;
+    const k = Math.min(1.2, (width - pad * 2) / Math.max(maxX - minX, 1), (height - pad * 2) / Math.max(maxY - minY, 1));
+    const tree = this.state.mode === "tree";
+    const zoom = Math.min(MAX_ZOOM, Math.max(tree ? TREE_MIN_FIT : MIN_ZOOM, k));
+    // A tree too big to fit at a readable size shows as much as it can, but never
+    // pushes its centre card out of view.
+    const centre = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+    const focus = tree && zoom > k ? this.layout.get(this.state.focus) : null;
+    if (focus) {
+      const reachX = Math.max(0, width / 2 - 140) / zoom;
+      const reachY = Math.max(0, height / 2 - 60) / zoom;
+      centre.x = Math.min(Math.max(centre.x, focus.x - reachX), focus.x + reachX);
+      centre.y = Math.min(Math.max(centre.y, focus.y - reachY), focus.y + reachY);
+    }
+    this.setView({ x: width / 2 - centre.x * zoom, y: height / 2 - centre.y * zoom, k: zoom });
+  }
+
+  // --- pointer and keyboard ---
+
+  bindCanvas() {
+    const canvas = this.canvas;
+    canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      if (event.ctrlKey || event.metaKey) {
+        this.zoomBy(Math.exp(-event.deltaY * 0.0025), event.clientX - rect.left, event.clientY - rect.top);
+      } else {
+        const view = this.view || { x: 0, y: 0, k: 1 };
+        this.setView({ ...view, x: view.x - event.deltaX, y: view.y - event.deltaY });
+      }
+    }, { passive: false });
+
+    canvas.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      const node = event.target.closest(".rel-node");
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const view = this.view || { x: 0, y: 0, k: 1 };
+      const origin = node ? { ...this.layout.get(node.dataset.id) } : null;
+      let dragging = false;
+
+      const move = (moveEvent) => {
+        const dx = moveEvent.clientX - startX;
+        const dy = moveEvent.clientY - startY;
+        if (!dragging && Math.hypot(dx, dy) < DRAG_SLOP) return;
+        if (!dragging) {
+          dragging = true;
+          canvas.classList.add(node ? "is-dragging-node" : "is-panning");
+        }
+        if (node) {
+          // Move the card by hand; lasts until the layout is redrawn.
+          const id = node.dataset.id;
+          const at = { x: origin.x + dx / view.k, y: origin.y + dy / view.k };
+          this.moved.set(id, at);
+          this.layout.set(id, { ...this.layout.get(id), ...at });
+          if (this.state.mode === "graph") this.positions.set(id, at);
+          node.style.left = `${at.x}px`;
+          node.style.top = `${at.y}px`;
+          this.drawEdges();
+          this.applyLit();
+        } else {
+          this.setView({ ...view, x: view.x + dx, y: view.y + dy });
+        }
+      };
+      const end = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", end);
+        window.removeEventListener("pointercancel", end);
+        canvas.classList.remove("is-dragging-node", "is-panning");
+        if (dragging && node) this.suppressClick = true;
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", end);
+      window.addEventListener("pointercancel", end);
+    });
+
+    this.nodeLayer.addEventListener("click", (event) => {
+      const node = event.target.closest(".rel-node");
+      if (!node) return;
+      if (this.suppressClick) {
+        this.suppressClick = false;
+        return;
+      }
+      if (event.ctrlKey || event.metaKey) this.openCard(node.dataset.id, event);
+      else this.centreOn(node.dataset.id, { keepFocus: true });
+    });
+    this.nodeLayer.addEventListener("dblclick", (event) => {
+      const node = event.target.closest(".rel-node");
+      if (node) this.openCard(node.dataset.id);
+    });
+    this.nodeLayer.addEventListener("pointerover", (event) => this.setHover(event.target.closest(".rel-node")?.dataset.id || ""));
+    this.nodeLayer.addEventListener("pointerleave", () => this.setHover(""));
+    this.nodeLayer.addEventListener("focusin", (event) => {
+      const id = event.target.closest(".rel-node")?.dataset.id;
+      if (!id) return;
+      this.setCurrent(id);
+      this.setHover(id);
+      if (event.target.matches(":focus-visible")) this.scrollIntoView(id);
+    });
+    this.nodeLayer.addEventListener("focusout", () => this.setHover(""));
+
+    canvas.addEventListener("keydown", (event) => {
+      if (event.altKey) return;
+      const id = event.target.closest?.(".rel-node")?.dataset.id;
+      const arrows = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
+      if (id && arrows[event.key] && !event.ctrlKey) {
+        event.preventDefault();
+        this.step(id, ...arrows[event.key]);
+      } else if (id && event.key === "Enter") {
+        event.preventDefault();
+        this.openCard(id, event);
+      } else if (id && event.key === " ") {
+        event.preventDefault();
+        this.centreOn(id, { keepFocus: true });
+      } else if (event.key === "+" || event.key === "=") {
+        event.preventDefault();
+        this.zoomBy(1.25);
+      } else if (event.key === "-") {
+        event.preventDefault();
+        this.zoomBy(1 / 1.25);
+      } else if (event.key === "0") {
+        event.preventDefault();
+        this.fit();
+      } else if (event.key === "Home" && this.state.focus && this.nodeEls.has(this.state.focus)) {
+        event.preventDefault();
+        this.nodeEls.get(this.state.focus).focus();
+      } else if (event.key === "Escape" && this.state.mode === "graph" && this.state.focus) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.centreOn("", { keepFocus: true });
+      }
+    });
+  }
+
+  setHover(id) {
+    if (this.hover === id) return;
+    this.hover = id;
+    this.applyLit();
+  }
+
+  setCurrent(id) {
+    if (this.current === id) return;
+    this.nodeEls.get(this.current)?.setAttribute("tabindex", "-1");
+    this.current = id;
+    this.nodeEls.get(id)?.setAttribute("tabindex", "0");
+  }
+
+  // Keep a keyboard-focused card on screen.
+  scrollIntoView(id) {
+    const at = this.layout.get(id);
+    if (!at || !this.view) return;
+    const { x, y, k } = this.view;
+    const sx = at.x * k + x;
+    const sy = at.y * k + y;
+    const margin = 60;
+    const width = this.canvas.clientWidth;
+    const height = this.canvas.clientHeight;
+    if (sx > margin && sx < width - margin && sy > margin && sy < height - margin) return;
+    this.setView({ x: x + (width / 2 - sx), y: y + (height / 2 - sy), k });
+  }
+
+  // Arrow keys: to the related card that lies most nearly in that direction;
+  // failing that, to the nearest card in that direction at all.
+  step(fromId, dx, dy) {
+    const from = this.layout.get(fromId);
+    const related = new Set();
+    for (const edge of this.shownEdges || []) {
+      if (edge.source === fromId) related.add(edge.target);
+      if (edge.target === fromId) related.add(edge.source);
+    }
+    const score = (id) => {
+      const at = this.layout.get(id);
+      const vx = at.x - from.x;
+      const vy = at.y - from.y;
+      const along = vx * dx + vy * dy;
+      if (along <= 1) return Infinity;
+      const across = Math.abs(vx * dy - vy * dx);
+      return along + across * 2;
+    };
+    const best = (ids) => ids.map((id) => [id, score(id)]).filter(([, s]) => s < Infinity).sort((a, b) => a[1] - b[1])[0]?.[0];
+    const target = best([...related]) || best([...this.nodeEls.keys()].filter((id) => id !== fromId));
+    if (target) this.nodeEls.get(target).focus();
+  }
+
+  // --- actions ---
+
+  setMode(mode) {
+    if (mode === this.state.mode || (mode === "tree" && !this.state.focus)) return;
+    this.state.mode = mode;
+    this.save();
+    this.render();
+    announce(`${mode[0].toUpperCase()}${mode.slice(1)} layout.`);
+  }
+
+  // Centre the tree on a card, or select it in the graph. "" = the whole world.
+  centreOn(id, { keepFocus = false } = {}) {
+    if (id === this.state.focus) return;
+    this.state.focus = id;
+    if (!id && this.state.mode === "tree") this.state.mode = "graph";
+    if (id) this.current = id;
+    this.save();
+    this.render();
+    if (keepFocus && id) this.nodeEls.get(id)?.focus({ preventScroll: true });
+    announce(id ? `${this.state.mode === "graph" ? "Selected" : "Centred on"} ${this.title(id)}.` : "Showing the whole world.");
+  }
+
+  openCard(id, event = null) {
+    // Ctrl-click keeps the usual meaning; otherwise open beside this view.
+    this.ctx.open("card", id, { beside: true, focus: Boolean(event && event.type === "keydown") });
+  }
+
+  filterItems() {
+    const { hiddenRelations, hiddenTypes, fields } = this.state;
+    const toggle = (list, value) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+    const used = new Set((this.data?.edges || []).map((e) => e.type));
+    const relationItems = [...this.types.values()].filter((t) => used.has(t.id)).map((type) => ({
+      label: type.label,
+      checkbox: true,
+      checked: !hiddenRelations.includes(type.id),
+      onSelect: () => { this.state.hiddenRelations = toggle(this.state.hiddenRelations, type.id); this.save(); this.render(); },
+    }));
+    const typeItems = (this.ctx.store.world?.card_types || []).map((type) => ({
+      label: type.name,
+      icon: h("span", { class: "tone-icon", style: { "--tone": toneVar(type) } }, typeIcon(type)),
+      checkbox: true,
+      checked: !hiddenTypes.includes(type.id),
+      onSelect: () => { this.state.hiddenTypes = toggle(this.state.hiddenTypes, type.id); this.save(); this.render(); },
+    }));
+    return [
+      { heading: "Relations" },
+      ...(relationItems.length ? relationItems : [{ label: "None yet", disabled: true }]),
+      { label: "Card-link properties", checkbox: true, checked: fields, hint: "dashed",
+        onSelect: () => { this.state.fields = !this.state.fields; this.save(); this.render(); } },
+      { separator: true },
+      { heading: "Card types" },
+      ...typeItems,
+      ...(this.filtersActive() ? [{ separator: true }, { label: "Show everything", icon: "x", onSelect: () => this.clearFilters() }] : []),
+    ];
+  }
+
+  clearFilters() {
+    this.state.hiddenRelations = [];
+    this.state.hiddenTypes = [];
+    this.state.fields = true;
+    this.save();
+    this.render();
+    announce("Filters cleared.");
+  }
+
+  // --- pane hooks ---
+
+  focus() {
+    const node = this.nodeEls.get(this.current);
+    if (node && !this.canvas.hidden) node.focus();
+    else this.modeButtons.find((b) => b.classList.contains("is-on"))?.focus();
+  }
+
+  destroy() {
+    this.alive = false;
+    clearTimeout(this.loadTimer);
+    clearTimeout(this.viewTimer);
+    this.resizeObserver.disconnect();
+    const { store } = this.ctx;
+    store.removeEventListener("card", this.onData);
+    store.removeEventListener("documents", this.onData);
+    store.removeEventListener("world", this.onData);
+    this.root.remove();
+  }
+}
+
+// "Show relations" for a card: open its relations view beside it, or bring an
+// already open one forward and centre it on the card.
+export function showRelations(ctx, cardId) {
+  const pane = ctx.open("relations", cardId, { beside: true });
+  pane?.view?.centreOn?.(cardId);
+}
+
+registerKind("relations", {
+  label: "Relations",
+  singular: "Relations",
+  actionLabel: "Show relations",
+  icon: "tree",
+  documents: false,
+  fullBleed: true,
+  exists: (id, store) => id === WORLD || Boolean(store.getDoc("card", id)),
+  title: (id, store, state) => {
+    const focus = state ? state.focus : id === WORLD ? "" : id;
+    const title = focus && store.getDoc("card", focus)?.title;
+    return title ? `Relations · ${title}` : "Relations";
+  },
+  mount: (container, id, ctx) => new RelationsView(container, id, ctx),
+  create: (ctx) => {
+    const active = ctx.workspace.activeKey();
+    ctx.open("relations", WORLD, { beside: Boolean(active) && !active.startsWith("newtab:"), focus: true });
+  },
+});

@@ -732,3 +732,114 @@ button.card-image:focus-visible { outline-offset: 3px; }
   font: inherit;
 }
 .link-button:hover { color: var(--accent-2); }
+
+/* ---------- relations view ---------- */
+
+/* Views that draw their own surface fill the pane; their canvas does the scrolling. */
+.pane.is-full-bleed .pane-scroll { overflow: hidden; }
+.pane.is-full-bleed .pane-body { max-width: none; height: 100%; padding: 0; }
+
+.links-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.links-head h3 { margin: 0; }
+.show-relations { padding: 2px 8px; }
+
+.rel-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.rel-toolbar {
+  flex: none;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 10px 14px 4px;
+}
+.rel-spacer { flex: 1; }
+.rel-modes { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--surface-soft); }
+.rel-mode {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border: 0; border-radius: 7px;
+  background: none; color: var(--text-muted);
+  font: inherit; font-size: var(--text-sm); font-weight: 600;
+}
+.rel-mode:hover:not(:disabled) { color: var(--text); }
+.rel-mode.is-on { background: var(--surface); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.rel-mode:disabled { color: var(--text-disabled); cursor: not-allowed; }
+.rel-centre { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-sm); }
+.rel-centre-label { color: var(--text-muted); white-space: nowrap; }
+.rel-centre .ref { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rel-centre-clear { width: 24px; height: 24px; }
+.rel-centre-clear .icon { width: 14px; height: 14px; }
+select.rel-depth { font-size: var(--text-sm); }
+.rel-filter { position: relative; }
+.rel-filter.has-filter { color: var(--accent); }
+.rel-filter.has-filter::after {
+  content: ""; position: absolute; top: 5px; right: 5px;
+  width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+}
+.rel-zoom { display: inline-flex; align-items: center; gap: 2px; }
+.rel-zoom-label { min-width: 44px; text-align: center; color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.rel-summary { flex: none; margin: 0; padding: 0 16px 8px; color: var(--text-muted); font-size: var(--text-sm); }
+
+.rel-canvas {
+  --grid: 24px;
+  position: relative; flex: 1; min-height: 0;
+  overflow: hidden; touch-action: none; cursor: grab;
+  border-top: 1px solid var(--hairline);
+  /* A faint dot grid that pans and zooms with the cards. */
+  background-image: radial-gradient(circle, var(--hairline) 1px, transparent 1.4px);
+  background-size: var(--grid) var(--grid);
+}
+.rel-canvas.is-panning { cursor: grabbing; }
+.rel-canvas.is-dragging-node, .rel-canvas.is-dragging-node .rel-node { cursor: grabbing; }
+.rel-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.rel-edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
+.rel-line { fill: none; stroke: color-mix(in srgb, var(--text-muted) 75%, transparent); stroke-width: 1.5; }
+.rel-arrow { fill: color-mix(in srgb, var(--text-muted) 75%, transparent); }
+.rel-edge.is-field .rel-line { stroke-dasharray: 5 4; }
+.has-lit .rel-edge:not(.is-lit) .rel-line { stroke: color-mix(in srgb, var(--text-muted) 40%, transparent); }
+.has-lit .rel-edge:not(.is-lit) .rel-arrow { fill: color-mix(in srgb, var(--text-muted) 40%, transparent); }
+.rel-edge.is-lit .rel-line { stroke: var(--accent-2); stroke-width: 2; }
+.rel-edge.is-lit .rel-arrow { fill: var(--accent-2); }
+
+.rel-labels, .rel-nodes { position: absolute; left: 0; top: 0; }
+.rel-edge-label {
+  position: absolute; transform: translate(-50%, -50%);
+  padding: 1px 8px; border-radius: var(--radius-pill);
+  background: var(--bg); color: var(--text-muted);
+  font-size: var(--text-xs); white-space: nowrap; pointer-events: none;
+}
+.rel-edge-label.is-field { font-style: italic; }
+.rel-edge-label.is-lit { color: var(--text); }
+/* The graph only labels the relations of the card in hand. */
+.rel-view.is-graph .rel-edge-label:not(.is-lit) { display: none; }
+
+.rel-node {
+  position: absolute; transform: translate(-50%, -50%);
+  display: inline-flex; align-items: center; gap: 7px;
+  max-width: 210px; padding: 6px 12px 6px 9px;
+  border: 0; border-radius: 9px;
+  background: var(--surface); color: var(--text);
+  box-shadow: 0 6px 18px -10px var(--shadow-color);
+  font: inherit; font-size: var(--text-ui); white-space: nowrap;
+  cursor: pointer; user-select: none;
+}
+.rel-node:hover { background: color-mix(in srgb, var(--accent-2) 10%, var(--surface)); }
+.rel-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.rel-node-icon { display: inline-grid; color: color-mix(in srgb, var(--tone) 75%, var(--text)); }
+.rel-node-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rel-node-flag { color: var(--text-muted); }
+.rel-node.is-focus {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  box-shadow: inset 0 0 0 1.5px var(--accent), 0 6px 18px -10px var(--shadow-color);
+  font-weight: 600;
+}
+.rel-node.is-near { box-shadow: inset 0 0 0 1px var(--accent-2), 0 6px 18px -10px var(--shadow-color); }
+.rel-node.is-hidden-card .rel-node-title { color: var(--text-muted); }
+
+.rel-message { margin: 12vh auto 0; max-width: 440px; padding: 0 20px; text-align: center; color: var(--text-muted); }
+.rel-message-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+
+.rel-outline { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 24px 64px; border-top: 1px solid var(--hairline); }
+.rel-outline-group { max-width: 760px; margin: 18px 0 0; }
+.rel-outline-group h3 {
+  display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px;
+  font-family: var(--font-serif); font-size: 17px; font-weight: 600;
+}
+.rel-outline-note { color: var(--text-muted); font-family: var(--font-sans); font-size: var(--text-sm); font-weight: 400; }
+.rel-outline .relation { min-width: 0; }

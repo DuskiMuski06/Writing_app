@@ -1,8 +1,10 @@
 // Workspace entry point: reads the server's bootstrap data and wires the shell.
 import "./kinds/card.js";
 import "./kinds/placeholders.js";
+import "./kinds/relations.js";
 import "./kinds/newtab.js";
 import { api, urls } from "./api.js";
+import { getKind } from "./kinds/index.js";
 import { confirmDialog, formDialog } from "./dialogs.js";
 import { announce, h, icon } from "./dom.js";
 import { menuButton } from "./menu.js";
@@ -158,7 +160,10 @@ if (!store.world) {
   // opens on top of it.
   const saved = loadWorkspace(store.worldId);
   sidebar.restore(saved?.sidebar);
-  const restored = workspace.restore(saved, (kind, id) => Boolean(store.getDoc(kind, id)));
+  // Documents still exist if the store lists them; views that aren't documents
+  // (relations) say for themselves.
+  const exists = (kind, id) => getKind(kind)?.exists?.(id, store) ?? Boolean(store.getDoc(kind, id));
+  const restored = workspace.restore(saved, exists);
   if (data.open && store.getDoc("card", data.open)) workspace.open("card", data.open);
   else if (!restored) workspace.newTab();
   startPersistence({ worldId: store.worldId, workspace, sidebar });

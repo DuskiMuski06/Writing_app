@@ -9,6 +9,11 @@
 //     create(ctx, anchor) {},     // quick-create; omit for a disabled placeholder
 //     mount(container, id, ctx) { return { destroy() {} } },  // render into a pane
 //   });
+//
+// Optional: `actionLabel` (quick-create button text instead of "New …"),
+// `documents: false` (a view, not stored documents: no sidebar group),
+// `exists(id, store)` (whether a saved tab can be restored), `fullBleed`
+// (fill the pane edge to edge), `title(id, store, state)` (tab title).
 
 const kinds = new Map();
 

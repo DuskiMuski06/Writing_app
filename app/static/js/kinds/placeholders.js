@@ -5,4 +5,3 @@ import { registerKind } from "./index.js";
 
 registerKind("canvas", { label: "Canvases", singular: "Canvas", icon: "canvas", placeholder: true });
 registerKind("timeline", { label: "Timelines", singular: "Timeline", icon: "timeline", placeholder: true });
-registerKind("tree", { label: "Relation trees", singular: "Relation tree", icon: "tree", placeholder: true });

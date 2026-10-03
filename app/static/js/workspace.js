@@ -72,7 +72,7 @@ export class Workspace extends EventTarget {
   tabTitle(tab) {
     const doc = this.store.getDoc(tab.kind, tab.id);
     if (doc) return doc.title;
-    return getKind(tab.kind)?.title?.() || "Untitled";
+    return getKind(tab.kind)?.title?.(tab.id, this.store, tab.state) || "Untitled";
   }
 
   tabIcon(tab) {
@@ -148,8 +148,10 @@ export class Workspace extends EventTarget {
     pane.scroll.scrollTop = 0;
 
     const kind = getKind(tab.kind);
+    // Views that draw their own surface (relations) fill the pane edge to edge.
+    pane.el.classList.toggle("is-full-bleed", Boolean(kind?.fullBleed));
     pane.view = kind?.mount
-      ? kind.mount(pane.body, tab.id, { ...this.ctx, pane })
+      ? kind.mount(pane.body, tab.id, { ...this.ctx, pane, tab })
       : { destroy() {} };
     this.renderPaneBar(pane);
 
@@ -194,6 +196,13 @@ export class Workspace extends EventTarget {
     } else if (key) {
       this.closeTab(key);
     }
+  }
+
+  // A view changed its tab's own settings (`tab.state`) or what its title shows.
+  tabChanged(key) {
+    this.renderTabs();
+    for (const pane of this.panes.filter((p) => p.tabKey === key)) this.renderPaneBar(pane);
+    this.changed();
   }
 
   activateTab(key) {
@@ -386,7 +395,8 @@ export class Workspace extends EventTarget {
 
   serialize() {
     return {
-      tabs: this.tabs.filter((tab) => tab.kind !== "newtab").map(({ kind, id }) => ({ kind, id })),
+      tabs: this.tabs.filter((tab) => tab.kind !== "newtab")
+        .map(({ kind, id, state }) => (state ? { kind, id, state } : { kind, id })),
       panes: this.panes.map((pane) => ({ key: pane.tabKey, weight: Math.round(pane.weight * 1000) / 1000 })),
       active: this.panes.indexOf(this.activePane),
       maximized: this.panes.indexOf(this.maximized),
@@ -398,7 +408,8 @@ export class Workspace extends EventTarget {
   restore(state, exists) {
     const tabs = (state?.tabs || [])
       .filter((tab) => getKind(tab.kind)?.mount && exists(tab.kind, tab.id))
-      .map((tab) => ({ key: docKey(tab.kind, tab.id), kind: tab.kind, id: tab.id }));
+      .map((tab) => ({ key: docKey(tab.kind, tab.id), kind: tab.kind, id: tab.id,
+        ...(tab.state && typeof tab.state === "object" ? { state: tab.state } : {}) }));
     if (!tabs.length) return false;
     this.tabs = tabs;
 

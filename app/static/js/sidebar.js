@@ -415,7 +415,7 @@ export class Sidebar extends EventTarget {
 
     // Kinds in registration order: cards first, later kinds after.
     for (const kind of allKinds()) {
-      if (!kind.listed || kind.placeholder) continue;
+      if (!kind.listed || kind.placeholder || kind.documents === false) continue;
       const ofKind = docs.filter((doc) => doc.kind === kind.name).sort(this.compare);
       const total = all.filter((doc) => doc.kind === kind.name).length;
       if (!ofKind.length && searching) continue;
@@ -553,7 +553,7 @@ export class Sidebar extends EventTarget {
   renderQuickCreate() {
     const buttons = allKinds().filter((kind) => kind.listed).map((kind) => {
       const ready = typeof kind.create === "function";
-      const label = ready ? `New ${kind.singular.toLowerCase()}` : `New ${kind.singular.toLowerCase()} (coming later)`;
+      const label = ready ? kind.actionLabel || `New ${kind.singular.toLowerCase()}` : `New ${kind.singular.toLowerCase()} (coming later)`;
       const button = h("button", {
         type: "button", class: "icon-button", "aria-label": label, title: label,
         disabled: !ready, "aria-haspopup": kind.name === "card" ? "menu" : null, "aria-expanded": kind.name === "card" ? "false" : null,
