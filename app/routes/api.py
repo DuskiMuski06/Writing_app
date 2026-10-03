@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
-from app import doc_kinds, documents, relations, world_calendar
+from app import doc_kinds, documents, relations, timelines, world_calendar
 from app.models import Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World, WorldSummary
 from app.routes.images import read_upload
 from app.storage import cards as card_store
@@ -254,8 +254,10 @@ async def create_document(world_id: str, payload: DocumentCreate):
     if payload.kind not in doc_kinds.KINDS:
         raise HTTPException(422, {"errors": {"kind": f"Unknown document kind {payload.kind!r}."}})
     _folder_or_422(world, payload.folder_id)
+    # Managed data (timeline entries) starts empty and grows through its own endpoints.
+    data = {k: v for k, v in payload.data.items() if k not in doc_kinds.MANAGED.get(payload.kind, set())}
     try:
-        return doc_store.create_doc(world_id, payload.kind, payload.title, payload.data, payload.folder_id)
+        return doc_store.create_doc(world_id, payload.kind, payload.title, data, payload.folder_id)
     except doc_store.InvalidTitle as exc:
         raise HTTPException(422, {"errors": {"title": str(exc)}})
     except doc_kinds.InvalidDocumentData as exc:
@@ -283,6 +285,9 @@ async def update_document(world_id: str, doc_id: str, payload: dict[str, Any] = 
     if "data" in payload and not isinstance(payload["data"], dict):
         raise HTTPException(422, {"errors": {"data": "data must be an object."}})
     world = world_store.get_world(world_id)
+    managed = doc_kinds.MANAGED.get(doc_store.get_doc(world_id, doc_id).kind, set()) & set(payload.get("data") or {})
+    if managed:
+        raise HTTPException(422, {"errors": {f"data.{key}": f"Change {key} through their own endpoints." for key in managed}})
     if "folder_id" in payload:
         payload["folder_id"] = str(payload["folder_id"] or "")
         _folder_or_422(world, payload["folder_id"])
@@ -297,6 +302,109 @@ async def update_document(world_id: str, doc_id: str, payload: dict[str, Any] = 
         raise HTTPException(422, {"errors": {"title": str(exc)}})
     except doc_kinds.InvalidDocumentData as exc:
         raise HTTPException(422, {"errors": exc.errors})
+
+
+# --- timeline entries: changed one at a time, each returning the whole timeline ---
+
+def _timeline_or_404(world_id: str, doc_id: str) -> Document:
+    doc = doc_store.get_doc(world_id, doc_id)
+    if doc.kind != "timeline":
+        raise HTTPException(404, "That document isn't a timeline.")
+    return doc
+
+
+def _card_titles(world_id: str) -> dict[str, str]:
+    return {card.id: card.title for card in card_store.all_cards(world_id)}
+
+
+def _entry_index(data: dict[str, Any], entry_id: str) -> int:
+    for index, entry in enumerate(data.get("entries", [])):
+        if entry.get("id") == entry_id:
+            return index
+    raise HTTPException(404, "That entry isn't on this timeline.")
+
+
+@router.post("/worlds/{world_id}/documents/{doc_id}/entries", status_code=201)
+async def add_entry(world_id: str, doc_id: str, payload: dict[str, Any] = Body(...)):
+    """Add an entry; `index` places it (sequence order), default last. Returns
+    {document, entry_id}."""
+    world = world_store.get_world(world_id)
+    _timeline_or_404(world_id, doc_id)
+    index = payload.pop("index", None)
+    entry, errors = timelines.clean_entry(world, _card_titles(world_id), payload)
+    if errors:
+        raise HTTPException(422, {"errors": errors})
+
+    def add(data):
+        entries = list(data.get("entries", []))
+        at = index if isinstance(index, int) and 0 <= index <= len(entries) else len(entries)
+        entries.insert(at, entry)
+        data["entries"] = entries
+
+    doc, _ = doc_store.edit_data(world_id, doc_id, add)
+    return {"document": doc.model_dump(mode="json"), "entry_id": entry["id"]}
+
+
+@router.patch("/worlds/{world_id}/documents/{doc_id}/entries/{entry_id}")
+async def update_entry(world_id: str, doc_id: str, entry_id: str, payload: dict[str, Any] = Body(...)):
+    world = world_store.get_world(world_id)
+    _timeline_or_404(world_id, doc_id)
+    titles = _card_titles(world_id)
+
+    def change(data):
+        entries = list(data.get("entries", []))
+        at = _entry_index(data, entry_id)
+        entry, errors = timelines.clean_entry(world, titles, payload, entries[at])
+        if errors:
+            raise HTTPException(422, {"errors": errors})  # nothing is saved
+        entries[at] = entry
+        data["entries"] = entries
+
+    doc, _ = doc_store.edit_data(world_id, doc_id, change)
+    return {"document": doc.model_dump(mode="json"), "entry_id": entry_id}
+
+
+@router.delete("/worlds/{world_id}/documents/{doc_id}/entries/{entry_id}")
+async def delete_entry(world_id: str, doc_id: str, entry_id: str):
+    _timeline_or_404(world_id, doc_id)
+
+    def remove(data):
+        at = _entry_index(data, entry_id)
+        data["entries"] = data["entries"][:at] + data["entries"][at + 1:]
+
+    doc, _ = doc_store.edit_data(world_id, doc_id, remove)
+    return {"document": doc.model_dump(mode="json")}
+
+
+@router.post("/worlds/{world_id}/documents/{doc_id}/entries/{entry_id}/move")
+async def move_entry(world_id: str, doc_id: str, entry_id: str, payload: dict[str, Any] = Body(...)):
+    """Move an entry to `index` in the timeline's order (sequence timelines)."""
+    _timeline_or_404(world_id, doc_id)
+    index = payload.get("index")
+    if not isinstance(index, int) or isinstance(index, bool):
+        raise HTTPException(422, {"errors": {"index": "index must be an integer."}})
+
+    def move(data):
+        entries = list(data.get("entries", []))
+        entry = entries.pop(_entry_index(data, entry_id))
+        entries.insert(max(0, min(index, len(entries))), entry)
+        data["entries"] = entries
+
+    doc, _ = doc_store.edit_data(world_id, doc_id, move)
+    return {"document": doc.model_dump(mode="json"), "entry_id": entry_id}
+
+
+@router.get("/worlds/{world_id}/documents/{doc_id}/card-dates")
+async def timeline_card_dates(world_id: str, doc_id: str):
+    """The cards' World date values this timeline shows (its `card_dates` fields),
+    plus every World date field the world has, for choosing them."""
+    world = world_store.get_world(world_id)
+    doc = _timeline_or_404(world_id, doc_id)
+    keys = doc.data.get("card_dates", [])
+    return {
+        "fields": [{"key": k, "label": v} for k, v in timelines.date_field_keys(world).items()],
+        "items": timelines.card_dates(world, card_store.all_cards(world_id), keys),
+    }
 
 
 @router.post("/worlds/{world_id}/documents/{doc_id}/duplicate", response_model=Document, status_code=201)
@@ -333,8 +441,14 @@ async def create_card(world_id: str, payload: CardCreate):
 @router.get("/worlds/{world_id}/cards/{card_id}")
 async def get_card(world_id: str, card_id: str):
     card = card_store.get_card(world_id, card_id)
+    on_timelines = [
+        {"doc_id": doc.id, "doc_title": doc.title, "entry_id": entry["id"], "title": entry["title"]}
+        for doc in doc_store.all_docs(world_id) if doc.kind == "timeline"
+        for entry in doc.data.get("entries", []) if entry.get("card_id") == card_id
+    ]
     return {
         "card": card.model_dump(mode="json"),
+        "timelines": on_timelines,
         "backlinks": [
             {"card_id": other.id, "title": other.title, "relation": relation, "origin": origin}
             for other, relation, origin in card_store.backlinks(world_id, card_id)

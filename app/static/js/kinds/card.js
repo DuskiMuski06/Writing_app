@@ -178,6 +178,8 @@ class LinksFooter {
     this.list = h("ul", { class: "link-list" });
     this.backList = h("ul", { class: "link-list" });
     this.back = h("section", { class: "backlinks" }, h("h3", {}, "Referenced by"), this.backList);
+    this.timelineList = h("ul", { class: "link-list" });
+    this.timelines = h("section", { class: "backlinks" }, h("h3", {}, "On timelines"), this.timelineList);
 
     const listId = `${view.uid}-relations`;
     const previewId = `${view.uid}-link-preview`;
@@ -216,7 +218,7 @@ class LinksFooter {
     show.addEventListener("click", () => showRelations(view.ctx, view.id));
     this.root = h("footer", { class: "card-links" },
       h("section", { class: "links" }, h("div", { class: "links-head" }, h("h3", {}, "Links"), show), this.list, this.form, this.addButton),
-      this.back);
+      this.back, this.timelines);
   }
 
   get types() {
@@ -315,10 +317,10 @@ class LinksFooter {
     }
   }
 
-  update(card, backlinks = []) {
+  update(card, backlinks = [], timelines = []) {
     const { ctx } = this.view;
     const types = this.types;
-    const signature = JSON.stringify([card.links, backlinks, types, card.links.map((l) => this.title(l.target_card_id)),
+    const signature = JSON.stringify([card.links, backlinks, timelines, types, card.links.map((l) => this.title(l.target_card_id)),
       backlinks.map((l) => this.title(l.card_id))]);
     if (signature === this.signature) return;
     this.signature = signature;
@@ -335,6 +337,14 @@ class LinksFooter {
     this.back.hidden = !backlinks.length;
     this.backList.replaceChildren(...backlinks.map((link) =>
       h("li", {}, relationLabel(reading(types, link.relation, "other", link.origin)), cardRef(ctx, link.card_id))));
+    // Timeline entries about this card: "History of Kalud · Founding of Varn".
+    this.timelines.hidden = !timelines.length;
+    this.timelineList.replaceChildren(...timelines.map((item) => {
+      const open = h("button", { type: "button", class: "ref", title: "Open the timeline" },
+        icon("timeline", "icon small"), ctx.store.getDoc("timeline", item.doc_id)?.title || item.doc_title);
+      open.addEventListener("click", (event) => ctx.open("timeline", item.doc_id, { beside: !(event.ctrlKey || event.metaKey) }));
+      return h("li", {}, open, h("span", { class: "relation" }, item.title));
+    }));
     if (!this.form.hidden) this.renderPreview();
   }
 }
@@ -363,6 +373,15 @@ class CardView {
     // Type and relation-type changes (from the type pages, or another window).
     this.onWorld = () => { if (this.title) this.renderParts(false); };
     ctx.store.addEventListener("world", this.onWorld);
+    // A timeline gained or lost an entry about this card: fetch "On timelines" again.
+    this.onDocument = (event) => {
+      const { doc } = event.detail;
+      if (doc.kind !== "timeline" || !this.title) return;
+      const listed = (ctx.store.cards.get(this.id)?.timelines || []).some((t) => t.doc_id === doc.id);
+      const mentions = (doc.data.entries || []).some((e) => e.card_id === this.id);
+      if (listed || mentions) ctx.store.refreshCard(this.id).catch(() => {});
+    };
+    ctx.store.addEventListener("document", this.onDocument);
 
     ctx.store.openSession(id)
       .then((session) => {
@@ -468,7 +487,8 @@ class CardView {
     this.tags.update(card.tags);
     this.properties.update(card, type, ownEcho);
     this.image.update(card, type);
-    this.links.update(card, this.ctx.store.cards.get(this.id)?.backlinks || []);
+    const cached = this.ctx.store.cards.get(this.id);
+    this.links.update(card, cached?.backlinks || [], cached?.timelines || []);
     this.stamp.textContent = `Updated ${card.updated_at.slice(0, 16).replace("T", " ")}`;
   }
 
@@ -653,6 +673,7 @@ class CardView {
     this.alive = false;
     this.ctx.store.removeEventListener("documents", this.onDocuments);
     this.ctx.store.removeEventListener("world", this.onWorld);
+    this.ctx.store.removeEventListener("document", this.onDocument);
     if (this.session) {
       this.session.removeEventListener("change", this.onChange);
       this.session.removeEventListener("status", this.onStatus);

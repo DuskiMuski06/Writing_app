@@ -2,17 +2,15 @@
 // (app/doc_kinds.py TreeData). Opening one shows the relations view; changing its
 // layout, centre card, depth, filters or zoom saves to the server after a short
 // pause, and other panes and windows showing it follow along.
-import { api, urls } from "../api.js";
-import { confirmDialog, formDialog } from "../dialogs.js";
+import { api } from "../api.js";
+import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
 import { announce, h, icon } from "../dom.js";
-import { moveToFolderMenu } from "../folders.js";
 import { openMenu } from "../menu.js";
 import { registerKind } from "./index.js";
 import { RelationsView, fromTreeData, openWorldRelations, toTreeData } from "./relations.js";
 
 const SAVE_DELAY = 600;  // ms, as for cards
 
-const docUrl = (ctx, id) => `${urls.world(ctx.store.worldId)}/documents/${encodeURIComponent(id)}`;
 const titleOf = (ctx, id) => ctx.store.getDoc("tree", id)?.title || "this tree";
 
 function mount(container, id, ctx) {
@@ -92,70 +90,17 @@ function mount(container, id, ctx) {
 
 // Ask for a name, then create a tree with these settings and open it.
 async function saveAs(ctx, snapshot, suggested) {
-  let doc = null;
-  await formDialog({
-    title: "Save as relation tree",
-    submitLabel: "Save",
-    fields: [{ name: "title", label: "Name", required: true, value: suggested, placeholder: "Ksum family" }],
-    onSubmit: async ({ title }) => {
-      doc = await api.post(`${urls.world(ctx.store.worldId)}/documents`, { kind: "tree", title, data: toTreeData(snapshot) });
-    },
+  const doc = await createDoc(ctx, "tree", {
+    dialogTitle: "Save as relation tree", suggested, placeholder: "Ksum family", data: toTreeData(snapshot),
   });
-  if (!doc) return;
-  await ctx.store.refreshDocuments();
-  ctx.open("tree", doc.id, { focus: true });
-  announce(`Saved as ${doc.title}.`);
+  if (doc) announce(`Saved as ${doc.title}.`);
 }
 
-async function rename(ctx, id) {
-  await formDialog({
-    title: "Rename relation tree",
-    submitLabel: "Rename",
-    fields: [{ name: "title", label: "Name", required: true, value: ctx.store.getDoc("tree", id)?.title || "" }],
-    onSubmit: async ({ title }) => {
-      ctx.store.setDocument(await api.patch(docUrl(ctx, id), { title }));
-      announce(`Renamed to ${title.trim()}.`);
-    },
-  });
-}
+const rename = (ctx, id) => renameDoc(ctx, "tree", id, "relation tree");
 
-async function remove(ctx, id) {
-  const sure = await confirmDialog({
-    title: "Delete relation tree?",
-    message: `Delete “${titleOf(ctx, id)}”? Only the saved view goes; the cards and their relationships stay.`,
-    confirmLabel: "Delete tree",
-  });
-  if (!sure) return;
-  try {
-    await api.delete(docUrl(ctx, id));
-    await ctx.store.refreshDocuments();  // closes its tabs here and, via sync, elsewhere
-    announce("Relation tree deleted.");
-  } catch (error) {
-    ctx.notify(`Couldn't delete the tree. ${error.message}`);
-  }
-}
-
-function menuItems(id, ctx) {
-  return [
-    { label: "Rename…", icon: "file", hint: "F2", onSelect: () => rename(ctx, id) },
-    {
-      label: "Duplicate tree", icon: "copy",
-      onSelect: async () => {
-        try {
-          const copy = await api.post(`${docUrl(ctx, id)}/duplicate`);
-          await ctx.store.refreshDocuments();
-          ctx.open("tree", copy.id, { beside: true });
-          announce(`Created ${copy.title}.`);
-        } catch (error) {
-          ctx.notify(`Couldn't duplicate the tree. ${error.message}`);
-        }
-      },
-    },
-    { label: "Move to folder…", icon: "folder", onSelect: () => moveToFolderMenu("tree", id, ctx) },
-    { separator: true },
-    { label: "Delete tree…", icon: "trash", danger: true, onSelect: () => remove(ctx, id) },
-  ];
-}
+const menuItems = (id, ctx) => docMenuItems("tree", id, ctx, {
+  noun: "tree", deleteMessage: "Only the saved view goes; the cards and their relationships stay.",
+});
 
 // Quick-create: the live view of the whole world, or a new saved tree.
 function create(ctx, anchor) {

@@ -30,8 +30,40 @@ class TreeData(BaseModel):
     view: ViewBox | None = None
 
 
+class TimelineEntry(BaseModel):
+    """One event on a timeline. Checked in full by timelines.clean_entry."""
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    title: str = ""
+    card_id: str = ""  # the card it's about, if any
+    start: dict[str, Any] | None = None  # world dates (world_calendar); None = undated
+    end: dict[str, Any] | None = None    # with an end, the entry is a span
+    note: str = ""
+    lane: str = ""     # entries sharing a lane are drawn on the same row
+
+
+class TimelineData(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    # "dated" places entries by date; "sequence" keeps them in the order of
+    # `entries`, evenly spaced, for stories where exact dates don't matter.
+    mode: Literal["dated", "sequence"] = "dated"
+    entries: list[TimelineEntry] = Field(default_factory=list, max_length=2000)
+    # World date field keys whose values on cards are shown automatically.
+    card_dates: list[str] = Field(default_factory=list)
+    view: ViewBox | None = None
+
+
 KINDS: dict[str, type[BaseModel]] = {
     "tree": TreeData,
+    "timeline": TimelineData,
+}
+
+# Data keys that only their own endpoints may change (a whole-list PATCH would let
+# one window overwrite entries another window just added).
+MANAGED: dict[str, set[str]] = {
+    "timeline": {"entries"},
 }
 
 

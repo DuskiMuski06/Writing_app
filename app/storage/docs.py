@@ -8,7 +8,7 @@ revision that a stale edit is refused against.
 import threading
 from collections import defaultdict
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, Callable
 
 from app import doc_kinds
 from app.models import Document, new_id, utcnow
@@ -105,6 +105,34 @@ def patch_doc(world_id: str, doc_id: str, changes: dict[str, Any], base_revision
         doc = save_doc(world_id, doc)
     worlds.touch(world_id)
     return doc
+
+
+def edit_data(world_id: str, doc_id: str, change: Callable[[dict[str, Any]], Any]) -> tuple[Document, Any]:
+    """Change a document's data in place under its lock, then check and save it.
+
+    `change(data)` mutates the dict and may return something for the caller (e.g.
+    the id of an entry it added); raising inside it leaves the file untouched.
+    """
+    with doc_lock(world_id, doc_id):
+        doc = get_doc(world_id, doc_id)
+        data = dict(doc.data)
+        result = change(data)
+        doc.data = doc_kinds.clean_data(doc.kind, data)
+        doc = save_doc(world_id, doc)
+    worlds.touch(world_id)
+    return doc, result
+
+
+def sweep_card(world_id: str, card_id: str) -> None:
+    """A card was deleted: timeline entries about it keep their title but lose the link."""
+    for doc in all_docs(world_id):
+        if doc.kind != "timeline" or not any(e.get("card_id") == card_id for e in doc.data.get("entries", [])):
+            continue
+
+        def unlink(data):
+            data["entries"] = [{**e, "card_id": ""} if e.get("card_id") == card_id else e for e in data["entries"]]
+
+        edit_data(world_id, doc.id, unlink)
 
 
 def duplicate_doc(world_id: str, doc_id: str) -> Document:

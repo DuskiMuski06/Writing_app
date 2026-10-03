@@ -2,7 +2,7 @@
 // values in `fields`) followed by one-off custom properties. Every value is edited
 // in place with a control that suits its field kind. Rows are keyed and updated in
 // place, so a row being edited is never rebuilt under the caret.
-import { formatDate } from "./calendar.js";
+import { worldDateInput } from "./dateinput.js";
 import { h, icon, iconButton, toneVar } from "./dom.js";
 import { makeEditable, setText } from "./editable.js";
 import { openMenu } from "./menu.js";
@@ -46,60 +46,16 @@ function dateEditor(field, onValue) {
   return { el, set: (value) => { el.value = value || ""; }, focus: () => el.focus() };
 }
 
-// A date in the world's own calendar, laid out as it reads: [c.] day month year era.
-// Day and month only appear when the calendar has months. An empty year clears it.
+// A World date field: the shared date input, saving as it changes.
 function worldDateEditor(field, onValue, onInvalid, ctx) {
-  const calendar = ctx.store.world?.calendar || { eras: [], months: [] };
-  const months = calendar.months || [];
-  const approx = h("input", { type: "checkbox", class: "prop-check" });
-  const approxLabel = h("label", { class: "prop-boolean wd-approx", title: "Approximate (circa)" }, approx, h("span", {}, "c."));
-  approx.setAttribute("aria-label", `${field.label}: approximate`);
-  const day = h("input", { type: "number", min: 1, step: 1, class: "prop-input wd-day", placeholder: "day", "aria-label": `${field.label}: day` });
-  const month = h("select", { class: "prop-input wd-month", "aria-label": `${field.label}: month` },
-    h("option", { value: "" }, "month"), months.map((m, i) => h("option", { value: String(i + 1) }, m.name)));
-  const year = h("input", { type: "number", min: 1, step: 1, class: "prop-input wd-year", placeholder: "year", "aria-label": `${field.label}: year` });
-  const era = h("select", { class: "prop-input wd-era", "aria-label": `${field.label}: era` },
-    calendar.eras.map((e) => h("option", { value: e.id }, e.short || e.name)));
-  era.value = calendar.eras.at(-1)?.id || "";  // a new date starts in the latest era
-  const shown = h("span", { class: "visually-hidden", "aria-live": "polite" });
-  const el = h("div", { class: "prop-world-date", role: "group", "aria-label": field.label },
-    approxLabel, months.length ? [day, month] : null, year, calendar.eras.length > 1 ? era : null, shown);
-
-  const read = () => {
-    if (year.value === "") return null;
-    const value = { era: era.value, year: Number(year.value) };
-    if (months.length && month.value) {
-      value.month = Number(month.value);
-      if (day.value !== "") value.day = Number(day.value);
-    }
-    if (approx.checked) value.approx = true;
-    return value;
-  };
+  const calendar = ctx.store.world?.calendar;
   const send = (immediate) => {
-    if (year.validity.badInput || day.validity.badInput) return onInvalid(`${field.label} needs whole numbers.`);
+    if (input.badInput()) return onInvalid(`${field.label} needs whole numbers.`);
     onInvalid("");
-    const value = read();
-    shown.textContent = value ? formatDate(calendar, value) : "";
-    onValue(value, immediate);
+    onValue(input.value(), immediate);
   };
-  for (const input of [year, day]) input.addEventListener("input", () => send(false));
-  for (const control of [month, era, approx]) control.addEventListener("change", () => send(true));
-  return {
-    el,
-    set(value) {
-      year.value = value?.year ?? "";
-      day.value = value?.day ?? "";
-      month.value = value?.month ? String(value.month) : "";
-      approx.checked = Boolean(value?.approx);
-      if (value?.era) {
-        // A date whose era was removed from the calendar stays visible as such.
-        if (![...era.options].some((o) => o.value === value.era)) era.append(h("option", { value: value.era }, "unknown era"));
-        era.value = value.era;
-      }
-      el.title = value ? formatDate(calendar, value) : "";
-    },
-    focus: () => (months.length ? day : year).focus(),
-  };
+  const input = worldDateInput(calendar, field.label, { onInput: () => send(false), onChange: () => send(true) });
+  return { el: input.el, set: input.set, focus: input.focus };
 }
 
 function booleanEditor(field, onValue) {

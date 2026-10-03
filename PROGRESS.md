@@ -614,9 +614,9 @@ The user approved the relations view and asked for **saved relation trees as a s
 ### B. Timeline
 | Step | Commit | Status |
 |---|---|---|
-| T1. World calendar (data, editor page, Gregorian preset) and the World date field kind | (this commit) | done |
-| T2. Timeline documents and the entry API | none yet | next |
-| T3. The timeline view | none yet | |
+| T1. World calendar (data, editor page, Gregorian preset) and the World date field kind | 5f34a5c | done |
+| T2. Timeline documents and the entry API, plus the List layout | (this commit) | done |
+| T3. The timeline axis view (zoom, lanes, drag, focus filter) | none yet | next |
 | T4. Checks and checklist | none yet | |
 
 **T1 as built**
@@ -646,4 +646,37 @@ The user approved the relations view and asked for **saved relation trees as a s
   - Edge `t1.py`: building a calendar on the page, the summary and example date, the type editor offering World date, entering a date on a card (reading order, default era, focus, saved value, tooltip), an invalid day shown on the row and then fixed, an open card following a month rename made in another tab, removing a used era (warned, then Save anyway, the card keeps the date as "unknown era"), no unnamed controls and no low contrast on the calendar page, card and warning;
   - the p4 card suite still passes;
   - a dry run on the user's data shows both worlds will get the default calendar.
+
+**T2 as built**
+- **Scope change (told to the user before building):** T2 includes the timeline's **List** layout and the entry dialog, so the step can be used and tested. T3 adds the horizontal axis on top.
+- **`doc_kinds.TimelineData`:** `{mode: dated|sequence, entries: [TimelineEntry {id, title, card_id, start, end, note, lane}] (max 2000), card_dates: [field keys], view}`.
+  - `doc_kinds.MANAGED["timeline"] = {"entries"}`: the generic document PATCH refuses `data.entries` (422), and creating a document drops it.
+- **`app/timelines.py`:**
+  - `clean_entry(world, card_titles, raw, existing)` returns `(entry, errors)`. An entry needs a title or a card, and a new card-linked entry copies the card's title. Start and end go through `world_calendar.clean_date`; an end needs a start and can't come before it (by `position`). The note is at most 5,000 characters, the lane at most 60, and unknown keys are refused.
+  - `date_field_keys(world)` and `card_dates(world, cards, keys)`.
+- **`storage.docs`:**
+  - `edit_data(world, doc, change)` is a locked read-change-check-save. A change that raises leaves the file untouched.
+  - `sweep_card()` runs from `cards.delete_card`: entries about a deleted card keep their title and lose the link.
+- **API** (each returns `{document, entry_id?}`):
+  - `POST …/documents/{id}/entries` (optional `index`);
+  - `PATCH …/entries/{eid}`;
+  - `DELETE …/entries/{eid}`;
+  - `POST …/entries/{eid}/move {index}`;
+  - `GET …/documents/{id}/card-dates` returns `{fields: [{key, label}], items: [{card_id, field, label, date}]}`.
+  - `GET /cards/{id}` now also returns `timelines: [{doc_id, doc_title, entry_id, title}]`.
+- **Client:**
+  - **`js/dateinput.js`** `worldDateInput(calendar, label, {onInput, onChange, inputClass})` is shared by card properties (`properties.js` now wraps it) and the entry dialog.
+  - **`js/docactions.js`:** `createDoc`, `renameDoc`, `duplicateDoc`, `deleteDoc`, `docMenuItems`, `docUrl`. `kinds/tree.js` now uses them; the wording is unchanged.
+  - **`kinds/timeline.js`:**
+    - `TimelineView` (List layout): the toolbar has **Add entry**, **By date / Order only** (`rel-mode` buttons) and a **Card dates** menu (checkboxes for World date fields).
+    - Dated rows are sorted by `position`, with spans' dates in `--accent-2`. Card dates interleave read-only rows (the card ref plus the field label). An **Undated** group comes last. Order only gives a numbered list with earlier/later buttons (focus stays on the button).
+    - **The entry dialog:** Title or card, Start and End (date inputs), Lane (datalist of existing lanes), Note, and Delete (with an Undo toast that re-adds at the same index). A 422 shows each error under its field and focuses the first one.
+    - Every change goes through `store.setDocument(doc, view)`, so other panes and windows follow.
+    - The quick-create button is **New timeline** (suggesting "History of <world>"). The ⋯ menu offers Rename, Duplicate, Move to folder and Delete.
+  - **Card footer:** a new **On timelines** section (timeline title plus entry title; it opens the timeline). The card view refetches its data when a timeline mentioning it changes.
+  - **Registration order** (= sidebar group and quick-create order): card, relations, tree, timeline, then the canvas placeholder.
+- **Verified:**
+  - pytest 47 (`tests/test_timelines.py` is new);
+  - Edge `t2.py`: create from quick-create, add a dated card-linked entry, a span with a lane, an end-before-start error shown under End (nothing saved), card dates interleaved in order, edit with a note, the undated group, order-only with a move (focus kept), delete then Undo, "On timelines" on the card, a second window's timeline and card footer following an edit, a card deletion keeping its entry unlinked, the ⋯ menu items, no unnamed controls or low contrast in the list and dialog, no console errors;
+  - s2, t1 and p4 regressions pass.
 

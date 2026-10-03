@@ -1,0 +1,78 @@
+// Actions every saved document (relation tree, timeline…) shares: create with a
+// name, rename, duplicate, move to a folder, delete. Each kind passes its own
+// wording; the requests all go to /api/worlds/{w}/documents.
+import { api, urls } from "./api.js";
+import { confirmDialog, formDialog } from "./dialogs.js";
+import { announce } from "./dom.js";
+import { moveToFolderMenu } from "./folders.js";
+
+export const docUrl = (ctx, id) => `${urls.world(ctx.store.worldId)}/documents/${encodeURIComponent(id)}`;
+
+export const docTitle = (ctx, kind, id) => ctx.store.getDoc(kind, id)?.title || "this document";
+
+// Ask for a name, create the document with `data`, and open it.
+export async function createDoc(ctx, kind, { dialogTitle, suggested = "", placeholder = "", data = {}, open = {} }) {
+  let doc = null;
+  await formDialog({
+    title: dialogTitle,
+    submitLabel: "Save",
+    fields: [{ name: "title", label: "Name", required: true, value: suggested, placeholder }],
+    onSubmit: async ({ title }) => {
+      doc = await api.post(`${urls.world(ctx.store.worldId)}/documents`, { kind, title, data });
+    },
+  });
+  if (!doc) return null;
+  await ctx.store.refreshDocuments();
+  ctx.open(kind, doc.id, { focus: true, ...open });
+  return doc;
+}
+
+export async function renameDoc(ctx, kind, id, noun) {
+  await formDialog({
+    title: `Rename ${noun}`,
+    submitLabel: "Rename",
+    fields: [{ name: "title", label: "Name", required: true, value: ctx.store.getDoc(kind, id)?.title || "" }],
+    onSubmit: async ({ title }) => {
+      ctx.store.setDocument(await api.patch(docUrl(ctx, id), { title }));
+      announce(`Renamed to ${title.trim()}.`);
+    },
+  });
+}
+
+export async function duplicateDoc(ctx, kind, id, noun) {
+  try {
+    const copy = await api.post(`${docUrl(ctx, id)}/duplicate`);
+    await ctx.store.refreshDocuments();
+    ctx.open(kind, copy.id, { beside: true });
+    announce(`Created ${copy.title}.`);
+  } catch (error) {
+    ctx.notify(`Couldn't duplicate the ${noun}. ${error.message}`);
+  }
+}
+
+export async function deleteDoc(ctx, kind, id, { noun, message }) {
+  const sure = await confirmDialog({
+    title: `Delete ${noun}?`,
+    message: `Delete “${docTitle(ctx, kind, id)}”? ${message}`,
+    confirmLabel: `Delete ${noun}`,
+  });
+  if (!sure) return;
+  try {
+    await api.delete(docUrl(ctx, id));
+    await ctx.store.refreshDocuments();  // closes its tabs here and, via sync, elsewhere
+    announce(`${noun[0].toUpperCase()}${noun.slice(1)} deleted.`);
+  } catch (error) {
+    ctx.notify(`Couldn't delete the ${noun}. ${error.message}`);
+  }
+}
+
+// The pane ⋯ menu (and sidebar Menu key) items for a saved document.
+export function docMenuItems(kind, id, ctx, { noun, deleteMessage }) {
+  return [
+    { label: "Rename…", icon: "file", hint: "F2", onSelect: () => renameDoc(ctx, kind, id, noun) },
+    { label: `Duplicate ${noun}`, icon: "copy", onSelect: () => duplicateDoc(ctx, kind, id, noun) },
+    { label: "Move to folder…", icon: "folder", onSelect: () => moveToFolderMenu(kind, id, ctx) },
+    { separator: true },
+    { label: `Delete ${noun}…`, icon: "trash", danger: true, onSelect: () => deleteDoc(ctx, kind, id, { noun, message: deleteMessage }) },
+  ];
+}
