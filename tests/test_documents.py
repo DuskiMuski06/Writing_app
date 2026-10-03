@@ -54,3 +54,10 @@ def test_deleting_a_folder_moves_documents_out(client, world):
     moved = client.delete(api(world, f"/folders/{folder['id']}")).json()["moved"]
     assert moved == [doc["id"]]
     assert client.get(api(world, f"/documents/{doc['id']}")).json()["folder_id"] == ""
+
+
+def test_static_files_must_be_revalidated(client):
+    # Browsers reusing an old script after an update left saved trees stuck on "Loading…".
+    response = client.get("/static/js/store.js")
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-cache"
+    assert response.headers.get("etag")  # so revalidating is a cheap 304

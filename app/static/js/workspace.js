@@ -153,9 +153,20 @@ export class Workspace extends EventTarget {
     pane.el.classList.toggle("is-full-bleed", Boolean(kind?.fullBleed));
     // Such a view scrolls itself, so its panel isn't a scroller worth a Tab stop.
     pane.scroll.tabIndex = kind?.fullBleed ? -1 : 0;
-    pane.view = kind?.mount
-      ? kind.mount(pane.body, tab.id, { ...this.ctx, pane, tab })
-      : { destroy() {} };
+    try {
+      pane.view = kind?.mount
+        ? kind.mount(pane.body, tab.id, { ...this.ctx, pane, tab })
+        : { destroy() {} };
+    } catch (error) {
+      // A view that fails to open says so (and offers a reload) rather than
+      // leaving the pane half-built, e.g. stuck on "Loading…".
+      console.error(error);
+      const reload = h("button", { type: "button", class: "button ghost small" }, icon("retry", "icon small"), "Reload the page");
+      reload.addEventListener("click", () => window.location.reload());
+      pane.body.replaceChildren(h("div", { class: "pane-message" },
+        h("p", {}, `Couldn't open “${this.tabTitle(tab)}”. ${error.message}`), reload));
+      pane.view = { destroy() {} };
+    }
     this.renderPaneBar(pane);
 
     this.setActive(pane, { force: true });

@@ -16,6 +16,20 @@ from app.templating import templates
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
+class RevalidatedStaticFiles(StaticFiles):
+    """Static files the browser must check before reusing ("no-cache").
+
+    Without it a browser may reuse an old copy of a script for a while after an
+    update, and a mix of old and new modules breaks the page. Checking costs a
+    304 per file, which is nothing on a local app.
+    """
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     paths.worlds_dir().mkdir(parents=True, exist_ok=True)
@@ -24,7 +38,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Worldbuilder", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+app.mount("/static", RevalidatedStaticFiles(directory=str(STATIC_DIR)), name="static")
 app.include_router(pages.router)
 app.include_router(types.router)
 app.include_router(images.router)

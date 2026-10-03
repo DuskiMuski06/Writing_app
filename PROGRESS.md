@@ -525,7 +525,7 @@ The user approved the relations view and asked for **saved relation trees as a s
 |---|---|---|
 | S1. Shared document storage, API, sidebar group, folders for every kind | 0823497 | done |
 | S2. Save as tree, open, rename, duplicate, delete, autosave, sync | 16430d6 | done |
-| S3. Checks and checklist | (this commit) | done |
+| S3. Checks and checklist | 759e1b7 | done |
 
 **S1 as built**
 - **`models.Document`** is `{id, kind, title, folder_id, data, revision, schema_version, created_at, updated_at}`. The files are `data/worlds/<w>/documents/<id>.json`, via `paths.documents_dir` and `paths.document_file`.
@@ -602,4 +602,12 @@ The user approved the relations view and asked for **saved relation trees as a s
   - Rename uses a dialog, not an inline edit like folders.
   - Tree saves are last-write-wins (no revision check), since tree settings are small and easy to set again.
 - **Next:** Timeline step T1 (world calendar and the World date field kind).
+
+**Bug fix after S3 (reported by the user): saved trees stuck on "Loading…"**
+- **Cause:** static files went out with no `Cache-Control`, so the user's browser reused an old `store.js` (from before `store.flushers` existed) next to the new `kinds/tree.js`. `mount` threw on `store.flushers.add` right after showing "Loading…". Reproduced by serving the S1 `store.js` (`bug2.py`).
+- **Fixes:**
+  - `main.RevalidatedStaticFiles` sends `Cache-Control: no-cache` (ETag revalidation, so a 304 per file);
+  - `Workspace.show` catches a failing `mount` and shows "Couldn't open “…”" with a **Reload the page** button instead of a half-built pane.
+- **Tests:** `test_static_files_must_be_revalidated` (pytest 37). `bug1.py` (the user's tree from a copy of their data opens) and `bug2.py` (a stale script now shows the message) both pass, and s2 passes 24/24.
+- **For the user:** restart the app, then Ctrl+F5 once to drop the old copies. From then on, updates are picked up automatically.
 
