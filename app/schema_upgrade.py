@@ -12,6 +12,7 @@ Card schema history:
 World additions (no version number; detected by the missing key):
   relation_types  seeded with DEFAULT_RELATION_TYPES when a world has none yet.
                   An empty list is kept as it is: the user removed them all.
+  calendar        DEFAULT_CALENDAR (one open-ended era, no months) when missing.
 """
 
 import copy
@@ -43,6 +44,30 @@ DEFAULT_RELATION_TYPES = [
     {"id": "created-by", "label": "created by", "inverse": "creator of", "symmetric": False},
     {"id": "related-to", "label": "related to", "inverse": "", "symmetric": True},
 ]
+
+
+# A world's calendar starts as plain numbered years; GREGORIAN_CALENDAR is the
+# preset offered on the calendar page. See app/world_calendar.py.
+DEFAULT_CALENDAR = {
+    "eras": [{"id": "year", "name": "Year", "short": "", "length": None, "counts": "up"}],
+    "months": [],
+}
+
+GREGORIAN_CALENDAR = {
+    "eras": [
+        # Counting down: 1 BCE is the year right before 1 CE. The length only has
+        # to be long enough to hold every BCE date the world needs.
+        {"id": "bce", "name": "Before Common Era", "short": "BCE", "length": 10000, "counts": "down"},
+        {"id": "ce", "name": "Common Era", "short": "CE", "length": None, "counts": "up"},
+    ],
+    "months": [
+        {"name": name, "days": days}
+        for name, days in [
+            ("January", 31), ("February", 28), ("March", 31), ("April", 30), ("May", 31), ("June", 30),
+            ("July", 31), ("August", 31), ("September", 30), ("October", 31), ("November", 30), ("December", 31),
+        ]
+    ],
+}
 
 
 def new_section_id() -> str:
@@ -155,6 +180,9 @@ def upgrade_world(data: Any) -> Any:
     if "relation_types" not in data:
         data = dict(data)
         data["relation_types"] = copy.deepcopy(DEFAULT_RELATION_TYPES)
+    if "calendar" not in data:
+        data = dict(data)
+        data["calendar"] = copy.deepcopy(DEFAULT_CALENDAR)
     return data
 
 
@@ -165,6 +193,7 @@ def card_needs_upgrade(data: Any) -> bool:
 def world_needs_upgrade(data: Any) -> bool:
     return isinstance(data, dict) and (
         "relation_types" not in data
+        or "calendar" not in data
         or any(isinstance(t, dict) and "color" in t for t in data.get("card_types") or [])
     )
 

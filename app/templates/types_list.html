@@ -83,6 +83,28 @@
   {% endif %}
 </section>
 
+<section class="relations-summary" id="calendar" aria-labelledby="calendar-heading">
+  <div class="page-head">
+    <div>
+      <h2 id="calendar-heading">Calendar</h2>
+      <p class="sub">How {{ world.name }} counts time.{% if calendar_example %} Dates look like <strong>{{ calendar_example }}</strong>.{% endif %}</p>
+    </div>
+    <a class="ghost as-button" href="/worlds/{{ world.id }}/calendar">Edit calendar</a>
+  </div>
+  <ul class="relation-type-list">
+    {% for era in world.calendar.eras %}
+      <li>
+        <span class="relation-reading">{{ era.name }}{% if era.short %} ({{ era.short }}){% endif %}</span>
+        <span class="relation-back">{% if era.length %}{{ era.length }} years{% else %}runs on{% endif %}{% if era.counts == 'down' %}, counts down{% endif %}</span>
+      </li>
+    {% endfor %}
+  </ul>
+  <p class="meta cal-months-note">
+    {% if world.calendar.months %}{{ world.calendar.months | length }} months, {{ world.calendar.months | sum(attribute='days') }} days a year
+    {% else %}No months: dates are whole years{% endif %}
+  </p>
+</section>
+
 {% if saved %}
 <script>
   // Tell open workspace windows of this world to reload its types.

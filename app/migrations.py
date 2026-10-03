@@ -88,6 +88,8 @@ def describe(kind: str, path: Path) -> None:
             print(f"    type {card_type['name']}: tone {card_type['tone']}, icon {card_type['icon']!r}")
         if "relation_types" not in read_json(path):
             print(f"    adds relation types: {', '.join(r['label'] for r in upgraded['relation_types'])}")
+        if "calendar" not in read_json(path):
+            print("    adds a calendar: one era (Year), no months; edit it on the Calendar page")
 
 
 def main() -> None:

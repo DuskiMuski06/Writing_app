@@ -1,11 +1,12 @@
-"""Pages for managing a world's card types and relation types."""
+"""Pages for managing a world's card types, relation types and calendar."""
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.datastructures import FormData
 
-from app import relations
+from app import relations, world_calendar
 from app.card_types import TONES
+from app.schema_upgrade import GREGORIAN_CALENDAR
 from app.models import CardType, FieldDef, FieldKind, World
 from app.storage import cards as card_store
 from app.storage import types as type_store
@@ -98,6 +99,7 @@ def _list_response(request: Request, world: World, error: str = "", status_code:
             "world": world,
             "counts": type_store.cards_per_type(world.id),
             "relation_counts": relations.usage(world, card_store.all_cards(world.id)),
+            "calendar_example": _example_date(world),
             # Set after a save redirects here, so open workspace windows reload types.
             "saved": bool(request.query_params.get("saved")),
             "error": error,
@@ -134,6 +136,81 @@ def _relations_response(request: Request, world: World, rows: list[dict], errors
         },
         status_code=status_code,
     )
+
+
+# --- calendar ---
+
+def _example_date(world: World) -> str:
+    """A sample date in the world's calendar, to show what dates look like."""
+    calendar = world.calendar
+    if not calendar.eras:
+        return ""
+    era = calendar.eras[-1]
+    date = {"era": era.id, "year": min(340, era.length or 340)}
+    if calendar.months:
+        month = min(3, len(calendar.months))
+        date.update(month=month, day=min(12, calendar.months[month - 1].days))
+    return world_calendar.format_date(calendar, date)
+
+
+def _calendar_rows(form: FormData) -> dict:
+    eras = []
+    for row in form.getlist("era_rows"):
+        p = f"era-{row}-"
+        item = {key: str(form.get(p + key, "")) for key in ("id", "name", "short", "length", "counts")}
+        if item["id"] or item["name"].strip() or item["short"].strip() or item["length"].strip():
+            eras.append(item)  # a row added and left blank is dropped
+    months = []
+    for row in form.getlist("month_rows"):
+        p = f"month-{row}-"
+        item = {"name": str(form.get(p + "name", "")), "days": str(form.get(p + "days", ""))}
+        if item["name"].strip() or item["days"].strip():
+            months.append(item)
+    return {"eras": eras, "months": months}
+
+
+def _calendar_response(request: Request, world: World, calendar: dict, errors: dict | None = None,
+                       broken: list[str] | None = None, note: str = "", status_code: int = 200):
+    return templates.TemplateResponse(
+        request,
+        "calendar_form.html",
+        {
+            "world": world,
+            "calendar": calendar,
+            "usage": world_calendar.usage(world, card_store.all_cards(world.id)),
+            "errors": errors or {},
+            "broken": broken or [],
+            "note": note,
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/worlds/{world_id}/calendar", response_class=HTMLResponse)
+async def calendar_form(request: Request, world_id: str):
+    world = world_store.get_world(world_id)
+    return _calendar_response(request, world, world.calendar.model_dump(mode="json"))
+
+
+@router.post("/worlds/{world_id}/calendar")
+async def save_calendar(request: Request, world_id: str):
+    world = world_store.get_world(world_id)
+    form = await request.form()
+    if form.get("preset") == "gregorian":
+        # Fill the form only; nothing is saved until the user presses Save.
+        return _calendar_response(request, world, GREGORIAN_CALENDAR,
+                                  note="Gregorian calendar loaded. Check it, then save.")
+    rows = _calendar_rows(form)
+    try:
+        calendar = world_calendar.clean_calendar(world, rows)
+    except world_calendar.InvalidCalendar as exc:
+        return _calendar_response(request, world, rows, exc.errors, status_code=422)
+    broken = world_calendar.broken_dates(calendar, world, card_store.all_cards(world_id))
+    if broken and not form.get("confirm"):
+        # Saving would leave some dates outside the calendar: say which, and ask.
+        return _calendar_response(request, world, calendar.model_dump(mode="json"), broken=broken, status_code=409)
+    world_store.set_calendar(world_id, calendar)
+    return RedirectResponse(f"/worlds/{world_id}/types?saved=calendar#calendar", status_code=303)
 
 
 @router.get("/worlds/{world_id}/relation-types", response_class=HTMLResponse)

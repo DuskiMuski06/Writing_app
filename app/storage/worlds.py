@@ -3,7 +3,7 @@ import threading
 from contextlib import contextmanager
 
 from app.card_types import default_card_types
-from app.models import CardType, RelationType, World, WorldSummary, new_id, utcnow
+from app.models import Calendar, CardType, RelationType, World, WorldSummary, new_id, utcnow
 from app.storage import paths
 from app.storage.atomic import read_json, write_json
 
@@ -110,6 +110,16 @@ def set_relation_types(world_id: str, relation_types: list[RelationType]) -> Wor
     with world_lock(world_id):
         world = get_world(world_id)
         world.relation_types = relation_types
+        world.updated_at = utcnow()
+        return _save(world)
+
+
+def set_calendar(world_id: str, calendar: Calendar) -> World:
+    # Dates are stored as written and placed through the calendar when read, so
+    # nothing else needs rewriting here.
+    with world_lock(world_id):
+        world = get_world(world_id)
+        world.calendar = calendar
         world.updated_at = utcnow()
         return _save(world)
 

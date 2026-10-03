@@ -9,7 +9,8 @@ Inline editing sends small partial updates, so each piece is validated on its ow
 import re
 from typing import Any
 
-from app.models import CardType, FieldDef, FieldKind
+from app import world_calendar
+from app.models import Calendar, CardType, FieldDef, FieldKind
 from app.schema_upgrade import new_section_id, normalize_newlines
 
 _TRUTHY = {"on", "true", "yes", "1"}
@@ -52,6 +53,9 @@ def _coerce(field: FieldDef, value: Any) -> Any:
             return value
         return str(value).strip().lower() in _TRUTHY
 
+    if field.kind is FieldKind.WORLD_DATE:
+        return value or None  # checked against the calendar in validate_field
+
     if value is None:
         return None if field.kind is FieldKind.NUMBER else ""
 
@@ -75,13 +79,18 @@ def is_empty(value: Any) -> bool:
 
 
 def validate_field(
-    field: FieldDef, raw: Any, card_index: dict[str, str] | None = None
+    field: FieldDef, raw: Any, card_index: dict[str, str] | None = None, calendar: Calendar | None = None
 ) -> tuple[Any, str | None]:
     """(cleaned value, error message or None) for one field."""
     value = _coerce(field, raw)
     error = None
     if field.required and is_empty(value):
         error = f"{field.label} is required."
+    elif field.kind is FieldKind.WORLD_DATE and value is not None:
+        if calendar is None:
+            error = f"{field.label} can't be checked without the world's calendar."
+        else:
+            value, error = world_calendar.clean_date(calendar, value, field.label)
     elif field.kind is FieldKind.NUMBER and isinstance(value, str) and value:
         error = f"{field.label} must be a number."
     elif field.kind is FieldKind.SELECT and value and value not in field.options:
@@ -107,6 +116,7 @@ def validate_fields(
     existing: dict[str, Any] | None = None,
     card_index: dict[str, str] | None = None,
     partial: bool = False,
+    calendar: Calendar | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Return (cleaned values, {field_key: error message}).
 
@@ -126,7 +136,7 @@ def validate_fields(
         fields = card_type.fields
 
     for field in fields:
-        value, error = validate_field(field, raw.get(field.key), card_index)
+        value, error = validate_field(field, raw.get(field.key), card_index, calendar)
         if error:
             errors[field.key] = error
         cleaned[field.key] = value
@@ -175,6 +185,7 @@ def validate_card_patch(
     card_type: CardType,
     existing_fields: dict[str, Any],
     card_index: dict[str, str] | None = None,
+    calendar: Calendar | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Clean a partial card update. Returns (changes, {key: error}).
 
@@ -232,7 +243,7 @@ def validate_card_patch(
         if not isinstance(raw, dict):
             errors["fields"] = "Fields must be an object."
         else:
-            values, field_errors = validate_fields(card_type, raw, card_index=card_index, partial=True)
+            values, field_errors = validate_fields(card_type, raw, card_index=card_index, partial=True, calendar=calendar)
             errors.update({f"fields.{k}": v for k, v in field_errors.items()})
             if not field_errors:
                 changes["fields"] = values

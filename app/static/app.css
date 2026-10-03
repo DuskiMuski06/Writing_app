@@ -202,6 +202,22 @@ select:disabled { color: var(--text-muted); cursor: not-allowed; }
 .two-way-check { padding-bottom: 7px; }
 input:disabled { color: var(--text-muted); cursor: not-allowed; opacity: .6; }
 
+/* ---------- calendar ---------- */
+
+.cal-era-main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .7fr) minmax(0, .7fr) minmax(0, 1.2fr) auto; gap: 18px; align-items: end; }
+.cal-month-main { display: grid; grid-template-columns: minmax(0, 1fr) 120px auto; gap: 18px; align-items: end; }
+.cal-form #month-rows:has(.cal-row) + .no-months { display: none; }
+.no-months { padding: 0 0 8px; }
+.cal-broken-head { margin: 0 0 4px; font-weight: 600; }
+.cal-broken { margin: 0 0 6px; padding-left: 20px; }
+.cal-months-note { margin-top: 10px; }
+
+@media (max-width: 720px) {
+  .cal-era-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cal-era-main > .field:first-child { grid-column: 1 / -1; }
+  .cal-month-main { grid-template-columns: minmax(0, 1fr) 90px auto; }
+}
+
 @media (max-width: 720px) {
   .relation-main { grid-template-columns: minmax(0, 1fr) auto; gap: 14px; }
   .relation-main > .field { grid-column: 1 / -1; }

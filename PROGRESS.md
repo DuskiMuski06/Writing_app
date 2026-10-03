@@ -611,3 +611,39 @@ The user approved the relations view and asked for **saved relation trees as a s
 - **Tests:** `test_static_files_must_be_revalidated` (pytest 37). `bug1.py` (the user's tree from a copy of their data opens) and `bug2.py` (a stale script now shows the message) both pass, and s2 passes 24/24.
 - **For the user:** restart the app, then Ctrl+F5 once to drop the old copies. From then on, updates are picked up automatically.
 
+### B. Timeline
+| Step | Commit | Status |
+|---|---|---|
+| T1. World calendar (data, editor page, Gregorian preset) and the World date field kind | (this commit) | done |
+| T2. Timeline documents and the entry API | none yet | next |
+| T3. The timeline view | none yet | |
+| T4. Checks and checklist | none yet | |
+
+**T1 as built**
+- **Models:** `Era {id, name, short, length|None, counts up|down}`, `Month {name, days}`, `Calendar {eras, months}`, and `World.calendar`. `schema_upgrade.DEFAULT_CALENDAR` (one era "Year", open-ended, no months) is seeded by `upgrade_world` when missing, so the migration backs up and rewrites each world once. `GREGORIAN_CALENDAR` is the preset: BCE (10,000 years, counting down) and CE, plus 12 real months.
+- **`app/world_calendar.py`:**
+  - `position()` gives years from the start of the first era: earlier eras' lengths, plus the offset (`year - 1`, or `length - year` when counting down), plus a day fraction when there are months. `None` means the date can't be placed (no era).
+  - `format_date()` gives "c. 12 Highsun 340 SA", "340, Second Age" (no abbreviation) or "Year 340" (a single era with no abbreviation).
+  - `clean_date()` checks the era exists, the year is ≥ 1 and within the era's length, the month and day are in range, and a day has a month.
+  - `clean_calendar()` needs at least one era. Only the last era may have no length, and a counting-down era needs one. Existing era ids are kept (renaming keeps dates attached); new ids are slugs, de-duplicated.
+  - Also `usage()` and `broken_dates()`.
+  - `static/js/calendar.js` mirrors `position` and `formatDate`.
+- **The World date field kind** (`world_date`): values are stored as `{era, year, month?, day?, approx?}` or `null`. `validate_field`, `validate_fields` and `validate_card_patch` take an optional `calendar` (the API passes `world.calendar`).
+- **API and pages:**
+  - `GET` and `PUT /api/worlds/{w}/calendar`; the `/workspace` payload includes `calendar`.
+  - The `/worlds/{w}/calendar` page (`calendar_form.html`, `static/calendar_editor.js`) has era and month rows you can add, remove and move, plus "Used by n dates".
+  - **Load the Gregorian calendar** only fills the form. If saving would leave dates outside the calendar, the page re-renders (409) listing them, with **Save anyway**. Such dates are kept and show as invalid or "unknown era" on their cards.
+  - Saving redirects to `/types?saved=calendar#calendar`, which broadcasts `world` to open workspaces.
+  - The Card types page has a Calendar section (eras, months, an example date), and the world menu has **Calendar…**.
+- **Card editor** (`properties.js` `worldDateEditor`):
+  - controls in reading order: [c.] day · month · year · era. Day and month appear only with months, and the era list only with more than one era. A new date starts in the latest era;
+  - typing debounces, while selects and the checkbox save at once;
+  - an empty year clears the date;
+  - the formatted date is the group's tooltip and is announced;
+  - rows rebuild when the calendar changes (the signature includes the calendar).
+- **Verified:**
+  - pytest 44 (`tests/test_calendar.py` is new);
+  - Edge `t1.py`: building a calendar on the page, the summary and example date, the type editor offering World date, entering a date on a card (reading order, default era, focus, saved value, tooltip), an invalid day shown on the row and then fixed, an open card following a month rename made in another tab, removing a used era (warned, then Save anyway, the card keeps the date as "unknown era"), no unnamed controls and no low contrast on the calendar page, card and warning;
+  - the p4 card suite still passes;
+  - a dry run on the user's data shows both worlds will get the default calendar.
+

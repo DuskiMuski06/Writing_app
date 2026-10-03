@@ -9,8 +9,8 @@ from typing import Any
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
-from app import doc_kinds, documents, relations
-from app.models import Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World, WorldSummary
+from app import doc_kinds, documents, relations, world_calendar
+from app.models import Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World, WorldSummary
 from app.routes.images import read_upload
 from app.storage import cards as card_store
 from app.storage import docs as doc_store
@@ -95,11 +95,11 @@ def _card_type_or_400(world: World, type_id: str) -> CardType:
     return card_type
 
 
-def _validate_or_422(world_id: str, card_type: CardType, raw: dict[str, Any]) -> dict[str, Any]:
+def _validate_or_422(world: World, card_type: CardType, raw: dict[str, Any]) -> dict[str, Any]:
     # Partial: a new card may leave required fields for later; they're enforced
     # when that field itself is edited.
     values, errors = validate_fields(
-        card_type, raw, card_index=card_store.card_index(world_id), partial=True
+        card_type, raw, card_index=card_store.card_index(world.id), partial=True, calendar=world.calendar
     )
     if errors:
         raise HTTPException(422, {"errors": {f"fields.{k}": v for k, v in errors.items()}})
@@ -205,6 +205,24 @@ async def replace_relation_types(world_id: str, payload: list[dict[str, Any]] = 
     return world_store.set_relation_types(world_id, cleaned).relation_types
 
 
+@router.get("/worlds/{world_id}/calendar", response_model=Calendar)
+async def get_calendar(world_id: str):
+    return world_store.get_world(world_id).calendar
+
+
+@router.put("/worlds/{world_id}/calendar", response_model=Calendar)
+async def replace_calendar(world_id: str, payload: dict[str, Any] = Body(...)):
+    """Replace the world's calendar. Send existing eras with their `id` so their
+    dates stay attached. Dates that no longer fit are kept and reported on the
+    calendar page; this endpoint doesn't refuse the change."""
+    world = world_store.get_world(world_id)
+    try:
+        calendar = world_calendar.clean_calendar(world, payload)
+    except world_calendar.InvalidCalendar as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+    return world_store.set_calendar(world_id, calendar).calendar
+
+
 @router.get("/worlds/{world_id}/relations")
 async def relation_graph(world_id: str):
     """Every relationship between cards (links and card-reference fields), as edges.
@@ -306,7 +324,7 @@ async def list_cards(
 async def create_card(world_id: str, payload: CardCreate):
     world = world_store.get_world(world_id)
     card_type = _card_type_or_400(world, payload.type)
-    values = _validate_or_422(world_id, card_type, payload.fields)
+    values = _validate_or_422(world, card_type, payload.fields)
     return card_store.create_card(
         world_id, card_type.id, payload.title, values, payload.tags, payload.sections
     )
@@ -348,7 +366,7 @@ async def update_card(world_id: str, card_id: str, payload: dict[str, Any] = Bod
             raise HTTPException(422, {"errors": {"type": "That card type doesn't exist in this world."}})
         card_type = new_type  # the rest of the patch is checked against the new type
     index = card_store.card_index(world_id) if "fields" in payload else None
-    changes, errors = validate_card_patch(payload, card_type, card.fields, index)
+    changes, errors = validate_card_patch(payload, card_type, card.fields, index, world.calendar)
     if errors:
         raise HTTPException(422, {"errors": errors})
     if "folder_id" in payload:

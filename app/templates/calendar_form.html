@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}Calendar · {{ world.name }}{% endblock %}
+
+{% block breadcrumb %}
+  <a href="/">Worlds</a> <span class="sep" aria-hidden="true">/</span>
+  <a href="/worlds/{{ world.id }}">{{ world.name }}</a> <span class="sep" aria-hidden="true">/</span>
+  <a href="/worlds/{{ world.id }}/types">Card types</a> <span class="sep" aria-hidden="true">/</span>
+  <span>Calendar</span>
+{% endblock %}
+
+{# One era. Its id is kept once saved, so renaming an era keeps its dates. #}
+{% macro era_row(row, era, used, errors, prefix) %}
+{% set p = "era-" ~ row ~ "-" %}
+{% set name_error = errors.get(prefix ~ ".name") %}
+{% set length_error = errors.get(prefix ~ ".length") %}
+<li class="field-row cal-row{% if name_error or length_error %} is-invalid{% endif %}">
+  <input type="hidden" name="era_rows" value="{{ row }}">
+  <input type="hidden" name="{{ p }}id" value="{{ era.id or '' }}">
+  <div class="cal-era-main">
+    <div class="field">
+      <label for="{{ p }}name">Name</label>
+      <input type="text" id="{{ p }}name" name="{{ p }}name" value="{{ era.name or '' }}" maxlength="60" placeholder="e.g. Second Age"
+             {% if name_error %}aria-invalid="true" aria-describedby="{{ p }}name-error"{% endif %}>
+    </div>
+    <div class="field">
+      <label for="{{ p }}short">Abbreviation</label>
+      <input type="text" id="{{ p }}short" name="{{ p }}short" value="{{ era.short or '' }}" maxlength="12" placeholder="SA">
+    </div>
+    <div class="field">
+      <label for="{{ p }}length">Length <span class="hint-inline">years</span></label>
+      <input type="number" min="1" step="1" id="{{ p }}length" name="{{ p }}length" value="{{ era.length if era.length is not none else '' }}" placeholder="runs on"
+             {% if length_error %}aria-invalid="true" aria-describedby="{{ p }}length-error"{% endif %}>
+    </div>
+    <div class="field">
+      <label for="{{ p }}counts">Years count</label>
+      <select id="{{ p }}counts" name="{{ p }}counts">
+        <option value="up" {% if era.counts != 'down' %}selected{% endif %}>Up from its start</option>
+        <option value="down" {% if era.counts == 'down' %}selected{% endif %}>Down to its end (like BC)</option>
+      </select>
+    </div>
+    <div class="row-tools">
+      <button type="button" class="icon-btn" data-row-action="up" title="Move up" aria-label="Move era up"><svg class="icon" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+      <button type="button" class="icon-btn" data-row-action="down" title="Move down" aria-label="Move era down"><svg class="icon" aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
+      <button type="button" class="icon-btn danger" data-row-action="remove" title="Remove era" aria-label="Remove era {{ era.name or '' }}"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+  </div>
+  {% if used %}<p class="hint">Used by {{ used }} date{{ '' if used == 1 else 's' }}</p>{% endif %}
+  {% if name_error %}<p class="error" id="{{ p }}name-error">{{ name_error }}</p>{% endif %}
+  {% if length_error %}<p class="error" id="{{ p }}length-error">{{ length_error }}</p>{% endif %}
+</li>
+{% endmacro %}
+
+{% macro month_row(row, month, errors, prefix) %}
+{% set p = "month-" ~ row ~ "-" %}
+{% set error = errors.get(prefix ~ ".name") or errors.get(prefix ~ ".days") %}
+<li class="field-row cal-row{% if error %} is-invalid{% endif %}">
+  <input type="hidden" name="month_rows" value="{{ row }}">
+  <div class="cal-month-main">
+    <div class="field">
+      <label for="{{ p }}name">Month</label>
+      <input type="text" id="{{ p }}name" name="{{ p }}name" value="{{ month.name or '' }}" maxlength="60" placeholder="e.g. Thawmonth"
+             {% if error %}aria-invalid="true" aria-describedby="{{ p }}error"{% endif %}>
+    </div>
+    <div class="field">
+      <label for="{{ p }}days">Days</label>
+      <input type="number" min="1" max="1000" step="1" id="{{ p }}days" name="{{ p }}days" value="{{ month.days or '' }}" placeholder="30">
+    </div>
+    <div class="row-tools">
+      <button type="button" class="icon-btn" data-row-action="up" title="Move up" aria-label="Move month up"><svg class="icon" aria-hidden="true"><use href="#i-arrow-up"/></svg></button>
+      <button type="button" class="icon-btn" data-row-action="down" title="Move down" aria-label="Move month down"><svg class="icon" aria-hidden="true"><use href="#i-arrow-down"/></svg></button>
+      <button type="button" class="icon-btn danger" data-row-action="remove" title="Remove month" aria-label="Remove month {{ month.name or '' }}"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+  </div>
+  {% if error %}<p class="error" id="{{ p }}error">{{ error }}</p>{% endif %}
+</li>
+{% endmacro %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Calendar</h1>
+    <p class="sub">How {{ world.name }} counts time. Dates on cards and timelines are written in it, and sort by it.</p>
+  </div>
+</section>
+
+<form method="post" action="/worlds/{{ world.id }}/calendar" class="stack card-form cal-form">
+  {% if note %}<p class="form-alert" role="status">{{ note }}</p>{% endif %}
+  {% if errors %}
+    <p class="form-alert" role="alert">{{ errors | length }} problem{{ '' if errors | length == 1 else 's' }} to fix before saving.{% if errors.get('eras') %} {{ errors['eras'] }}{% endif %}{% if errors.get('months') %} {{ errors['months'] }}{% endif %}</p>
+  {% endif %}
+  {% if broken %}
+    <div class="form-alert" role="alert">
+      <p class="cal-broken-head">{{ broken | length }} date{{ '' if broken | length == 1 else 's' }} wouldn't fit this calendar:</p>
+      <ul class="cal-broken">
+        {% for line in broken[:8] %}<li>{{ line }}</li>{% endfor %}
+        {% if broken | length > 8 %}<li>…and {{ broken | length - 8 }} more</li>{% endif %}
+      </ul>
+      <p class="hint">They're kept as they are and marked on their cards until you fix them.</p>
+      <p class="actions"><button class="primary" type="submit" name="confirm" value="1">Save anyway</button></p>
+    </div>
+  {% endif %}
+
+  <section class="fields-editor">
+    <h2>Eras</h2>
+    <p class="hint">In order, earliest first. Each needs a length in years except the last, which can run on.</p>
+    <ol id="era-rows" class="field-rows">
+      {% for era in calendar.eras %}
+        {{ era_row("r" ~ loop.index0, era, usage.get(era.id, 0), errors, "eras." ~ loop.index0) }}
+      {% endfor %}
+    </ol>
+    <button type="button" class="ghost" data-row-action="add" data-list="era-rows" data-template="era-row-template">+ Add era</button>
+  </section>
+
+  <section class="fields-editor">
+    <h2>Months</h2>
+    <p class="hint">Optional. Without months, dates are whole years; with them, a date can name a month and a day.</p>
+    <ol id="month-rows" class="field-rows">
+      {% for month in calendar.months %}
+        {{ month_row("m" ~ loop.index0, month, errors, "months." ~ loop.index0) }}
+      {% endfor %}
+    </ol>
+    <p class="empty small no-months">No months.</p>
+    <button type="button" class="ghost" data-row-action="add" data-list="month-rows" data-template="month-row-template">+ Add month</button>
+  </section>
+
+  <div class="actions">
+    <button class="primary" type="submit">Save calendar</button>
+    <button class="ghost" type="submit" name="preset" value="gregorian" formnovalidate>Load the Gregorian calendar</button>
+    <a class="ghost as-button" href="/worlds/{{ world.id }}/types#calendar">Cancel</a>
+  </div>
+</form>
+
+<template id="era-row-template">
+  {{ era_row("__ROW__", {"id": "", "name": "", "short": "", "length": none, "counts": "up"}, 0, {}, "") }}
+</template>
+<template id="month-row-template">
+  {{ month_row("__ROW__", {"name": "", "days": 30}, {}, "") }}
+</template>
+<script src="/static/calendar_editor.js" defer></script>
+{% endblock %}

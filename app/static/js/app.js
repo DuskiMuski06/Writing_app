@@ -155,6 +155,7 @@ if (!store.world) {
     { label: "World settings…", icon: "settings", onSelect: worldSettings },
     { label: "Card types…", icon: "shapes", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/types`; } },
     { label: "Relation types…", icon: "link", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/relation-types`; } },
+    { label: "Calendar…", icon: "timeline", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/calendar`; } },
   ], { label: "World" });
 
   // Bring back this world's last layout; a card link (?open= or /cards/<id>) then

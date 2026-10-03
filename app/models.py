@@ -2,7 +2,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -33,6 +33,7 @@ class FieldKind(str, Enum):
     DATE = "date"
     BOOLEAN = "boolean"
     CARD_REF = "card_ref"
+    WORLD_DATE = "world_date"  # a date in the world's own calendar (app/world_calendar.py)
 
 
 class FieldDef(BaseModel):
@@ -173,6 +174,28 @@ class Folder(BaseModel):
     name: str = "New folder"
 
 
+class Era(BaseModel):
+    """A stretch of a world's history with its own year count ("Second Age")."""
+    id: str
+    name: str
+    short: str = ""  # written after the year: "340 SA"
+    # Years in the era; None only for the last one, which runs on.
+    length: int | None = Field(default=None, ge=1)
+    # "down" counts towards the era's end, like BC: year 1 is the last one.
+    counts: Literal["up", "down"] = "up"
+
+
+class Month(BaseModel):
+    name: str
+    days: int = Field(default=30, ge=1, le=1000)
+
+
+class Calendar(BaseModel):
+    """How a world counts time. Months are optional: without them dates are years."""
+    eras: list[Era] = Field(default_factory=list)
+    months: list[Month] = Field(default_factory=list)
+
+
 class World(BaseModel):
     id: str
     name: str
@@ -180,6 +203,7 @@ class World(BaseModel):
     card_types: list[CardType] = Field(default_factory=list)
     folders: list[Folder] = Field(default_factory=list)
     relation_types: list[RelationType] = Field(default_factory=list)
+    calendar: Calendar = Field(default_factory=lambda: Calendar.model_validate(schema_upgrade.DEFAULT_CALENDAR))
     created_at: str = Field(default_factory=utcnow)
     updated_at: str = Field(default_factory=utcnow)
 
