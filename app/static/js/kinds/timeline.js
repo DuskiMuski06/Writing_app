@@ -1,15 +1,17 @@
 // Timelines: saved documents holding entries (events with world dates, see
 // app/timelines.py), plus the World date fields of cards they choose to show.
 //
-// This is the List layout: entries in date order (or in story order for an
-// order-only timeline), each opening an editing dialog. The horizontal axis
-// layout builds on the same data.
+// Two layouts over the same data: the Axis (timeline_axis.js), a horizontal time
+// line with era bands, zoom and dragging; and the List, entries in date order (or
+// story order for an order-only timeline), which also reads well aloud. Either
+// can be narrowed to one card and the cards within 1–2 relation steps of it.
 //
 // Entries change one at a time through their own endpoints, and each change
 // returns the whole timeline, which goes through store.setDocument so other
 // panes and windows showing it update too.
 import { api } from "../api.js";
 import { formatDate, position } from "../calendar.js";
+import { TimelineAxis } from "../timeline_axis.js";
 import { worldDateInput } from "../dateinput.js";
 import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
 import { announce, h, icon, iconButton, toneVar, typeIcon, uid } from "../dom.js";
@@ -26,7 +28,8 @@ function whenText(calendar, entry) {
 
 // --- the entry dialog ---
 
-function entryDialog(ctx, { entry = null, calendar, lanes, onSave, onDelete }) {
+// `entry` edits an existing entry; `initial` pre-fills a new one (e.g. a start date).
+function entryDialog(ctx, { entry = null, initial = null, calendar, lanes, onSave, onDelete }) {
   const id = uid("tl-");
   const dialog = h("dialog", { class: "dialog tl-dialog", "aria-labelledby": `${id}-title` });
   const close = iconButton("x", "Close", { class: "icon-button dialog-close" });
@@ -77,12 +80,13 @@ function entryDialog(ctx, { entry = null, calendar, lanes, onSave, onDelete }) {
     h("div", { class: "dialog-foot" }, h("div", { class: "dialog-extras" }, extras), cancel, save));
   dialog.append(h("div", { class: "dialog-head" }, h("h2", { id: `${id}-title` }, entry ? "Edit entry" : "New entry"), close), form);
 
-  title.value = entry?.title || "";
-  card.value = entry?.card_id || "";
-  start.set(entry?.start || null);
-  end.set(entry?.end || null);
-  lane.value = entry?.lane || "";
-  note.value = entry?.note || "";
+  const preset = entry || initial || {};
+  title.value = preset.title || "";
+  card.value = preset.card_id || "";
+  start.set(preset.start || null);
+  end.set(preset.end || null);
+  lane.value = preset.lane || "";
+  note.value = preset.note || "";
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -115,13 +119,17 @@ function entryDialog(ctx, { entry = null, calendar, lanes, onSave, onDelete }) {
 
 // --- the view ---
 
+const AXIS_SAVE_DELAY = 600;  // ms; panning and zooming save once they settle
+
 class TimelineView {
   constructor(container, id, ctx) {
     this.ctx = ctx;
     this.id = id;
     this.doc = null;
     this.cardDates = { fields: [], items: [] };
+    this.relations = null;  // fetched when focusing on a card
     this.alive = true;
+    this.pendingAxis = null;
 
     this.addButton = h("button", { type: "button", class: "button primary small" }, icon("plus", "icon small"), "Add entry");
     this.addButton.addEventListener("click", () => this.edit(null));
@@ -137,22 +145,74 @@ class TimelineView {
       if (isMenuOpenFor(this.datesButton)) closeMenu();
       else openMenu(this.datesButton, this.datesMenu(), { label: "Card dates" });
     });
+    const layoutButton = (layout, label, iconName) => {
+      const button = h("button", { type: "button", class: "rel-mode", "aria-pressed": "false", dataset: { layout } },
+        icon(iconName, "icon small"), label);
+      button.addEventListener("click", () => this.setData({ layout }, `${label} layout.`));
+      return button;
+    };
+    this.layoutButtons = [layoutButton("axis", "Axis", "timeline"), layoutButton("list", "List", "file")];
+
+    // Focus: one card and the cards within N relation steps of it.
+    this.focusSelect = h("select", { class: "link-input", "aria-label": "Focus on a card" });
+    this.focusSelect.addEventListener("change", () => this.setData({ focus: this.focusSelect.value },
+      this.focusSelect.value ? `Focused on ${this.titleOf(this.focusSelect.value)}.` : "Showing everything."));
+    this.depthSelect = h("select", { class: "link-input", "aria-label": "Include related cards" },
+      h("option", { value: "0" }, "only that card"), h("option", { value: "1" }, "+ 1 step"), h("option", { value: "2" }, "+ 2 steps"));
+    this.depthSelect.addEventListener("change", () => this.setData({ focus_depth: Number(this.depthSelect.value) }));
+
+    // Zoom (Axis only).
+    const zoomOut = iconButton("minus", "Zoom out", { class: "icon-button" });
+    const zoomIn = iconButton("plus", "Zoom in", { class: "icon-button" });
+    zoomOut.addEventListener("click", () => this.axis.zoomBy(1 / 1.5));
+    zoomIn.addEventListener("click", () => this.axis.zoomBy(1.5));
+    this.zoomSelect = h("select", { class: "link-input", "aria-label": "Zoom to" });
+    this.zoomSelect.addEventListener("change", () => {
+      const choice = this.zoomSelect.value;
+      this.zoomSelect.value = "";
+      if (choice === "all") this.axis.fit();
+      else if (choice === "era") this.axis.zoomEra();
+      else if (choice) this.axis.zoomTo(Number(choice));
+      if (choice) announce(`Zoomed to ${this.zoomSelect.querySelector(`[value="${choice}"]`)?.textContent || choice}.`);
+    });
+    this.zoomTools = h("div", { class: "rel-zoom", role: "group", "aria-label": "Zoom" }, zoomOut, this.zoomSelect, zoomIn);
+
+    this.axis = new TimelineAxis({
+      onEdit: (entry) => this.edit(entry),
+      onOpenCard: (cardId) => this.ctx.open("card", cardId, { beside: true }),
+      onAdd: (start) => this.edit(null, { start }),
+      onMove: (entry, changes) => this.moveEntry(entry, changes),
+      onReorder: (entry, index) => this.reorder(entry, index),
+      onViewChange: (view) => this.saveAxis(view),
+    });
+
     this.summary = h("p", { class: "rel-summary" });
     this.list = h("div", { class: "tl-list" });
     this.message = h("p", { class: "pane-message" }, "Loading…");
     this.root = h("div", { class: "tl-view" },
       h("div", { class: "rel-toolbar" },
         this.addButton,
+        h("div", { class: "rel-modes", role: "group", "aria-label": "Layout" }, this.layoutButtons),
         h("div", { class: "rel-modes", role: "group", "aria-label": "Order" }, this.modeButtons),
-        this.datesButton),
-      this.summary, this.message, this.list);
+        this.datesButton,
+        h("span", { class: "tl-focus" }, h("span", { class: "rel-centre-label", "aria-hidden": "true" }, "Focus"), this.focusSelect, this.depthSelect),
+        h("span", { class: "rel-spacer" }),
+        this.zoomTools),
+      this.summary, this.message, this.axis.root, this.list);
     container.append(this.root);
+
+    // Pan and zoom save after a pause, like a card's text; closing the pane or
+    // the page sends what's pending.
+    const view = this;
+    this.flusher = { flush: () => view.flushAxis(), get pending() { return Boolean(view.pendingAxis); } };
+    ctx.store.flushers.add(this.flusher);
 
     this.onDocument = (event) => {
       if (event.detail.doc.id !== this.id) return;
-      const before = JSON.stringify(this.doc?.data.card_dates);
+      const before = this.doc?.data;
       this.doc = event.detail.doc;
-      if (JSON.stringify(this.doc.data.card_dates) !== before) this.loadCardDates();
+      if (JSON.stringify(this.doc.data.card_dates) !== JSON.stringify(before?.card_dates)) this.loadCardDates();
+      else if (this.doc.data.focus && this.doc.data.focus !== before?.focus) this.loadRelations();
       else this.render();
     };
     this.onCards = () => this.scheduleCardDates();
@@ -188,12 +248,90 @@ class TimelineView {
     } catch {
       // Cards' dates are extra; the timeline's own entries still show.
     }
+    if (this.doc?.data.focus) await this.loadRelations({ render: false });
     if (this.alive) this.render();
+  }
+
+  // The relation graph, to know which cards are within reach of the focus card.
+  async loadRelations({ render = true } = {}) {
+    try {
+      this.relations = await api.get(`/api/worlds/${encodeURIComponent(this.ctx.store.worldId)}/relations`);
+    } catch {
+      this.relations = null;
+    }
+    if (render && this.alive) this.render();
   }
 
   scheduleCardDates() {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.loadCardDates(), 400);
+  }
+
+  titleOf(cardId) {
+    return this.ctx.store.getDoc("card", cardId)?.title || "Missing card";
+  }
+
+  // Card ids within `depth` relation steps of the focus card (itself included),
+  // or null when not focusing.
+  focusSet() {
+    const { focus, focus_depth: depth } = this.doc.data;
+    if (!focus) return null;
+    const reach = new Set([focus]);
+    let frontier = [focus];
+    for (let step = 0; step < depth && frontier.length; step++) {
+      const next = [];
+      for (const edge of this.relations?.edges || []) {
+        for (const [a, b] of [[edge.source, edge.target], [edge.target, edge.source]]) {
+          if (frontier.includes(a) && !reach.has(b)) {
+            reach.add(b);
+            next.push(b);
+          }
+        }
+      }
+      frontier = next;
+    }
+    return reach;
+  }
+
+  saveAxis(view) {
+    this.pendingAxis = { x: Math.round(view.x * 100) / 100, k: view.k };
+    clearTimeout(this.axisTimer);
+    this.axisTimer = setTimeout(() => this.flushAxis(), AXIS_SAVE_DELAY);
+  }
+
+  async flushAxis() {
+    clearTimeout(this.axisTimer);
+    if (!this.pendingAxis) return;
+    const axis = this.pendingAxis;
+    this.pendingAxis = null;
+    try {
+      this.apply(await api.patch(this.url, { data: { axis } }));
+    } catch {
+      // Only the zoom is lost; the next pan or zoom tries again.
+    }
+  }
+
+  async moveEntry(entry, changes) {
+    try {
+      const result = await api.patch(`${this.url}/entries/${encodeURIComponent(entry.id)}`, changes);
+      this.apply(result.document);
+      const moved = result.document.data.entries.find((e) => e.id === entry.id);
+      announce(`${entry.title}: ${whenText(this.calendar, moved)}.`);
+    } catch (error) {
+      this.ctx.notify(`Couldn't move “${entry.title}”. ${error.message}`);
+      this.render();
+    }
+  }
+
+  async reorder(entry, index) {
+    try {
+      const result = await api.post(`${this.url}/entries/${encodeURIComponent(entry.id)}/move`, { index });
+      this.apply(result.document);
+      announce(`${entry.title} moved to position ${result.document.data.entries.findIndex((e) => e.id === entry.id) + 1}.`);
+    } catch (error) {
+      this.ctx.notify(`Couldn't move “${entry.title}”. ${error.message}`);
+      this.render();
+    }
   }
 
   // Apply a change the server returns as the whole timeline.
@@ -230,9 +368,10 @@ class TimelineView {
     return [...new Set((this.doc?.data.entries || []).map((e) => e.lane).filter(Boolean))].sort();
   }
 
-  edit(entry) {
+  edit(entry, initial = null) {
     entryDialog(this.ctx, {
       entry,
+      initial,
       calendar: this.calendar,
       lanes: this.lanes(),
       onSave: async (values) => {
@@ -328,15 +467,74 @@ class TimelineView {
       h("div", { class: "tl-tools" }));
   }
 
-  render() {
-    if (!this.doc) return;
-    const { mode, entries, card_dates: chosen } = this.doc.data;
-    for (const button of this.modeButtons) {
-      const on = button.dataset.mode === mode;
+  renderToolbar() {
+    const { mode, layout, focus, focus_depth: depth, card_dates: chosen } = this.doc.data;
+    const press = (buttons, key, value) => buttons.forEach((button) => {
+      const on = button.dataset[key] === value;
       button.setAttribute("aria-pressed", String(on));
       button.classList.toggle("is-on", on);
+    });
+    press(this.modeButtons, "mode", mode);
+    press(this.layoutButtons, "layout", layout);
+    this.datesButton.classList.toggle("has-filter", chosen.length > 0);
+    this.datesButton.setAttribute("aria-label", chosen.length ? `Card dates (${chosen.length} shown)` : "Card dates");
+
+    const cards = [...this.ctx.store.documents.values()].filter((d) => d.kind === "card").sort((a, b) => a.title.localeCompare(b.title));
+    if (document.activeElement !== this.focusSelect) {
+      this.focusSelect.replaceChildren(h("option", { value: "" }, "Everything"), ...cards.map((d) => h("option", { value: d.id }, d.title)));
+      this.focusSelect.value = cards.some((d) => d.id === focus) ? focus : "";
     }
-    const shownDates = mode === "dated" ? this.cardDates.items.filter((i) => chosen.includes(i.field) && this.ctx.store.getDoc("card", i.card_id)) : [];
+    this.focusSelect.classList.toggle("has-filter", Boolean(focus));
+    this.depthSelect.hidden = !focus;
+    this.depthSelect.value = String(depth);
+
+    const months = this.calendar.months?.length;
+    const zooms = mode === "sequence"
+      ? [["all", "Whole timeline"]]
+      : [["all", "Whole timeline"], ["era", "Era"], ["100", "Century"], ["10", "Decade"], ["1", "Year"], ...(months ? [[String(1 / months), "Month"]] : [])];
+    this.zoomSelect.replaceChildren(h("option", { value: "" }, "Zoom to…"), ...zooms.map(([v, label]) => h("option", { value: v }, label)));
+    this.zoomTools.hidden = layout !== "axis";
+  }
+
+  render() {
+    if (!this.doc) return;
+    this.renderToolbar();
+    const { mode, card_dates: chosen, layout } = this.doc.data;
+    const reach = this.focusSet();
+    const entries = reach ? this.doc.data.entries.filter((e) => reach.has(e.card_id)) : this.doc.data.entries;
+    const shownDates = mode === "dated"
+      ? this.cardDates.items.filter((i) => chosen.includes(i.field) && this.ctx.store.getDoc("card", i.card_id) && (!reach || reach.has(i.card_id)))
+      : [];
+
+    this.axis.root.hidden = layout !== "axis";
+    this.list.hidden = layout === "axis";
+    if (layout === "axis") {
+      this.axis.update({
+        entries, mode, calendar: this.calendar, view: this.doc.data.axis, titleOf: (id) => this.titleOf(id),
+        cardDates: shownDates.map((i) => ({ ...i, tone: toneVar(this.ctx.store.cardType(this.ctx.store.getDoc("card", i.card_id)?.type)) })),
+      });
+      this.renderSummary(entries, shownDates, reach);
+      return;
+    }
+    this.renderList(entries, shownDates, reach);
+  }
+
+  renderSummary(entries, shownDates, reach) {
+    const parts = [plural(entries.length, "entry", "entries")];
+    if (shownDates.length) parts.push(plural(shownDates.length, "card date"));
+    const undated = entries.filter((e) => !e.start).length;
+    if (undated && this.doc.data.mode === "dated") parts.push(`${undated} undated`);
+    if (reach) {
+      const { focus, focus_depth: depth } = this.doc.data;
+      const hidden = this.doc.data.entries.length - entries.length;
+      parts.unshift(`Focused on ${this.titleOf(focus)}${depth ? ` and cards within ${plural(depth, "step")}` : ""}`);
+      if (hidden) parts.push(`${hidden} other${hidden === 1 ? "" : "s"} hidden`);
+    }
+    this.summary.textContent = parts.join(" · ");
+  }
+
+  renderList(entries, shownDates, reach) {
+    const { mode, card_dates: chosen } = this.doc.data;
     this.datesButton.classList.toggle("has-filter", chosen.length > 0);
     this.datesButton.setAttribute("aria-label", chosen.length ? `Card dates (${chosen.length} shown)` : "Card dates");
 
@@ -366,10 +564,7 @@ class TimelineView {
     }
     this.list.replaceChildren(...sections);
 
-    const parts = [plural(entries.length, "entry", "entries")];
-    if (shownDates.length) parts.push(plural(shownDates.length, "card date"));
-    if (undated.length) parts.push(`${undated.length} undated`);
-    this.summary.textContent = parts.join(" · ");
+    this.renderSummary(entries, shownDates, reach);
 
     // Keep keyboard focus on the entry being worked on.
     const target = this.focusAfter || (this.focusEntry && { id: this.focusEntry }) || (hadFocus?.entry && { id: hadFocus.entry, action: hadFocus.action });
@@ -386,12 +581,15 @@ class TimelineView {
       this.focusWhenReady = true;
       return;
     }
-    (this.list.querySelector(".tl-title") || this.addButton).focus();
+    if (this.doc.data.layout === "axis" && this.axis.items.length) this.axis.focus();
+    else (this.list.querySelector(".tl-title") || this.addButton).focus();
   }
 
   destroy() {
     this.alive = false;
     clearTimeout(this.timer);
+    this.flushAxis().finally(() => this.ctx.store.flushers.delete(this.flusher));
+    this.axis.destroy();
     const { store } = this.ctx;
     store.removeEventListener("document", this.onDocument);
     store.removeEventListener("card", this.onCards);
@@ -405,6 +603,7 @@ registerKind("timeline", {
   label: "Timelines",
   singular: "Timeline",
   icon: "timeline",
+  fullBleed: true,
   mount: (container, id, ctx) => new TimelineView(container, id, ctx),
   create: (ctx) => createDoc(ctx, "timeline", {
     dialogTitle: "New timeline", suggested: `History of ${ctx.store.world?.name || "the world"}`, placeholder: "History of Kalud",

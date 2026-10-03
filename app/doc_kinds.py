@@ -30,6 +30,13 @@ class TreeData(BaseModel):
     view: ViewBox | None = None
 
 
+class AxisView(BaseModel):
+    """Where a timeline's axis was left: x = screen offset of the time line's 0, in
+    px; k = px per year (sequence timelines: px per step)."""
+    x: float = 0
+    k: float = Field(default=1, gt=0, le=10_000_000)
+
+
 class TimelineEntry(BaseModel):
     """One event on a timeline. Checked in full by timelines.clean_entry."""
     model_config = ConfigDict(extra="ignore")
@@ -52,7 +59,12 @@ class TimelineData(BaseModel):
     entries: list[TimelineEntry] = Field(default_factory=list, max_length=2000)
     # World date field keys whose values on cards are shown automatically.
     card_dates: list[str] = Field(default_factory=list)
-    view: ViewBox | None = None
+    layout: Literal["axis", "list"] = "axis"
+    axis: AxisView | None = None
+    # Show only entries about this card and cards within `focus_depth` relation
+    # steps of it ("" = everything).
+    focus: str = ""
+    focus_depth: int = Field(default=1, ge=0, le=2)
 
 
 KINDS: dict[str, type[BaseModel]] = {

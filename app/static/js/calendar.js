@@ -41,3 +41,51 @@ export function formatDate(calendar, date) {
   }
   return date.approx ? `c. ${text}` : text;
 }
+
+const daysInYear = (calendar) => (calendar?.months || []).reduce((sum, m) => sum + m.days, 0);
+
+// Each era's stretch of the time line: [{ era, start, end }]. An open-ended last
+// era ends at `until` (or right where it starts if there's nothing beyond).
+export function eraSpans(calendar, until = 0) {
+  const spans = [];
+  let start = 0;
+  for (const era of calendar?.eras || []) {
+    const end = era.length ? start + era.length : Math.max(until, start + 1);
+    spans.push({ era, start, end });
+    start = end;
+  }
+  return spans;
+}
+
+// The date at a point on the time line, to a resolution of "year", "month" or
+// "day" (month and day need months in the calendar). The inverse of position().
+export function positionToDate(calendar, pos, resolution = "year") {
+  const spans = eraSpans(calendar, pos + 1);
+  if (!spans.length) return null;
+  const span = spans.find((s) => pos >= s.start && pos < s.end) || (pos < 0 ? spans[0] : spans.at(-1));
+  const offset = Math.max(0, Math.min(pos - span.start, (span.era.length || Infinity) - 1e-9));
+  const whole = Math.floor(offset);
+  const { era } = span;
+  const date = { era: era.id, year: era.counts === "down" && era.length ? era.length - whole : whole + 1 };
+  const months = calendar.months || [];
+  const total = daysInYear(calendar);
+  if (resolution !== "year" && months.length && total) {
+    let dayOfYear = Math.floor((offset - whole) * total);
+    let month = 0;
+    while (month < months.length - 1 && dayOfYear >= months[month].days) dayOfYear -= months[month++].days;
+    date.month = month + 1;
+    if (resolution === "day") date.day = Math.min(dayOfYear + 1, months[month].days);
+  }
+  return date;
+}
+
+// Where each month starts within a year, as fractions of the year.
+export function monthStarts(calendar) {
+  const total = daysInYear(calendar);
+  let before = 0;
+  return (calendar?.months || []).map((m) => {
+    const at = total ? before / total : 0;
+    before += m.days;
+    return at;
+  });
+}

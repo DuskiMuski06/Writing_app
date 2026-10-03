@@ -615,9 +615,9 @@ The user approved the relations view and asked for **saved relation trees as a s
 | Step | Commit | Status |
 |---|---|---|
 | T1. World calendar (data, editor page, Gregorian preset) and the World date field kind | 5f34a5c | done |
-| T2. Timeline documents and the entry API, plus the List layout | (this commit) | done |
-| T3. The timeline axis view (zoom, lanes, drag, focus filter) | none yet | next |
-| T4. Checks and checklist | none yet | |
+| T2. Timeline documents and the entry API, plus the List layout | e658b23 | done |
+| T3. The timeline axis view (zoom, lanes, drag, focus filter) | (this commit) | done |
+| T4. Checks and checklist | none yet | next |
 
 **T1 as built**
 - **Models:** `Era {id, name, short, length|None, counts up|down}`, `Month {name, days}`, `Calendar {eras, months}`, and `World.calendar`. `schema_upgrade.DEFAULT_CALENDAR` (one era "Year", open-ended, no months) is seeded by `upgrade_world` when missing, so the migration backs up and rewrites each world once. `GREGORIAN_CALENDAR` is the preset: BCE (10,000 years, counting down) and CE, plus 12 real months.
@@ -680,3 +680,41 @@ The user approved the relations view and asked for **saved relation trees as a s
   - Edge `t2.py`: create from quick-create, add a dated card-linked entry, a span with a lane, an end-before-start error shown under End (nothing saved), card dates interleaved in order, edit with a note, the undated group, order-only with a move (focus kept), delete then Undo, "On timelines" on the card, a second window's timeline and card footer following an edit, a card deletion keeping its entry unlinked, the ⋯ menu items, no unnamed controls or low contrast in the list and dialog, no console errors;
   - s2, t1 and p4 regressions pass.
 
+**T3 as built**
+- **`TimelineData` gains** `layout: axis|list` (default axis), `axis: AxisView {x, k}` (k = px per year, or per step when ordering only), `focus` (card id) and `focus_depth` (0–2). Unknown older keys are ignored.
+- **`js/calendar.js` gains:**
+  - `eraSpans(calendar, until)`;
+  - `positionToDate(calendar, pos, "year"|"month"|"day")`, the inverse of `position`, which clamps outside the eras;
+  - `monthStarts(calendar)`.
+- **`js/timeline_axis.js` `TimelineAxis`** (drawn from scratch on each change):
+  - **Ruler:** era bands (alternating `--surface-soft`, the name kept in view) plus ticks.
+    - Ticks are at era-local years that are multiples of a nice step (≥ 84 px apart), with era starts as major ticks. Month ticks appear when a month is ≥ 67 px wide, and day ticks (every 1, 2, 5, 10 or 15 days, with month starts labelled with the year) when a day is ≥ 8.4 px.
+    - Ordinary ticks near an era start, and labels cut off at the left, are dropped.
+  - **Lanes:** a "Wars"-style header per lane, plus "Other" when any lane exists. Inside each lane, items are greedily packed into rows using estimated label widths.
+  - **Items** are buttons:
+    - a point is a dot (hollow when approximate, in the card's tone for card dates) and a label;
+    - a span is a bar with start and end handles, its label inside when it fits.
+  - **Undated tray** at the bottom; **"← n earlier" / "n later →"** buttons jump to the nearest off-screen entry.
+  - **Mouse:**
+    - wheel or Shift+wheel pans (plain wheel scrolls the rows when they overflow), and Ctrl+wheel zooms at the pointer;
+    - dragging the background pans, and the view is saved after 600 ms;
+    - dragging a point moves it, dragging a span body moves both ends, and the handles resize. The snap follows the zoom (year, month or day) and approximate is kept. Order-only drags reorder.
+    - Double-click empty space opens the new-entry dialog with the start filled in.
+  - **Keyboard:** the items are a single Tab stop, and arrows, Home and End go in time order. Enter edits an entry (or opens the card, for card dates). + − 0 zoom and fit.
+  - **Zoom and fit:**
+    - a limit on how far it zooms in: 40 px per day with months, 600 px per year without;
+    - Fit leaves room for the last label. Switching By date / Order only refits and saves.
+- **`kinds/timeline.js`:**
+  - **Toolbar:** Add entry · **Axis / List** · **By date / Order only** · Card dates · **Focus** (Everything or a card, then only that card / +1 step / +2 steps) · zoom (− · **Zoom to…** Whole timeline, Era, Century, Decade, Year, Month · +).
+  - **Focus:** reaches cards by a breadth-first search over `/relations` edges (fetched when focusing) and filters both entries and card dates. The summary reads "Focused on X and cards within n steps · … · k others hidden".
+  - **Drags** go through the entry endpoints, with the new date announced; a refusal shows a toast and redraws.
+  - **Saving:** the axis view goes through a debounced PATCH registered in `store.flushers`.
+  - The kind is `fullBleed`; the list scrolls itself.
+- **Fixes found while testing:**
+  - a background pan left `suppressClick` set, which swallowed the next click or Enter on an entry;
+  - the first fit ran before any data arrived (it now waits for the calendar);
+  - a mode switch reapplied the other mode's saved view.
+- **Verified:**
+  - Edge `t3.py` (27 checks): era bands, items, lanes, the undated tray, no overlapping items or tick labels, century, month and day ticks, whole timeline fits, the pan saved, a point dragged later (and announced), a span end stretched, double-click pre-dating, keyboard time order with focus rings, Enter editing, focus on Ada (+0, then +1 adds her ally Ilan), the order-only spacing and drag reorder, the List layout, zoom restored after reload, the edge buttons jumping and focusing, no unnamed controls or low contrast;
+  - t2 (now switching to List first) and t1 regressions pass;
+  - pytest 47.
