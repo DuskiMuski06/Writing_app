@@ -1,28 +1,40 @@
-// The horizontal timeline: era bands and ticks along the top, entries below as
-// points (a dot and a label) or spans (a bar), packed into rows so nothing
-// overlaps, grouped by lane when entries have lanes.
+// The horizontal timeline: one shared line across the view.
 //
-// The view is { x, k }: x is where the time line's 0 sits on screen (px from the
-// left of the axis), k is px per year (or per step on an order-only timeline).
+//   above the line   single-date entries (and cards' dates) as dots ON the line,
+//                    each with a label pill floating above it on a short stem;
+//                    labels that would collide lift to higher tiers
+//   the line         ticks with date labels beneath; era starts are taller,
+//                    named ticks
+//   below the line   spans (entries with an end date) as pill-shaped bars,
+//                    stacked by date so overlapping spans take separate rows
+//
+// The stacking rules live in timeline_layout.js. Dates become x as
+// `x = view.x + position(calendar, date) * view.k` (calendar.js): view.k is px per
+// year (per step on an order-only timeline), view.x where the time line's 0 sits.
 // Everything is redrawn from scratch on each change, which is plenty fast for a
 // few hundred entries and keeps the code simple.
 //
 // Mouse: drag the background to pan (wheel or Shift+wheel too), Ctrl+wheel to
-// zoom at the pointer, drag an entry to move it, drag a span's ends to resize it,
-// double-click empty space to add an entry there. Keyboard: entries are one Tab
-// stop; arrows move through them in time order, Enter edits, + − 0 zoom and fit.
+// zoom at the pointer, drag a dot or a bar to move it, drag a bar's ends to
+// resize it, double-click empty space to add an entry there. Keyboard: entries
+// are one Tab stop; arrows move through them in time order (above and below the
+// line alike), Enter edits, + − 0 zoom and fit.
 import { eraSpans, formatDate, monthStarts, position, positionToDate } from "./calendar.js";
 import { h, uid } from "./dom.js";
+import { stackLabels, stackSpans } from "./timeline_layout.js";
 
-const ROW_H = 30;
-const LANE_GAP = 10;
-const RULER_H = 56;
+const TIER_H = 36;          // between label tiers above the line
+const STEM = 20;            // stem from a dot up to its lowest-tier label
+const PILL_H = 28;
+const TICK_ROW = 68;        // tick labels under the line (two lines at era starts)
+const BAR_H = 28;
+const BAR_GAP = 8;
 const MIN_TICK_PX = 84;     // ticks at least this far apart
 const DRAG_SLOP = 4;
 const NICE = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 50000, 100000];
-const NO_LANE = "";
 
-const labelWidth = (text) => Math.min(260, 10 + text.length * 7);
+// A label pill's width, estimated from its text (an icon adds 20px).
+const pillWidth = (text, icon) => Math.min(280, 24 + (icon ? 20 : 0) + text.length * 7.2);
 
 export class TimelineAxis {
   constructor({ onEdit, onOpenCard, onAdd, onMove, onReorder, onViewChange }) {
@@ -32,13 +44,11 @@ export class TimelineAxis {
     this.view = null;
     this.current = "";
 
-    this.eras = h("div", { class: "tla-eras", "aria-hidden": "true" });
-    this.ticks = h("div", { class: "tla-ticks", "aria-hidden": "true" });
-    this.ruler = h("div", { class: "tla-ruler" }, this.eras, this.ticks);
-    this.lanes = h("div", { class: "tla-lanes" });
+    this.canvas = h("div", { class: "tla-canvas" });
+    this.stage = h("div", { class: "tla-stage" }, this.canvas);
     const helpId = `${this.uid}-help`;
     this.body = h("div", { class: "tla-body", role: "group", "aria-label": "Timeline", "aria-describedby": helpId },
-      this.lanes,
+      this.stage,
       h("p", { class: "visually-hidden", id: helpId },
         "Arrow keys move between entries in time order. Enter edits the entry. Plus and minus zoom, 0 shows the whole timeline."));
     // "← 2 earlier" / "5 later →": entries outside the view, one click away.
@@ -48,7 +58,7 @@ export class TimelineAxis {
     this.later.addEventListener("click", () => this.jump(1));
     this.body.append(this.earlier, this.later);
     this.undated = h("div", { class: "tla-undated" });
-    this.root = h("div", { class: "tla" }, this.ruler, this.body, this.undated);
+    this.root = h("div", { class: "tla" }, this.body, this.undated);
     this.bind();
     this.resizeObserver = new ResizeObserver(() => {
       if (!this.calendar) return;  // no data yet
@@ -65,8 +75,9 @@ export class TimelineAxis {
   // --- data in ---
 
   // entries: the timeline's entries (already filtered); cardDates: [{card_id, label,
-  // date, title, tone}]; mode: "dated" | "sequence"; view: saved {x, k} or null.
-  update({ entries, cardDates, mode, calendar, view, titleOf }) {
+  // date}]; mode: "dated" | "sequence"; view: saved {x, k} or null. look(cardId)
+  // gives a card's { icon: () => Node, tone } for its label, or null.
+  update({ entries, cardDates, mode, calendar, view, titleOf, look }) {
     // Positions mean dates in one mode and steps in the other: on a switch, refit
     // (and save that, so the old mode's saved view isn't applied again).
     const switched = Boolean(this.mode) && mode !== this.mode;
@@ -74,8 +85,11 @@ export class TimelineAxis {
     this.calendar = calendar;
     this.mode = mode;
     const items = [];
+    const lookOf = (cardId) => (cardId && look?.(cardId)) || null;
     if (mode === "sequence") {
-      entries.forEach((entry, index) => items.push({ key: entry.id, entry, start: index, end: null, label: entry.title, when: `${index + 1}.` }));
+      entries.forEach((entry, index) => items.push({
+        key: entry.id, entry, start: index, end: null, label: entry.title, look: lookOf(entry.card_id), when: `${index + 1}.`,
+      }));
     } else {
       for (const entry of entries) {
         if (!entry.start) continue;
@@ -83,7 +97,7 @@ export class TimelineAxis {
         const end = entry.end ? position(calendar, entry.end) : null;
         if (start == null) continue;
         items.push({
-          key: entry.id, entry, start, end: end != null && end > start ? end : null, label: entry.title, lane: entry.lane || NO_LANE,
+          key: entry.id, entry, start, end: end != null && end > start ? end : null, label: entry.title, look: lookOf(entry.card_id),
           when: entry.end ? `${formatDate(calendar, entry.start)} to ${formatDate(calendar, entry.end)}` : formatDate(calendar, entry.start),
         });
       }
@@ -91,7 +105,7 @@ export class TimelineAxis {
         const start = position(calendar, item.date);
         if (start == null) continue;
         items.push({
-          key: `card:${item.card_id}:${item.field}`, card: item, start, end: null, lane: NO_LANE, tone: item.tone,
+          key: `card:${item.card_id}:${item.field}`, card: item, start, end: null, look: lookOf(item.card_id),
           label: `${titleOf(item.card_id)} · ${item.label}`, when: formatDate(calendar, item.date),
         });
       }
@@ -137,8 +151,8 @@ export class TimelineAxis {
     if (!this.width || !this.calendar) return;
     const [from, to] = this.extent();
     const span = Math.max(to - from, 1);
-    const pad = 60;
-    const k = Math.max((this.width - pad * 2 - 160) / span, 1e-6);  // room for the last label
+    const pad = 150;  // labels are centred on their dots: room for half a label each side
+    const k = Math.max((this.width - pad * 2) / span, 1e-6);
     this.setView({ x: pad - from * k, k }, { quiet });
   }
 
@@ -183,166 +197,182 @@ export class TimelineAxis {
 
   draw() {
     if (!this.view || !this.width || !this.calendar) return;
-    this.drawRuler();
-    this.drawItems();
+    this.drawStage();
     this.drawEdges();
     this.drawUndated();
   }
 
-  drawRuler() {
+  // Ticks in view: [{ pos, label, era }]. `era` (an era's name) marks an era start.
+  tickMarks() {
     const from = this.posAt(0);
     const to = this.posAt(this.width);
-    const bands = [];
-    if (this.mode !== "sequence") {
-      eraSpans(this.calendar, Math.max(to, this.extent()[1]) + 1).forEach((span, i) => {
-        const left = this.pxOf(span.start);
-        const right = this.pxOf(span.end);
-        if (right < 0 || left > this.width) return;
-        const visibleLeft = Math.max(left, 0);
-        bands.push(h("div", { class: `tla-era${i % 2 ? " is-alt" : ""}`, style: { left: `${left}px`, width: `${right - left}px` } },
-          h("span", { class: "tla-era-name", style: { "margin-left": `${visibleLeft - left + 8}px` } },
-            span.era.name + (span.era.short ? ` (${span.era.short})` : ""))));
-      });
-    }
-    this.eras.replaceChildren(...bands);
-
     const ticks = [];
     // Era starts win: an ordinary tick too close to one is left out, so labels
-    // never print over each other. A label that would be cut off at the left edge
-    // is left out too (its line stays).
+    // never print over each other.
     const majors = this.mode === "sequence" ? [] : eraSpans(this.calendar, to + 1).map((s) => this.pxOf(s.start));
-    const add = (pos, label, major = false) => {
+    const add = (pos, label, era = "") => {
       const px = this.pxOf(pos);
       if (px < -60 || px > this.width + 60) return;
-      if (!major && majors.some((m) => Math.abs(m - px) < MIN_TICK_PX * 0.8)) return;
-      ticks.push(h("div", { class: `tla-tick${major ? " is-major" : ""}`, style: { left: `${px}px` } },
-        px >= 0 ? h("span", {}, label) : null));
+      if (!era && majors.some((m) => Math.abs(m - px) < MIN_TICK_PX * 0.8)) return;
+      ticks.push({ pos, px, label, era });
     };
     const step = (unitPx) => NICE.find((n) => n * unitPx >= MIN_TICK_PX) || NICE.at(-1);
     if (this.mode === "sequence") {
       const n = step(this.view.k);
       for (let i = Math.max(0, Math.ceil(from / n) * n); i <= to && ticks.length < 300; i += n) add(i, String(i + 1));
-    } else {
-      const months = this.calendar.months || [];
-      const monthPx = this.view.k / Math.max(months.length, 1);
-      const totalDays = months.reduce((sum, m) => sum + m.days, 0);
-      const dayPx = totalDays ? this.view.k / totalDays : 0;
-      if (months.length && dayPx >= MIN_TICK_PX / 10) {
-        // Day ticks: every n days within each month, month starts labelled with the year.
-        const n = [1, 2, 5, 10, 15].find((d) => d * dayPx >= MIN_TICK_PX) || 15;
-        const starts = monthStarts(this.calendar);
-        for (let y = Math.floor(from); y <= to && ticks.length < 400; y++) {
-          starts.forEach((at, m) => {
-            const year = formatDate(this.calendar, positionToDate(this.calendar, y + 0.0001, "year"));
-            for (let day = 1; day <= months[m].days; day += day === 1 ? n - 1 || 1 : n) {
-              const pos = y + at + (day - 1) / totalDays;
-              if (pos < from - 1 / totalDays || pos > to) continue;
-              add(pos, day === 1 ? `1 ${months[m].name} ${year}` : String(day), day === 1);
-            }
-          });
-        }
-      } else if (months.length && monthPx >= MIN_TICK_PX * 0.8) {
-        const starts = monthStarts(this.calendar);
-        for (let y = Math.floor(from); y <= to && ticks.length < 400; y++) {
-          starts.forEach((at, m) => {
-            const date = positionToDate(this.calendar, y + 0.0001, "year");
-            add(y + at, m === 0 ? `${months[0].name} ${formatDate(this.calendar, date)}` : months[m].name, m === 0);
-          });
-        }
-      } else {
-        const n = step(this.view.k);
-        for (const span of eraSpans(this.calendar, to + 1)) {
-          if (span.end < from || span.start > to) continue;
-          const { era } = span;
-          add(span.start, formatDate(this.calendar, { era: era.id, year: era.counts === "down" && era.length ? era.length : 1 }), true);
-          // Ticks at era-local years that are multiples of the step read naturally
-          // ("300 SA"). Offsets count years from the era's start.
-          const firstOffset = Math.max(0, Math.floor(from - span.start));
-          const lastOffset = Math.min(span.end - span.start - 1, Math.ceil(to - span.start));
-          const down = era.counts === "down" && era.length;
-          const yearAt = (offset) => (down ? era.length - offset : offset + 1);
-          const [low, high] = [yearAt(firstOffset), yearAt(lastOffset)].sort((a, b) => a - b);
-          for (let year = Math.ceil(low / n) * n; year <= high && ticks.length < 300; year += n) {
-            const offset = down ? era.length - year : year - 1;
-            add(span.start + offset, formatDate(this.calendar, { era: era.id, year }));
+      return ticks;
+    }
+    const months = this.calendar.months || [];
+    const monthPx = this.view.k / Math.max(months.length, 1);
+    const totalDays = months.reduce((sum, m) => sum + m.days, 0);
+    const dayPx = totalDays ? this.view.k / totalDays : 0;
+    const eraTicks = () => {
+      for (const span of eraSpans(this.calendar, to + 1)) {
+        if (span.end < from || span.start > to) continue;
+        const { era } = span;
+        add(span.start, formatDate(this.calendar, { era: era.id, year: era.counts === "down" && era.length ? era.length : 1 }), era.name);
+      }
+    };
+    if (months.length && dayPx >= MIN_TICK_PX / 10) {
+      // Day ticks: every n days within each month; month starts carry the year.
+      const n = [1, 2, 5, 10, 15].find((d) => d * dayPx >= MIN_TICK_PX) || 15;
+      const starts = monthStarts(this.calendar);
+      for (let y = Math.floor(from); y <= to && ticks.length < 400; y++) {
+        starts.forEach((at, m) => {
+          const year = formatDate(this.calendar, positionToDate(this.calendar, y + 0.0001, "year"));
+          for (let day = 1; day <= months[m].days; day += day === 1 ? n - 1 || 1 : n) {
+            const pos = y + at + (day - 1) / totalDays;
+            if (pos < from - 1 / totalDays || pos > to) continue;
+            add(pos, day === 1 ? `1 ${months[m].name} ${year}` : String(day));
           }
+        });
+      }
+      eraTicks();
+    } else if (months.length && monthPx >= MIN_TICK_PX * 0.8) {
+      const starts = monthStarts(this.calendar);
+      for (let y = Math.floor(from); y <= to && ticks.length < 400; y++) {
+        starts.forEach((at, m) => {
+          const date = positionToDate(this.calendar, y + 0.0001, "year");
+          add(y + at, m === 0 ? `${months[0].name} ${formatDate(this.calendar, date)}` : months[m].name);
+        });
+      }
+      eraTicks();
+    } else {
+      const n = step(this.view.k);
+      eraTicks();
+      for (const span of eraSpans(this.calendar, to + 1)) {
+        if (span.end < from || span.start > to) continue;
+        const { era } = span;
+        // Ticks at era-local years that are multiples of the step read naturally
+        // ("300 SA"). Offsets count years from the era's start.
+        const firstOffset = Math.max(0, Math.floor(from - span.start));
+        const lastOffset = Math.min(span.end - span.start - 1, Math.ceil(to - span.start));
+        const down = era.counts === "down" && era.length;
+        const yearAt = (offset) => (down ? era.length - offset : offset + 1);
+        const [low, high] = [yearAt(firstOffset), yearAt(lastOffset)].sort((a, b) => a - b);
+        for (let year = Math.ceil(low / n) * n; year <= high && ticks.length < 300; year += n) {
+          const offset = down ? era.length - year : year - 1;
+          add(span.start + offset, formatDate(this.calendar, { era: era.id, year }));
         }
       }
     }
-    this.ticks.replaceChildren(...ticks);
+    return ticks;
   }
 
-  // Pack items into rows per lane: an item goes in the first row where it starts
-  // after the previous one there ends (label included).
-  pack() {
-    const lanes = new Map();
-    for (const item of this.items) {
-      const lane = item.lane || NO_LANE;
-      if (!lanes.has(lane)) lanes.set(lane, []);
-      lanes.get(lane).push(item);
-    }
-    const names = [...lanes.keys()].sort((a, b) => (a === NO_LANE) - (b === NO_LANE) || a.localeCompare(b));
-    return names.map((name) => {
-      const rows = [];
-      const placed = lanes.get(name).map((item) => {
-        const left = this.pxOf(item.start);
-        const barWidth = item.end != null ? Math.max(this.pxOf(item.end) - left, 6) : 0;
-        const inside = barWidth >= labelWidth(item.label) + 12;
-        const width = item.end != null ? (inside ? barWidth : barWidth + 6 + labelWidth(item.label)) : 16 + labelWidth(item.label);
-        let row = rows.findIndex((end) => end + 10 <= left);
-        if (row < 0) row = rows.push(-Infinity) - 1;
-        rows[row] = left + width;
-        return { item, left, barWidth, inside, row };
-      });
-      return { name, rows: Math.max(rows.length, 1), placed };
-    });
-  }
-
-  drawItems() {
-    const hadFocus = this.lanes.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-    const blocks = [];
-    this.itemEls = new Map();
+  drawStage() {
+    const hadFocus = this.canvas.contains(document.activeElement) ? document.activeElement.dataset.key : null;
     if (!this.items.some((i) => i.key === this.current)) this.current = this.items[0]?.key || "";
-    const named = this.items.some((i) => i.lane);
-    for (const lane of this.pack()) {
-      // Named lanes get a header line; without any lanes there's just one block.
-      const title = lane.name || (named ? "Other" : "");
-      const top = title ? 20 : 0;
-      const children = lane.placed.map(({ item, left, barWidth, inside, row }) => {
-        const label = h("span", { class: "tla-label" }, item.label);
-        const parts = item.end != null
-          ? [h("span", { class: "tla-bar", style: { width: `${barWidth}px` } },
-              item.card ? null : h("span", { class: "tla-handle is-start", dataset: { handle: "start" } }),
-              inside ? label : null,
-              item.card ? null : h("span", { class: "tla-handle is-end", dataset: { handle: "end" } })),
-            inside ? null : label]
-          : [h("span", { class: "tla-dot" }), label];
-        const el = h("button", {
-          type: "button",
-          class: `tla-item${item.end != null ? " is-span" : " is-point"}${item.card ? " is-card" : ""}${item.entry?.start?.approx ? " is-approx" : ""}`,
-          style: { left: `${left}px`, top: `${top + row * ROW_H}px`, "--tone": item.tone || "" },
-          tabindex: item.key === this.current ? "0" : "-1",
-          dataset: { key: item.key },
-          title: `${item.label} · ${item.when}`,
-          "aria-label": `${item.label}, ${item.when}${item.entry?.lane ? `, lane ${item.entry.lane}` : ""}${item.card ? ", from the card" : ""}`,
-        }, parts);
-        this.itemEls.set(item.key, el);
-        return el;
-      });
-      blocks.push(h("section", { class: "tla-lane", "aria-label": title || null, style: { height: `${top + lane.rows * ROW_H + LANE_GAP}px` } },
-        title ? h("span", { class: "tla-lane-name" }, title) : null, children));
+
+    // Lay out: labels above (by screen width, so they reflow with zoom), spans
+    // below (by date, so their rows hold steady).
+    const points = stackLabels(this.items.filter((i) => i.end == null).map((item) => ({
+      item, x: this.pxOf(item.start), width: pillWidth(item.label, item.look),
+    })));
+    const spans = stackSpans(this.items.filter((i) => i.end != null).map((item) => ({ item, start: item.start, end: item.end })));
+    const tiers = points.reduce((most, p) => Math.max(most, p.tier + 1), 0);
+    const rows = spans.reduce((most, s) => Math.max(most, s.row + 1), 0);
+    const above = tiers ? STEM + PILL_H + (tiers - 1) * TIER_H + 16 : 40;
+    const below = TICK_ROW + (rows ? rows * (BAR_H + BAR_GAP) + 16 : 0);
+    // The line sits a little above the middle unless the labels need more room.
+    const height = this.stage.clientHeight;
+    const axisY = Math.max(above, Math.round(height * 0.42));
+    this.canvas.style.height = `${Math.max(axisY + below, height)}px`;
+
+    const nodes = [];
+    // The line, with caps where the timeline's entries begin and end.
+    nodes.push(h("div", { class: "tla-line", style: { top: `${axisY}px` }, "aria-hidden": "true" }));
+    if (this.items.length) {
+      const [from, to] = this.extent();
+      for (const pos of new Set([from, to])) {
+        nodes.push(h("span", { class: "tla-cap", style: { left: `${this.pxOf(pos)}px`, top: `${axisY}px` }, "aria-hidden": "true" }));
+      }
     }
+    for (const tick of this.tickMarks()) {
+      nodes.push(h("div", { class: `tla-tick${tick.era ? " is-era" : ""}`, style: { left: `${tick.px}px`, top: `${axisY}px` }, "aria-hidden": "true" },
+        tick.px >= 0 ? h("span", { class: "tla-tick-label" }, tick.era ? [h("strong", {}, tick.era), h("br"), tick.label] : tick.label) : null));
+    }
+
+    this.itemEls = new Map();
+    const button = (item, props, children) => {
+      const el = h("button", {
+        type: "button",
+        tabindex: item.key === this.current ? "0" : "-1",
+        dataset: { key: item.key },
+        title: `${item.label} · ${item.when}`,
+        "aria-label": `${item.label}, ${item.when}${item.entry?.lane ? `, lane ${item.entry.lane}` : ""}${item.card ? ", from the card" : ""}`,
+        ...props,
+      }, children);
+      this.itemEls.set(item.key, el);
+      return el;
+    };
+
+    // Above: a pill on a stem down to a dot on the line, all one button. Higher
+    // tiers go first, so lower pills sit on top of the stems rising past them.
+    for (const { item, x, width, tier } of [...points].sort((a, b) => b.tier - a.tier)) {
+      const lift = STEM + tier * TIER_H;
+      const top = axisY - lift - PILL_H;
+      nodes.push(button(item, {
+        class: `tla-item tla-point${item.card ? " is-card" : ""}${item.entry?.start?.approx ? " is-approx" : ""}`,
+        style: { left: `${x - width / 2}px`, top: `${top}px`, width: `${width}px`, height: `${lift + PILL_H + 5}px`, "--tone": item.look?.tone || "" },
+        dataset: { key: item.key, left: String(x - width / 2) },
+      }, [
+        h("span", { class: "tla-pill" }, item.look ? h("span", { class: "tla-pill-icon" }, item.look.icon()) : null, h("span", { class: "tla-pill-text" }, item.label)),
+        h("span", { class: "tla-stem" }),
+        h("span", { class: "tla-dot" }),
+      ]));
+    }
+
+    // Below: span bars, row by row under the tick labels.
+    for (const { item, row } of spans) {
+      const left = this.pxOf(item.start);
+      const width = Math.max(this.pxOf(item.end) - left, 8);
+      // The name stays within the part of the bar that's on screen.
+      const hiddenLeft = Math.max(0, -left);
+      const hiddenRight = Math.max(0, left + width - this.width);
+      const visible = width - hiddenLeft - hiddenRight;
+      nodes.push(button(item, {
+        // Too narrow for its name: the bar alone (the name is in its tooltip and label).
+        class: `tla-item tla-span${item.entry?.start?.approx ? " is-approx" : ""}${visible < 56 ? " is-narrow" : ""}`,
+        style: { left: `${left}px`, top: `${axisY + TICK_ROW + row * (BAR_H + BAR_GAP)}px`, width: `${width}px`, "--tone": item.look?.tone || "" },
+        dataset: { key: item.key, left: String(left), width: String(width) },
+      }, [
+        h("span", { class: "tla-handle is-start", dataset: { handle: "start" } }),
+        h("span", { class: "tla-span-text", style: { left: `${hiddenLeft}px`, right: `${hiddenRight}px` } }, item.label),
+        h("span", { class: "tla-handle is-end", dataset: { handle: "end" } }),
+      ]));
+    }
+
     if (!this.items.length) {
-      blocks.push(h("p", { class: "tla-empty" },
+      nodes.push(h("p", { class: "tla-empty", style: { top: `${axisY + TICK_ROW}px` } },
         this.mode === "sequence" ? "No entries yet." : "Nothing dated to show yet. Double-click here to add an entry at that date."));
     }
-    this.lanes.replaceChildren(...blocks);
+    this.canvas.replaceChildren(...nodes);
     if (hadFocus) this.itemEls.get(hadFocus)?.focus({ preventScroll: true });
   }
 
   offscreen() {
     const from = this.posAt(0);
-    const to = this.posAt(this.width - 140);
+    const to = this.posAt(this.width);
     return {
       before: this.items.filter((i) => (i.end ?? i.start) < from),
       after: this.items.filter((i) => i.start > to),
@@ -393,8 +423,8 @@ export class TimelineAxis {
         this.zoomBy(Math.exp(-event.deltaY * 0.0025), event.clientX - rect.left);
         return;
       }
-      // Sideways scrolling pans; plain wheel pans too unless the rows need to scroll.
-      const canScroll = this.lanes.scrollHeight > this.lanes.clientHeight;
+      // Sideways scrolling pans; plain wheel pans too unless the stacks need to scroll.
+      const canScroll = this.stage.scrollHeight > this.stage.clientHeight;
       const dx = event.shiftKey ? event.deltaY || event.deltaX : event.deltaX || (canScroll ? 0 : event.deltaY);
       if (!dx) return;
       event.preventDefault();
@@ -420,7 +450,7 @@ export class TimelineAxis {
         if (!item) {
           this.setView({ ...origin, x: origin.x + dx }, { quiet: true });
         } else if (!item.card) {
-          this.preview(el, item, handle, dx);
+          this.preview(el, handle, dx);
         }
       };
       const end = (upEvent) => {
@@ -441,7 +471,7 @@ export class TimelineAxis {
       window.addEventListener("pointercancel", end);
     });
 
-    this.lanes.addEventListener("click", (event) => {
+    this.canvas.addEventListener("click", (event) => {
       const el = event.target.closest(".tla-item");
       if (!el) return;
       if (this.suppressClick) {
@@ -451,11 +481,11 @@ export class TimelineAxis {
       this.activate(this.itemFor(el));
     });
     body.addEventListener("dblclick", (event) => {
-      if (event.target.closest(".tla-item") || this.mode === "sequence") return;
+      if (event.target.closest(".tla-item, .tla-edge") || this.mode === "sequence") return;
       const rect = body.getBoundingClientRect();
       this.onAdd?.(positionToDate(this.calendar, this.posAt(event.clientX - rect.left), this.resolution()));
     });
-    this.lanes.addEventListener("focusin", (event) => {
+    this.canvas.addEventListener("focusin", (event) => {
       const key = event.target.closest(".tla-item")?.dataset.key;
       if (!key) return;
       this.itemEls.get(this.current)?.setAttribute("tabindex", "-1");
@@ -490,19 +520,21 @@ export class TimelineAxis {
   reveal(item) {
     if (!item) return;
     const px = this.pxOf(item.start);
-    if (px > 40 && px < this.width - 200) return;
+    if (px > 160 && px < this.width - 160) return;
     this.setView({ ...this.view, x: this.view.x + (this.width / 3 - px) });
   }
 
-  // While dragging: move the element (or stretch its bar) without redrawing.
-  preview(el, item, handle, dx) {
+  // While dragging: slide the element (or stretch a bar) without redrawing.
+  preview(el, handle, dx) {
+    const left = Number(el.dataset.left);
+    const width = Number(el.dataset.width);
     if (handle === "end") {
-      el.querySelector(".tla-bar").style.width = `${Math.max(this.pxOf(item.end) - this.pxOf(item.start) + dx, 6)}px`;
+      el.style.width = `${Math.max(width + dx, 8)}px`;
     } else if (handle === "start") {
-      el.style.left = `${this.pxOf(item.start) + dx}px`;
-      el.querySelector(".tla-bar").style.width = `${Math.max(this.pxOf(item.end) - this.pxOf(item.start) - dx, 6)}px`;
+      el.style.left = `${left + Math.min(dx, width - 8)}px`;
+      el.style.width = `${Math.max(width - dx, 8)}px`;
     } else {
-      el.style.left = `${this.pxOf(item.start) + dx}px`;
+      el.style.left = `${left + dx}px`;
     }
   }
 
@@ -517,7 +549,6 @@ export class TimelineAxis {
       const date = positionToDate(this.calendar, pos, resolution);
       return item.entry.start?.approx ? { ...date, approx: true } : date;
     };
-    // Keep the original's precision when it was coarser than the zoom.
     const changes = {};
     if (handle === "end") {
       changes.end = at(Math.max(item.end + shift, item.start));

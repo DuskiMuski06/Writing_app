@@ -616,7 +616,8 @@ The user approved the relations view and asked for **saved relation trees as a s
 |---|---|---|
 | T1. World calendar (data, editor page, Gregorian preset) and the World date field kind | 5f34a5c | done |
 | T2. Timeline documents and the entry API, plus the List layout | e658b23 | done |
-| T3. The timeline axis view (zoom, lanes, drag, focus filter) | (this commit) | done |
+| T3. The timeline axis view (zoom, lanes, drag, focus filter) | 4e4b98e | done |
+| T3b. Axis restyle: one shared line, labels above, stacked span bars below (user's reference image) | (this commit) | done |
 | T4. Checks and checklist | none yet | next |
 
 **T1 as built**
@@ -718,3 +719,22 @@ The user approved the relations view and asked for **saved relation trees as a s
   - Edge `t3.py` (27 checks): era bands, items, lanes, the undated tray, no overlapping items or tick labels, century, month and day ticks, whole timeline fits, the pan saved, a point dragged later (and announced), a span end stretched, double-click pre-dating, keyboard time order with focus rings, Enter editing, focus on Ada (+0, then +1 adds her ally Ilan), the order-only spacing and drag reorder, the List layout, zoom restored after reload, the edge buttons jumping and focusing, no unnamed controls or low contrast;
   - t2 (now switching to List first) and t1 regressions pass;
   - pytest 47.
+
+**T3b: axis restyle (asked for by the user, with a reference image; proposal confirmed)**
+- **Confirmed decisions:**
+  - "ages" are span entries (entries with an end date), shown as stacked bars below the line;
+  - calendar eras are named, taller ticks on the line, not a band;
+  - lanes are no longer grouped on the axis (still stored, shown in the List layout and in an entry's hover and spoken label);
+  - a label shows the entry's title with the linked card's type icon.
+  - The colours and the data and date maths are unchanged.
+- **`js/timeline_layout.js`** (pure, no DOM):
+  - `stackLabels(points, gap)`: left to right, each label goes on the lowest tier where it clears the previous label (screen px, so it reflows with zoom);
+  - `stackSpans(spans)`: by start (longer first on a tie), each span goes in the first row whose last end ≤ its start. This uses dates, so rows hold steady while zooming.
+- **`js/timeline_axis.js`** (same public API; `update()` now takes `look(cardId)` → `{icon(), tone}` instead of `cardDates[].tone`):
+  - **Line and ticks:** a full-width line (text-muted at 70%, ≥ 3:1), end caps at the entries' extent, and ticks with labels beneath. Era starts are taller `--accent-2` ticks with the era name above the date. The tick row is 68 px.
+  - **Points:** each point is one button holding a pill, a stem and a dot. `pointer-events` is limited to the pill and dot (with a larger invisible hit area), so a point's box never blocks its neighbours. Higher tiers are drawn first, so lower pills cover rising stems. The line sits at 42% of the height unless the labels need more room.
+  - **Spans:** bars are tinted with the card's tone (or amber) and keep their start and end handles. The name stays within the on-screen part of the bar and is hidden when that part is under 56 px (it's still in the tooltip and aria-label).
+  - **Fit:** leaves 150 px each side for centred labels.
+  - **Unchanged:** zoom and pan, saving, dragging (dataset `left`/`width` for the preview), keyboard order, double-click to add, edge jumps, the undated tray, order-only.
+- **Testing note:** the stacking rules were promised to pytest, but there's no Node.js on this machine, so they're checked in the browser instead (`t3b.py` imports the module and checks `stackLabels` and `stackSpans` on fixed cases).
+- **Verified (Edge `t3b.py`, 32 checks):** era markers; points above and bars below; every dot on the line; every stem meeting its dot; no overlapping pills; both stacking rules; the undated tray; no overlapping tick labels; century, month and day ticks; whole timeline fits; a bar row steady while zooming; pan saved; a point dragged later; a span end stretched; double-click pre-dating; keyboard order with a focus ring on the pill; Enter; the focus filter (+0 and +1); the order-only spacing and reorder; the List layout; zoom restored after reload; the edge buttons; no unnamed controls or low contrast. The t2 regression passes, and pytest 47.

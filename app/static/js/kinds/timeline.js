@@ -509,9 +509,17 @@ class TimelineView {
     this.axis.root.hidden = layout !== "axis";
     this.list.hidden = layout === "axis";
     if (layout === "axis") {
+      const { store } = this.ctx;
       this.axis.update({
         entries, mode, calendar: this.calendar, view: this.doc.data.axis, titleOf: (id) => this.titleOf(id),
-        cardDates: shownDates.map((i) => ({ ...i, tone: toneVar(this.ctx.store.cardType(this.ctx.store.getDoc("card", i.card_id)?.type)) })),
+        cardDates: shownDates,
+        // A linked card's type icon and colour, for its label pill.
+        look: (id) => {
+          const doc = store.getDoc("card", id);
+          if (!doc) return null;
+          const type = store.cardType(doc.type);
+          return { icon: () => typeIcon(type, "icon small"), tone: toneVar(type) };
+        },
       });
       this.renderSummary(entries, shownDates, reach);
       return;
