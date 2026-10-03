@@ -402,7 +402,7 @@ Requested 2026-10-03 as three separate features, each proposed and confirmed bef
 | R1. Data: relation types, world upgrade, `/relations` graph endpoint, duplicate-safe `add_link`, tests | b25dda4 | done |
 | R2. Editing: link picker with types and direction preview, reverse labels in the footer, Relation types editor, sync | b9586b2 | done |
 | R3. View: tree and graph layouts in SVG, pan and zoom, filters, "Show relations", keyboard, outline list | 655786d | done |
-| R4. Checks: accessibility, contrast, checklist additions | (this commit) | done |
+| R4. Checks: accessibility, contrast, checklist additions | dacf6a3 | done |
 
 ### R1 as built
 - **`app/relations.py`:**
@@ -509,4 +509,42 @@ Requested 2026-10-03 as three separate features, each proposed and confirmed bef
   - the tree is never fitted below 75%;
   - card positions dragged by hand aren't saved (by design: that's the canvas).
 - **Next:** if the user approves the look, saved, named relation trees become their own feature. Then propose the Timeline.
+
+---
+
+## 9. Saved relation trees, then the Timeline (branch `views`)
+
+The user approved the relations view and asked for **saved relation trees as a separate feature**, then the **Timeline**. Both proposals were confirmed on 2026-10-03:
+- **Order:** saved trees first, because they bring the shared document storage that timelines and canvases reuse.
+- **Saved trees:** positions of cards dragged by hand are not saved.
+- **Calendar:** one per world. Separate calendars per culture could come later.
+- **Card dates:** a new "World date" field kind, which timelines can show automatically.
+
+### A. Saved relation trees
+| Step | Commit | Status |
+|---|---|---|
+| S1. Shared document storage, API, sidebar group, folders for every kind | (this commit) | done |
+| S2. Save as tree, open, rename, duplicate, delete, autosave, sync | none yet | next |
+| S3. Checks and checklist | none yet | |
+
+**S1 as built**
+- **`models.Document`** is `{id, kind, title, folder_id, data, revision, schema_version, created_at, updated_at}`. The files are `data/worlds/<w>/documents/<id>.json`, via `paths.documents_dir` and `paths.document_file`.
+- **`app/doc_kinds.py`:**
+  - `KINDS` maps each kind to the model its `data` must fit; for now that's only `tree`, with `TreeData` = {mode, focus, depth 1–3, hidden_relations, hidden_types, fields, view {x, y, k}};
+  - unknown keys are dropped;
+  - `clean_data` raises `InvalidDocumentData` with errors keyed `data.<field>`.
+- **`app/storage/docs.py`:** `create_doc`, `get_doc`, `all_docs` (files of unknown kinds are skipped), `patch_doc` (`data` merges key by key and is re-checked; `base_revision` gives `DocumentConflict`), `duplicate_doc` and `delete_doc`. Writes are atomic, with one lock per document, and every save bumps `revision`.
+- **API:** `POST /api/worlds/{w}/documents` plus `GET`, `PATCH` and `DELETE /api/worlds/{w}/documents/{id}`, and `POST …/{id}/duplicate`.
+  - 422s are keyed by field, a stale write returns 409 `{message, document}`, and only `title`, `folder_id` and `data` can be changed.
+  - `GET /documents` (the summaries list) now returns cards followed by these documents (`documents.doc_summary`).
+- **Folders:** deleting a folder also moves documents out.
+- **Sidebar:**
+  - every kind's group shows the folders that hold something of that kind; the Cards group also shows empty folders;
+  - every document can be dragged (data `kind:id`), and every group heading is a drop target that unfiles;
+  - `Store.moveDoc(kind, id, folder)` handles cards through `moveCard` and other kinds through PATCH, then emits `documents-refreshed` so other windows re-fetch;
+  - the delete-folder wording counts "items" when the folder holds more than cards;
+  - a folder's list id includes the kind, so ids stay unique.
+- **`kinds/tree.js`** registers the `tree` kind (label "Relation trees"). In S1 it only lists; S2 adds `mount` and `create`.
+- **Testing note:** after Playwright's simulated HTML5 `drag_to`, its next mouse click doesn't reach the page, so `s1.py` confirms the dialog with a DOM click. The same mouse click works without a preceding drag (`s1dbg.py`).
+- **Verified:** pytest 36 (`tests/test_documents.py` is new); Edge `s1.py` (the group lists the tree, it files into a folder and back, the other window follows, cards still file, folder delete moves both kinds out, no duplicate ids); the p5 suite still passes.
 

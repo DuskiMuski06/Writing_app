@@ -9,10 +9,11 @@ from typing import Any
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
-from app import documents, relations
-from app.models import Card, CardImage, CardType, FieldDef, Folder, RelationType, Section, World, WorldSummary
+from app import doc_kinds, documents, relations
+from app.models import Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World, WorldSummary
 from app.routes.images import read_upload
 from app.storage import cards as card_store
+from app.storage import docs as doc_store
 from app.storage import folders as folder_store
 from app.storage import images as image_store
 from app.storage import types as type_store
@@ -69,6 +70,17 @@ MAX_RELATION = 60
 
 class FolderIn(BaseModel):
     name: str = "New folder"
+
+
+class DocumentCreate(BaseModel):
+    kind: str
+    title: str
+    folder_id: str = ""
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+# Keys a document PATCH may change.
+DOC_PATCHABLE = {"title", "folder_id", "data"}
 
 
 class LinkIn(BaseModel):
@@ -210,6 +222,73 @@ async def list_documents(world_id: str):
     """Every openable document in the world, as small summaries for the sidebar."""
     world_store.get_world(world_id)
     return documents.list_documents(world_id)
+
+
+def _folder_or_422(world: World, folder_id: str) -> None:
+    if folder_id != "" and not any(f.id == folder_id for f in world.folders):
+        raise HTTPException(422, {"errors": {"folder_id": "That folder doesn't exist."}})
+
+
+@router.post("/worlds/{world_id}/documents", response_model=Document, status_code=201)
+async def create_document(world_id: str, payload: DocumentCreate):
+    """Create a saved document (not a card): `kind` is one of doc_kinds.KINDS."""
+    world = world_store.get_world(world_id)
+    if payload.kind not in doc_kinds.KINDS:
+        raise HTTPException(422, {"errors": {"kind": f"Unknown document kind {payload.kind!r}."}})
+    _folder_or_422(world, payload.folder_id)
+    try:
+        return doc_store.create_doc(world_id, payload.kind, payload.title, payload.data, payload.folder_id)
+    except doc_store.InvalidTitle as exc:
+        raise HTTPException(422, {"errors": {"title": str(exc)}})
+    except doc_kinds.InvalidDocumentData as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+@router.get("/worlds/{world_id}/documents/{doc_id}", response_model=Document)
+async def get_document(world_id: str, doc_id: str):
+    return doc_store.get_doc(world_id, doc_id)
+
+
+@router.patch("/worlds/{world_id}/documents/{doc_id}", response_model=Document)
+async def update_document(world_id: str, doc_id: str, payload: dict[str, Any] = Body(...)):
+    """Change a document's title, folder or data. `data` merges key by key.
+
+    As with cards, `base_revision` makes a stale write fail with 409, carrying the
+    current document.
+    """
+    base_revision = payload.pop("base_revision", None)
+    if base_revision is not None and (isinstance(base_revision, bool) or not isinstance(base_revision, int)):
+        raise HTTPException(422, {"errors": {"base_revision": "base_revision must be an integer."}})
+    unknown = sorted(set(payload) - DOC_PATCHABLE)
+    if unknown:
+        raise HTTPException(422, {"errors": {key: f"{key!r} can't be changed here." for key in unknown}})
+    if "data" in payload and not isinstance(payload["data"], dict):
+        raise HTTPException(422, {"errors": {"data": "data must be an object."}})
+    world = world_store.get_world(world_id)
+    if "folder_id" in payload:
+        payload["folder_id"] = str(payload["folder_id"] or "")
+        _folder_or_422(world, payload["folder_id"])
+    try:
+        return doc_store.patch_doc(world_id, doc_id, payload, base_revision)
+    except doc_store.DocumentConflict as exc:
+        raise HTTPException(409, {
+            "message": "This document was saved somewhere else since you started editing.",
+            "document": exc.current.model_dump(mode="json"),
+        })
+    except doc_store.InvalidTitle as exc:
+        raise HTTPException(422, {"errors": {"title": str(exc)}})
+    except doc_kinds.InvalidDocumentData as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+@router.post("/worlds/{world_id}/documents/{doc_id}/duplicate", response_model=Document, status_code=201)
+async def duplicate_document(world_id: str, doc_id: str):
+    return doc_store.duplicate_doc(world_id, doc_id)
+
+
+@router.delete("/worlds/{world_id}/documents/{doc_id}", status_code=204)
+async def delete_document(world_id: str, doc_id: str):
+    doc_store.delete_doc(world_id, doc_id)
 
 
 @router.get("/worlds/{world_id}/cards", response_model=list[Card])

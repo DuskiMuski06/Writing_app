@@ -43,6 +43,14 @@ def card_file(world_id: str, card_id: str) -> Path:
     return cards_dir(world_id) / f"{check_id(card_id)}.json"
 
 
+def documents_dir(world_id: str) -> Path:
+    return world_dir(world_id) / "documents"
+
+
+def document_file(world_id: str, doc_id: str) -> Path:
+    return documents_dir(world_id) / f"{check_id(doc_id)}.json"
+
+
 def card_images_dir(world_id: str, card_id: str) -> Path:
     return world_dir(world_id) / "images" / check_id(card_id)
 

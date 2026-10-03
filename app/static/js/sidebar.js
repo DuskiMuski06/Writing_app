@@ -3,9 +3,11 @@
 //
 // Keyboard: the list is one tab stop and arrow keys move within it (roving
 // tabindex). On a folder, Right/Left expand/collapse, F2 renames and the Menu key
-// (or Shift+F10) opens its actions. On a card, Ctrl+Enter opens it beside.
-// Cards are filed by dragging them onto a folder, or with "Move to folder…" in
-// the card's pane menu.
+// (or Shift+F10) opens its actions. On a document, Ctrl+Enter opens it beside.
+// Folders are shared by every kind: a card or a saved document (relation tree…)
+// is filed by dragging it onto a folder, or with "Move to folder…" in its pane
+// menu. Each kind's group shows the folders that hold something of that kind;
+// the Cards group also shows empty ones, so there's somewhere to drop.
 //
 // Emits "change" when something worth remembering changes (collapsed, sort,
 // filters, closed folders); persist.js saves it.
@@ -232,11 +234,13 @@ export class Sidebar extends EventTarget {
   }
 
   async deleteFolder(folder) {
-    const count = [...this.store.documents.values()].filter((doc) => doc.folder_id === folder.id).length;
+    const inside = [...this.store.documents.values()].filter((doc) => doc.folder_id === folder.id);
+    const count = inside.length;
+    const what = inside.every((doc) => doc.kind === "card") ? ["card", "cards"] : ["item", "items"];
     const sure = await confirmDialog({
       title: "Delete folder?",
       message: count
-        ? `Delete “${folder.name}”? Its ${count} card${count === 1 ? "" : "s"} will move out of the folder; no cards are deleted.`
+        ? `Delete “${folder.name}”? Its ${count} ${what[count === 1 ? 0 : 1]} will move out of the folder; nothing is deleted.`
         : `Delete the empty folder “${folder.name}”?`,
       confirmLabel: "Delete folder",
     });
@@ -276,25 +280,25 @@ export class Sidebar extends EventTarget {
     }
   }
 
-  async moveCard(id, folderId) {
+  async moveDoc(kind, id, folderId) {
     try {
-      await this.store.moveCard(id, folderId);
+      await this.store.moveDoc(kind, id, folderId);
       const folder = this.store.world?.folders?.find((f) => f.id === folderId);
       announce(folder ? `Moved to ${folder.name}.` : "Moved out of the folder.");
     } catch (error) {
-      this.notify(`Couldn't move the card. ${error.message}`);
+      this.notify(`Couldn't move it. ${error.message}`);
     }
   }
 
-  // --- drag a card onto a folder (or onto "Cards" to unfile it) ---
+  // --- drag a document onto a folder (or onto its group heading to unfile it) ---
 
   enableDragging() {
     const target = (event) => event.target.closest("[data-drop-folder]");
     const clear = () => this.list.querySelectorAll(".is-drop-target").forEach((el) => el.classList.remove("is-drop-target"));
     this.list.addEventListener("dragstart", (event) => {
       const item = event.target.closest(".doc-item");
-      if (!item || item.dataset.kind !== "card") return;
-      event.dataTransfer.setData(DRAG_TYPE, item.dataset.id);
+      if (!item) return;
+      event.dataTransfer.setData(DRAG_TYPE, `${item.dataset.kind}:${item.dataset.id}`);
       event.dataTransfer.setData("text/plain", item.textContent.trim());
       event.dataTransfer.effectAllowed = "move";
       item.classList.add("is-dragging");
@@ -318,11 +322,12 @@ export class Sidebar extends EventTarget {
     });
     this.list.addEventListener("drop", (event) => {
       const zone = target(event);
-      const id = event.dataTransfer.getData(DRAG_TYPE);
+      const dragged = event.dataTransfer.getData(DRAG_TYPE);
       clear();
-      if (!zone || !id) return;
+      if (!zone || !dragged) return;
       event.preventDefault();
-      this.moveCard(id, zone.dataset.dropFolder);
+      const split = dragged.indexOf(":");
+      this.moveDoc(dragged.slice(0, split), dragged.slice(split + 1), zone.dataset.dropFolder);
     });
   }
 
@@ -421,22 +426,19 @@ export class Sidebar extends EventTarget {
       if (!ofKind.length && searching) continue;
 
       const body = [];
-      if (kind.name === "card") {
-        const folders = this.store.folders();
-        const known = new Set(folders.map((f) => f.id));
-        for (const folder of folders) {
-          const inside = ofKind.filter((doc) => doc.folder_id === folder.id);
-          if (searching && !inside.length) continue;
-          body.push(this.folderBlock(folder, inside, kind, activeKey, shown, searching));
-        }
-        const loose = ofKind.filter((doc) => !known.has(doc.folder_id));
-        if (loose.length) body.push(this.itemList(loose, kind, activeKey, shown));
-      } else if (ofKind.length) {
-        body.push(this.itemList(ofKind, kind, activeKey, shown));
+      const folders = this.store.folders();
+      const known = new Set(folders.map((f) => f.id));
+      for (const folder of folders) {
+        const inside = ofKind.filter((doc) => doc.folder_id === folder.id);
+        // Empty folders show under Cards only, unless something of this kind is in them.
+        if (!inside.length && (searching || kind.name !== "card")) continue;
+        body.push(this.folderBlock(folder, inside, kind, activeKey, shown, searching));
       }
+      const loose = ofKind.filter((doc) => !known.has(doc.folder_id));
+      if (loose.length) body.push(this.itemList(loose, kind, activeKey, shown));
       if (!ofKind.length && !body.length) body.push(h("p", { class: "doc-empty" }, `No ${kind.label.toLowerCase()} yet.`));
 
-      const head = h("h2", { class: "doc-group-head", dataset: kind.name === "card" ? { dropFolder: "" } : {} },
+      const head = h("h2", { class: "doc-group-head", dataset: { dropFolder: "" } },
         kind.label, h("span", { class: "count" }, searching ? `${ofKind.length}/${total}` : total));
       groups.push(h("section", { class: "doc-group", "aria-label": kind.label }, head, body));
     }
@@ -468,7 +470,7 @@ export class Sidebar extends EventTarget {
 
   folderBlock(folder, docs, kind, activeKey, shown, searching) {
     const open = searching || !this.closedFolders.has(folder.id);
-    const listId = `folder-${folder.id}`;
+    const listId = `folder-${kind.name}-${folder.id}`;
     let label;
     if (this.renaming === folder.id) {
       label = h("input", { type: "text", class: "folder-rename", value: folder.name, maxlength: 80, "aria-label": "Folder name" });
@@ -493,7 +495,7 @@ export class Sidebar extends EventTarget {
       dataset: { folder: folder.id, dropFolder: folder.id },
       "aria-expanded": String(open),
       "aria-controls": listId,
-      title: "F2 to rename · Menu key for more · drop cards here",
+      title: "F2 to rename · Menu key for more · drop documents here",
       tabindex: "-1",
     }, icon("chevron-right", "icon small folder-chevron"), icon("folder", "icon small"),
       this.renaming === folder.id ? null : label, h("span", { class: "count" }, docs.length));
@@ -520,7 +522,7 @@ export class Sidebar extends EventTarget {
       row,
       open ? (docs.length
         ? this.itemList(docs, kind, activeKey, shown, listId, folder.id)
-        : h("p", { class: "doc-empty folder-empty", id: listId, dataset: { dropFolder: folder.id } }, "Empty. Drag cards here."))
+        : h("p", { class: "doc-empty folder-empty", id: listId, dataset: { dropFolder: folder.id } }, "Empty. Drag cards or other documents here."))
         : null);
   }
 
@@ -542,7 +544,7 @@ export class Sidebar extends EventTarget {
       type: "button",
       class: classes.join(" "),
       dataset: { kind: doc.kind, id: doc.id, folderId },
-      draggable: doc.kind === "card" ? "true" : null,
+      draggable: "true",
       "aria-current": key === activeKey ? "true" : null,
       title: `${doc.title}\nCtrl-click or middle-click to open beside`,
       tabindex: "-1",

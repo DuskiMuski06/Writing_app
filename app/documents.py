@@ -1,14 +1,15 @@
 """The workspace's view of a world: every openable document, whatever its kind.
 
-Only cards exist today. Canvases, timelines and relation trees will add their own
-summaries here, so the sidebar, tabs and quick-open never need to know which kinds
+Cards, plus the saved documents in storage/docs.py (relation trees; timelines and
+canvases later). The sidebar, tabs and quick-open never need to know which kinds
 exist; they read `kind` and look up how to show it on the client.
 """
 
 from typing import Any
 
-from app.models import Card, CardType, World
+from app.models import Card, CardType, Document, World
 from app.storage import cards as card_store
+from app.storage import docs as doc_store
 from app.templating import type_tone
 
 
@@ -46,6 +47,18 @@ def card_summary(world_id: str, card: Card) -> dict[str, Any]:
     }
 
 
+def doc_summary(doc: Document) -> dict[str, Any]:
+    return {
+        "kind": doc.kind,
+        "id": doc.id,
+        "title": doc.title,
+        "folder_id": doc.folder_id,
+        "updated_at": doc.updated_at,
+    }
+
+
 def list_documents(world_id: str) -> list[dict[str, Any]]:
-    # Cards come first; later kinds are appended after them in their own groups.
-    return [card_summary(world_id, card) for card in card_store.all_cards(world_id)]
+    # Cards first; other kinds after them, each in its own sidebar group.
+    return [card_summary(world_id, card) for card in card_store.all_cards(world_id)] + [
+        doc_summary(doc) for doc in doc_store.all_docs(world_id)
+    ]

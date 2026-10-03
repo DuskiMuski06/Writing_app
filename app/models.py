@@ -153,6 +153,20 @@ class Card(BaseModel):
         return self.image(self.hero_image) if self.hero_image else None
 
 
+class Document(BaseModel):
+    """A saved document other than a card: a relation tree (later timelines and
+    canvases). The envelope is shared; `data` is checked per kind (app/doc_kinds.py)."""
+    id: str
+    kind: str
+    title: str
+    folder_id: str = ""
+    data: dict[str, Any] = Field(default_factory=dict)
+    revision: int = 0
+    schema_version: int = 1
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)
+
+
 class Folder(BaseModel):
     """A named group of documents in the sidebar. One level deep."""
     id: str = Field(default_factory=lambda: uuid.uuid4().hex[:10])

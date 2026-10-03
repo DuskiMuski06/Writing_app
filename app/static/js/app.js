@@ -2,6 +2,7 @@
 import "./kinds/card.js";
 import "./kinds/placeholders.js";
 import "./kinds/relations.js";
+import "./kinds/tree.js";
 import "./kinds/newtab.js";
 import { api, urls } from "./api.js";
 import { getKind } from "./kinds/index.js";

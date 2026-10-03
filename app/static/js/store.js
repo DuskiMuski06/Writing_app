@@ -94,6 +94,23 @@ export class Store extends EventTarget {
     }
   }
 
+  // File any document in a folder ("" for none). Cards go through moveCard (their
+  // editing session); other documents are patched directly.
+  async moveDoc(kind, id, folderId) {
+    if (kind === "card") return this.moveCard(id, folderId);
+    const summary = this.getDoc(kind, id);
+    if (!summary || summary.folder_id === folderId) return;
+    this.upsertDoc({ ...summary, folder_id: folderId });
+    try {
+      const doc = await api.patch(`${urls.world(this.worldId)}/documents/${encodeURIComponent(id)}`, { folder_id: folderId });
+      this.upsertDoc({ ...summary, folder_id: doc.folder_id, updated_at: doc.updated_at });
+      this.emit("documents-refreshed", { remote: false });  // tells other windows to re-fetch
+    } catch (error) {
+      this.upsertDoc(summary);
+      throw error;
+    }
+  }
+
   // --- cards ---
 
   async loadCard(id, { force = false } = {}) {
