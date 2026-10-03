@@ -399,9 +399,9 @@ Requested 2026-10-03 as three separate features, each proposed and confirmed bef
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
-| R1. Data: relation types, world upgrade, `/relations` graph endpoint, duplicate-safe `add_link`, tests | (this commit) | done |
-| R2. Editing: link picker with types and direction preview, reverse labels in the footer, Relation types editor, sync | none yet | next |
-| R3. View: tree and graph layouts in SVG, pan and zoom, filters, "Show relations", keyboard, outline list | none yet | |
+| R1. Data: relation types, world upgrade, `/relations` graph endpoint, duplicate-safe `add_link`, tests | b25dda4 | done |
+| R2. Editing: link picker with types and direction preview, reverse labels in the footer, Relation types editor, sync | (this commit) | done |
+| R3. View: tree and graph layouts in SVG, pan and zoom, filters, "Show relations", keyboard, outline list | none yet | next |
 | R4. Checks: accessibility, contrast, checklist additions | none yet | |
 
 ### R1 as built
@@ -415,5 +415,27 @@ Requested 2026-10-03 as three separate features, each proposed and confirmed bef
   - `GET /api/worlds/{w}/relations` returns `{relation_types (+ registered flag), edges [{id, type, source, target, owner, origin: link|field, relation|field}]}`;
   - the `/workspace` payload includes `relation_types`.
 - **Card-reference fields** read as relations named after the field label. "Located in" matches the located-in type.
-- **Still in place:** `relation_suggestions` and the card payload's `backlinks` are unchanged until R2 switches the client over.
 - pytest: 28 tests.
+
+### R2 as built
+- **Storage form:** `relations.stored_form` saves a link's relation as the type id ("Located In" → `located-in`), or as the inverse slug (`child-of`), or as typed text for a one-off relation. `add_link` uses it.
+- **Backlinks:** the card payload's `backlinks` entries carry `origin` (`link` or `field`). A field's relation is now its label as written ("Located in"), not lower-cased.
+- **Removed:** `RELATION_SUGGESTIONS` and `relation_suggestions`. The client reads `world.relation_types` instead.
+- **Client `js/relations.js`:** mirrors the server's `resolve`. Its `reading(types, relation, side, origin)` gives the text seen from the holder or from the other card. With no reverse reading, the row shows "← label" plus visually-hidden "this card, from". A field with no matching type reads "<label> of" (e.g. "leader of").
+- **Card footer (`LinksFooter` in `kinds/card.js`):**
+  - the datalist offers names and reverse readings;
+  - a live preview line reads "Varn → contains → Kalud" (" — " for two-way relations);
+  - for an unknown name, an "Also save “x” as a relation type" checkbox (it PUTs the types, then refreshes the world);
+  - if nothing was stored, an "Already linked: …" toast, with the form left open.
+  - The card view now re-renders on the store's `world` event, so type changes from another window or page show up.
+- **Relation types editor:**
+  - the page is `/worlds/{w}/relation-types` (`templates/relation_types_form.html`, `static/relation_types.js`);
+  - each row has Name, "Read from the other card" (disabled when Two-way is ticked), Two-way, remove, and "Used by n links";
+  - a 422 re-renders the form with the error on its row.
+  - The Card types page has a "Relation types" section of chips, and the world menu has a "Relation types…" item.
+- **Cross-page sync:** saves on the type pages redirect with `?saved=…`, and the list page then posts `{type: "world"}` on the world's BroadcastChannel, so open workspace windows reload their types. This now covers card-type saves too, which never reached open workspaces before.
+- **Bug fix (Phase 4):** `.button {display: inline-flex}` beat the `hidden` attribute, so "+ Add link" stayed visible while its form was open. `workspace.css` now has a global `[hidden] {display: none !important}`.
+- **Verified:**
+  - pytest: 31 tests;
+  - Edge (scratch data): `r2.py` covers the picker, preview, reverse labels, the duplicate notice, save-as-type, the editor (Two-way, clash re-render), cross-window refresh, field backlinks, names and contrast on every new surface, and Escape focus;
+  - the p4 and p5 suites were re-run after the `[hidden]` change and pass.

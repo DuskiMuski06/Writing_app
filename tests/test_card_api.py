@@ -113,7 +113,7 @@ def test_links_add_remove_and_backlinks(client, world):
     assert added.json()["links"] == [{"target_card_id": house["id"], "relation": "member-of"}]
     assert added.json()["revision"] > ada["revision"]
     back = client.get(card_url(world, house)).json()["backlinks"]
-    assert back == [{"card_id": ada["id"], "title": "Ada", "relation": "member-of"}]
+    assert back == [{"card_id": ada["id"], "title": "Ada", "relation": "member-of", "origin": "link"}]
 
     assert client.post(card_url(world, ada) + "/links", json={"target_card_id": ada["id"]}).status_code == 422
     assert client.post(card_url(world, ada) + "/links", json={"target_card_id": "no-such-card"}).status_code == 422

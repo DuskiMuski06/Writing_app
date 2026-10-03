@@ -166,8 +166,8 @@ def add_link(world_id: str, card_id: str, target_card_id: str, relation: str) ->
     "Same" covers the reverse reading too: with "A parent-of B" stored, adding
     "B child-of A" (or, for a symmetric type, "B ally-of A") changes nothing.
     """
-    relation = relation.strip() or relations.DEFAULT_RELATION
     world = worlds.get_world(world_id)
+    relation = relations.stored_form(world, relation)
     with card_lock(world_id, card_id):
         card = get_card(world_id, card_id)
         target = get_card(world_id, target_card_id)
@@ -188,27 +188,28 @@ def remove_link(world_id: str, card_id: str, target_card_id: str, relation: str)
         return save_card(world_id, card)
 
 
-def backlinks(world_id: str, card_id: str) -> list[tuple[Card, str]]:
-    """Cards pointing at this one, via an explicit link or a card_ref field.
+def backlinks(world_id: str, card_id: str) -> list[tuple[Card, str, str]]:
+    """Cards pointing at this one: (card, relation, origin "link" or "field").
 
     Links are stored only on the source card, so the reverse direction is derived
-    here rather than duplicated on both ends where it could fall out of sync.
+    here rather than duplicated on both ends where it could fall out of sync. For a
+    card-reference field the relation is the field's label ("Located in").
     """
     world = worlds.get_world(world_id)
-    found: list[tuple[Card, str]] = []
+    found: list[tuple[Card, str, str]] = []
 
     for card in all_cards(world_id):
         if card.id == card_id:
             continue
         for link in card.links:
             if link.target_card_id == card_id:
-                found.append((card, link.relation))
+                found.append((card, link.relation, "link"))
         card_type = world.card_type(card.type)
         if card_type is None:
             continue
         for field in card_type.fields:
             if field.kind is FieldKind.CARD_REF and card.fields.get(field.key) == card_id:
-                found.append((card, field.label.lower()))
+                found.append((card, field.label, "field"))
 
     return found
 

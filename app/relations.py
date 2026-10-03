@@ -46,6 +46,32 @@ def resolve(world: World, relation: str) -> tuple[RelationType, bool]:
     return RelationType(id=key, label=label), False
 
 
+def stored_form(world: World, relation: str) -> str:
+    """How a relation typed by the user is written into a link.
+
+    A type's name becomes its id ("Located in" -> "located-in"), and an inverse
+    reading its slug ("Child of" -> "child-of"), so links stay matched to their
+    type when its label is renamed later. Anything else is kept as typed.
+    """
+    key = relation_key(relation)
+    for rtype in world.relation_types:
+        if key in (rtype.id, relation_key(rtype.label)):
+            return rtype.id
+        if rtype.inverse and key == relation_key(rtype.inverse):
+            return key
+    return " ".join(relation.split()) or DEFAULT_RELATION
+
+
+def usage(world: World, cards: list[Card]) -> dict[str, int]:
+    """How many links use each relation type (by type id)."""
+    counts: dict[str, int] = {}
+    for card in cards:
+        for link in card.links:
+            rtype, _ = resolve(world, link.relation)
+            counts[rtype.id] = counts.get(rtype.id, 0) + 1
+    return counts
+
+
 def canonical(world: World, source: str, target: str, relation: str) -> tuple[RelationType, str, str]:
     """(type, source, target) with the edge turned to point the type's way."""
     rtype, backwards = resolve(world, relation)

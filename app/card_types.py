@@ -133,19 +133,5 @@ KIND_LABELS = {
     FieldKind.CARD_REF: "Link to card",
 }
 
-RELATION_SUGGESTIONS = [
-    "ally-of",
-    "enemy-of",
-    "member-of",
-    "located-in",
-    "owns",
-    "parent-of",
-    "child-of",
-    "sibling-of",
-    "created-by",
-    "related-to",
-]
-
-
 def default_card_types() -> list[CardType]:
     return [t.model_copy(deep=True) for t in BUILTIN_CARD_TYPES]

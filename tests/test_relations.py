@@ -130,3 +130,44 @@ def test_migration_seeds_relation_types_once(data_dir):
     world = json.loads((world_dir / "world.json").read_text(encoding="utf-8"))
     assert [t["id"] for t in world["relation_types"]] == [t["id"] for t in DEFAULT_RELATION_TYPES]
     assert migrations.migrate() == []
+
+
+def test_links_store_the_type_id_or_inverse_slug(client, world):
+    a = new_card(client, world, "Ada")
+    b = new_card(client, world, "Bea")
+    c = new_card(client, world, "Cy")
+    assert link(client, world, a, b, "Located In")[-1]["relation"] == "located-in"
+    assert link(client, world, a, c, "Child of")[-1]["relation"] == "child-of"
+    assert link(client, world, b, c, "  sworn   to ")[-1]["relation"] == "sworn to"
+
+
+def test_backlinks_say_whether_they_come_from_a_field(client, world):
+    kalud = new_card(client, world, "Kalud", "place")
+    varn = new_card(client, world, "Varn", "place", fields={"within": kalud})
+    ada = new_card(client, world, "Ada")
+    link(client, world, ada, kalud, "located-in")
+    backlinks = client.get(api(world, f"/cards/{kalud}")).json()["backlinks"]
+    assert {(b["card_id"], b["relation"], b["origin"]) for b in backlinks} == {
+        (varn, "Located in", "field"), (ada, "located-in", "link"),
+    }
+
+
+def test_relation_types_page_saves_and_rerenders_errors(client, world):
+    page = f"/worlds/{world['id']}/relation-types"
+    assert "located in" in client.get(page).text
+    form = {
+        "rows": ["a", "b"],
+        "rel-a-id": "located-in", "rel-a-label": "found in", "rel-a-inverse": "holds",
+        "rel-b-id": "", "rel-b-label": "Sworn to", "rel-b-inverse": "", "rel-b-symmetric": "on",
+    }
+    saved = client.post(page, data=form, follow_redirects=False)
+    assert saved.status_code == 303 and saved.headers["location"].endswith("?saved=relations#relation-types")
+    types = client.get(api(world, "/relation-types")).json()
+    assert [(t["id"], t["label"], t["inverse"], t["symmetric"]) for t in types] == [
+        ("located-in", "found in", "holds", False), ("sworn-to", "Sworn to", "", True),
+    ]
+    listing = client.get(f"/worlds/{world['id']}/types?saved=relations").text
+    assert "found in" in listing and "BroadcastChannel" in listing
+
+    clash = client.post(page, data={"rows": ["a", "b"], "rel-a-label": "Rules", "rel-b-label": "rules"})
+    assert clash.status_code == 422 and "already used" in clash.text and 'value="rules"' in clash.text

@@ -11,6 +11,7 @@ import { announce, h, icon, iconButton, typeIcon, toneVar, uid } from "../dom.js
 import { focusEnd, focusStart, makeEditable, selectAll, setText } from "../editable.js";
 import { openMenu } from "../menu.js";
 import { PropertiesEditor } from "../properties.js";
+import { DEFAULT_RELATION, reading, readingChoices, resolve } from "../relations.js";
 import { registerKind } from "./index.js";
 
 // Same shape the server generates: 10 lowercase hex characters.
@@ -159,28 +160,44 @@ class HeroImage {
 
 // --- links to other cards, and the cards that point here ---
 
+// The relation part of a footer row. With no reverse reading, the far card's
+// relation shows with an arrow: "← sworn to  Ada" reads "Ada is sworn to this".
+function relationLabel({ text, arrow }) {
+  if (arrow !== "back") return h("span", { class: "relation" }, text);
+  return h("span", { class: "relation" },
+    h("span", { "aria-hidden": "true" }, "← "), text, h("span", { class: "visually-hidden" }, " this card, from"));
+}
+
+const firstError = (error) => (error.detail?.errors ? Object.values(error.detail.errors)[0] : error.message);
+
 class LinksFooter {
   constructor(view) {
     this.view = view;
-    const { ctx } = view;
     this.list = h("ul", { class: "link-list" });
     this.backList = h("ul", { class: "link-list" });
     this.back = h("section", { class: "backlinks" }, h("h3", {}, "Referenced by"), this.backList);
 
     const listId = `${view.uid}-relations`;
+    const previewId = `${view.uid}-link-preview`;
     this.relation = h("input", { type: "text", class: "link-input", list: listId, maxlength: 60,
-      placeholder: "related-to", "aria-label": "Relation", autocomplete: "off" });
+      placeholder: "related to", "aria-label": "Relation", "aria-describedby": previewId, autocomplete: "off" });
+    this.choices = h("datalist", { id: listId });
     this.target = h("select", { class: "link-input", "aria-label": "Card to link to", required: true });
+    this.preview = h("p", { class: "link-preview", id: previewId, "aria-live": "polite" });
+    this.saveType = h("input", { type: "checkbox" });
+    this.saveTypeLabel = h("span", {});
+    this.saveTypeRow = h("label", { class: "link-save-type", hidden: true }, this.saveType, this.saveTypeLabel);
     const submit = h("button", { type: "submit", class: "button primary small" }, "Add link");
     const cancel = h("button", { type: "button", class: "button ghost small" }, "Cancel");
     this.form = h("form", { class: "link-form", hidden: true },
-      this.relation,
-      h("datalist", { id: listId }, (ctx.store.world?.relation_suggestions || []).map((r) => h("option", { value: r }))),
-      this.target, submit, cancel);
+      h("div", { class: "link-form-row" }, this.relation, this.choices, this.target, submit, cancel),
+      this.preview, this.saveTypeRow);
     this.addButton = h("button", { type: "button", class: "button ghost add-link" }, icon("plus", "icon small"), "Add link");
 
     this.addButton.addEventListener("click", () => this.openForm());
     cancel.addEventListener("click", () => this.closeForm());
+    this.relation.addEventListener("input", () => this.renderPreview());
+    this.target.addEventListener("change", () => this.renderPreview());
     this.form.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -198,13 +215,24 @@ class LinksFooter {
       this.back);
   }
 
+  get types() {
+    return this.view.ctx.store.world?.relation_types || [];
+  }
+
+  title(id) {
+    return this.view.ctx.store.getDoc("card", id)?.title || "";
+  }
+
   openForm() {
     const { store } = this.view.ctx;
     const docs = [...store.documents.values()]
       .filter((doc) => doc.kind === "card" && doc.id !== this.view.id)
       .sort((a, b) => a.title.localeCompare(b.title));
     this.target.replaceChildren(h("option", { value: "" }, "Choose a card…"), ...docs.map((doc) => h("option", { value: doc.id }, doc.title)));
+    this.choices.replaceChildren(...readingChoices(this.types).map((choice) => h("option", { value: choice.text })));
     this.relation.value = "";
+    this.saveType.checked = false;
+    this.renderPreview();
     this.form.hidden = false;
     this.addButton.hidden = true;
     this.relation.focus();
@@ -216,6 +244,23 @@ class LinksFooter {
     this.addButton.focus();
   }
 
+  // "Varn → contains → Kalud", read from this card, as the link will mean it.
+  previewText() {
+    const typed = this.relation.value.trim() || DEFAULT_RELATION;
+    const { text } = reading(this.types, typed, "holder");
+    const { type } = resolve(this.types, typed);
+    const join = type.symmetric ? " — " : " → ";
+    return `${this.view.card?.title || "This card"}${join}${text}${join}${this.title(this.target.value) || "…"}`;
+  }
+
+  renderPreview() {
+    this.preview.textContent = this.previewText();
+    const typed = this.relation.value.trim();
+    const unknown = Boolean(typed) && !resolve(this.types, typed).known;
+    this.saveTypeRow.hidden = !unknown;
+    if (unknown) this.saveTypeLabel.textContent = `Also save “${typed}” as a relation type`;
+  }
+
   async add() {
     const { ctx } = this.view;
     if (!this.target.value) {
@@ -223,15 +268,33 @@ class LinksFooter {
       return;
     }
     const targetId = this.target.value;
+    const typed = this.relation.value.trim();
+    const preview = this.previewText();
     try {
+      if (typed && !this.saveTypeRow.hidden && this.saveType.checked) {
+        await api.put(`${urls.world(ctx.store.worldId)}/relation-types`, [...this.types, { label: typed }]);
+        await ctx.store.refreshWorld();
+      }
+    } catch (error) {
+      ctx.notify(`Couldn't save the relation type. ${firstError(error)}`);
+      return;
+    }
+    try {
+      const before = ctx.store.cachedCard(this.view.id)?.links.length ?? this.view.card.links.length;
       const card = await api.post(`${urls.card(ctx.store.worldId, this.view.id)}/links`,
-        { target_card_id: targetId, relation: this.relation.value });
+        { target_card_id: targetId, relation: typed });
       ctx.store.setCard(card, "server");
+      if (card.links.length === before) {
+        // Nothing stored: one of the two cards already says this, maybe from the other end.
+        ctx.notify(`Already linked: ${preview}.`);
+        this.relation.focus();
+        return;
+      }
       this.closeForm();
-      announce("Link added.");
+      announce(`Link added: ${preview}.`);
       if (ctx.store.cards.has(targetId)) ctx.store.refreshCard(targetId);  // its "Referenced by"
     } catch (error) {
-      ctx.notify(`Couldn't add the link. ${error.detail?.errors ? Object.values(error.detail.errors)[0] : error.message}`);
+      ctx.notify(`Couldn't add the link. ${firstError(error)}`);
     }
   }
 
@@ -250,23 +313,25 @@ class LinksFooter {
 
   update(card, backlinks = []) {
     const { ctx } = this.view;
-    const title = (id) => ctx.store.getDoc("card", id)?.title || "";
-    const signature = JSON.stringify([card.links, backlinks, card.links.map((l) => title(l.target_card_id)),
-      backlinks.map((l) => title(l.card_id))]);
+    const types = this.types;
+    const signature = JSON.stringify([card.links, backlinks, types, card.links.map((l) => this.title(l.target_card_id)),
+      backlinks.map((l) => this.title(l.card_id))]);
     if (signature === this.signature) return;
     this.signature = signature;
     // Don't pull a focused remove button out from under the keyboard.
     if (this.list.contains(document.activeElement)) this.addButton.focus();
 
     this.list.replaceChildren(...card.links.map((link) => {
-      const remove = iconButton("x", `Remove link ${link.relation} ${title(link.target_card_id) || "missing card"}`,
+      const read = reading(types, link.relation, "holder");
+      const remove = iconButton("x", `Remove link ${read.text} ${this.title(link.target_card_id) || "missing card"}`,
         { class: "icon-button link-remove" });
       remove.addEventListener("click", () => this.remove(link));
-      return h("li", {}, h("span", { class: "relation" }, link.relation), cardRef(ctx, link.target_card_id), remove);
+      return h("li", {}, relationLabel(read), cardRef(ctx, link.target_card_id), remove);
     }));
     this.back.hidden = !backlinks.length;
     this.backList.replaceChildren(...backlinks.map((link) =>
-      h("li", {}, h("span", { class: "relation" }, link.relation), cardRef(ctx, link.card_id))));
+      h("li", {}, relationLabel(reading(types, link.relation, "other", link.origin)), cardRef(ctx, link.card_id))));
+    if (!this.form.hidden) this.renderPreview();
   }
 }
 
@@ -291,6 +356,9 @@ class CardView {
     // Other cards' titles show up in references and pickers.
     this.onDocuments = () => { if (this.title) this.renderParts(false); };
     ctx.store.addEventListener("documents", this.onDocuments);
+    // Type and relation-type changes (from the type pages, or another window).
+    this.onWorld = () => { if (this.title) this.renderParts(false); };
+    ctx.store.addEventListener("world", this.onWorld);
 
     ctx.store.openSession(id)
       .then((session) => {
@@ -580,6 +648,7 @@ class CardView {
   destroy() {
     this.alive = false;
     this.ctx.store.removeEventListener("documents", this.onDocuments);
+    this.ctx.store.removeEventListener("world", this.onWorld);
     if (this.session) {
       this.session.removeEventListener("change", this.onChange);
       this.session.removeEventListener("status", this.onStatus);

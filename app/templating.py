@@ -2,7 +2,7 @@ from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 
-from app.card_types import KIND_LABELS, RELATION_SUGGESTIONS, TONES, TYPE_ICONS
+from app.card_types import KIND_LABELS, TONES, TYPE_ICONS
 from app.models import Card, CardType, FieldDef, FieldKind
 from app.schema_upgrade import default_tone
 from app.validation import is_empty
@@ -37,7 +37,6 @@ def summary_fields(card_type: CardType | None, card: Card, limit: int = 2) -> li
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 templates.env.globals.update(
     FieldKind=FieldKind,
-    RELATION_SUGGESTIONS=RELATION_SUGGESTIONS,
     TONES=TONES,
     TYPE_ICONS=TYPE_ICONS,
     KIND_LABELS=KIND_LABELS,

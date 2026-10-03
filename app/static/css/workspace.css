@@ -11,6 +11,8 @@
 }
 
 * { box-sizing: border-box; }
+/* `hidden` always wins over a component's own display (e.g. .button's inline-flex). */
+[hidden] { display: none !important; }
 html, body { height: 100%; }
 
 body.workspace {
@@ -661,7 +663,12 @@ button.card-image:focus-visible { outline-offset: 3px; }
 .is-uploading button.card-image { opacity: .55; cursor: progress; }
 
 /* Links footer */
-.link-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.link-form { display: grid; gap: 6px; margin-top: 8px; }
+.link-form-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.link-preview { margin: 0; color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.link-save-type { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: var(--text-sm); }
+.link-save-type[hidden] { display: none; }
+.link-save-type input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
 .link-form[hidden] { display: none; }
 .link-input {
   min-width: 0; padding: 5px 8px;

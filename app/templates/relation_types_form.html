@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Relation types · {{ world.name }}{% endblock %}
+
+{% block breadcrumb %}
+  <a href="/">Worlds</a> <span class="sep" aria-hidden="true">/</span>
+  <a href="/worlds/{{ world.id }}">{{ world.name }}</a> <span class="sep" aria-hidden="true">/</span>
+  <a href="/worlds/{{ world.id }}/types">Card types</a> <span class="sep" aria-hidden="true">/</span>
+  <span>Relation types</span>
+{% endblock %}
+
+{#
+  One relation type. `row` namespaces the inputs (rel-<row>-label …); the hidden
+  "rows" input records display order. A saved type keeps its id, so renaming it
+  keeps every link that uses it.
+#}
+{% macro relation_row(row, item, used, label_error, inverse_error) %}
+{% set p = "rel-" ~ row ~ "-" %}
+<li class="field-row relation-row{% if label_error or inverse_error %} is-invalid{% endif %}">
+  <input type="hidden" name="rows" value="{{ row }}">
+  <input type="hidden" name="{{ p }}id" value="{{ item.id }}">
+  <div class="relation-main">
+    <div class="field">
+      <label for="{{ p }}label">Name</label>
+      <input type="text" id="{{ p }}label" name="{{ p }}label" value="{{ item.label }}" maxlength="60" placeholder="e.g. sworn to"
+             {% if label_error %}aria-invalid="true" aria-describedby="{{ p }}label-error"{% endif %}>
+    </div>
+    <div class="field">
+      <label for="{{ p }}inverse">Read from the other card</label>
+      <input type="text" id="{{ p }}inverse" name="{{ p }}inverse" value="{{ item.inverse }}" maxlength="60" placeholder="e.g. sworn by"
+             data-inverse {% if item.symmetric %}disabled{% endif %}
+             {% if inverse_error %}aria-invalid="true" aria-describedby="{{ p }}inverse-error"{% endif %}>
+    </div>
+    <label class="check two-way-check">
+      <input type="checkbox" name="{{ p }}symmetric" data-symmetric {% if item.symmetric %}checked{% endif %}>
+      <span>Two-way</span>
+    </label>
+    <div class="row-tools">
+      <button type="button" class="icon-btn danger" data-row-action="remove"
+              title="{{ 'Remove (its ' ~ used ~ ' link' ~ ('' if used == 1 else 's') ~ ' keep their text)' if used else 'Remove' }}"
+              aria-label="Remove relation type {{ item.label }}"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+  </div>
+  {% if used %}<p class="hint">Used by {{ used }} link{{ '' if used == 1 else 's' }}</p>{% endif %}
+  {% if label_error %}<p class="error" id="{{ p }}label-error">{{ label_error }}</p>{% endif %}
+  {% if inverse_error %}<p class="error" id="{{ p }}inverse-error">{{ inverse_error }}</p>{% endif %}
+</li>
+{% endmacro %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Relation types</h1>
+    <p class="sub">The ways cards in {{ world.name }} can be related. A relationship is added once, from either card, and reads the right way from both.</p>
+  </div>
+</section>
+
+<form method="post" action="/worlds/{{ world.id }}/relation-types" class="stack card-form relation-form">
+  {% if errors %}
+    <p class="form-alert" role="alert">
+      {{ errors | length }} problem{{ '' if errors | length == 1 else 's' }} to fix before saving.
+    </p>
+  {% endif %}
+
+  <p class="hint">
+    <strong>Name</strong> reads from the card that holds it (Varn <em>located in</em> Kalud).
+    <strong>Read from the other card</strong> is the same relationship seen from the far end (Kalud <em>contains</em> Varn);
+    leave it blank to show the name with an arrow. <strong>Two-way</strong> relations read the same from both ends (<em>ally of</em>).
+  </p>
+
+  <ol id="relation-rows" class="field-rows">
+    {% for item in rows %}
+      {% set key = "relation_types." ~ loop.index0 %}
+      {{ relation_row("r" ~ loop.index0, item, usage.get(item.id, 0), errors.get(key ~ ".label"), errors.get(key ~ ".inverse")) }}
+    {% endfor %}
+  </ol>
+  <p class="empty small no-fields">No relation types. Links can still use any name you type.</p>
+
+  <div>
+    <button type="button" class="ghost" data-row-action="add">+ Add relation type</button>
+  </div>
+
+  <div class="actions">
+    <button class="primary" type="submit">Save relation types</button>
+    <a class="ghost as-button" href="/worlds/{{ world.id }}/types#relation-types">Cancel</a>
+  </div>
+</form>
+
+<template id="relation-row-template">
+  {{ relation_row("__ROW__", {"id": "", "label": "", "inverse": "", "symmetric": False}, 0, None, None) }}
+</template>
+<script src="/static/relation_types.js" defer></script>
+{% endblock %}

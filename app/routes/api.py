@@ -239,8 +239,8 @@ async def get_card(world_id: str, card_id: str):
     return {
         "card": card.model_dump(mode="json"),
         "backlinks": [
-            {"card_id": other.id, "title": other.title, "relation": relation}
-            for other, relation in card_store.backlinks(world_id, card_id)
+            {"card_id": other.id, "title": other.title, "relation": relation, "origin": origin}
+            for other, relation, origin in card_store.backlinks(world_id, card_id)
         ],
     }
 

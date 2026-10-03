@@ -54,4 +54,39 @@
     <p class="actions"><a class="primary as-button" href="/worlds/{{ world.id }}/types/new">New type</a></p>
   </div>
 {% endif %}
+
+<section class="relations-summary" id="relation-types" aria-labelledby="relation-types-heading">
+  <div class="page-head">
+    <div>
+      <h2 id="relation-types-heading">Relation types</h2>
+      <p class="sub">How cards can be related. Each reads one way from the card that holds it, and the other way from the far end.</p>
+    </div>
+    <a class="ghost as-button" href="/worlds/{{ world.id }}/relation-types">Edit relation types</a>
+  </div>
+  {% if world.relation_types %}
+    <ul class="relation-type-list">
+      {% for rtype in world.relation_types %}
+        {% set used = relation_counts.get(rtype.id, 0) %}
+        <li>
+          <span class="relation-reading">{{ rtype.label }}</span>
+          {% if rtype.symmetric %}
+            <span class="relation-back">two-way</span>
+          {% elif rtype.inverse %}
+            <span class="relation-back"><span class="visually-hidden">reverse: </span><span aria-hidden="true">⇄</span> {{ rtype.inverse }}</span>
+          {% endif %}
+          {% if used %}<span class="meta">{{ used }} link{{ '' if used == 1 else 's' }}</span>{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty small">No relation types. Links can still use any name you type.</p>
+  {% endif %}
+</section>
+
+{% if saved %}
+<script>
+  // Tell open workspace windows of this world to reload its types.
+  if ("BroadcastChannel" in window) new BroadcastChannel({{ ("worldbuilder:" ~ world.id) | tojson }}).postMessage({ type: "world" });
+</script>
+{% endif %}
 {% endblock %}
