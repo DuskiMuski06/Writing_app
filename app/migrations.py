@@ -86,6 +86,8 @@ def describe(kind: str, path: Path) -> None:
     else:
         for card_type in upgraded["card_types"]:
             print(f"    type {card_type['name']}: tone {card_type['tone']}, icon {card_type['icon']!r}")
+        if "relation_types" not in read_json(path):
+            print(f"    adds relation types: {', '.join(r['label'] for r in upgraded['relation_types'])}")
 
 
 def main() -> None:

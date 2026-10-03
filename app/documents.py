@@ -26,6 +26,7 @@ def world_payload(world: World) -> dict[str, Any]:
         "description": world.description,
         "card_types": [card_type_payload(t) for t in world.card_types],
         "folders": [f.model_dump(mode="json") for f in world.folders],
+        "relation_types": [r.model_dump(mode="json") for r in world.relation_types],
         "relation_suggestions": RELATION_SUGGESTIONS,
     }
 

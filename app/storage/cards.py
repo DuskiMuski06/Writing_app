@@ -4,6 +4,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from typing import Any, Iterable
 
+from app import relations
 from app.models import Card, FieldKind, Link, Section, World, new_id, utcnow
 from app.storage import paths, worlds
 from app.storage.atomic import read_json, write_json
@@ -160,14 +161,17 @@ def duplicate_card(world_id: str, card_id: str) -> Card:
 
 
 def add_link(world_id: str, card_id: str, target_card_id: str, relation: str) -> Card:
-    relation = relation.strip() or "related-to"
+    """Add the link unless either card already says the same thing.
+
+    "Same" covers the reverse reading too: with "A parent-of B" stored, adding
+    "B child-of A" (or, for a symmetric type, "B ally-of A") changes nothing.
+    """
+    relation = relation.strip() or relations.DEFAULT_RELATION
+    world = worlds.get_world(world_id)
     with card_lock(world_id, card_id):
         card = get_card(world_id, card_id)
-        already = any(
-            link.target_card_id == target_card_id and link.relation == relation
-            for link in card.links
-        )
-        if not already:
+        target = get_card(world_id, target_card_id)
+        if not relations.find_equivalent(world, card, target, relation):
             card.links.append(Link(target_card_id=target_card_id, relation=relation))
             save_card(world_id, card)
     return card

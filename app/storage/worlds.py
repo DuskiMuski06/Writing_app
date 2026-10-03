@@ -3,7 +3,7 @@ import threading
 from contextlib import contextmanager
 
 from app.card_types import default_card_types
-from app.models import CardType, World, WorldSummary, new_id, utcnow
+from app.models import CardType, RelationType, World, WorldSummary, new_id, utcnow
 from app.storage import paths
 from app.storage.atomic import read_json, write_json
 
@@ -100,6 +100,16 @@ def set_card_types(world_id: str, card_types: list[CardType]) -> World:
     with world_lock(world_id):
         world = get_world(world_id)
         world.card_types = card_types
+        world.updated_at = utcnow()
+        return _save(world)
+
+
+def set_relation_types(world_id: str, relation_types: list[RelationType]) -> World:
+    # Links name types by id and keep their text if a type is removed, so this
+    # never touches cards: a removed type's links read as one-off relations.
+    with world_lock(world_id):
+        world = get_world(world_id)
+        world.relation_types = relation_types
         world.updated_at = utcnow()
         return _save(world)
 

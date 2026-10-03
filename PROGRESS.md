@@ -380,3 +380,40 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 - Every write goes through `storage/atomic.write_json`.
 - Every card read-modify-write goes inside `cards.card_lock`.
 - Re-read this file and `git log` before starting. Check the scratch data and server are fresh. Then propose the Phase 4 approach, or go if the user has already approved it as described in §5.
+
+---
+
+## 8. Follow-up: Relation Tree, Timeline, Canvas (branch `views`)
+
+Requested 2026-10-03 as three separate features, each proposed and confirmed before it's built, in this order: **Relation Tree → Timeline → Canvas**. They must reuse the existing translucent, borderless look and palette. Branch `views` starts from `workspace-redesign`.
+
+### Relation Tree: confirmed decisions
+- **Where relationships live:** each one stays on the card that holds it, in its `links`. Card-reference fields also count as relations: they appear in the graph (dashed) but are edited only from the card's properties.
+- **Relation types:** each world has a `relation_types` list of `{id, label, inverse, symmetric}`, edited in a section on the Card types page.
+  - Ids never change, so renaming a label keeps existing links.
+  - A link whose relation is a type's *inverse* (e.g. "child-of") reads backwards, so it's the same relationship as "parent-of" from the other end.
+  - Two-way (symmetric) types are stored once.
+  - Unknown relation text is a one-off relation, read one-way as written.
+- **The view:** a live view, not a saved document. The user said that if they approve the finished look, **saved, named relation trees become a separate feature**; propose it then.
+
+### Steps
+| Step | Commit | Status |
+|---|---|---|
+| R1. Data: relation types, world upgrade, `/relations` graph endpoint, duplicate-safe `add_link`, tests | (this commit) | done |
+| R2. Editing: link picker with types and direction preview, reverse labels in the footer, Relation types editor, sync | none yet | next |
+| R3. View: tree and graph layouts in SVG, pan and zoom, filters, "Show relations", keyboard, outline list | none yet | |
+| R4. Checks: accessibility, contrast, checklist additions | none yet | |
+
+### R1 as built
+- **`app/relations.py`:**
+  - `resolve` (stored relation → type, plus whether it reads backwards) and `canonical`;
+  - `graph`: links first, then card-reference fields, de-duplicated by (type, source, target), with dangling targets skipped;
+  - `find_equivalent` and `clean_relation_types`.
+- **`schema_upgrade.DEFAULT_RELATION_TYPES`:** the 9 types, seeded by `upgrade_world` when the key is missing. An emptied list stays empty. `World` now runs `upgrade_world` on load.
+- **API:**
+  - `GET` and `PUT /api/worlds/{w}/relation-types` (422 errors keyed `relation_types.{i}.label` or `relation_types.{i}.inverse`);
+  - `GET /api/worlds/{w}/relations` returns `{relation_types (+ registered flag), edges [{id, type, source, target, owner, origin: link|field, relation|field}]}`;
+  - the `/workspace` payload includes `relation_types`.
+- **Card-reference fields** read as relations named after the field label. "Located in" matches the located-in type.
+- **Still in place:** `relation_suggestions` and the card payload's `backlinks` are unchanged until R2 switches the client over.
+- pytest: 28 tests.

@@ -9,8 +9,8 @@ from typing import Any
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
-from app import documents
-from app.models import Card, CardImage, CardType, FieldDef, Folder, Section, World, WorldSummary
+from app import documents, relations
+from app.models import Card, CardImage, CardType, FieldDef, Folder, RelationType, Section, World, WorldSummary
 from app.routes.images import read_upload
 from app.storage import cards as card_store
 from app.storage import folders as folder_store
@@ -175,6 +175,34 @@ async def rename_folder(world_id: str, folder_id: str, payload: FolderIn):
 async def delete_folder(world_id: str, folder_id: str):
     """Delete a folder; its cards move to the top level (their ids are returned)."""
     return {"moved": folder_store.delete_folder(world_id, folder_id)}
+
+
+@router.get("/worlds/{world_id}/relation-types", response_model=list[RelationType])
+async def get_relation_types(world_id: str):
+    return world_store.get_world(world_id).relation_types
+
+
+@router.put("/worlds/{world_id}/relation-types", response_model=list[RelationType])
+async def replace_relation_types(world_id: str, payload: list[dict[str, Any]] = Body(...)):
+    """Replace the world's relation types. Send existing types with their `id`."""
+    world = world_store.get_world(world_id)
+    try:
+        cleaned = relations.clean_relation_types(world, payload)
+    except relations.InvalidRelationTypes as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+    return world_store.set_relation_types(world_id, cleaned).relation_types
+
+
+@router.get("/worlds/{world_id}/relations")
+async def relation_graph(world_id: str):
+    """Every relationship between cards (links and card-reference fields), as edges.
+
+    Each edge points the way its type reads (`source` located in `target`); `owner`
+    is the card that stores it. `relation_types` lists the world's types plus any
+    one-off relations in use (`registered: false`).
+    """
+    world = world_store.get_world(world_id)
+    return relations.graph(world, card_store.all_cards(world_id))
 
 
 @router.get("/worlds/{world_id}/documents")

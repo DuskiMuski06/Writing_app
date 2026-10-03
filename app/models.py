@@ -70,7 +70,20 @@ class CardType(BaseModel):
 
 class Link(BaseModel):
     target_card_id: str
+    # A relation type's id ("located-in"), one of its inverse readings ("child-of",
+    # read backwards), or free text for a one-off relation. See app/relations.py.
     relation: str
+
+
+class RelationType(BaseModel):
+    """How a named relation between two cards reads, from either end."""
+    id: str
+    label: str
+    # How it reads from the other card's side ("contains" for "located in"). Blank
+    # shows the label with a reversed arrow instead. Unused when symmetric.
+    inverse: str = ""
+    # Reads the same both ways ("ally of"): drawn without an arrow, stored once.
+    symmetric: bool = False
 
 
 class CardImage(BaseModel):
@@ -152,8 +165,14 @@ class World(BaseModel):
     description: str = ""
     card_types: list[CardType] = Field(default_factory=list)
     folders: list[Folder] = Field(default_factory=list)
+    relation_types: list[RelationType] = Field(default_factory=list)
     created_at: str = Field(default_factory=utcnow)
     updated_at: str = Field(default_factory=utcnow)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _upgrade(cls, data: Any) -> Any:
+        return schema_upgrade.upgrade_world(data)
 
     def card_type(self, type_id: str) -> CardType | None:
         return next((t for t in self.card_types if t.id == type_id), None)

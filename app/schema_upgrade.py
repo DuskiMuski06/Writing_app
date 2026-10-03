@@ -8,7 +8,13 @@ Card schema history:
   1  free-text `description`, no sections
   2  `description` becomes ordered `sections`; adds aliases, visible, properties,
      custom_properties, folder_id and revision
+
+World additions (no version number; detected by the missing key):
+  relation_types  seeded with DEFAULT_RELATION_TYPES when a world has none yet.
+                  An empty list is kept as it is: the user removed them all.
 """
+
+import copy
 
 import uuid
 import zlib
@@ -22,6 +28,21 @@ BUILTIN_TONES = {"character": 1, "place": 2, "item": 3, "faction": 6}
 # A heading line is short and reads like a title rather than a sentence.
 HEADING_MAX = 80
 _SENTENCE_END = (".", "!", "?", ":", ";", ",", "…", '"', "'", "”", "’", ")")
+
+# Ids match the relation text links already store ("located-in"). Reverse readings
+# such as "child of" are inverses rather than types of their own, so "B child of A"
+# and "A parent of B" are recognised as the same relationship.
+DEFAULT_RELATION_TYPES = [
+    {"id": "located-in", "label": "located in", "inverse": "contains", "symmetric": False},
+    {"id": "member-of", "label": "member of", "inverse": "has member", "symmetric": False},
+    {"id": "parent-of", "label": "parent of", "inverse": "child of", "symmetric": False},
+    {"id": "sibling-of", "label": "sibling of", "inverse": "", "symmetric": True},
+    {"id": "ally-of", "label": "ally of", "inverse": "", "symmetric": True},
+    {"id": "enemy-of", "label": "enemy of", "inverse": "", "symmetric": True},
+    {"id": "owns", "label": "owns", "inverse": "owned by", "symmetric": False},
+    {"id": "created-by", "label": "created by", "inverse": "creator of", "symmetric": False},
+    {"id": "related-to", "label": "related to", "inverse": "", "symmetric": True},
+]
 
 
 def new_section_id() -> str:
@@ -131,6 +152,9 @@ def upgrade_world(data: Any) -> Any:
     if isinstance(types, list) and any(isinstance(t, dict) and "color" in t for t in types):
         data = dict(data)
         data["card_types"] = [upgrade_card_type(t) for t in types]
+    if "relation_types" not in data:
+        data = dict(data)
+        data["relation_types"] = copy.deepcopy(DEFAULT_RELATION_TYPES)
     return data
 
 
@@ -139,7 +163,8 @@ def card_needs_upgrade(data: Any) -> bool:
 
 
 def world_needs_upgrade(data: Any) -> bool:
-    return isinstance(data, dict) and any(
-        isinstance(t, dict) and "color" in t for t in data.get("card_types") or []
+    return isinstance(data, dict) and (
+        "relation_types" not in data
+        or any(isinstance(t, dict) and "color" in t for t in data.get("card_types") or [])
     )
 
