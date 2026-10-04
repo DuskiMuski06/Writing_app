@@ -23,16 +23,25 @@ const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 3;
 const DRAG_SLOP = 4;          // px a press may move and still count as a click
 const VIEW_SAVE_DELAY = 600;  // ms; panning and zooming save once they settle
-const TILE_W = 190;           // spacing for cards placed together (grid columns)
-const TILE_H = 64;            // ...and rows
+const TILE_W = 200;           // spacing for cards placed together (grid columns)
+const TILE_H = 64;            // ...and rows of cards without a picture
+const IMAGE_TILE_H = 240;     // ...and rows holding a card with a picture
 const DROP_OFFSET = { x: 60, y: 22 };  // a dropped card lands with the pointer near its icon
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// Positions for `n` new cards in a rough square starting at (x, y).
-function gridFrom(x, y, n) {
-  const columns = Math.ceil(Math.sqrt(n));
-  return Array.from({ length: n }, (_, i) => ({ x: Math.round(x + (i % columns) * TILE_W), y: Math.round(y + Math.floor(i / columns) * TILE_H) }));
+// Positions for new cards in a rough square starting at (x, y). `heights` holds
+// each card's row height, so a row with a picture card is tall enough for it.
+function gridFrom(x, y, heights) {
+  const columns = Math.ceil(Math.sqrt(heights.length));
+  const positions = [];
+  let top = y;
+  for (let row = 0; row * columns < heights.length; row++) {
+    const cells = heights.slice(row * columns, (row + 1) * columns);
+    cells.forEach((_, column) => positions.push({ x: Math.round(x + column * TILE_W), y: Math.round(top) }));
+    top += Math.max(...cells);
+  }
+  return positions;
 }
 
 // --- the "Add cards" picker ---
@@ -140,13 +149,13 @@ class CanvasView {
     this.onDocument = (event) => {
       if (event.detail.doc.id !== this.id) return;
       this.doc = event.detail.doc;
-      if (this.dragging) this.renderAfterDrag = true;  // don't yank cards from under the pointer
-      else this.render();
+      this.redraw();
     };
-    // Renamed or retyped cards redraw; a deleted card was taken off the canvas on
-    // the server, so fetch it again.
-    this.onCards = () => this.render();
+    // Renamed or retyped cards, or a new picture, redraw; a deleted card was taken
+    // off the canvas on the server, so fetch it again.
+    this.onCards = () => this.redraw();
     this.onDocuments = () => {
+      this.redraw();
       clearTimeout(this.reloadTimer);
       this.reloadTimer = setTimeout(() => this.reload(), 400);
     };
@@ -247,6 +256,12 @@ class CanvasView {
 
   // --- rendering ---
 
+  // Render now, or once the drag in progress ends (don't yank cards from under the pointer).
+  redraw() {
+    if (this.dragging) this.renderAfterDrag = true;
+    else this.render();
+  }
+
   render() {
     if (!this.doc) return;
     const items = this.items;
@@ -263,13 +278,15 @@ class CanvasView {
       const selected = this.selected.has(item.id);
       const tile = h("button", {
         type: "button",
-        class: `cv-tile${selected ? " is-selected" : ""}${doc.visible === false ? " is-hidden-card" : ""}`,
+        class: `cv-tile${doc.thumb ? " has-image" : ""}${selected ? " is-selected" : ""}${doc.visible === false ? " is-hidden-card" : ""}`,
         tabindex: item.id === this.current ? "0" : "-1",
         dataset: { id: item.id },
         style: { "--tone": toneVar(type), left: `${item.x}px`, top: `${item.y}px` },
         "aria-label": `${doc.title}, ${type?.name || "card"}${selected ? ", selected" : ""}`,
         "aria-pressed": String(selected),
       },
+        // The card's picture (its hero image), when it has one; the tile's label names it.
+        doc.thumb ? h("img", { class: "cv-tile-image", src: doc.thumb, alt: "", draggable: "false", loading: "lazy", decoding: "async" }) : null,
         h("span", { class: "cv-tile-head" },
           h("span", { class: "cv-tile-icon" }, typeIcon(type, "icon small")),
           h("span", { class: "cv-tile-title" }, doc.title),
@@ -695,14 +712,16 @@ class CanvasView {
     if (!this.doc || !this.view) return;
     const ids = await pickCards(this.ctx, { exclude: new Set(this.doc.data.items.map((i) => i.card_id)) });
     if (!ids.length) return;
+    const heights = ids.map((id) => (this.ctx.store.getDoc("card", id)?.thumb ? IMAGE_TILE_H : TILE_H));
     let origin = at;
     if (!origin) {
       const columns = Math.ceil(Math.sqrt(ids.length));
-      const rows = Math.ceil(ids.length / columns);
       const middle = this.toBoard(this.surface.clientWidth / 2, this.surface.clientHeight / 2);
-      origin = { x: middle.x - (columns * TILE_W) / 2 + 20, y: middle.y - (rows * TILE_H) / 2 };
+      const grid = gridFrom(0, 0, heights);
+      const height = Math.max(...grid.map((g, i) => g.y + heights[i]));
+      origin = { x: middle.x - (columns * TILE_W) / 2 + 20, y: middle.y - height / 2 };
     }
-    await this.place(ids, gridFrom(origin.x, origin.y, ids.length));
+    await this.place(ids, gridFrom(origin.x, origin.y, heights));
     this.itemEls.get(this.current)?.focus({ preventScroll: true });
   }
 

@@ -1019,6 +1019,17 @@ select.rel-depth { font-size: var(--text-sm); }
 .cv-tile-flag { flex: none; color: var(--text-muted); }
 .cv-tile-type { padding-left: 23px; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cv-tile.is-hidden-card .cv-tile-title { color: var(--text-muted); }
+/* A card with a picture: a portrait tile, the picture on top. */
+.cv-tile.has-image { width: 176px; padding: 8px 8px 10px; gap: 2px; }
+.cv-tile.has-image .cv-tile-head, .cv-tile.has-image .cv-tile-type { padding-inline: 4px; }
+.cv-tile.has-image .cv-tile-type { padding-left: 27px; }
+.cv-tile-image {
+  display: block; width: 100%; aspect-ratio: 1; margin-bottom: 6px;
+  border-radius: 7px; object-fit: cover; object-position: center 30%;
+  background: var(--surface-soft);
+  pointer-events: none; user-select: none; -webkit-user-drag: none;
+}
+.cv-tile.is-hidden-card .cv-tile-image { opacity: .55; }
 /* On the tinted (selected or hovered) tile, muted text needs a little more strength to stay 4.5:1. */
 .cv-tile.is-selected .cv-tile-type, .cv-tile:hover .cv-tile-type { color: color-mix(in srgb, var(--text-muted) 55%, var(--text)); }
 .cv-surface.is-dragging-node .cv-tile { cursor: grabbing; }

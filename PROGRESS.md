@@ -868,3 +868,13 @@ Proposed and confirmed 2026-10-04 ("go", with all four defaults).
     - the ⋯ menu; no unnamed controls or low contrast (empty, picker, canvas, final); no console errors.
   - Regressions: `s1.py` 10 of 10 (folder drag after the `copyMove` change) and `t2.py` 24 of 24. pytest 52.
   - Not quite as described: the deleted-card check reloaded the page before looking. Live removal relies on the existing card-deletion sync, which the canvas listens to, but that path wasn't tested on its own.
+
+**C2b: card pictures on the canvas** (asked for by the user after seeing C2, with a reference image of portrait tiles)
+- A card with a hero image gets a portrait tile (`.cv-tile.has-image`, 176 px wide):
+  - the picture on top, from the card summary's `thumb` (the existing 320×400 thumbnail), in a rounded square cropped with `object-fit: cover` and centred a little above the middle;
+  - then the same type icon, name and type as before.
+  - Cards without a picture keep the compact tile.
+  - The picture is decorative (`alt=""`); the tile's label names the card. It can't be dragged on its own and doesn't take the pointer.
+- Cards added together are spaced by row height (240 for a row holding a picture card, 64 otherwise), so tall tiles don't overlap.
+- Card and document events redraw at once, through `redraw()`, which waits for a drag in progress to finish. A changed picture or title shows straight away.
+- Verified with `c2.py`, 46 checks. Two seeded cards now have generated pictures, and the new checks are: the pictures load above the name (160×160), the card without one stays compact, nothing overlaps, and dragging a picture tile still saves. No unnamed controls or low contrast, and no console errors.
