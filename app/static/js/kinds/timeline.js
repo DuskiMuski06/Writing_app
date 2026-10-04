@@ -122,6 +122,14 @@ function entryDialog(ctx, { entry = null, initial = null, calendar, lanes, onSav
   (entry ? title : card.value ? start : title).focus();
 }
 
+// A card's small mark: its picture (hero image) in a circle when it has one,
+// otherwise its type's icon. Decorative: the text next to it names the card.
+function cardMark(doc, type) {
+  return doc?.thumb
+    ? h("img", { class: "card-mark", src: doc.thumb, alt: "", draggable: "false", loading: "lazy", decoding: "async" })
+    : typeIcon(type, "icon small");
+}
+
 // --- the popover for an entry started on the line ---
 
 const QUICK_GRACE = 400;  // ms after opening when a click outside doesn't count (the rest of a double-click)
@@ -185,7 +193,7 @@ function quickEntry(ctx, { date, calendar, cards, onSave, onMore, onClose, ignor
     list.replaceChildren(...matches.map((doc, i) => {
       const type = ctx.store.cardType(doc.type);
       const li = h("li", { id: `${id}-o${i}`, role: "option", "aria-selected": "false", style: { "--tone": toneVar(type) } },
-        h("span", { class: "tl-quick-icon" }, typeIcon(type, "icon small")), doc.title);
+        h("span", { class: "tl-quick-icon" }, cardMark(doc, type)), doc.title);
       li.addEventListener("pointerdown", (event) => event.preventDefault());  // keep focus in the box
       li.addEventListener("click", () => pick(doc));
       return li;
@@ -738,7 +746,7 @@ class TimelineView {
           const doc = store.getDoc("card", id);
           if (!doc) return null;
           const type = store.cardType(doc.type);
-          return { icon: () => typeIcon(type, "icon small"), tone: toneVar(type) };
+          return { icon: () => cardMark(doc, type), tone: toneVar(type) };
         },
       });
       this.renderSummary(entries, shownDates, reach);

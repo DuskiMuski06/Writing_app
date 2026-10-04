@@ -976,6 +976,10 @@ select.rel-depth { font-size: var(--text-sm); }
 .tl-quick-list li { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tl-quick-list li:hover, .tl-quick-list li[aria-selected="true"] { background: var(--surface); box-shadow: inset 2px 0 0 var(--accent); }
 .tl-quick-icon { display: inline-grid; flex: none; color: color-mix(in srgb, var(--tone) 75%, var(--text)); }
+/* A linked card's picture in place of its type icon (timeline pills, the card search). */
+.card-mark { display: block; width: 20px; height: 20px; border-radius: 50%; object-fit: cover; object-position: center 30%;
+  background: var(--surface-soft); box-shadow: 0 0 0 1px var(--hairline); pointer-events: none; -webkit-user-drag: none; }
+.tla-pill:has(.card-mark) { padding-left: 5px; }
 .tl-quick-error { margin: 0; color: var(--danger, #e57373); font-size: var(--text-xs); }
 .tl-quick-error:empty { display: none; }
 .tl-quick-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

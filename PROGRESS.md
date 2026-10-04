@@ -619,7 +619,8 @@ The user approved the relations view and asked for **saved relation trees as a s
 | T3. The timeline axis view (zoom, lanes, drag, focus filter) | 4e4b98e | done |
 | T3b. Axis restyle: one shared line, labels above, stacked span bars below (user's reference image) | c9ee014 | done |
 | T4. Checks and checklist | 5879f17 (fixes), 4360952 (checklist + record) | done |
-| T5. Click the line to add an entry (user request after the Canvas) | (this commit) | done |
+| T5. Click the line to add an entry (user request after the Canvas) | 8cf957f | done |
+| T6. Card pictures in place of type icons on the timeline (user request) | (this commit) | done |
 
 **T1 as built**
 - **Models:** `Era {id, name, short, length|None, counts up|down}`, `Month {name, days}`, `Calendar {eras, months}`, and `World.calendar`. `schema_upgrade.DEFAULT_CALENDAR` (one era "Year", open-ended, no months) is seeded by `upgrade_world` when missing, so the migration backs up and rewrites each world once. `GREGORIAN_CALENDAR` is the preset: BCE (10,000 years, counting down) and CE, plus 12 real months.
@@ -823,6 +824,14 @@ The user approved the relations view and asked for **saved relation trees as a s
     - no unnamed controls or low contrast in the popover; no console errors.
   - Regressions: `t3b` 32 of 32, `t4` 25 of 25, `t2` 24 of 24; pytest 52.
 - **Untested:** touch (pointer events should work, but a tap and a pan aren't tuned for fingers), Firefox and Safari, and real screen readers with the popover.
+
+**T6: card pictures on the timeline** (asked for by the user on 2026-10-04: "if I insert a card, I want the image to appear instead of the small icon that refers to their types")
+- **What changed:** an entry linked to a card, or a card's date, now shows the card's picture (its hero thumbnail) in its label pill instead of the type icon: a 20 px circle, cropped like the canvas tiles. The same goes for the card search in the line popover. Cards without a picture keep their type icon, and entries without a card still show neither.
+- **Code:** `cardMark(doc, type)` in `kinds/timeline.js` is used by the axis `look()` and the search list. The `.card-mark` style is decorative (`alt=""`, since the pill's text and label name the card). Pill widths are unchanged (the picture takes the icon's 20 px), so label stacking is unaffected.
+- **Not changed:** the List layout's card links and the card chips elsewhere still use type icons.
+- **Verified:**
+  - Edge `t6.py`, 6 checks: Ada's linked entry and her Born date show her loaded 20×20 picture; Ilan and Varn keep their icons; entries without a card have neither; spoken names are unchanged; pills don't overlap; the card search shows Ada's picture and icons for the rest. No unnamed controls or low contrast, and no console errors.
+  - Regressions: `t3b` 32 of 32, `t5` 36 of 36.
 
 ## 10. Canvas (branch `views`)
 

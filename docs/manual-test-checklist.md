@@ -265,6 +265,8 @@ Use the calendar from section 15 and a few cards. Give two characters a **Born**
 - [ ] **16.21** In **Link a card**, type part of a name: matching cards are listed. ↓ / ↑ choose and Enter picks. Enter again saves an entry named after the card and linked to it. **More…** opens the full dialog with the title and date filled in.
 - [ ] **16.22** Drag along the line: it pans, and no box opens. Clicking an existing dot (or label, or bar) still edits it. Double-clicking empty space away from the line still opens the full dialog.
 
+- [ ] **16.23** Give a card a picture and link it to an entry (or show its date with **Card dates**): the entry's label shows the picture in a small circle instead of the type icon. Cards without a picture still show their type icon. The **Link a card** search shows the pictures too.
+
 ## 17. Canvases
 
 Use a few cards, two of them with a picture, and some relations between them (an "ally of" link, a "located in" link and a card-link property such as Home).
