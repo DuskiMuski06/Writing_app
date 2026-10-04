@@ -12,12 +12,21 @@
 // dragging any selected card moves them all; Shift-drag on empty space selects
 // with a box. Double-click a card to open it, empty space to add cards there.
 // Cards can also be dragged in from the sidebar.
-import { api } from "../api.js";
+//
+// Keyboard: the cards are one Tab stop; arrows move to the nearest card in that
+// direction, Shift+arrows move the card (or the selection) by 10, Ctrl+Shift+
+// arrows by 1. Enter opens, Space selects, Delete takes off the canvas.
+//
+// Relation lines (a toggle, saved with the canvas) join cards on it that are
+// related (GET /relations), drawn as in the relations view. Lines are pictures
+// only; each card's relations on this canvas are also in its description.
+import { api, urls } from "../api.js";
 import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
 import { announce, fold, h, icon, iconButton, toneVar, typeIcon, uid } from "../dom.js";
 import { openMenu } from "../menu.js";
 import { DRAG_TYPE } from "../sidebar.js";
 import { registerKind } from "./index.js";
+import { boxExit, svg } from "./relations.js";
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 3;
@@ -27,6 +36,9 @@ const TILE_W = 200;           // spacing for cards placed together (grid columns
 const TILE_H = 64;            // ...and rows of cards without a picture
 const IMAGE_TILE_H = 240;     // ...and rows holding a card with a picture
 const DROP_OFFSET = { x: 60, y: 22 };  // a dropped card lands with the pointer near its icon
+const NUDGE = 10;             // canvas units a Shift+arrow moves a card (Ctrl+Shift: 1)
+const NUDGE_SAVE_DELAY = 500; // ms; a run of nudges saves as one move
+const FAN = 32;               // px between relation lines that join the same two cards
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -139,11 +151,20 @@ class CanvasView {
     this.current = "";           // the item that takes Tab (roving tabindex)
     this.itemEls = new Map();
     this.pendingView = null;
+    this.relations = null;       // GET /relations, loaded while lines are shown
+    this.hover = "";             // card id under the pointer, for lighting its lines
+    this.nudged = new Map();     // item id -> { x, y } moved by keyboard, not yet saved
 
     this.build(container);
 
     const view = this;
-    this.flusher = { flush: () => view.flushView(), get pending() { return Boolean(view.pendingView); } };
+    this.flusher = {
+      flush: async () => {
+        await view.flushNudge();
+        await view.flushView();
+      },
+      get pending() { return Boolean(view.pendingView) || view.nudged.size > 0; },
+    };
     ctx.store.flushers.add(this.flusher);
 
     this.onDocument = (event) => {
@@ -153,9 +174,13 @@ class CanvasView {
     };
     // Renamed or retyped cards, or a new picture, redraw; a deleted card was taken
     // off the canvas on the server, so fetch it again.
-    this.onCards = () => this.redraw();
+    this.onCards = () => {
+      this.redraw();
+      this.scheduleRelations();
+    };
     this.onDocuments = () => {
       this.redraw();
+      this.scheduleRelations();
       clearTimeout(this.reloadTimer);
       this.reloadTimer = setTimeout(() => this.reload(), 400);
     };
@@ -179,6 +204,9 @@ class CanvasView {
   build(container) {
     this.addButton = h("button", { type: "button", class: "button primary small" }, icon("plus", "icon small"), "Add cards…");
     this.addButton.addEventListener("click", () => this.addCards());
+    this.linesButton = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "true" },
+      icon("tree", "icon small"), "Relation lines");
+    this.linesButton.addEventListener("click", () => this.toggleRelations());
 
     const zoomOut = iconButton("minus", "Zoom out", { class: "icon-button" });
     const zoomIn = iconButton("plus", "Zoom in", { class: "icon-button" });
@@ -194,20 +222,24 @@ class CanvasView {
 
     this.summary = h("p", { class: "rel-summary" });
     this.layer = h("div", { class: "cv-items" });
-    this.stage = h("div", { class: "rel-stage" }, this.layer);
+    this.edgeLayer = svg("svg", { class: "rel-edges", "aria-hidden": "true" });
+    this.labelLayer = h("div", { class: "rel-labels", "aria-hidden": "true" });
+    this.stage = h("div", { class: "rel-stage" }, this.edgeLayer, this.labelLayer, this.layer);
+    this.descriptions = h("div", { class: "visually-hidden" });  // each card's relations, for screen readers
     this.band = h("div", { class: "cv-band", hidden: true, "aria-hidden": "true" });
     this.empty = h("div", { class: "cv-empty", hidden: true },
       h("p", {}, "This canvas is empty."),
       h("p", {}, "Drag cards here from the sidebar, use ", h("strong", {}, "Add cards…"), ", or double-click anywhere."));
     const helpId = `${this.uid}-help`;
     this.surface = h("div", { class: "rel-canvas cv-surface", role: "group", "aria-label": "Canvas", "aria-describedby": helpId },
-      this.stage, this.band, this.empty,
+      this.stage, this.band, this.empty, this.descriptions,
       h("p", { class: "visually-hidden", id: helpId },
-        "Enter opens the focused card, Space selects it, Delete takes the selected cards off the canvas. Plus and minus zoom, 0 fits everything in view."));
+        "Arrow keys move between cards. Shift and an arrow moves the card, Control and Shift moves it a little. "
+        + "Enter opens the card, Space selects it, Delete takes the selected cards off the canvas. Plus and minus zoom, 0 fits everything in view."));
     this.message = h("p", { class: "pane-message" }, "Loading…");
 
     this.root = h("div", { class: "cv-view" },
-      h("div", { class: "rel-toolbar" }, this.addButton, h("span", { class: "rel-spacer" }), this.zoomTools),
+      h("div", { class: "rel-toolbar" }, this.addButton, this.linesButton, h("span", { class: "rel-spacer" }), this.zoomTools),
       this.summary, this.message, this.surface);
     container.append(this.root);
     this.bind();
@@ -258,7 +290,7 @@ class CanvasView {
 
   // Render now, or once the drag in progress ends (don't yank cards from under the pointer).
   redraw() {
-    if (this.dragging) this.renderAfterDrag = true;
+    if (this.dragging || this.nudged.size) this.renderAfterDrag = true;
     else this.render();
   }
 
@@ -280,8 +312,9 @@ class CanvasView {
         type: "button",
         class: `cv-tile${doc.thumb ? " has-image" : ""}${selected ? " is-selected" : ""}${doc.visible === false ? " is-hidden-card" : ""}`,
         tabindex: item.id === this.current ? "0" : "-1",
-        dataset: { id: item.id },
+        dataset: { id: item.id, card: item.card_id },
         style: { "--tone": toneVar(type), left: `${item.x}px`, top: `${item.y}px` },
+        "aria-describedby": `${this.uid}-rel-${item.id}`,
         "aria-label": `${doc.title}, ${type?.name || "card"}${selected ? ", selected" : ""}`,
         "aria-pressed": String(selected),
       },
@@ -299,6 +332,11 @@ class CanvasView {
 
     this.empty.hidden = items.length > 0;
     this.renderSummary();
+    const on = this.doc.data.show_relations;
+    this.linesButton.setAttribute("aria-pressed", String(on));
+    this.linesButton.classList.toggle("is-on", on);
+    if (on && !this.relations) this.loadRelations();
+    this.drawEdges();
   }
 
   renderSummary() {
@@ -326,8 +364,140 @@ class CanvasView {
       el.setAttribute("aria-label", on ? `${label}, selected` : label);
     }
     this.renderSummary();
+    this.applyLit();
     if (announceIt) announce(this.selected.size ? `${this.selected.size} selected.` : "Selection cleared.");
   }
+
+  // --- relation lines ---
+
+  async loadRelations() {
+    clearTimeout(this.relationsTimer);
+    try {
+      this.relations = await api.get(`${urls.world(this.ctx.store.worldId)}/relations`);
+    } catch {
+      return;  // lines are extra; the cards still show
+    }
+    if (this.alive) this.drawEdges();
+  }
+
+  scheduleRelations() {
+    if (!this.doc?.data.show_relations) {
+      this.relations = null;  // fetched afresh when the lines come back
+      return;
+    }
+    clearTimeout(this.relationsTimer);
+    this.relationsTimer = setTimeout(() => this.loadRelations(), 400);
+  }
+
+  async toggleRelations() {
+    const on = !this.doc.data.show_relations;
+    this.doc = { ...this.doc, data: { ...this.doc.data, show_relations: on } };
+    this.render();
+    announce(on ? "Showing relation lines." : "Hiding relation lines.");
+    try {
+      this.apply(await api.patch(this.url, { data: { show_relations: on } }));
+    } catch (error) {
+      this.ctx.notify(`Couldn't save the relation lines setting. ${error.message}`);
+    }
+  }
+
+  typeOf(edge) {
+    const type = (this.relations?.relation_types || []).find((t) => t.id === edge.type);
+    return type || { id: edge.type, label: edge.type.replace(/-/g, " "), symmetric: false };
+  }
+
+  // Lines between related cards on the canvas, read from where the tiles are now
+  // (so they follow a drag). One-way relations get an arrowhead, card-link
+  // properties are dashed; labels show for lit cards only.
+  drawEdges() {
+    this.edgeEls = [];
+    const byCard = new Map([...this.itemEls.values()].map((el) => [el.dataset.card, el]));
+    const show = this.doc?.data.show_relations && this.relations;
+    const edges = show ? this.relations.edges.filter((e) => byCard.has(e.source) && byCard.has(e.target)) : [];
+    const geometry = (el) => {
+      const x = parseFloat(el.style.left);
+      const y = parseFloat(el.style.top);
+      return { centre: { x: x + el.offsetWidth / 2, y: y + el.offsetHeight / 2 }, half: { w: el.offsetWidth / 2 + 4, h: el.offsetHeight / 2 + 4 } };
+    };
+    const pairKey = (e) => [e.source, e.target].sort().join("|");
+    const pairs = new Map();
+    for (const edge of edges) pairs.set(pairKey(edge), [...(pairs.get(pairKey(edge)) || []), edge]);
+    const paths = [];
+    const labels = [];
+    for (const edge of edges) {
+      const a = geometry(byCard.get(edge.source));
+      const b = geometry(byCard.get(edge.target));
+      const dx = b.centre.x - a.centre.x;
+      const dy = b.centre.y - a.centre.y;
+      if (!dx && !dy) continue;
+      const start = boxExit(a.centre, a.half, dx, dy);
+      const end = boxExit(b.centre, b.half, -dx, -dy);
+      let c1 = { x: start.x + (end.x - start.x) / 3, y: start.y + (end.y - start.y) / 3 };
+      let c2 = { x: start.x + ((end.x - start.x) * 2) / 3, y: start.y + ((end.y - start.y) * 2) / 3 };
+      const siblings = pairs.get(pairKey(edge));
+      if (siblings.length > 1) {
+        // Several relations between the same two cards fan out instead of overlapping.
+        const offset = (siblings.indexOf(edge) - (siblings.length - 1) / 2) * FAN * (4 / 3);
+        const flip = [edge.source, edge.target].sort()[0] === edge.source ? 1 : -1;
+        const length = Math.hypot(end.x - start.x, end.y - start.y) || 1;
+        const nx = (-(end.y - start.y) / length) * offset * flip;
+        const ny = ((end.x - start.x) / length) * offset * flip;
+        c1 = { x: c1.x + nx, y: c1.y + ny };
+        c2 = { x: c2.x + nx, y: c2.y + ny };
+      }
+      const type = this.typeOf(edge);
+      const group = svg("g", { class: `rel-edge${edge.origin === "field" ? " is-field" : ""}` });
+      group.append(svg("path", { d: `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`, class: "rel-line" }));
+      if (!type.symmetric) {
+        const angle = Math.atan2(end.y - c2.y, end.x - c2.x);
+        const p1 = { x: end.x - 8 * Math.cos(angle - 0.45), y: end.y - 8 * Math.sin(angle - 0.45) };
+        const p2 = { x: end.x - 8 * Math.cos(angle + 0.45), y: end.y - 8 * Math.sin(angle + 0.45) };
+        group.append(svg("path", { d: `M${end.x},${end.y} L${p1.x},${p1.y} L${p2.x},${p2.y} Z`, class: "rel-arrow" }));
+      }
+      // The label sits on the curve's middle.
+      const mid = { x: (start.x + 3 * c1.x + 3 * c2.x + end.x) / 8, y: (start.y + 3 * c1.y + 3 * c2.y + end.y) / 8 };
+      const label = h("span", { class: `rel-edge-label${edge.origin === "field" ? " is-field" : ""}`, style: { left: `${mid.x}px`, top: `${mid.y}px` } }, type.label);
+      paths.push(group);
+      labels.push(label);
+      this.edgeEls.push({ edge, group, label });
+    }
+    this.edgeLayer.replaceChildren(...paths);
+    this.labelLayer.replaceChildren(...labels);
+    this.describe(edges);
+    this.applyLit();
+  }
+
+  // Each card's relations on this canvas as sentences ("Varn located in Kalud
+  // Reach."), which its tile points to with aria-describedby.
+  describe(edges) {
+    const title = (cardId) => this.ctx.store.getDoc("card", cardId)?.title || "a missing card";
+    this.descriptions.replaceChildren(...[...this.itemEls].map(([itemId, el]) => {
+      const card = el.dataset.card;
+      const mine = edges.filter((e) => e.source === card || e.target === card);
+      const text = mine.length
+        ? `Related here: ${mine.map((e) => `${title(e.source)} ${this.typeOf(e).label} ${title(e.target)}`).join(". ")}.`
+        : "";
+      return h("span", { id: `${this.uid}-rel-${itemId}` }, text);
+    }));
+  }
+
+  // The selected cards, the one under the pointer and the focused one light
+  // their lines and show their labels.
+  applyLit() {
+    const lit = new Set([...this.selected].map((id) => this.itemEls.get(id)?.dataset.card).filter(Boolean));
+    if (this.hover) lit.add(this.hover);
+    const focused = this.layer.contains(document.activeElement) ? document.activeElement.dataset.card : "";
+    if (focused) lit.add(focused);
+    let any = false;
+    for (const { edge, group, label } of this.edgeEls || []) {
+      const on = lit.has(edge.source) || lit.has(edge.target);
+      group.classList.toggle("is-lit", on);
+      label.classList.toggle("is-lit", on);
+      any ||= on;
+    }
+    this.stage.classList.toggle("has-lit", any);
+  }
+
 
   // --- pan and zoom ---
 
@@ -475,12 +645,30 @@ class CanvasView {
       if (!id) return;
       this.setCurrent(id);
       if (event.target.matches(":focus-visible")) this.reveal(id);
+      this.applyLit();
+    });
+    this.layer.addEventListener("focusout", () => setTimeout(() => this.applyLit(), 0));
+    this.layer.addEventListener("pointerover", (event) => {
+      const card = event.target.closest(".cv-tile")?.dataset.card || "";
+      if (card === this.hover) return;
+      this.hover = card;
+      this.applyLit();
+    });
+    this.layer.addEventListener("pointerleave", () => {
+      this.hover = "";
+      this.applyLit();
     });
 
     surface.addEventListener("keydown", (event) => {
       if (event.altKey) return;
       const id = event.target.closest?.(".cv-tile")?.dataset.id;
-      if (id && event.key === "Enter") {
+      const arrows = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
+      if (id && arrows[event.key]) {
+        if ((event.ctrlKey || event.metaKey) && !event.shiftKey) return;
+        event.preventDefault();
+        if (event.shiftKey) this.nudge(id, ...arrows[event.key], event.ctrlKey || event.metaKey ? 1 : NUDGE);
+        else this.step(id, ...arrows[event.key]);
+      } else if (id && event.key === "Enter") {
         event.preventDefault();
         this.openItem(id, { focus: true });
       } else if (id && event.key === " ") {
@@ -564,6 +752,7 @@ class CanvasView {
         el.style.left = `${item.x + dx / k}px`;
         el.style.top = `${item.y + dy / k}px`;
       }
+      this.drawEdges();
     };
     const end = (upEvent) => {
       window.removeEventListener("pointermove", move);
@@ -649,11 +838,67 @@ class CanvasView {
     this.itemEls.get(id)?.setAttribute("tabindex", "0");
   }
 
+  // A tile's centre on the board, from where it's drawn now.
+  centreOf(el) {
+    return { x: parseFloat(el.style.left) + el.offsetWidth / 2, y: parseFloat(el.style.top) + el.offsetHeight / 2 };
+  }
+
+  // Arrow keys: to the card that lies most nearly in that direction (ahead counts,
+  // sideways counts double). Only cards within about 63° of the direction count,
+  // so Left never lands on a card that is mostly below; the four wedges overlap,
+  // so every card is still reachable from somewhere.
+  step(fromId, dx, dy) {
+    const from = this.centreOf(this.itemEls.get(fromId));
+    let best = null;
+    let bestScore = Infinity;
+    for (const [id, el] of this.itemEls) {
+      if (id === fromId) continue;
+      const at = this.centreOf(el);
+      const along = (at.x - from.x) * dx + (at.y - from.y) * dy;
+      const across = Math.abs((at.x - from.x) * dy - (at.y - from.y) * dx);
+      if (along <= 1 || across > along * 2) continue;
+      const score = along + across * 2;
+      if (score < bestScore) [best, bestScore] = [id, score];
+    }
+    if (best) this.itemEls.get(best).focus();
+    else announce(`No card ${{ "1,0": "to the right", "-1,0": "to the left", "0,1": "below", "0,-1": "above" }[`${dx},${dy}`]}.`);
+  }
+
+  // Shift+arrows: move the focused card (or, when it's selected, the selection)
+  // at once on screen; the run of moves saves together after a pause.
+  nudge(id, dx, dy, amount) {
+    const ids = this.selected.has(id) ? [...this.selected] : [id];
+    for (const itemId of ids) {
+      const el = this.itemEls.get(itemId);
+      if (!el) continue;
+      const x = Math.round(parseFloat(el.style.left) + dx * amount);
+      const y = Math.round(parseFloat(el.style.top) + dy * amount);
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+      this.nudged.set(itemId, { x, y });
+    }
+    this.drawEdges();
+    this.reveal(id);
+    clearTimeout(this.nudgeTimer);
+    this.nudgeTimer = setTimeout(() => this.flushNudge(), NUDGE_SAVE_DELAY);
+  }
+
+  async flushNudge() {
+    clearTimeout(this.nudgeTimer);
+    if (!this.nudged.size) return;
+    // Keep the drawing order, so the moved cards keep their stacking.
+    const order = (this.doc?.data.items || []).map((i) => i.id);
+    const moves = [...this.nudged].map(([id, at]) => ({ id, ...at })).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    this.nudged.clear();
+    await this.commitMove(moves);
+  }
+
   // Keep a keyboard-focused card on screen.
   reveal(id) {
     const item = this.item(id);
-    if (!item || !this.view) return;
-    const box = this.boxOf(item);
+    const el = this.itemEls.get(id);
+    if (!item || !el || !this.view) return;
+    const box = { ...this.boxOf(item), x: parseFloat(el.style.left), y: parseFloat(el.style.top) };
     const { x, y, k } = this.view;
     const left = box.x * k + x;
     const top = box.y * k + y;
@@ -766,7 +1011,8 @@ class CanvasView {
   destroy() {
     this.alive = false;
     clearTimeout(this.reloadTimer);
-    this.flushView().finally(() => this.ctx.store.flushers.delete(this.flusher));
+    clearTimeout(this.relationsTimer);
+    this.flusher.flush().finally(() => this.ctx.store.flushers.delete(this.flusher));
     this.resizeObserver.disconnect();
     const { store } = this.ctx;
     store.removeEventListener("document", this.onDocument);

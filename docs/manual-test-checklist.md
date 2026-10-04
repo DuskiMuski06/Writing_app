@@ -254,3 +254,31 @@ Use the calendar from section 15 and a few cards. Give two characters a **Born**
   - Add a new entry from **Add entry**: focus returns to **Add entry**, and the next Tab into the timeline lands on the new entry.
   - Delete an entry from its dialog: focus goes to **Add entry**.
 - [ ] **16.17** Optional, if you use a screen reader: an entry reads as "<title>, <date>[, lane …]". Approximate dates say "c.", spans say "… to …", and card dates end "from the card". Moving an entry announces its new date.
+
+## 17. Canvases
+
+Use a few cards, two of them with a picture, and some relations between them (an "ally of" link, a "located in" link and a card-link property such as Home).
+
+- [ ] **17.1** The sidebar's **Canvases** button (bottom row) → name it → it opens empty, saying how to add cards, and appears under **CANVASES**.
+- [ ] **17.2** **Add cards…**: the search narrows the list (try part of a name, without accents). Tick three and add them: they appear in the middle of the view, in a grid, selected. Cards with a picture show it on a taller tile. Cards without one are compact.
+- [ ] **17.3** Drag a card from the sidebar onto the board: it lands under the pointer. Drag the same card again: the one already there is selected, with "… is already on this canvas".
+- [ ] **17.4** Double-click empty space: the same picker opens, and the chosen cards land there.
+- [ ] **17.5** Drag a card: it moves and comes to the front. Ctrl- or Shift-click a second card, then drag either: both move together. Shift-drag on empty space: a box selects the cards it touches. Click the board: the selection clears.
+- [ ] **17.6** Double-click a card: it opens beside the canvas.
+- [ ] **17.7** Select two cards and press Delete (or **Remove from canvas** in the summary line). A message offers **Undo**, which puts them back where they were. The cards themselves are never deleted.
+- [ ] **17.8** Zoom with − / +, the percentage button (50%, 100%, 200%) and Ctrl+mouse wheel. **Fit** shows every card. Pan by dragging the board or with the mouse wheel.
+- [ ] **17.9** **Relation lines**:
+  - related cards are joined: two-way relations have no arrow, one-way ones point, and card-link properties are dashed;
+  - hover, select or focus a card: its lines light up and show their names;
+  - dragging a card drags its lines with it;
+  - turn **Relation lines** off and reload: still off. Turn it back on.
+- [ ] **17.10** Pan and zoom, then reload the page: the same view. Open the canvas in a second window and move a card in the first: the second follows within a second or two.
+- [ ] **17.11** Change a card's picture or name in its own pane: the tile updates. Delete a card: it leaves the canvas.
+- [ ] **17.12** Pane **⋯** menu: Rename (also F2 in the sidebar), Duplicate canvas, Move to folder, Delete canvas (only the board goes).
+- [ ] **17.13** ⌨ Keyboard only:
+  - Tab from the toolbar into the canvas: all the cards are one Tab stop, with an amber ring.
+  - Arrow keys move to the nearest card in that direction ("No card to the left" when there's none).
+  - Shift+arrows move the card by a step, and Ctrl+Shift+arrows move it a little; after a pause, "Moved …" is announced and the position is saved.
+  - Space selects; Shift+arrows on a selected card move the whole selection.
+  - Enter opens the card beside; Delete takes it off; Escape clears the selection; + − 0 zoom and fit.
+- [ ] **17.14** Optional, if you use a screen reader: a card reads as "<title>, <type>[, selected]", then its relations on this canvas ("Related here: Varn located in Kalud Reach.").

@@ -33,7 +33,7 @@ const FAN = 32;              // px between relations that join the same two card
 const DRAG_SLOP = 4;         // px a press may move and still count as a click
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-function svg(tag, attrs = {}) {
+export function svg(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value));
   return el;
@@ -234,7 +234,7 @@ function forceLayout(ids, edges, previous, widthOf) {
 }
 
 // Where a line from a box's centre towards (dx, dy) leaves the box.
-function boxExit(center, half, dx, dy) {
+export function boxExit(center, half, dx, dy) {
   const scale = Math.min(dx ? half.w / Math.abs(dx) : Infinity, dy ? half.h / Math.abs(dy) : Infinity);
   return { x: center.x + dx * scale, y: center.y + dy * scale };
 }

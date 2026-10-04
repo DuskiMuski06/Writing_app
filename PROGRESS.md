@@ -802,8 +802,8 @@ Proposed and confirmed 2026-10-04 ("go", with all four defaults).
 | Step | Commit | Status |
 |---|---|---|
 | C1. Data and API: canvas document kind, item endpoints, removal on card delete, tests | 154ee37 | done |
-| C2. The view: tiles, pan and zoom, drag and multi-select, adding cards three ways, open and remove, saving the view, sync | (this commit) | done |
-| C3. Relation lines, the keyboard path, checks, checklist and final report | none yet | next |
+| C2. The view: tiles, pan and zoom, drag and multi-select, adding cards three ways, open and remove, saving the view, sync | 32704f2 (pictures: 2e11cb0) | done |
+| C3. Relation lines, the keyboard path, checks, checklist and final report | (this commit) | done |
 
 **C1 as built**
 - **`doc_kinds.CanvasData`:** `{items: [CanvasItem {id, card_id, x, y}] (max 1000), view: CanvasView {x, y, k 0.1–3} | None, show_relations: bool = True}`.
@@ -878,3 +878,57 @@ Proposed and confirmed 2026-10-04 ("go", with all four defaults).
 - Cards added together are spaced by row height (240 for a row holding a picture card, 64 otherwise), so tall tiles don't overlap.
 - Card and document events redraw at once, through `redraw()`, which waits for a drag in progress to finish. A changed picture or title shows straight away.
 - Verified with `c2.py`, 46 checks. Two seeded cards now have generated pictures, and the new checks are: the pictures load above the name (160×160), the card without one stays compact, nothing overlaps, and dragging a picture tile still saves. No unnamed controls or low contrast, and no console errors.
+
+**C3 as built**
+- **Relation lines:**
+  - **Toggle:** a **Relation lines** button in the toolbar, pressed by default, with the amber underline of the view-mode buttons when on. It's saved as `show_relations` with a PATCH; the drawing changes at once and the change is announced.
+  - **What's drawn:** lines come from `GET /relations`, fetched while lines are shown and refetched 400 ms after card, document or world events. Only edges between cards on the canvas are drawn, as in the relations view: `rel-edge` / `rel-line` / `rel-arrow` and dashed `is-field`. Several relations between the same two cards fan out. `svg` and `boxExit` are now exported from `kinds/relations.js` and shared.
+  - **Positions:** `drawEdges()` reads where the tiles are drawn now (`style.left/top`, size), so the lines follow a drag or a nudge live.
+  - **Lighting:** the selected cards, the hovered card and the focused card light their lines (`applyLit`, `has-lit` dimming). Labels show only on lit lines (`.cv-view .rel-edge-label:not(.is-lit) { display: none }`).
+  - **For screen readers:** lines are `aria-hidden`. Each tile has `aria-describedby` pointing to a hidden sentence list of its relations on this canvas: "Related here: Varn located in Kalud Reach. Ilan Ksum Home Varn." It's empty when there are none.
+- **Keyboard:**
+  - **Arrows** go to the nearest card in that direction: the score is ahead + 2 × sideways, and only cards within about 63° of the direction count, otherwise "No card to the left." is announced.
+  - **Shift+arrows** move the focused card by 10, or the whole selection when the focused card is selected. Ctrl+Shift moves by 1.
+  - **Saving nudges:** moves show at once and a run saves as one `/items/move` after 500 ms, announced "Moved …". Redraws wait while nudges are pending, and the flusher sends pending nudges before the view, when the pane or page closes.
+  - The help text (`aria-describedby` on the surface) explains all of this.
+- **Fix found while testing:** at first, arrows took any card even slightly in that direction, so Left from a card could jump to one mostly below it. Hence the 63° limit.
+- **Checklist:** `docs/manual-test-checklist.md` gains **17. Canvases** (14 steps, including a keyboard-only run and an optional screen-reader step).
+- **Verified:**
+  - Edge `c3.py`, 27 checks:
+    - three lines (two-way without an arrow, one-way with one, the property dashed); no labels until a card is in hand; hover showing "ally of"; selecting Varn lighting its two lines;
+    - descriptions (and none for an unrelated card); a line moving during a drag; the toggle off (saved, announced, still off after reload) and on again;
+    - arrows Right, Down, Left and Up going round four cards, and "No card to the left."; the focus ring, with focus lighting the card's lines;
+    - Shift+Right ×3 plus Ctrl+Shift+Down ×2 saved as +30, +2 in one move and announced, with focus kept; a two-card selection nudged together;
+    - Shift+Tab through the toolbar, every stop with a ring (including Relation lines);
+    - line contrast: normal 4.45, lit 9.98, dimmed 3.01, focus ring 6.4;
+    - no unnamed controls or low-contrast text; a 760 px window with no sideways scroll and the toolbar inside the pane; no console errors.
+  - `c2.py` 46 of 46 again; pytest 52.
+
+### Canvas: final report
+- **Built (C1–C3, plus C2b):**
+  - **Storage and editing:**
+    - several named canvases per world, each a saved document holding card positions, so card files are never touched;
+    - add, move and remove requests that two windows can't overwrite;
+    - cards taken off canvases when they're deleted.
+  - **The board:**
+    - tiles in the existing look, with a card's picture when it has one;
+    - pan and zoom;
+    - dragging with multi-select and Shift-box select.
+  - **Adding cards** three ways: the picker, dragging from the sidebar, or double-clicking.
+  - **Editing:** open beside; remove with Undo.
+  - **Relations and keyboard:**
+    - relation lines with a saved toggle;
+    - arrow-key movement and Shift-arrow nudging;
+    - spoken descriptions of each card's relations.
+  - **Saving and sync:** the view is saved, and changes sync between windows.
+- **Not as planned:**
+  - card pictures were added after the user saw C2 (C2b);
+  - the arrow-key search ignores cards more than about 63° off the direction.
+- **Untested:**
+  - Firefox and Safari, real screen readers (labels and descriptions were checked in the DOM only), and touch (panning and dragging use pointer events, but pinch-zoom isn't supported);
+  - Windows contrast themes (the user doesn't use them);
+  - live removal of a card deleted in another window (the check reloaded first);
+  - relation changes made in another window reaching an open canvas without a reload (the canvas refetches on card events, but that path wasn't tested on its own).
+- **For the user:** restart `python run.py`.
+
+With this, the three views asked for on 2026-10-03 (Relation Tree, Timeline, Canvas) are all built on branch `views`.
