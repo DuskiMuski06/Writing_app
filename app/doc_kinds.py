@@ -67,15 +67,47 @@ class TimelineData(BaseModel):
     focus_depth: int = Field(default=1, ge=0, le=2)
 
 
+MAX_COORD = 1_000_000  # canvas units (px at 100%); far beyond any real board
+
+
+class CanvasView(BaseModel):
+    """Where a canvas was left: the screen offset of the board's origin, in px, and
+    the zoom (1 = 100%)."""
+    x: float = 0
+    y: float = 0
+    k: float = Field(default=1, ge=0.1, le=3)
+
+
+class CanvasItem(BaseModel):
+    """A card placed on a canvas. Checked in full by canvases.clean_position."""
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    card_id: str
+    x: int = Field(ge=-MAX_COORD, le=MAX_COORD)
+    y: int = Field(ge=-MAX_COORD, le=MAX_COORD)
+
+
+class CanvasData(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    # Each card at most once; later items are drawn on top of earlier ones.
+    items: list[CanvasItem] = Field(default_factory=list, max_length=1000)
+    view: CanvasView | None = None
+    show_relations: bool = True  # draw relation lines between the cards on it
+
+
 KINDS: dict[str, type[BaseModel]] = {
     "tree": TreeData,
     "timeline": TimelineData,
+    "canvas": CanvasData,
 }
 
 # Data keys that only their own endpoints may change (a whole-list PATCH would let
 # one window overwrite entries another window just added).
 MANAGED: dict[str, set[str]] = {
     "timeline": {"entries"},
+    "canvas": {"items"},
 }
 
 

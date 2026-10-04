@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
-from app import doc_kinds, documents, relations, timelines, world_calendar
+from app import canvases, doc_kinds, documents, relations, timelines, world_calendar
 from app.models import Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World, WorldSummary
 from app.routes.images import read_upload
 from app.storage import cards as card_store
@@ -405,6 +405,65 @@ async def timeline_card_dates(world_id: str, doc_id: str):
         "fields": [{"key": k, "label": v} for k, v in timelines.date_field_keys(world).items()],
         "items": timelines.card_dates(world, card_store.all_cards(world_id), keys),
     }
+
+
+# --- canvas items: added, moved and removed in batches, each returning the whole canvas ---
+
+def _canvas_or_404(world_id: str, doc_id: str) -> Document:
+    doc = doc_store.get_doc(world_id, doc_id)
+    if doc.kind != "canvas":
+        raise HTTPException(404, "That document isn't a canvas.")
+    return doc
+
+
+def _batch_or_422(payload: dict[str, Any], key: str) -> list[Any]:
+    try:
+        return canvases.batch(payload, key)
+    except ValueError as exc:
+        raise HTTPException(422, {"errors": {key: str(exc)}})
+
+
+@router.post("/worlds/{world_id}/documents/{doc_id}/items", status_code=201)
+async def add_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any] = Body(...)):
+    """Place cards: {cards: [{card_id, x, y}]}. Cards already on the canvas are
+    skipped. Returns {document, item_ids, skipped}."""
+    _canvas_or_404(world_id, doc_id)
+    cards = _batch_or_422(payload, "cards")
+    card_ids = {card.id for card in card_store.all_cards(world_id)}
+
+    def add(data):
+        added, skipped, errors = canvases.add_cards(data, cards, card_ids)
+        if errors:
+            raise HTTPException(422, {"errors": errors})  # nothing is saved
+        return added, skipped
+
+    doc, (added, skipped) = doc_store.edit_data(world_id, doc_id, add)
+    return {"document": doc.model_dump(mode="json"), "item_ids": added, "skipped": skipped}
+
+
+@router.post("/worlds/{world_id}/documents/{doc_id}/items/move")
+async def move_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any] = Body(...)):
+    """Move items and bring them to the front: {moves: [{id, x, y}]}."""
+    _canvas_or_404(world_id, doc_id)
+    moves = _batch_or_422(payload, "moves")
+
+    def move(data):
+        errors = canvases.move_items(data, moves)
+        if errors:
+            raise HTTPException(422, {"errors": errors})
+
+    doc, _ = doc_store.edit_data(world_id, doc_id, move)
+    return {"document": doc.model_dump(mode="json")}
+
+
+@router.post("/worlds/{world_id}/documents/{doc_id}/items/remove")
+async def remove_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any] = Body(...)):
+    """Take items off the canvas (the cards stay): {ids: [...]}. Returns
+    {document, removed} so the client can offer Undo."""
+    _canvas_or_404(world_id, doc_id)
+    ids = _batch_or_422(payload, "ids")
+    doc, removed = doc_store.edit_data(world_id, doc_id, lambda data: canvases.remove_items(data, ids))
+    return {"document": doc.model_dump(mode="json"), "removed": removed}
 
 
 @router.post("/worlds/{world_id}/documents/{doc_id}/duplicate", response_model=Document, status_code=201)

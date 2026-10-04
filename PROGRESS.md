@@ -783,3 +783,45 @@ The user approved the relations view and asked for **saved relation trees as a s
   - the stacking rules are checked in the browser, not pytest (no Node.js on this machine).
 - **Untested:** Firefox and Safari, real screen readers (labels and announcements were checked in the DOM only), touch input, and Windows contrast themes for the Relations view.
 - **For the user:** restart `python run.py` to pick everything up. Existing worlds already got the default calendar through the migration.
+
+## 10. Canvas (branch `views`)
+
+Proposed and confirmed 2026-10-04 ("go", with all four defaults).
+
+### Confirmed decisions
+- **Where positions live:** each canvas is its own saved document, `documents/<id>.json`, like trees and timelines. Positions aren't stored in card files, because:
+  - a position belongs to a view, and the same card can sit in different places on different canvases;
+  - writing positions into cards would bump card revisions and could raise "changed elsewhere" conflicts with an open card editor;
+  - deleting a canvas never touches cards.
+- **Several named canvases per world.** Each card appears at most once per canvas.
+- **No free-text notes yet.** The data model leaves room for items without a card later.
+- **Relation lines** between the cards on a canvas are a toggle, on by default.
+- **Look:** card tiles in the existing translucent style (type icon in its tone, title, type name). No new visual language.
+
+### Steps
+| Step | Commit | Status |
+|---|---|---|
+| C1. Data and API: canvas document kind, item endpoints, removal on card delete, tests | (this commit) | done |
+| C2. The view: tiles, pan and zoom, drag and multi-select, adding cards three ways, open and remove, saving the view, sync | none yet | next |
+| C3. Relation lines, the keyboard path, checks, checklist and final report | none yet | |
+
+**C1 as built**
+- **`doc_kinds.CanvasData`:** `{items: [CanvasItem {id, card_id, x, y}] (max 1000), view: CanvasView {x, y, k 0.1–3} | None, show_relations: bool = True}`.
+  - Coordinates are whole canvas units (px at 100%), within ±1,000,000 (`MAX_COORD`).
+  - The order of items is the drawing order; later items are on top.
+  - `MANAGED["canvas"] = {"items"}`: the generic document PATCH refuses `data.items`, and creating a canvas drops it. `view` and `show_relations` change through the ordinary PATCH.
+- **`app/canvases.py`:**
+  - `clean_position` takes numbers (not booleans or strings), finite and within range, rounded to whole units.
+  - `batch(payload, key)` needs a non-empty list of at most 200.
+  - `add_cards` skips cards already on the canvas (another window may have just added them) and refuses unknown cards or more than 1000 items.
+  - `move_items` brings the moved items to the front in the order given, and ignores ids removed elsewhere.
+  - `remove_items` returns the removed items, for Undo.
+  - Any error leaves the canvas unchanged.
+- **API** (each request returns the whole canvas as `document`, for `store.setDocument`):
+  - `POST …/documents/{id}/items {cards: [{card_id, x, y}]}` → 201 `{document, item_ids, skipped}`;
+  - `POST …/items/move {moves: [{id, x, y}]}` → `{document}`;
+  - `POST …/items/remove {ids}` → `{document, removed}`. Undo re-adds the removed items through `/items`.
+  - On a non-canvas document these return 404.
+- **`storage.docs.sweep_card`:** deleting a card also removes it from every canvas.
+- **Client:** unchanged in C1. `canvas` is still the placeholder kind, so a canvas can be created only through the API until C2.
+- **Verified:** pytest 52 (`tests/test_canvases.py` is new: starts empty and only the endpoints change items; view and toggle by PATCH; adding with rounding, skipping and refusals; moving to the front, ignoring a removed id; removing and Undo; card deletion; non-canvas 404).

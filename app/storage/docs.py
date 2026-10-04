@@ -1,4 +1,4 @@
-"""Saved documents other than cards: relation trees now, timelines and canvases later.
+"""Saved documents other than cards: relation trees, timelines and canvases.
 
 One JSON file per document in data/worlds/<world>/documents/. Writes follow the
 same rules as cards: atomic, one lock per document for read-modify-write, and a
@@ -124,15 +124,19 @@ def edit_data(world_id: str, doc_id: str, change: Callable[[dict[str, Any]], Any
 
 
 def sweep_card(world_id: str, card_id: str) -> None:
-    """A card was deleted: timeline entries about it keep their title but lose the link."""
+    """A card was deleted: timeline entries about it keep their title but lose the
+    link, and canvases drop it."""
     for doc in all_docs(world_id):
-        if doc.kind != "timeline" or not any(e.get("card_id") == card_id for e in doc.data.get("entries", [])):
-            continue
+        if doc.kind == "timeline" and any(e.get("card_id") == card_id for e in doc.data.get("entries", [])):
+            def unlink(data):
+                data["entries"] = [{**e, "card_id": ""} if e.get("card_id") == card_id else e for e in data["entries"]]
 
-        def unlink(data):
-            data["entries"] = [{**e, "card_id": ""} if e.get("card_id") == card_id else e for e in data["entries"]]
+            edit_data(world_id, doc.id, unlink)
+        elif doc.kind == "canvas" and any(i.get("card_id") == card_id for i in doc.data.get("items", [])):
+            def drop(data):
+                data["items"] = [i for i in data["items"] if i.get("card_id") != card_id]
 
-        edit_data(world_id, doc.id, unlink)
+            edit_data(world_id, doc.id, drop)
 
 
 def duplicate_doc(world_id: str, doc_id: str) -> Document:
