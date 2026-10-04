@@ -801,9 +801,9 @@ Proposed and confirmed 2026-10-04 ("go", with all four defaults).
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
-| C1. Data and API: canvas document kind, item endpoints, removal on card delete, tests | (this commit) | done |
-| C2. The view: tiles, pan and zoom, drag and multi-select, adding cards three ways, open and remove, saving the view, sync | none yet | next |
-| C3. Relation lines, the keyboard path, checks, checklist and final report | none yet | |
+| C1. Data and API: canvas document kind, item endpoints, removal on card delete, tests | 154ee37 | done |
+| C2. The view: tiles, pan and zoom, drag and multi-select, adding cards three ways, open and remove, saving the view, sync | (this commit) | done |
+| C3. Relation lines, the keyboard path, checks, checklist and final report | none yet | next |
 
 **C1 as built**
 - **`doc_kinds.CanvasData`:** `{items: [CanvasItem {id, card_id, x, y}] (max 1000), view: CanvasView {x, y, k 0.1–3} | None, show_relations: bool = True}`.
@@ -825,3 +825,46 @@ Proposed and confirmed 2026-10-04 ("go", with all four defaults).
 - **`storage.docs.sweep_card`:** deleting a card also removes it from every canvas.
 - **Client:** unchanged in C1. `canvas` is still the placeholder kind, so a canvas can be created only through the API until C2.
 - **Verified:** pytest 52 (`tests/test_canvases.py` is new: starts empty and only the endpoints change items; view and toggle by PATCH; adding with rounding, skipping and refusals; moving to the front, ignoring a removed id; removing and Undo; card deletion; non-canvas 404).
+
+**C2 as built**
+- **`kinds/canvas.js`** replaces the disabled placeholder (`kinds/placeholders.js` is gone). The kind is `fullBleed`, with the quick-create **New canvas** (suggesting "<world> canvas"), the ⋯ menu (Rename, Duplicate, Move to folder, Delete) and F2 rename, like the other documents.
+- **`CanvasView`:**
+  - **Look:** the relations view's surface (`rel-canvas` dot grid, `rel-stage` transform, `rel-toolbar`, `rel-zoom`, `rel-summary`).
+  - **Tiles:** `.cv-tile` buttons at an item's x, y (top-left), showing the type icon in its tone, the title (bold) and the type name, with an eye-off flag for hidden cards.
+  - **Selection:** the selected look is the relations view's "centre" look (amber tint and inset ring).
+- **Mouse:**
+  - drag the background or use the wheel to pan; Ctrl+wheel zooms at the pointer; − / **100%** (a menu: 50, 100, 200%) / + / Fit. Zoom runs from 10% to 300%, and Fit never goes above 100%.
+  - **Dragging a card** moves every selected card (it selects the pressed card first if it wasn't). It previews by moving the tiles, saves once on drop with `/items/move`, and brings the moved cards to the front.
+  - **Selecting:** Shift- or Ctrl-click toggles a card. Shift-drag on the board draws a box that adds the cards it touches. A plain click on the board clears the selection.
+  - **Opening:** double-click a card to open it beside.
+- **Adding cards:**
+  - **Add cards…** opens a picker dialog (`pickCards`): an accent-insensitive search, checkboxes, and "Add n cards". Enter in the search ticks the only match. Cards already on the canvas aren't listed. They're placed in a rough square grid in the middle of the view.
+  - Double-clicking empty space opens the same picker and places the cards there.
+  - **Dragging a card in from the sidebar:** `sidebar.js` now exports `DRAG_TYPE` and allows `copyMove`; folders still take `move`. The card lands under the pointer. A card already on the canvas is selected, with "… is already on this canvas" announced, and other kinds say "Only cards can go on a canvas".
+  - New cards come in selected and are announced ("Added 3 cards.").
+- **Removing:** the summary's **Remove from canvas** link, or Delete/Backspace, takes the selected (or focused) cards off. A toast offers **Undo**, which puts them back where they were, and focus moves to the next card.
+- **Keyboard so far:**
+  - the cards are a single Tab stop (roving tabindex), and the focused card is scrolled into view;
+  - Enter opens the card beside; Space toggles selection; Escape clears it; + − 0 zoom and fit;
+  - each card reads as "<title>, <type>[, selected]", with `aria-pressed`;
+  - the surface links its instructions with `aria-describedby`.
+  - Arrow-key movement and nudging come in C3.
+- **Saving and sync:**
+  - the view is saved with a debounced PATCH after 600 ms, registered in `store.flushers`;
+  - the saved view is used on first open, otherwise the canvas is fitted;
+  - every item change goes through `store.setDocument`, so other panes and windows redraw;
+  - a remote update during a drag waits until the drop;
+  - the `documents` event (for example a card deleted elsewhere) refetches the canvas, and missing cards are never drawn.
+- **Contrast fix found while testing:** the muted type name was 3.95:1 on a selected tile. On selected and hovered tiles it's now mixed toward `--text`.
+- **Verified:**
+  - Edge `c2.py`, 44 checks:
+    - quick-create and the suggested name, the sidebar group, the empty state;
+    - the picker: search, Enter ticking, adding 3 (selected and announced), no overlapping tiles;
+    - dragging one card (the saved delta matches the zoom, brought to the front, announced); Ctrl-click multi-select dragging both by the same delta; a board click clearing; Shift-box selecting all; Escape;
+    - dropping from the sidebar at the pointer, and the "already on this canvas" message;
+    - double-click placing at the point; double-click opening beside; Delete, then the toast and Undo restoring the position, with the card itself kept;
+    - zoom +, the 50% menu, Ctrl+wheel and Fit containing every tile; pan saved and the same screen position after reload;
+    - one Tab stop, Space selecting (announced, focus ring, spoken name), Enter opening beside; a second window following a move; a deleted card gone;
+    - the ⋯ menu; no unnamed controls or low contrast (empty, picker, canvas, final); no console errors.
+  - Regressions: `s1.py` 10 of 10 (folder drag after the `copyMove` change) and `t2.py` 24 of 24. pytest 52.
+  - Not quite as described: the deleted-card check reloaded the page before looking. Live removal relies on the existing card-deletion sync, which the canvas listens to, but that path wasn't tested on its own.

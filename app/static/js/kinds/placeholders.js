@@ -1,6 +1,0 @@
-// Kinds that are planned but not built yet. Registering them now means the
-// quick-create row and sidebar already have their slots; each becomes real by
-// adding `mount` and `create`.
-import { registerKind } from "./index.js";
-
-registerKind("canvas", { label: "Canvases", singular: "Canvas", icon: "canvas", placeholder: true });

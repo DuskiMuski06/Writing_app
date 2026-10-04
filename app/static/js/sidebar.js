@@ -18,7 +18,8 @@ import { allKinds, getKind } from "./kinds/index.js";
 import { openMenu } from "./menu.js";
 import { docKey } from "./store.js";
 
-const DRAG_TYPE = "application/x-worldbuilder-doc";
+// Documents dragged from the list: onto a folder here, or a card onto a canvas.
+export const DRAG_TYPE = "application/x-worldbuilder-doc";
 const SORTS = { title: "Title A–Z", updated: "Recently updated", type: "Type" };
 const VISIBILITY = { all: "All cards", visible: "Visible only", hidden: "Hidden only" };
 
@@ -308,7 +309,7 @@ export class Sidebar extends EventTarget {
       if (!item) return;
       event.dataTransfer.setData(DRAG_TYPE, `${item.dataset.kind}:${item.dataset.id}`);
       event.dataTransfer.setData("text/plain", item.textContent.trim());
-      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.effectAllowed = "copyMove";  // move into a folder, copy onto a canvas
       item.classList.add("is-dragging");
     });
     this.list.addEventListener("dragend", () => {

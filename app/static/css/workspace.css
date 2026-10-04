@@ -985,3 +985,64 @@ select.rel-depth { font-size: var(--text-sm); }
 .tl-input.wd-year { width: 10ch; }
 @media (max-width: 640px) { .tl-row { grid-template-columns: minmax(0, 1fr) auto; } .tl-when { grid-column: 1 / -1; } }
 
+
+/* ---------- canvases ---------- */
+
+/* The board is the relations view's surface (dot grid, pan and zoom); cards are tiles. */
+.cv-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.cv-view .rel-toolbar { padding: 12px 18px 6px; }
+.cv-view .rel-summary { padding: 0 20px 8px; }
+.cv-view > .pane-message { padding: 0 20px; }
+.cv-surface.is-drop-target { box-shadow: inset 0 0 0 2px var(--accent); }
+.cv-items { position: absolute; left: 0; top: 0; }
+.cv-zoom-button { padding: 4px 2px; border: 0; border-radius: 6px; background: none; cursor: pointer; font: inherit; font-size: var(--text-sm); }
+.cv-zoom-button:hover { color: var(--text); background: var(--surface-soft); }
+
+.cv-tile {
+  position: absolute;
+  display: flex; flex-direction: column; align-items: stretch; gap: 1px;
+  min-width: 140px; max-width: 230px; padding: 7px 12px 8px 10px;
+  border: 0; border-radius: 10px;
+  background: var(--surface); color: var(--text);
+  box-shadow: 0 6px 18px -10px var(--shadow-color);
+  font: inherit; text-align: left; cursor: grab; user-select: none;
+}
+.cv-tile:hover { background: color-mix(in srgb, var(--accent-2) 10%, var(--surface)); }
+.cv-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.cv-tile.is-selected {
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  box-shadow: inset 0 0 0 1.5px var(--accent), 0 6px 18px -10px var(--shadow-color);
+}
+.cv-tile-head { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: var(--text-ui); font-weight: 600; white-space: nowrap; }
+.cv-tile-icon { display: inline-grid; flex: none; color: color-mix(in srgb, var(--tone) 75%, var(--text)); }
+.cv-tile-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cv-tile-flag { flex: none; color: var(--text-muted); }
+.cv-tile-type { padding-left: 23px; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cv-tile.is-hidden-card .cv-tile-title { color: var(--text-muted); }
+/* On the tinted (selected or hovered) tile, muted text needs a little more strength to stay 4.5:1. */
+.cv-tile.is-selected .cv-tile-type, .cv-tile:hover .cv-tile-type { color: color-mix(in srgb, var(--text-muted) 55%, var(--text)); }
+.cv-surface.is-dragging-node .cv-tile { cursor: grabbing; }
+
+.cv-band { position: absolute; border: 1px dashed var(--accent); border-radius: 4px; background: color-mix(in srgb, var(--accent) 10%, transparent); pointer-events: none; }
+.cv-band[hidden] { display: none; }
+.cv-empty { position: absolute; inset: 0; display: grid; place-content: center; padding: 20px; text-align: center; color: var(--text-muted); pointer-events: none; }
+.cv-empty[hidden] { display: none; }
+.cv-empty p { margin: 0 0 4px; }
+
+.cv-picker { width: min(520px, calc(100vw - 32px)); }
+.cv-picker .dialog-body { gap: 10px; }
+.cv-picker-search {
+  padding: 8px 10px; border: 1px solid var(--hairline-strong); border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent); color: var(--text); font: inherit;
+}
+.cv-picker-search:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.cv-picker-list { list-style: none; margin: 0; padding: 4px; max-height: min(46vh, 420px); overflow-y: auto; border-radius: 10px; background: var(--surface-soft); }
+.cv-picker-list li[hidden] { display: none; }
+.cv-picker-row { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 7px; cursor: pointer; }
+.cv-picker-row:hover { background: var(--surface); }
+.cv-picker-row:focus-within { background: var(--surface); }
+.cv-picker-row input { accent-color: var(--accent); }
+.cv-picker-icon { display: inline-grid; color: color-mix(in srgb, var(--tone) 75%, var(--text)); }
+.cv-picker-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-picker-type { margin-left: auto; color: var(--text-muted); font-size: var(--text-xs); white-space: nowrap; }
+.cv-picker-status { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
