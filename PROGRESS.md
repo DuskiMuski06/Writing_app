@@ -618,7 +618,7 @@ The user approved the relations view and asked for **saved relation trees as a s
 | T2. Timeline documents and the entry API, plus the List layout | e658b23 | done |
 | T3. The timeline axis view (zoom, lanes, drag, focus filter) | 4e4b98e | done |
 | T3b. Axis restyle: one shared line, labels above, stacked span bars below (user's reference image) | c9ee014 | done |
-| T4. Checks and checklist | none yet (fixes uncommitted) | **in progress, paused 2026-10-03; see "T4 so far" below** |
+| T4. Checks and checklist | 5879f17 (fixes), (this commit) (checklist + record) | done |
 
 **T1 as built**
 - **Models:** `Era {id, name, short, length|None, counts up|down}`, `Month {name, days}`, `Calendar {eras, months}`, and `World.calendar`. `schema_upgrade.DEFAULT_CALENDAR` (one era "Year", open-ended, no months) is seeded by `upgrade_world` when missing, so the migration backs up and rewrites each world once. `GREGORIAN_CALENDAR` is the preset: BCE (10,000 years, counting down) and CE, plus 12 real months.
@@ -739,58 +739,47 @@ The user approved the relations view and asked for **saved relation trees as a s
 - **Testing note:** the stacking rules were promised to pytest, but there's no Node.js on this machine, so they're checked in the browser instead (`t3b.py` imports the module and checks `stackLabels` and `stackSpans` on fixed cases).
 - **Verified (Edge `t3b.py`, 32 checks):** era markers; points above and bars below; every dot on the line; every stem meeting its dot; no overlapping pills; both stacking rules; the undated tray; no overlapping tick labels; century, month and day ticks; whole timeline fits; a bar row steady while zooming; pan saved; a point dragged later; a span end stretched; double-click pre-dating; keyboard order with a focus ring on the pill; Enter; the focus filter (+0 and +1); the order-only spacing and reorder; the List layout; zoom restored after reload; the edge buttons; no unnamed controls or low contrast. The t2 regression passes, and pytest 47.
 
-**T4 so far (paused 2026-10-03 at the user's request; resume here)**
+**T4 as built (checks and checklist; paused 2026-10-03, finished 2026-10-04)**
+- **Fixes found by the audit** (committed by the user as 5879f17 while paused):
+  1. **High contrast (Windows forced colours).** Windows replaces backgrounds and drops box-shadows, so the dots, end caps, bars and focus rings all disappeared. `workspace.css` has an `@media (forced-colors: active)` block:
+     - dots and caps in `CanvasText`, with approximate dates hollow;
+     - pills and bars bordered;
+     - focus as a `Highlight` outline, with the focused dot in `Highlight`.
+  2. **The view jumped after a redraw.** Redrawing puts focus back on the same entry, which fired "keep the focused entry on screen". Fit left 150 px but that rule kicked in at 160 px, so **0** fitted the timeline and then shifted it about 220 px.
+     - `restoreFocus()` sets `restoring`, and `focusin` skips `reveal()` while it's set.
+     - `FIT_PAD = 150` and `REVEAL_MARGIN = 120`, so arrowing through a fitted timeline never moves it.
+  3. **Focus was lost after Save.** The save redraws under the open dialog, so the dialog's close returned focus to a detached button, and focus fell to the page.
+     - `entryDialog({onLostFocus})` runs after closing when focus is on `body`.
+     - `TimelineView.focusOn(id)` focuses that entry in either layout, falling back to **Add entry**.
+     - `TimelineAxis.focusKey(key)`.
+  4. **A new entry** returns focus to **Add entry** (the opener), and `TimelineAxis.makeCurrent(key)` makes the new entry the axis's Tab stop.
+- **Checklist:** `docs/manual-test-checklist.md` gains **15. World calendar** (7 steps) and **16. Timelines** (17 steps, including a keyboard-only run and an optional screen-reader step). The high-contrast step was left out: the user doesn't use Windows contrast themes.
+- **Skipped at the user's request:** the Relations view in forced colours (SVG edges and node boxes) was not checked. Known gap.
+- **Verified (Edge, scratch copies; the user's data untouched):**
+  - `t4.py`, 25 checks:
+    - Tab from the sidebar to the axis (17 stops, every one with a ring); Shift+Tab back through the toolbar; the edge and undated buttons after the axis; one Tab stop for all entries; instructions linked with `aria-describedby`;
+    - spoken names ("c. 112 FA", "3 SA to 40 SA, lane Wars", "from the card"), with pill icons hidden;
+    - shape contrast: line, ticks and stems 4.05; era ticks 9.98; caps 6.89; dots 6.4–7.8; bar edges 3.8; focus ring 6.4. Bar fill (2.05) and pill background (1.37) are fills; the bar edge carries the 3:1;
+    - no unnamed controls or low-contrast text in the axis, List, order-only List, entry dialog or calendar page;
+    - focus on Title in the dialog; Escape and Save back to the entry; "Entry saved." announced; a keyboard date change moving the dot; Delete to Add entry, with Undo; "+" and "0" fitting everything; arrows not shifting a fitted view; a new entry as the Tab stop; List Save focus; order-only move focus;
+    - forced-colours emulation; a 760 px window with no sideways scroll and a wrapping toolbar; no console errors.
+  - Regressions: `t3b.py` 32 of 32, `t2.py` 24 of 24, pytest 47.
+- **Test harness note:** don't pipe the output of `fresh.ps1`, the scratch-server starter. The server inherits the pipe and the command never returns, which hung two runs. `fresh.ps1` now sends the server's output to a file, and `runall.ps1` runs it in-process, writing a summary to `results.txt`.
 
-Working tree: three files changed, **not committed yet**. They are `static/css/workspace.css`, `static/js/timeline_axis.js` and `static/js/kinds/timeline.js`. The last full audit run passed everything except one expectation, which was then changed on purpose (see "Changed after the last run" below). The final re-run was cancelled before it ran.
-
-- **Fixes made in T4 (uncommitted):**
-  1. **High-contrast mode (Windows forced colours).** In this mode Windows replaces backgrounds and drops box-shadows, so the dots, end caps, bars and focus rings all disappeared. `workspace.css` now has an `@media (forced-colors: active)` block after `.tla-undated-item`:
-     - dots and caps drawn in `CanvasText`, with approximate dates hollow;
-     - pills and bars given a `CanvasText` border;
-     - focus shown as a `Highlight` outline on the pill or bar, and the focused dot drawn in `Highlight`.
-  2. **The view jumped after a redraw.** After a zoom, a fit or a save, the axis puts focus back on the same entry. That fired "keep the focused entry on screen", and since fit left 150 px while that rule kicked in at 160 px, pressing **0** fitted the timeline and then shifted it about 220 px, pushing entries off the right edge. The fix in `timeline_axis.js`:
-     - `restoreFocus(key)` sets `this.restoring`, and `focusin` skips `reveal()` while it's set;
-     - new constants `FIT_PAD = 150` and `REVEAL_MARGIN = 120`, with the margin inside the padding, so arrowing through a fitted timeline never moves it.
-  3. **Focus was lost after saving an entry.** The save redraws the axis or list while the dialog is still open, so the dialog's close tried to return focus to a button that no longer existed, and focus dropped to the page.
-     - `entryDialog` takes `onLostFocus`, which runs after closing if `document.activeElement` is the page body.
-     - `TimelineView.focusOn(entryId)` focuses that entry in the current layout, or **Add entry** when it isn't shown.
-     - `TimelineAxis.focusKey(key)` returns false when the entry isn't on the axis.
-  4. **After adding an entry,** focus returns to **Add entry** (the standard dialog pattern). `TimelineAxis.makeCurrent(key)` makes the new entry the axis's Tab stop, so the next Tab into the timeline lands on it.
-- **Audit already passed** (Edge, scratch copy, script `t4.py`):
-  - **Keyboard:**
-    - Tab goes from the sidebar to the axis in 17 stops, all with a visible ring;
-    - Shift+Tab back through the toolbar: every stop has a ring;
-    - after the axis come the edge and undated buttons, all with rings;
-    - all entries share a single Tab stop, and the axis links its instructions with `aria-describedby`.
-  - **Names a screen reader hears:**
-    - approximate dates say "c. 112 FA", spans say "3 SA to 40 SA, lane Wars", and card dates end "from the card";
-    - pill icons are `aria-hidden`;
-    - no unnamed controls in the axis, the List, the order-only List, the entry dialog or the calendar page (`/worlds/{w}/calendar`).
-  - **Contrast:**
-    - no low-contrast text anywhere above;
-    - shapes against the page: line, ticks and stems 4.05; era ticks 9.98; caps 6.89; dots 6.4–7.8; the approximate-dot ring 6.4; bar edges 3.8; focus ring 6.4;
-    - the bar fill (2.05) and the pill background (1.37) are fills, not edges, and the bar edge carries the 3:1.
-  - **Keyboard editing:**
-    - Enter opens the dialog with focus on Title, and Escape returns to the same entry;
-    - Save returns to the edited entry, and "Entry saved." is announced;
-    - changing the start year in the dialog moves the dot;
-    - Delete puts focus on Add entry, and Undo restores the entry;
-    - "+" zooms in and "0" fits everything inside the axis, and arrowing through a fitted timeline doesn't move it;
-    - in the List, Save returns focus to the entry's title;
-    - in order-only, the down button keeps focus on the moved row.
-  - **High-contrast emulation:** dot and caps in CanvasText, pill and bar bordered, the focused pill outlined in Highlight. A screenshot is in `t4-forced.png`.
-  - **Narrow (760 px window):** no sideways page scroll, and the toolbar wraps inside the pane.
-  - No console errors or failed requests.
-- **Changed after the last run** (not yet confirmed by a run):
-  - the new-entry check now expects focus back on **Add entry**, with the new entry as the axis Tab stop (fix 4);
-  - the "after the axis" check stops counting when Tab leaves the page. The `body` stop shown as "KAHS…" was the browser leaving the page, not an unnamed control.
-- **Still to do in T4:**
-  1. Re-run `t4.py`, then the regressions `t3b.py` and `t2.py`, each on a fresh scratch server, and run pytest (expect 47).
-     - **Harness note:** don't pipe `fresh.ps1`'s output (`| Out-Null`, `| Select-Object`). The server it starts inherits the pipe, and the command hangs. `fresh.ps1` now sends the server's stdout to `server.out`. The scratch scripts (`fresh.ps1`, `runall.ps1`, `t3seed.py`, `t4.py`, `t3b.py`, `t2.py`, `p6.py`) live in the session scratchpad. If that's gone, rebuild `t4.py` from the list above: seed with `t3seed.py`-style data, then run the keyboard, names, contrast, forced-colours and narrow checks.
-  2. Optional check, not yet done: the Relations view in forced colours (its SVG edges and node boxes) was never tested. Report it as a known gap if it isn't checked.
-  3. Add sections to `docs/manual-test-checklist.md`, after section 14:
-     - **15. World calendar:** the calendar page; the Gregorian preset; removing a used era (the 409 warning, then Save anyway); the World date property on a card.
-     - **16. Timelines:** create; add entries and spans; card dates; List and Order only with up/down; Axis zoom, pan and drag; double-click to add; the focus filter; the edge buttons and undated tray; reload restoring the view; two windows; ⌨ keyboard-only (including the focus return after Save and Delete/Undo); Windows high contrast (Settings → Accessibility → Contrast themes) showing dots, bars and the focus outline.
-  4. Commit T4: "Timeline T4: keyboard focus fixes, high-contrast support, checklist".
-  5. Write the Timeline end-of-feature report (what was built across T1–T4, deviations: no Node.js so the layout rules are checked in the browser; untested: Firefox and Safari, real screen readers, touch). Remind the user to restart `python run.py`.
-  6. Then propose the Canvas (data model, with a separate layout document per canvas as the leaning) and wait for the user's go-ahead.
+### Timeline: final report
+- **Built (T1–T4, plus T3b):**
+  - a per-world calendar: eras counting up or down, optional months, a Gregorian preset, and a warning before dates would break;
+  - the World date property kind;
+  - timeline documents with entries: dates or spans, approximate, optional card link, lane and note;
+  - cards' World dates shown on a timeline;
+  - an Axis view: one line, labels above, stacked span bars below, zoom from whole timeline to days, pan, drag to re-date or resize, double-click to add, a focus filter by relation steps, an Order only mode;
+  - a List view;
+  - "On timelines" in card footers;
+  - live sync across panes and windows;
+  - a full keyboard path.
+- **Not as planned:**
+  - the List layout and entry dialog were pulled forward into T2;
+  - the axis was restyled in T3b from the user's reference image, so lanes show only in the List and in entry labels;
+  - the stacking rules are checked in the browser, not pytest (no Node.js on this machine).
+- **Untested:** Firefox and Safari, real screen readers (labels and announcements were checked in the DOM only), touch input, and Windows contrast themes for the Relations view.
+- **For the user:** restart `python run.py` to pick everything up. Existing worlds already got the default calendar through the migration.

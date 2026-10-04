@@ -202,3 +202,55 @@ Use a world with some relationships, e.g. the cards from section 12, plus a few 
 - [ ] **14.11** Stop the server, change a saved tree's layout, and wait. A message says **Couldn't save "…". Can't reach the server.** with **Retry**. Start the server and press Retry: it saves.
 - [ ] **14.12** Delete the card a saved tree is centred on. The tree falls back to the whole world instead of breaking.
 
+
+## 15. World calendar
+
+Use a throwaway world, or a copy of `data/worlds`: steps 15.4 and 15.5 change dates.
+
+- [ ] **15.1** World menu → **Calendar…** (also linked from the Calendar section of the Card types page). A new world starts with one era, "Year", with no months.
+- [ ] **15.2** Build a calendar:
+  - Name the first era "First Age", give it the abbreviation "FA" and a length of 1200 years.
+  - **+ Add era** "Second Age" ("SA", with no length).
+  - **+ Add month** three times: Thawmonth 30, Highsun 60, Frostfall 30.
+  - Use the arrow buttons to reorder a row, then put it back.
+  - **Save calendar**. The Card types page shows the eras, the months and an example date.
+- [ ] **15.3** On the Card types page, give a character type a property of kind **World date** (say "Born"). On a character card, the property shows [c.] · day · month · year · era, and a new date starts in the latest era. Enter 12 Highsun 340 SA and wait a moment. Hovering the property shows "12 Highsun 340 SA". Reload: the date is still there.
+- [ ] **15.4** Try a day of 61 in Highsun. The property shows an error, and nothing is saved until it's fixed. Clearing the year clears the date.
+- [ ] **15.5** On the calendar page, remove the Second Age and save. The page lists the dates that would no longer fit and offers **Save anyway**. Save anyway: the card keeps its date, shown as an unknown era. Put the era back (same name) and save: the date reads correctly again.
+- [ ] **15.6** With a card open in another window, rename a month on the calendar page and save. Within a second or two, the open card shows the new month name.
+- [ ] **15.7** **Load the Gregorian calendar** only fills the form (BCE counting down, CE, and twelve months). **Cancel** leaves the calendar as it was.
+
+## 16. Timelines
+
+Use the calendar from section 15 and a few cards. Give two characters a **Born** date, and link them to each other with "ally of".
+
+- [ ] **16.1** The sidebar's **Timelines** button → **New timeline**. It suggests "History of <world>" and opens in a tab, under **TIMELINES** in the sidebar.
+- [ ] **16.2** **Add entry**:
+  - Title "Founding of Varn", a card, a start year, with **c.** ticked. Add it: a dot appears on the line, with a label above showing the card's icon and the title. The dot is hollow because the date is approximate.
+  - Add a span "The Long War" (start 3 SA, end 40 SA, lane "Wars"). It appears as a bar below the line.
+  - An end before the start is refused under **End**, and nothing is added.
+- [ ] **16.3** **Card dates** → tick **Born**. Both characters' births appear as dots labelled "<card> · Born". Clicking one opens the card beside.
+- [ ] **16.4** Add entries whose labels would collide. The labels lift to higher rows on longer stems, and the dots stay on the line. Overlapping spans stack in separate rows, and a bar keeps its row while you zoom.
+- [ ] **16.5** Zoom:
+  - **Zoom to…** Century, Decade, Year and Month: the ticks change to years, then months, then days. Era starts are taller ticks with the era's name.
+  - − / + and Ctrl+mouse wheel zoom.
+  - **Whole timeline** fits everything.
+- [ ] **16.6** Drag the background to pan, and use the mouse wheel to move sideways. When entries are off-screen, **← n earlier** / **n later →** appear; clicking one brings the nearest entry into view.
+- [ ] **16.7** Drag a dot later: its date changes, rounded to the zoom (years, months or days). Drag a bar's end to stretch it, or its middle to move both ends. Reopen the entry: the dates match.
+- [ ] **16.8** Double-click empty space: the new-entry dialog opens with the start already filled in at that date.
+- [ ] **16.9** An entry with no start shows in the **Undated** tray at the bottom. Clicking it opens the editor.
+- [ ] **16.10** **Focus** → a character, with **only that card**: only their entries and dates show, and the summary says what's hidden. **+ 1 step** adds their ally. **Everything** shows all again.
+- [ ] **16.11** **List** shows the entries in date order, with card dates mixed in and Undated last. **Order only** numbers them, with earlier/later buttons. In the Axis, Order only spaces the entries evenly, and dragging one reorders it. Switch back to **By date** and **Axis**.
+- [ ] **16.12** Edit an entry and delete it. A message offers **Undo**, which puts it back. On a linked card, the footer's **On timelines** lists the entry.
+- [ ] **16.13** Pan and zoom, then reload the page. The timeline comes back with the same layout, zoom and position.
+- [ ] **16.14** Open the timeline in a second window. Add an entry in the first window: the second shows it within a second or two. Rename, duplicate, move to folder and delete work from the pane's ⋯ menu, as for relation trees (section 14).
+- [ ] **16.15** Delete a card that an entry links to. The entry stays, keeping its title, and is no longer linked.
+- [ ] **16.16** ⌨ Keyboard only:
+  - Tab from the toolbar into the timeline: all the entries are one Tab stop, with an amber ring around the label (or the bar).
+  - ← → go through the entries in time order (above and below the line alike), Home and End go to the first and last, and an entry off-screen scrolls into view.
+  - **+**, **-** and **0** zoom and fit. Moving through a fitted timeline doesn't shift it.
+  - Enter edits the entry (or opens the card, for a card date). Escape returns focus to the same entry.
+  - Change the year and press Enter to save: the dot moves, and focus is back on that entry.
+  - Add a new entry from **Add entry**: focus returns to **Add entry**, and the next Tab into the timeline lands on the new entry.
+  - Delete an entry from its dialog: focus goes to **Add entry**.
+- [ ] **16.17** Optional, if you use a screen reader: an entry reads as "<title>, <date>[, lane …]". Approximate dates say "c.", spans say "… to …", and card dates end "from the card". Moving an entry announces its new date.
