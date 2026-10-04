@@ -16,7 +16,10 @@
 //
 // Mouse: drag the background to pan (wheel or Shift+wheel too), Ctrl+wheel to
 // zoom at the pointer, drag a dot or a bar to move it, drag a bar's ends to
-// resize it, double-click empty space to add an entry there. Keyboard: entries
+// resize it. Over the line itself a faint marker shows the date under the
+// pointer (snapped to the zoom's unit); a click there starts a new entry at that
+// date (onLineClick). Double-click empty space off the line opens the full
+// dialog. A press that moves more than DRAG_SLOP is a pan, never a click. Keyboard: entries
 // are one Tab stop; arrows move through them in time order (above and below the
 // line alike), Enter edits, + − 0 zoom and fit.
 import { eraSpans, formatDate, monthStarts, position, positionToDate } from "./calendar.js";
@@ -31,6 +34,8 @@ const BAR_H = 28;
 const BAR_GAP = 8;
 const MIN_TICK_PX = 84;     // ticks at least this far apart
 const DRAG_SLOP = 4;
+const LINE_HIT = 10;        // px above and below the line that count as "on the line"
+const DOT_CLEAR = 12;       // px around an existing dot where the dot, not the line, takes the click
 const FIT_PAD = 150;        // fit leaves this much each side: labels are centred on their dots
 const REVEAL_MARGIN = 120;  // a focused entry closer than this to an edge scrolls into view
 const NICE = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 50000, 100000];
@@ -39,15 +44,25 @@ const NICE = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 500
 const pillWidth = (text, icon) => Math.min(280, 24 + (icon ? 20 : 0) + text.length * 7.2);
 
 export class TimelineAxis {
-  constructor({ onEdit, onOpenCard, onAdd, onMove, onReorder, onViewChange }) {
-    Object.assign(this, { onEdit, onOpenCard, onAdd, onMove, onReorder, onViewChange });
+  constructor({ onEdit, onOpenCard, onAdd, onLineClick, onMove, onReorder, onViewChange }) {
+    Object.assign(this, { onEdit, onOpenCard, onAdd, onLineClick, onMove, onReorder, onViewChange });
+    // The hover marker on the line, and the dot of an entry being started there
+    // (with its popover, filled in by the timeline view). Both outlive redraws.
+    this.ghostLabel = h("span", { class: "tla-ghost-label" });
+    this.ghost = h("span", { class: "tla-ghost", hidden: true, "aria-hidden": "true" }, h("span", { class: "tla-ghost-dot" }), this.ghostLabel);
+    this.popover = h("div", { class: "tla-pop" });
+    this.draftEl = h("div", { class: "tla-draft", hidden: true }, h("span", { class: "tla-draft-dot", "aria-hidden": "true" }), this.popover);
+    this.draft = null;  // { pos, date } while an entry is being started on the line
     this.uid = uid("axis-");
     this.items = [];
     this.view = null;
     this.current = "";
 
     this.canvas = h("div", { class: "tla-canvas" });
-    this.stage = h("div", { class: "tla-stage" }, this.canvas);
+    // Above the redrawn canvas: the hover marker and the draft entry's popover,
+    // which must survive redraws (a redraw mustn't take focus out of the popover).
+    this.overlay = h("div", { class: "tla-overlay" }, this.ghost, this.draftEl);
+    this.stage = h("div", { class: "tla-stage" }, this.canvas, this.overlay);
     const helpId = `${this.uid}-help`;
     this.body = h("div", { class: "tla-body", role: "group", "aria-label": "Timeline", "aria-describedby": helpId },
       this.stage,
@@ -297,6 +312,7 @@ export class TimelineAxis {
     // The line sits a little above the middle unless the labels need more room.
     const height = this.stage.clientHeight;
     const axisY = Math.max(above, Math.round(height * 0.42));
+    this.axisY = axisY;
     this.canvas.style.height = `${Math.max(axisY + below, height)}px`;
 
     const nodes = [];
@@ -365,9 +381,11 @@ export class TimelineAxis {
 
     if (!this.items.length) {
       nodes.push(h("p", { class: "tla-empty", style: { top: `${axisY + TICK_ROW}px` } },
-        this.mode === "sequence" ? "No entries yet." : "Nothing dated to show yet. Double-click here to add an entry at that date."));
+        this.mode === "sequence" ? "No entries yet." : "Nothing dated to show yet. Click the line to add an entry at that date."));
     }
     this.canvas.replaceChildren(...nodes);
+    this.ghost.hidden = true;  // stale after a pan or zoom; the next pointer move shows it again
+    this.placeDraft();
     // Focus goes back to the same entry; that isn't the user moving to it, so the
     // view stays where it is (see reveal).
     if (hadFocus) this.restoreFocus(hadFocus);
@@ -420,6 +438,86 @@ export class TimelineAxis {
     }));
   }
 
+  // --- clicking the line ---
+
+  // The date a click at screen x would create, snapped to the zoom's unit (the
+  // same unit dragging uses). Built only from the existing conversions, run in
+  // reverse: px -> position (posAt) -> date (positionToDate), and date ->
+  // position (position) -> px (pxOf) to draw it. Of the unit under the pointer
+  // and the next one, the one whose dot would be nearer wins. Null outside the
+  // calendar (before the first era, or past the end of a last era with a length).
+  snapAt(px) {
+    const cursor = this.posAt(px);
+    const spans = eraSpans(this.calendar, cursor + 1);
+    const last = spans.at(-1);
+    if (!spans.length || cursor < 0 || (last.era.length && cursor >= last.end)) return null;
+    const resolution = this.resolution();
+    const here = positionToDate(this.calendar, cursor, resolution);
+    const start = position(this.calendar, here);
+    const months = this.calendar.months || [];
+    const days = months.reduce((sum, m) => sum + m.days, 0);
+    const step = resolution === "year" ? 1 : resolution === "month" ? months[here.month - 1].days / days : 1 / days;
+    const candidates = [{ date: here, pos: start }];
+    if (!last.era.length || start + step < last.end) {
+      const next = positionToDate(this.calendar, start + step + 1e-9, resolution);
+      candidates.push({ date: next, pos: position(this.calendar, next) });
+    }
+    const best = candidates.reduce((a, b) => (Math.abs(this.pxOf(b.pos) - px) < Math.abs(this.pxOf(a.pos) - px) ? b : a));
+    return { ...best, px: this.pxOf(best.pos) };
+  }
+
+  // Where on the line an event is, or null when it isn't on an empty stretch of it:
+  // within LINE_HIT of the line, not on an entry or a button, and not within
+  // DOT_CLEAR of an existing dot (the dot takes those clicks).
+  lineHit(event) {
+    if (this.mode !== "dated" || !this.view || this.axisY == null) return null;
+    if (event.target.closest(".tla-item, .tla-edge, .tla-draft")) return null;
+    const y = event.clientY - this.canvas.getBoundingClientRect().top;
+    if (Math.abs(y - this.axisY) > LINE_HIT) return null;
+    const x = event.clientX - this.body.getBoundingClientRect().left;
+    if (this.items.some((item) => item.end == null && Math.abs(this.pxOf(item.start) - x) < DOT_CLEAR)) return null;
+    return this.snapAt(x);
+  }
+
+  hover(event) {
+    const at = event.buttons || this.draft ? null : this.lineHit(event);
+    this.body.classList.toggle("is-over-line", Boolean(at));
+    this.ghost.hidden = !at;
+    if (!at) return;
+    this.ghost.style.left = `${at.px}px`;
+    this.ghost.style.top = `${this.axisY}px`;
+    this.ghostLabel.textContent = formatDate(this.calendar, at.date);
+  }
+
+  // A dot on the line for an entry being started there, with the popover the
+  // timeline view fills (`content`). Nothing is saved until the view says so.
+  showDraft(at, content) {
+    this.draft = { pos: at.pos, date: at.date };
+    this.popover.replaceChildren(content);
+    this.draftEl.hidden = false;
+    this.ghost.hidden = true;
+    this.body.classList.remove("is-over-line");
+    this.placeDraft();
+  }
+
+  hideDraft() {
+    this.draft = null;
+    this.draftEl.hidden = true;
+    this.popover.replaceChildren();
+  }
+
+  // The draft dot follows pans and zooms; its popover sits above the line (below
+  // when there's no room) and stays inside the axis sideways.
+  placeDraft() {
+    if (!this.draft || this.axisY == null) return;
+    const px = this.pxOf(this.draft.pos);
+    Object.assign(this.draftEl.style, { left: `${px}px`, top: `${this.axisY}px` });
+    const width = this.popover.offsetWidth || 300;
+    const left = Math.min(Math.max(-width / 2, 8 - px), this.width - 8 - px - width);
+    const above = this.axisY > (this.popover.offsetHeight || 200) + 24;
+    Object.assign(this.popover.style, { left: `${left}px`, top: above ? "" : "16px", bottom: above ? "16px" : "" });
+  }
+
   // --- interaction ---
 
   itemFor(el) {
@@ -428,7 +526,11 @@ export class TimelineAxis {
 
   bind() {
     const body = this.body;
+    // The entry popover is part of the axis but works like a form: its pointer,
+    // wheel and key events are its own.
+    const inPopover = (event) => Boolean(event.target.closest?.(".tla-draft"));
     body.addEventListener("wheel", (event) => {
+      if (inPopover(event)) return;
       const rect = body.getBoundingClientRect();
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
@@ -444,10 +546,14 @@ export class TimelineAxis {
     }, { passive: false });
 
     body.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0 || !this.view) return;
+      if (event.button !== 0 || !this.view || inPopover(event)) return;
       const el = event.target.closest(".tla-item");
       const item = this.itemFor(el);
       const handle = event.target.closest("[data-handle]")?.dataset.handle || null;
+      // A press on an empty stretch of the line. A click that just closed an open
+      // entry popover (clicking away) doesn't start another.
+      const lineAt = !item && !this.ignoreLineClick && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey ? this.lineHit(event) : null;
+      this.ignoreLineClick = false;
       this.suppressClick = false;
       const startX = event.clientX;
       const origin = { ...this.view };
@@ -470,7 +576,10 @@ export class TimelineAxis {
         window.removeEventListener("pointerup", end);
         window.removeEventListener("pointercancel", end);
         body.classList.remove("is-dragging-item", "is-panning");
-        if (!dragging) return;
+        if (!dragging) {
+          if (lineAt) this.onLineClick?.(lineAt);
+          return;
+        }
         if (!item) {
           this.onViewChange?.(this.view);
           return;
@@ -492,8 +601,16 @@ export class TimelineAxis {
       }
       this.activate(this.itemFor(el));
     });
+    body.addEventListener("pointermove", (event) => this.hover(event));
+    body.addEventListener("pointerleave", () => {
+      this.ghost.hidden = true;
+      body.classList.remove("is-over-line");
+    });
     body.addEventListener("dblclick", (event) => {
-      if (event.target.closest(".tla-item, .tla-edge") || this.mode === "sequence") return;
+      if (event.target.closest(".tla-item, .tla-edge, .tla-draft") || this.mode === "sequence") return;
+      // On the line, a click already started an entry there.
+      const y = event.clientY - this.canvas.getBoundingClientRect().top;
+      if (this.axisY != null && Math.abs(y - this.axisY) <= LINE_HIT) return;
       const rect = body.getBoundingClientRect();
       this.onAdd?.(positionToDate(this.calendar, this.posAt(event.clientX - rect.left), this.resolution()));
     });
@@ -506,6 +623,7 @@ export class TimelineAxis {
       if (!this.restoring && event.target.matches(":focus-visible")) this.reveal(this.itemFor(event.target));
     });
     body.addEventListener("keydown", (event) => {
+      if (inPopover(event)) return;
       const el = event.target.closest(".tla-item");
       const index = this.items.findIndex((i) => i.key === el?.dataset.key);
       let next = null;

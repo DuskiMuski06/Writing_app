@@ -70,7 +70,9 @@ export function positionToDate(calendar, pos, resolution = "year") {
   const months = calendar.months || [];
   const total = daysInYear(calendar);
   if (resolution !== "year" && months.length && total) {
-    let dayOfYear = Math.floor((offset - whole) * total);
+    // A day's position is (days before it) / total; multiplying back can land a
+    // hair under the whole number (119/120 * 120 = 118.99…), so allow for that.
+    let dayOfYear = Math.floor((offset - whole) * total + 1e-6);
     let month = 0;
     while (month < months.length - 1 && dayOfYear >= months[month].days) dayOfYear -= months[month++].days;
     date.month = month + 1;

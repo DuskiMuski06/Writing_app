@@ -14,7 +14,7 @@ import { formatDate, position } from "../calendar.js";
 import { TimelineAxis } from "../timeline_axis.js";
 import { worldDateInput } from "../dateinput.js";
 import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
-import { announce, h, icon, iconButton, toneVar, typeIcon, uid } from "../dom.js";
+import { announce, fold, h, icon, iconButton, toneVar, typeIcon, uid } from "../dom.js";
 import { closeMenu, isMenuOpenFor, openMenu } from "../menu.js";
 import { registerKind } from "./index.js";
 
@@ -122,6 +122,166 @@ function entryDialog(ctx, { entry = null, initial = null, calendar, lanes, onSav
   (entry ? title : card.value ? start : title).focus();
 }
 
+// --- the popover for an entry started on the line ---
+
+const QUICK_GRACE = 400;  // ms after opening when a click outside doesn't count (the rest of a double-click)
+const MAX_MATCHES = 8;
+
+// A small form anchored to a draft dot: title, an optional card (searchable),
+// the date, and "More…" for the full dialog. Enter saves; Escape cancels;
+// clicking outside saves when there's a title or a card, else discards.
+// Returns { el, focus(), cancel() }.
+function quickEntry(ctx, { date, calendar, cards, onSave, onMore, onClose, ignoreNextLineClick }) {
+  const id = uid("tlq-");
+  const opened = Date.now();
+  let cardId = "";
+  let active = -1;
+  let matches = [];
+  let busy = false;
+  let closed = false;
+
+  const when = formatDate(calendar, date);
+  const title = h("input", { type: "text", class: "tl-quick-input", maxlength: 200, autocomplete: "off",
+    placeholder: "Title", "aria-label": "Title" });
+  const list = h("ul", { class: "tl-quick-list", id: `${id}-list`, role: "listbox", "aria-label": "Cards", hidden: true });
+  const card = h("input", { type: "text", class: "tl-quick-input", autocomplete: "off", role: "combobox",
+    placeholder: "Link a card (optional)", "aria-label": "Link a card",
+    "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": list.id });
+  const error = h("p", { class: "tl-quick-error", role: "alert" });
+  const more = h("button", { type: "button", class: "link-button" }, "More…");
+  const el = h("form", { class: "tl-quick", role: "dialog", "aria-label": `New entry, ${when}` },
+    h("p", { class: "tl-quick-date" }, icon("timeline", "icon small"), when),
+    title,
+    h("div", { class: "tl-quick-card" }, card, list),
+    error,
+    h("div", { class: "tl-quick-foot" }, h("span", { class: "tl-quick-hint" }, "Enter to save · Esc to cancel"), more));
+
+  const values = () => ({ title: title.value, card_id: cardId, start: date });
+
+  // --- the card search (a combobox: type to narrow, arrows to choose, Enter to pick) ---
+  const showList = (open) => {
+    list.hidden = !open;
+    card.setAttribute("aria-expanded", String(open));
+    if (!open) card.removeAttribute("aria-activedescendant");
+  };
+  const highlight = (index) => {
+    active = index;
+    [...list.children].forEach((li, i) => li.setAttribute("aria-selected", String(i === index)));
+    if (index >= 0) {
+      card.setAttribute("aria-activedescendant", list.children[index].id);
+      list.children[index].scrollIntoView({ block: "nearest" });
+    }
+  };
+  const pick = (doc) => {
+    cardId = doc.id;
+    card.value = doc.title;
+    showList(false);
+    announce(`Linked to ${doc.title}.`);
+  };
+  const search = () => {
+    const needle = fold(card.value.trim());
+    cardId = cards.some((d) => d.id === cardId && d.title === card.value) ? cardId : "";
+    matches = needle ? cards.filter((d) => fold(d.title).includes(needle)).slice(0, MAX_MATCHES) : [];
+    list.replaceChildren(...matches.map((doc, i) => {
+      const type = ctx.store.cardType(doc.type);
+      const li = h("li", { id: `${id}-o${i}`, role: "option", "aria-selected": "false", style: { "--tone": toneVar(type) } },
+        h("span", { class: "tl-quick-icon" }, typeIcon(type, "icon small")), doc.title);
+      li.addEventListener("pointerdown", (event) => event.preventDefault());  // keep focus in the box
+      li.addEventListener("click", () => pick(doc));
+      return li;
+    }));
+    showList(matches.length > 0);
+    highlight(matches.length ? 0 : -1);
+  };
+  card.addEventListener("input", search);
+
+  // --- finishing ---
+  const finish = async ({ save, viaKeyboard }) => {
+    if (closed || busy) return;
+    const v = values();
+    const empty = !v.title.trim() && !v.card_id;
+    if (save && empty) {
+      if (viaKeyboard) {
+        error.textContent = card.value.trim() ? "Pick a card from the list, or type a title." : "Type a title or pick a card.";
+        title.focus();
+        return;
+      }
+      save = false;  // clicking away from an empty draft just drops it
+    }
+    if (!save) {
+      close({ viaKeyboard });
+      if (viaKeyboard) announce("New entry cancelled.");
+      return;
+    }
+    busy = true;
+    error.textContent = "";
+    try {
+      const savedId = await onSave(v);
+      close({ savedId, viaKeyboard });
+    } catch (failure) {
+      busy = false;
+      error.textContent = failure.detail?.errors ? Object.values(failure.detail.errors)[0] : failure.message;
+    }
+  };
+  const close = (result) => {
+    closed = true;
+    document.removeEventListener("pointerdown", outside, true);
+    document.removeEventListener("mousedown", keepFocus, true);
+    onClose(result);
+  };
+
+  // Clicking anywhere else saves (or drops an empty draft).
+  const outside = (event) => {
+    if (el.contains(event.target) || Date.now() - opened < QUICK_GRACE) return;
+    ignoreNextLineClick();
+    finish({ save: true, viaKeyboard: false });
+  };
+  document.addEventListener("pointerdown", outside, true);
+  // The second click of a double-click on the line lands just after opening:
+  // it mustn't take focus out of the title box.
+  const keepFocus = (event) => {
+    if (!el.contains(event.target) && Date.now() - opened < QUICK_GRACE) event.preventDefault();
+  };
+  document.addEventListener("mousedown", keepFocus, true);
+
+  el.addEventListener("submit", (event) => event.preventDefault());
+  el.addEventListener("keydown", (event) => {
+    const listOpen = !list.hidden;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (listOpen) showList(false);
+      else finish({ save: false, viaKeyboard: true });
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (event.target === card && listOpen && active >= 0) pick(matches[active]);
+      else if (event.target === more) more.click();
+      else finish({ save: true, viaKeyboard: true });
+    } else if (event.target === card && listOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      highlight((active + step + matches.length) % matches.length);
+    } else if (event.key === "Tab") {
+      // Tab stays inside the popover.
+      const stops = [title, card, more];
+      const at = stops.indexOf(document.activeElement);
+      event.preventDefault();
+      stops[(at + (event.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
+    }
+  });
+  more.addEventListener("click", () => {
+    const v = values();
+    close({ viaKeyboard: false });
+    onMore({ title: v.title, card_id: v.card_id, start: v.start });
+  });
+
+  return {
+    el,
+    focus: () => title.focus({ preventScroll: true }),
+    cancel: () => finish({ save: false, viaKeyboard: false }),
+  };
+}
+
 // --- the view ---
 
 const AXIS_SAVE_DELAY = 600;  // ms; panning and zooming save once they settle
@@ -186,6 +346,7 @@ class TimelineView {
       onEdit: (entry) => this.edit(entry),
       onOpenCard: (cardId) => this.ctx.open("card", cardId, { beside: true }),
       onAdd: (start) => this.edit(null, { start }),
+      onLineClick: (at) => this.quickAdd(at),
       onMove: (entry, changes) => this.moveEntry(entry, changes),
       onReorder: (entry, index) => this.reorder(entry, index),
       onViewChange: (view) => this.saveAxis(view),
@@ -373,6 +534,52 @@ class TimelineView {
     return [...new Set((this.doc?.data.entries || []).map((e) => e.lane).filter(Boolean))].sort();
   }
 
+  // The one save path for entries: the entry dialog (Add entry, Edit) and the
+  // popover on the line both come through here. Returns the entry's id.
+  async saveEntry(entry, values) {
+    const result = entry
+      ? await api.patch(`${this.url}/entries/${encodeURIComponent(entry.id)}`, values)
+      : await api.post(`${this.url}/entries`, values);
+    this.apply(result.document);
+    this.focusEntry = result.entry_id;
+    this.axis.makeCurrent(result.entry_id);  // the next Tab into the axis lands on it
+    announce(entry ? "Entry saved." : "Entry added.");
+    return result.entry_id;
+  }
+
+  // Clicking the line: a draft dot at that date and a small popover for a title
+  // and an optional card. Nothing is saved until Enter (or clicking away with
+  // something typed); Escape leaves nothing behind.
+  quickAdd(at) {
+    if (this.quick) return;
+    const before = document.activeElement;
+    const cards = [...this.ctx.store.documents.values()].filter((d) => d.kind === "card")
+      .sort((a, b) => a.title.localeCompare(b.title));
+    this.quick = quickEntry(this.ctx, {
+      date: at.date,
+      calendar: this.calendar,
+      cards,
+      onSave: (values) => this.saveEntry(null, values),
+      onMore: (values) => this.edit(null, values),
+      onClose: ({ savedId, viaKeyboard }) => {
+        this.quick = null;
+        this.axis.hideDraft();
+        // Clicking away a little later than the press shouldn't start another entry.
+        if (savedId && viaKeyboard) this.focusOn(savedId);
+        else if (!savedId && viaKeyboard && before?.isConnected) before.focus({ preventScroll: true });
+      },
+      // Set for the click that closes the popover only (the press on the axis, if
+      // any, is handled during this same event).
+      ignoreNextLineClick: () => {
+        this.axis.ignoreLineClick = true;
+        setTimeout(() => { this.axis.ignoreLineClick = false; }, 0);
+      },
+    });
+    this.axis.showDraft(at, this.quick.el);
+    this.axis.placeDraft();  // now that the popover has a size
+    this.quick.focus();
+  }
+
   edit(entry, initial = null) {
     let saved = entry?.id || null;
     entryDialog(this.ctx, {
@@ -381,14 +588,7 @@ class TimelineView {
       calendar: this.calendar,
       lanes: this.lanes(),
       onSave: async (values) => {
-        const result = entry
-          ? await api.patch(`${this.url}/entries/${encodeURIComponent(entry.id)}`, values)
-          : await api.post(`${this.url}/entries`, values);
-        this.apply(result.document);
-        saved = result.entry_id;
-        this.focusEntry = saved;
-        this.axis.makeCurrent(saved);  // the next Tab into the axis lands on it
-        announce(entry ? "Entry saved." : "Entry added.");
+        saved = await this.saveEntry(entry, values);
       },
       onDelete: entry ? () => this.remove(entry) : null,
       onLostFocus: () => this.focusOn(saved),
@@ -615,6 +815,7 @@ class TimelineView {
 
   destroy() {
     this.alive = false;
+    this.quick?.cancel();
     clearTimeout(this.timer);
     this.flushAxis().finally(() => this.ctx.store.flushers.delete(this.flusher));
     this.axis.destroy();

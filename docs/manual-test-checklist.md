@@ -255,6 +255,16 @@ Use the calendar from section 15 and a few cards. Give two characters a **Born**
   - Delete an entry from its dialog: focus goes to **Add entry**.
 - [ ] **16.17** Optional, if you use a screen reader: an entry reads as "<title>, <date>[, lane …]". Approximate dates say "c.", spans say "… to …", and card dates end "from the card". Moving an entry announces its new date.
 
+- [ ] **16.18** Click the line (Axis, By date):
+  - over an empty stretch of the line the cursor turns into a pointer, and a faint dot with the date follows it;
+  - zoomed out it shows years, closer in months, closer still days;
+  - hover just either side of an era start: the label names the era ("1200 FA" / "1 SA");
+  - left of the first era there's no dot and clicking does nothing.
+- [ ] **16.19** Click the line: a solid dot appears where the faint one was, with a small box (Title, Link a card, the date, **More…**). Type a title and press Enter: the entry appears at exactly the date the box showed, and keyboard focus is on it.
+- [ ] **16.20** Escape in the box: the dot and the box go, and nothing is saved. Enter with nothing typed: "Type a title or pick a card." Click elsewhere with a title typed: it saves; with nothing typed: it just closes (and that click doesn't start another one).
+- [ ] **16.21** In **Link a card**, type part of a name: matching cards are listed. ↓ / ↑ choose and Enter picks. Enter again saves an entry named after the card and linked to it. **More…** opens the full dialog with the title and date filled in.
+- [ ] **16.22** Drag along the line: it pans, and no box opens. Clicking an existing dot (or label, or bar) still edits it. Double-clicking empty space away from the line still opens the full dialog.
+
 ## 17. Canvases
 
 Use a few cards, two of them with a picture, and some relations between them (an "ally of" link, a "located in" link and a card-link property such as Home).

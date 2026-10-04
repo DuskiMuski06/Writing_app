@@ -618,7 +618,8 @@ The user approved the relations view and asked for **saved relation trees as a s
 | T2. Timeline documents and the entry API, plus the List layout | e658b23 | done |
 | T3. The timeline axis view (zoom, lanes, drag, focus filter) | 4e4b98e | done |
 | T3b. Axis restyle: one shared line, labels above, stacked span bars below (user's reference image) | c9ee014 | done |
-| T4. Checks and checklist | 5879f17 (fixes), (this commit) (checklist + record) | done |
+| T4. Checks and checklist | 5879f17 (fixes), 4360952 (checklist + record) | done |
+| T5. Click the line to add an entry (user request after the Canvas) | (this commit) | done |
 
 **T1 as built**
 - **Models:** `Era {id, name, short, length|None, counts up|down}`, `Month {name, days}`, `Calendar {eras, months}`, and `World.calendar`. `schema_upgrade.DEFAULT_CALENDAR` (one era "Year", open-ended, no months) is seeded by `upgrade_world` when missing, so the migration backs up and rewrites each world once. `GREGORIAN_CALENDAR` is the preset: BCE (10,000 years, counting down) and CE, plus 12 real months.
@@ -783,6 +784,45 @@ The user approved the relations view and asked for **saved relation trees as a s
   - the stacking rules are checked in the browser, not pytest (no Node.js on this machine).
 - **Untested:** Firefox and Safari, real screen readers (labels and announcements were checked in the DOM only), touch input, and Windows contrast themes for the Relations view.
 - **For the user:** restart `python run.py` to pick everything up. Existing worlds already got the default calendar through the migration.
+
+**T5: click the line to add an entry** (asked for by the user on 2026-10-04; proposal confirmed with "go")
+- **Confirmed decisions:**
+  - **Draft first:** a click shows a draft dot and a popover at once, but nothing is saved until Enter or a click away with a title or card. Escape (or clicking away from an empty draft) leaves nothing behind: no empty entry, no Undo, no flicker in other windows.
+  - **Order only:** click-to-create is off there; Add entry still works.
+  - **Double-click** on the line no longer opens the full dialog (the popover's **More…** does). Off the line, it still does.
+  - **New entries** are exact dates with no lane; More… is there for anything else.
+  - **Keyboard users** keep Add entry; the marker and the popover are pointer conveniences.
+- **`timeline_axis.js`:**
+  - **`snapAt(px)`** is built only from the existing conversions, run in reverse: `posAt` → `positionToDate` at the axis's `resolution()` (year, month or day, the same unit dragging uses). The marker is then drawn with `position` → `pxOf`. Of the unit under the pointer and the next one, the one whose dot would be nearer wins, so the marker sits exactly where the saved entry's dot will be. It returns null before the first era and past the end of a last era that has a length.
+  - **`lineHit(event)`** accepts ±10 px around the line (`LINE_HIT`), but not on an entry, an edge button or the draft, and not within 12 px of an existing dot (`DOT_CLEAR`); the dot takes those clicks.
+  - **`hover()`:** a faint marker with the formatted date, and `is-over-line` for the pointer cursor. It's hidden while a button is held, while a draft is open, and after any redraw until the next move.
+  - **Click vs pan:** a line click is decided in the existing pointer handler. The press must be on the line with no modifier keys and must never pass `DRAG_SLOP` (4 px); otherwise it's the usual pan. `ignoreLineClick` stops the click that closes a popover from starting another.
+  - **Overlay:** the marker and the draft (dot plus `.tla-pop` host) live in `.tla-overlay`, a layer over the canvas that redraws never replace. A redraw (say, the view saving after a wheel pan) would otherwise pull the popover out of the page and lose focus and typing.
+  - **`placeDraft()`** keeps the dot and popover with the date through pans and zooms, puts the popover above the line (or below when there's no room), and keeps it inside the axis sideways.
+  - **Popover events** (pointer, wheel and keys) are left alone by the axis, so typing "0" or "-" doesn't zoom.
+- **`kinds/timeline.js`:**
+  - **`saveEntry(entry, values)`** is now the one save path for the entry dialog (Add entry and Edit) and the popover: POST or PATCH, `store.setDocument`, the new entry made the axis's Tab stop, announced.
+  - **`quickEntry()`** builds the popover, a non-modal `role="dialog"` named "New entry, <date>":
+    - **Fields:** Title, then **Link a card**, an accent-insensitive combobox showing up to 8 matches, with ↑↓ and Enter to pick and `aria-activedescendant`. Then the date, a hint, and More….
+    - **Keys:** Tab cycles inside it. Enter saves; with nothing typed it shows "Type a title or pick a card." Escape closes the card list first, then cancels.
+    - **Clicking away:** a document pointerdown (capture) saves, or drops an empty draft. For 400 ms after opening, outside presses are ignored and don't move focus, so the second click of a double-click doesn't close it or blur the title.
+    - **If a save fails,** the popover stays open with the message.
+  - **`quickAdd(at)`** opens it on the axis's draft. Afterwards, Enter-saved entries get focus; Escape returns focus to where it was.
+- **Fix found by the mirror check:** `calendar.positionToDate` could return the day before for the last day of a year (119/120 × 120 = 118.99… was floored). It now allows a 1e-6 margin. This also affected dragging entries at day zoom.
+- **Checklist:** `docs/manual-test-checklist.md` steps 16.18–16.22.
+- **Verified:**
+  - Edge `t5.py`, 36 checks:
+    - date → position → date round-trips at year, month and day resolution, in a counting-up calendar, a counting-down (BCE) one and one without months;
+    - **the marker:** shown at century zoom with the pointer cursor; none 40 px off the line; still there 9 px above it; "1200 FA" just left of the era start and "1 SA" just right; none before the first era, or within 8 px of a dot, or on an order-only timeline;
+    - **clicking:** the popover opens with focus in Title, the draft dot exactly where the marker was, the popover's date matching, and nothing saved yet; typing "0-+" doesn't zoom; a redraw from a wheel pan keeps focus and text; Enter saves at exactly the shown date, focus goes to the new entry, and the dot and popover go;
+    - **closing:** Escape saves nothing; empty Enter shows the message; clicking away empty drops it without starting another; clicking away with a title saves;
+    - **the card search:** typing "ad" lists Ada, Enter picks, Enter saves an entry linked to Ada and named after her; More… opens the dialog with the title and the start year;
+    - **other clicks:** a drag on the line pans without a popover; clicking an existing dot opens Edit;
+    - **zoomed in:** month zoom shows and saves "Highsun 1148 FA", and day zoom "12 Thawmonth 1151 FA";
+    - **double-click:** on the line, the popover (not the dialog) opens with Title still focused; off the line, the full dialog;
+    - no unnamed controls or low contrast in the popover; no console errors.
+  - Regressions: `t3b` 32 of 32, `t4` 25 of 25, `t2` 24 of 24; pytest 52.
+- **Untested:** touch (pointer events should work, but a tap and a pan aren't tuned for fingers), Firefox and Safari, and real screen readers with the popover.
 
 ## 10. Canvas (branch `views`)
 
