@@ -45,6 +45,9 @@ export const urls = {
   documents: (w) => `/api/worlds/${encodeURIComponent(w)}/documents`,
   cards: (w) => `/api/worlds/${encodeURIComponent(w)}/cards`,
   card: (w, c) => `/api/worlds/${encodeURIComponent(w)}/cards/${encodeURIComponent(c)}`,
+  languages: (w) => `/api/worlds/${encodeURIComponent(w)}/languages`,
+  language: (w, l) => `/api/worlds/${encodeURIComponent(w)}/languages/${encodeURIComponent(l)}`,
+  words: (w, l) => `/api/worlds/${encodeURIComponent(w)}/languages/${encodeURIComponent(l)}/words`,
   image: (w, c, i, thumb = false) =>
     `/worlds/${encodeURIComponent(w)}/cards/${encodeURIComponent(c)}/images/${encodeURIComponent(i)}${thumb ? "?thumb=1" : ""}`,
 };

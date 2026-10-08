@@ -87,6 +87,11 @@ export class Workspace extends EventTarget {
     this.dispatchEvent(new CustomEvent("change"));
   }
 
+  // Tabs that stand in for something not yet made: never saved with the layout.
+  isTransient(tab) {
+    return tab.kind === "newtab" || Boolean(getKind(tab.kind)?.transient);
+  }
+
   emitLayout() {
     this.dispatchEvent(new CustomEvent("layout"));
   }
@@ -116,8 +121,9 @@ export class Workspace extends EventTarget {
       pane = this.addPane(this.panes.indexOf(from) + 1);
     } else {
       pane = from || this.addPane();
-      // A blank "new tab" is used up by whatever it opens in its place.
-      if (current?.kind === "newtab" && current.key !== key) this.tabs.splice(this.tabs.indexOf(current), 1);
+      // A blank "new tab" (or another transient tab, such as the new-language
+      // form) is used up by whatever it opens in its place.
+      if (current && this.isTransient(current) && current.key !== key) this.tabs.splice(this.tabs.indexOf(current), 1);
     }
     this.show(pane, key, { focus });
     return pane;
@@ -409,7 +415,7 @@ export class Workspace extends EventTarget {
 
   serialize() {
     return {
-      tabs: this.tabs.filter((tab) => tab.kind !== "newtab")
+      tabs: this.tabs.filter((tab) => !this.isTransient(tab))
         .map(({ kind, id, state }) => (state ? { kind, id, state } : { kind, id })),
       panes: this.panes.map((pane) => ({ key: pane.tabKey, weight: Math.round(pane.weight * 1000) / 1000 })),
       active: this.panes.indexOf(this.activePane),

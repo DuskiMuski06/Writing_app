@@ -5,6 +5,7 @@ import "./kinds/relations.js";
 import "./kinds/tree.js";
 import "./kinds/timeline.js";
 import "./kinds/canvas.js";
+import "./kinds/language.js";
 import "./kinds/newtab.js";
 import { api, urls } from "./api.js";
 import { getKind } from "./kinds/index.js";
@@ -25,8 +26,9 @@ const store = new Store(data);
 const toasts = h("div", { class: "toasts", role: "status", "aria-live": "polite" });
 document.body.append(toasts);
 // A short message in the corner; with `action` it offers one button (e.g. Undo).
-function notify(message, { action, run } = {}) {
-  const toast = h("div", { class: "toast" }, icon(action ? "check" : "alert", "icon small"), h("span", {}, message));
+// The icon defaults to a warning (most toasts report a problem); pass "check" for news.
+function notify(message, { action, run, icon: iconName } = {}) {
+  const toast = h("div", { class: "toast" }, icon(iconName || (action ? "check" : "alert"), "icon small"), h("span", {}, message));
   if (action) {
     const button = h("button", { type: "button", class: "toast-action" }, action);
     button.addEventListener("click", () => {

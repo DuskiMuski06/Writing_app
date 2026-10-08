@@ -1036,8 +1036,8 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
 |---|---|---|
 | D0. Proposal | (no code) | done |
 | D1. Data, storage, validation, API (font and icon upload and serving), tests | 49f4f3e | done |
-| D2. Glyph engine port, tokeniser and fusion, fidelity check, uploaded-font rendering, logic tests | (this commit) | done |
-| D3. Language kind: sidebar and new tab, intro, create form, view shell, word list, search, New word, Paste a list | | |
+| D2. Glyph engine port, tokeniser and fusion, fidelity check, uploaded-font rendering, logic tests | 26b5141 | done |
+| D3. Language kind: sidebar and new tab, intro, create form, view shell, word list, search, New word, Paste a list | (this commit) | done |
 | D4. Session generalisation, word editor, relations, delete, autosave and sync | | |
 | D5. Language settings: script switch, letter map and fused pair editors, name, icon, font, delete | | |
 | D6. Detection and tooltips, accessibility sweep, checklist, final report | | |
@@ -1218,3 +1218,75 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
   - `rows.py` screenshots of words at row size with the app's CSS and theme: all four scripts, glyph tiles and the font path;
   - `d2regress.py`: after moving `svg()`, the workspace loads on a scratch copy, the live Relations view and a canvas both draw their relation lines, and there are no page or console errors.
 - **Not verified:** the scripts haven't appeared in a real view yet (D3); real uploaded fonts (only generated placeholder fonts so far).
+
+**D3 as built**
+- **Shared pieces (small, additive changes):**
+  - `workspace.js`: a kind can be `transient`. Like the "+" tab, a transient tab is used up by whatever it opens in its place, and it's never saved with the layout (`isTransient`).
+  - `dialogs.js` exports `dialogShell(title)` for dialogs that build their own body.
+  - `store.js` emits `lexicon {languageId, remote}` through `lexiconChanged()`, and `sync.js` carries it to other windows, so their word lists reload.
+  - `api.js` gains `urls.languages`, `urls.language` and `urls.words`.
+  - `app.js` `notify()` takes an optional `icon`. It still defaults to the warning icon, and success news passes "check".
+  - Seven new sprite icons: `language`, `pen`, `letter`, `sparkle`, `upload`, `arrow-left` and `clipboard`.
+- **`kinds/language.js`** registers `language` (label "Languages", full-bleed, sidebar thumbnail from the icon, or the `language` icon). Its parts:
+  - **create** opens the New language tab, or brings an open one forward.
+  - **⋯ menu:** Rename…, Move to folder… and Delete language…. The delete confirmation names the word count and says the font, icon and links go too. There's no Duplicate.
+  - **`LanguageView`:**
+    - The word column sits on the left.
+    - On the right: "Detect in writing" (`role="switch"`, saved at once by PATCH; other windows follow through `document`), then the selected word.
+    - `tab.state.word` remembers the open word across reloads.
+    - Below 640 px of pane width (container query), it shows the list or the word, with a **Words** button back.
+  - **Empty states:**
+    - **no words:** the language's name drawn in its script (decorative), "No words yet", and New word / Paste a list buttons;
+    - **words but none chosen:** "n words in X. Choose one from the list, or add a new one.";
+    - **no search match:** "No words match "…"."
+  - **The word itself** is read-only in D3: the headword in script, spelling, pronunciation between bars, part of speech, numbered senses with italic examples and lettered sub-senses, and sections. A note says editing comes with the word editor.
+- **`lexicon/create.js`** registers `language-new` (transient, not listed, never restored).
+  - **The intro** shows only while the world has no languages: the heading drawn in Vellum (`aria-hidden`), "A language of your own", and the four steps with generic wording and no example names. **Start** focuses the name field.
+  - **The form** has:
+    - **Back** (to the intro) or **Cancel** (closes the tab);
+    - **Icon:** a 4:5 picker with a preview and Remove;
+    - **Name of the language**;
+    - **Script:** a radio group of cards (Vellum chosen by default; the arrow keys move). Each card previews the typed name in that script, or the script's own name while the name is empty. "Latin letters only" previews the name in the serif;
+    - **"Or upload a font of your own…"**, which adds a "Your font · file name" card, chosen, previewed from the file's own bytes through `loadFontData`, with a remove button. If the browser can't read the font, it says so but still lets the server decide;
+    - **Create.**
+  - **Submitting** is one multipart POST. The font is sent only when its card is the chosen script. A 422 puts each message under its field and focuses the first one. Success refreshes the documents, opens the language in the same pane (using up the tab) and announces "Created X."
+- **`lexicon/wordlist.js` (`WordList`):**
+  - **Sorting:** `Intl.Collator(undefined, {sensitivity: "base", numeric: true})` on the spelling, then the gloss, then the id.
+  - **Search** uses `fold()` across the spelling and every definition, announcing the count after 500 ms. Escape clears it, and ↓ goes to the list.
+  - **Rows** are buttons: spelling, plus "part of speech · first definition" for same-spelled words, plus the script on the right. The script is decorative here (no role or name) and drawn only when the row nears the screen, through an `IntersectionObserver`.
+  - **Keyboard:** the list is one Tab stop. ↑ ↓ Home End move, Enter opens, and ↑ from the first row goes to search.
+  - **New word:** an inline field. For an existing spelling it says "“X” already exists (noun · …). Open it. Press Enter to add another anyway." Escape cancels, and leaving it empty closes it. Server errors show inline.
+- **`lexicon/paste.js`:**
+  - a textarea, with the preview being the server's own dry run (300 ms after typing);
+  - counts ("2 new words · 1 already there (skipped) · 1 couldn't be read");
+  - a table of line, word, meaning and result, each result with an icon and words, not colour alone;
+  - **Import n words**.
+
+  Afterwards the list reloads, other windows are told, and a check-mark toast plus an announcement say "Imported n words; m skipped."
+- **Bugs found while testing:**
+  - **Script options:** each option object spread its text label and then overwrote `label` with the `<label>` element. The previews then used the element as fallback text: the "Latin letters only" card ended up inside its own preview (gone from the form), and empty-name previews would have read "[object HTMLLabelElement]". The text now lives in `title`.
+  - **Focus after Start** wasn't moved to the name field.
+- **Found, not fixed (outside this feature):** `workspace.css` line 983 (T5's `.tl-quick-error`) has `var(--danger, #e57373)`, a red hex fallback outside `theme.css`. `--danger` is always defined, so the fallback never shows, but it breaks the palette rule. It's reported to the user rather than changed here.
+- **Verified** (Edge, `d3.py`, **72 of 72**, on a scratch copy of the user's data, port 8765):
+  - **Sidebar:** the empty Languages group and the New language quick-create button.
+  - **Intro:** four steps; the tab titled "New language"; Start focused; the decoration hidden.
+  - **Form:**
+    - the name focused; Back returns to the intro; five options with live previews in each script; arrow keys choose;
+    - an empty name refused under its field, with focus back on it;
+    - icon preview and its renamed button;
+    - font card chosen and previewed from the file;
+    - Create using up the tab; saved with font and icon; the sidebar thumbnail.
+  - **The view:**
+    - empty states; New word; the headword in the uploaded font; the homograph notice, its hints, and Open it; Escape;
+    - the paste preview counts, rows, button text and import (sorted, with a check-mark toast);
+    - search by meaning and by spelling (ignoring case), and the no-match message;
+    - arrows, Home and Enter; one Tab stop; the selected row's script drawn;
+    - the switch saved;
+    - a 300-word Maya list drawing 0 < n < 80 rows at first and the rest on scroll, with decorative row scripts.
+  - **Across windows:** a second window restores the language and word, gets a new word, and follows the switch.
+  - **Layout and reload:** with a language present, New language goes straight to the form with Cancel; reload restores the open word but not the temporary tab; at 900 px wide it shows one side at a time with Words back, and there's no sideways scroll.
+  - **Pane menu:** rename, move and delete, with no Duplicate; delete asks first with "5 words".
+  - **Accessibility:** no unnamed controls and no text below AA on the intro, form, empty language, populated view or paste dialog.
+  - **Errors:** none in the page or console (apart from the browser logging the deliberate 422).
+  - **Regressions:** pytest 96; `d2regress.py` (relations view and canvas lines, no errors).
+- **Not verified:** real fonts and real icons (placeholders only); a screen reader; keyboard-only through the whole form with focus rings at every stop (that sweep is D6).

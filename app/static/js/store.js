@@ -10,6 +10,7 @@
 //   "documents-refreshed" { remote }      the list was re-fetched from the server
 //   "document"   { doc, origin }          a saved document (relation tree…) changed
 //   "doc-removed" { kind, id }            a saved document is gone
+//   "lexicon"    { languageId, remote }   a language's words were added or removed
 // `remote` is true when the news came from another window (see sync.js), so it
 // isn't echoed back.
 import { api, urls } from "./api.js";
@@ -170,6 +171,13 @@ export class Store extends EventTarget {
     const summary = this.getDoc(doc.kind, doc.id);
     if (summary) this.upsertDoc({ ...summary, title: doc.title, folder_id: doc.folder_id, updated_at: doc.updated_at });
     this.emit("document", { doc, origin });
+  }
+
+  // Words were added to or removed from a language (here or in another window).
+  // Views showing its word list fetch it again; the sidebar's word count follows
+  // the next documents refresh.
+  lexiconChanged(languageId, { remote = false } = {}) {
+    this.emit("lexicon", { languageId, remote });
   }
 
   // A newer version of a card arrived (from a save, or another view).

@@ -2,7 +2,8 @@
 // closes on Escape and restores focus to whatever opened it.
 import { h, iconButton, uid } from "./dom.js";
 
-function shell(title, describedBy) {
+// A titled <dialog> with a close button, for dialogs that build their own body.
+export function dialogShell(title, describedBy) {
   const id = uid("dlg-");
   const dialog = h("dialog", { class: "dialog", "aria-labelledby": id, "aria-describedby": describedBy || null });
   const close = iconButton("x", "Close", { class: "icon-button dialog-close" });
@@ -19,7 +20,7 @@ function shell(title, describedBy) {
  */
 export function formDialog({ title, fields, submitLabel = "Save", extras = [], onSubmit }) {
   return new Promise((resolve) => {
-    const dialog = shell(title);
+    const dialog = dialogShell(title);
     const form = h("form", { class: "dialog-body", method: "dialog" });
     for (const field of fields) {
       const id = uid("f-");
@@ -69,7 +70,7 @@ export function formDialog({ title, fields, submitLabel = "Save", extras = [], o
 export function confirmDialog({ title, message, confirmLabel = "Delete", danger = true }) {
   return new Promise((resolve) => {
     const messageId = uid("msg-");
-    const dialog = shell(title, messageId);
+    const dialog = dialogShell(title, messageId);
     const ok = h("button", { type: "button", class: `button ${danger ? "danger" : "primary"}` }, confirmLabel);
     const cancel = h("button", { type: "button", class: "button ghost" }, "Cancel");
     ok.addEventListener("click", () => dialog.close("ok"));
