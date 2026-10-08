@@ -11,10 +11,12 @@
 //   "document"   { doc, origin }          a saved document (relation tree…) changed
 //   "doc-removed" { kind, id }            a saved document is gone
 //   "lexicon"    { languageId, remote }   a language's words were added or removed
+//   "word"       { id, word, origin }     a dictionary word's full data changed
+//   "word-removed" { id }                 a word was deleted
 // `remote` is true when the news came from another window (see sync.js), so it
 // isn't echoed back.
 import { api, urls } from "./api.js";
-import { CardSession } from "./session.js";
+import { CardSession, WordSession } from "./session.js";
 
 export const docKey = (kind, id) => `${kind}:${id}`;
 
@@ -27,6 +29,9 @@ export class Store extends EventTarget {
     this.cards = new Map();       // id -> { card, backlinks }
     this.pending = new Map();     // id -> in-flight load promise
     this.sessions = new Map();    // id -> CardSession (autosave), shared by all views
+    this.words = new Map();       // word id -> { word, targets, incoming } (GET …/words/{id})
+    this.wordPending = new Map(); // word id -> in-flight load promise
+    this.wordSessions = new Map(); // word id -> WordSession
     this.flushers = new Set();    // other autosaving views: { flush(), pending }
     this.setDocuments(documents);
   }
@@ -156,12 +161,65 @@ export class Store extends EventTarget {
   }
 
   get hasUnsaved() {
-    return [...this.sessions.values()].some((session) => session.hasUnsaved)
+    return [...this.sessions.values(), ...this.wordSessions.values()].some((session) => session.hasUnsaved)
       || [...this.flushers].some((flusher) => flusher.pending);
   }
 
   flushAll() {
-    return Promise.all([...this.sessions.values(), ...this.flushers].map((saver) => saver.flush()));
+    return Promise.all([...this.sessions.values(), ...this.wordSessions.values(), ...this.flushers].map((saver) => saver.flush()));
+  }
+
+  // --- dictionary words ---
+
+  async loadWord(languageId, id, { force = false } = {}) {
+    if (!force && this.words.has(id)) return this.words.get(id);
+    if (this.wordPending.has(id)) return this.wordPending.get(id);
+    const promise = api.get(`${urls.words(this.worldId, languageId)}/${encodeURIComponent(id)}`)
+      .then((data) => {
+        this.words.set(id, data);
+        return data;
+      })
+      .finally(() => this.wordPending.delete(id));
+    this.wordPending.set(id, promise);
+    return promise;
+  }
+
+  // A newer version of a word arrived (a save, a link change, another window).
+  // Uncached words are announced too: word lists show their spelling and meaning.
+  setWord(word, origin = null) {
+    const entry = this.words.get(word.id);
+    if (entry && word.revision >= entry.word.revision) entry.word = word;
+    this.emit("word", { id: word.id, word, origin });
+  }
+
+  // Fetch a word again (its links or the links pointing at it changed) and tell
+  // every view.
+  async refreshWord(languageId, id) {
+    const data = await this.loadWord(languageId, id, { force: true });
+    this.setWord(data.word, "server");
+    return data;
+  }
+
+  wordSession(languageId, id) {
+    let session = this.wordSessions.get(id);
+    if (!session) {
+      session = new WordSession(this, languageId, id);
+      this.wordSessions.set(id, session);
+    }
+    return session;
+  }
+
+  async openWordSession(languageId, id) {
+    const session = this.wordSession(languageId, id);
+    if (!session.base) session.setBase((await this.loadWord(languageId, id)).word);
+    return session;
+  }
+
+  removeWord(id) {
+    this.wordSessions.get(id)?.dispose();
+    this.wordSessions.delete(id);
+    this.words.delete(id);
+    this.emit("word-removed", { id });
   }
 
   // A saved document (not a card) came back from the server, or from another

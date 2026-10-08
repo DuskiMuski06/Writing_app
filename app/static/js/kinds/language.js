@@ -3,17 +3,18 @@
 // Below about 640px of pane width it shows one side at a time.
 //
 // The tab remembers the open word (`tab.state.word`). Word lists follow other
-// panes and windows through the store's "lexicon" event (see sync.js); settings
-// such as the detection toggle follow through "document".
-//
-// D3 shows a selected word read-only; the in-place editor replaces it in D4.
+// panes and windows through the store's "lexicon" event (words added or removed)
+// and "word" (a word saved); settings such as the detection toggle follow through
+// "document". The word itself is edited by lexicon/word_editor.js.
 import { api, urls } from "../api.js";
-import { announce, h, icon, uid } from "../dom.js";
+import { announce, h, icon } from "../dom.js";
 import { deleteDoc, docUrl, renameDoc } from "../docactions.js";
 import { moveToFolderMenu } from "../folders.js";
 import { newLanguage } from "../lexicon/create.js";
 import { pasteDialog } from "../lexicon/paste.js";
-import { WordList } from "../lexicon/wordlist.js";
+import { WordEditor } from "../lexicon/word_editor.js";
+import { WordList, summaryOf } from "../lexicon/wordlist.js";
+import { docKey } from "../store.js";
 import { writeWord } from "../scripts/index.js";
 import { registerKind } from "./index.js";
 
@@ -41,7 +42,8 @@ class LanguageView {
       this.renderDetect();
       if (scriptChanged) {
         this.list.redrawScripts(doc);
-        this.showMain();
+        if (this.editor?.spelling) this.editor.update("server");  // redraws the headword in place
+        else this.showMain();
       }
     };
     this.onLexicon = (event) => {
@@ -49,8 +51,18 @@ class LanguageView {
       clearTimeout(this.reloadTimer);
       this.reloadTimer = setTimeout(() => this.reloadWords(), RELOAD_DELAY);
     };
+    // A saved word (here or elsewhere) updates its row: spelling, meaning, order.
+    this.onWord = (event) => {
+      const { word } = event.detail;
+      if (word.language_id === this.id && this.list?.get(word.id)) this.list.upsert(summaryOf(word));
+    };
+    this.onWordRemoved = (event) => {
+      if (this.list?.get(event.detail.id)) this.wordDeleted(event.detail.id, { here: false });
+    };
     ctx.store.addEventListener("document", this.onDocument);
     ctx.store.addEventListener("lexicon", this.onLexicon);
+    ctx.store.addEventListener("word", this.onWord);
+    ctx.store.addEventListener("word-removed", this.onWordRemoved);
     this.load();
   }
 
@@ -80,7 +92,7 @@ class LanguageView {
       if (this.destroyed) return;
       this.list.setWords(words);
       if (this.list.selected && !this.list.get(this.list.selected)) this.list.select("", { focusRow: false });
-      else this.showMain({ refetch: false });
+      else if (!this.list.selected) this.showMain();
     } catch {
       // The next change will try again; the list on screen stays as it was.
     }
@@ -98,7 +110,10 @@ class LanguageView {
         if (wordId) this.root.dataset.show = "word";
         this.showMain();
       },
-      onCreated: () => this.wordsChanged(),
+      onCreated: () => {
+        this.wordsChanged();
+        this.editor?.focus("definition");  // a new word goes straight to its meaning
+      },
     });
     this.list.pasteButton.addEventListener("click", () => this.paste());
 
@@ -149,12 +164,13 @@ class LanguageView {
 
   // --- the right-hand side ---
 
-  showMain({ refetch = true } = {}) {
+  showMain() {
     const id = this.list.selected;
     if (id) {
-      if (refetch || this.main.dataset.word !== id) this.showWord(id);
+      this.showWord(id);
       return;
     }
+    this.closeEditor();
     this.main.dataset.word = "";
     this.root.dataset.show = "list";
     if (!this.list.words.length) {
@@ -176,42 +192,46 @@ class LanguageView {
     }
   }
 
-  async showWord(wordId) {
-    const token = (this.wordToken += 1);
+  showWord(wordId) {
+    if (this.editor?.wordId === wordId && this.editor.root.isConnected) return;
+    this.closeEditor();
     this.main.dataset.word = wordId;
-    if (!this.main.querySelector(".lx-entry")) this.main.replaceChildren(h("p", { class: "pane-message" }, "Loading…"));
-    try {
-      const { word } = await api.get(`${this.wordsUrl}/${encodeURIComponent(wordId)}`);
-      if (token !== this.wordToken || this.destroyed) return;
-      this.main.replaceChildren(this.entry(word));
-    } catch (error) {
-      if (token !== this.wordToken || this.destroyed) return;
-      if (error.status === 404) {
-        this.reloadWords();  // deleted elsewhere
-        return;
-      }
-      this.main.replaceChildren(h("p", { class: "pane-message" }, `Couldn't load this word. ${error.message}`));
-    }
+    this.editor = new WordEditor(this, wordId);
+    this.main.replaceChildren(this.editor.root);
   }
 
-  // Read-only until the word editor (D4).
-  entry(word) {
-    const titleId = uid("lxw-");
-    const headword = writeWord(this.doc, word.spelling, { worldId: this.ctx.store.worldId });
-    return h("article", { class: "lx-entry", "aria-labelledby": titleId },
-      headword ? h("div", { class: "lx-headword" }, headword) : null,
-      h("h2", { class: "lx-entry-spelling", id: titleId }, word.spelling),
-      word.pronunciation ? h("p", { class: "lx-pron" }, `| ${word.pronunciation} |`) : null,
-      word.part_of_speech ? h("p", { class: "lx-pos" }, word.part_of_speech) : null,
-      word.senses.length ? h("ol", { class: "lx-senses" }, word.senses.map((sense) => h("li", {},
-        h("p", { class: "lx-definition" }, sense.definition || "—"),
-        sense.example ? h("p", { class: "lx-example" }, sense.example) : null,
-        sense.subsenses.length ? h("ol", { class: "lx-subsenses" }, sense.subsenses.map((sub) => h("li", {},
-          h("p", { class: "lx-definition" }, sub.definition || "—"),
-          sub.example ? h("p", { class: "lx-example" }, sub.example) : null))) : null))) : null,
-      word.sections.map((section) => h("section", { class: "lx-section" },
-        h("h3", {}, section.heading), h("p", { class: "lx-section-body" }, section.body))),
-      h("p", { class: "lx-entry-note" }, "Editing words in place comes with the word editor (next step)."));
+  closeEditor() {
+    this.editor?.destroy();
+    this.editor = null;
+  }
+
+  // A link was followed: a word in this language is chosen here; another
+  // language's word opens in that language's tab (beside, with Ctrl).
+  openWord(languageId, wordId, { beside = false } = {}) {
+    if (languageId === this.id && !beside) {
+      // Still loading: the tab's state already names the word, and load() opens it.
+      if (!this.list) return;
+      if (!this.list.get(wordId)) return;
+      if (!this.list.visible().some((w) => w.id === wordId)) this.list.clearSearch();
+      this.list.select(wordId);
+      return;
+    }
+    showWordIn(this.ctx, languageId, wordId, { beside });
+  }
+
+  // The word was deleted (here, or in another window or pane).
+  wordDeleted(wordId, { here = true } = {}) {
+    const index = this.list.visible().findIndex((w) => w.id === wordId);
+    this.list.remove(wordId);
+    if (this.list.selected === wordId || !this.list.selected) {
+      const next = this.list.visible()[Math.min(Math.max(index, 0), this.list.visible().length - 1)];
+      if (next && here) this.list.select(next.id);
+      else this.list.select("", { focusRow: false });
+    }
+    if (here) {
+      this.wordsChanged();
+      if (!this.list.words.length) this.list.newButton.focus();
+    }
   }
 
   // --- word list changes made here ---
@@ -246,9 +266,20 @@ class LanguageView {
     clearTimeout(this.reloadTimer);
     this.ctx.store.removeEventListener("document", this.onDocument);
     this.ctx.store.removeEventListener("lexicon", this.onLexicon);
+    this.ctx.store.removeEventListener("word", this.onWord);
+    this.ctx.store.removeEventListener("word-removed", this.onWordRemoved);
+    this.closeEditor();
     this.list?.destroy();
     this.root.remove();
   }
+}
+
+/** Open a language on one of its words, from anywhere (a link, later a tooltip). */
+export function showWordIn(ctx, languageId, wordId, { beside = false } = {}) {
+  const tab = ctx.workspace.tab(docKey("language", languageId));
+  if (tab) tab.state = { ...(tab.state || {}), word: wordId };
+  const pane = ctx.open("language", languageId, { beside, focus: true, state: { word: wordId } });
+  pane?.view?.openWord?.(languageId, wordId);
 }
 
 function menuItems(id, ctx) {

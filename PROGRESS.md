@@ -1037,8 +1037,8 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
 | D0. Proposal | (no code) | done |
 | D1. Data, storage, validation, API (font and icon upload and serving), tests | 49f4f3e | done |
 | D2. Glyph engine port, tokeniser and fusion, fidelity check, uploaded-font rendering, logic tests | 26b5141 | done |
-| D3. Language kind: sidebar and new tab, intro, create form, view shell, word list, search, New word, Paste a list | (this commit) | done |
-| D4. Session generalisation, word editor, relations, delete, autosave and sync | | |
+| D3. Language kind: sidebar and new tab, intro, create form, view shell, word list, search, New word, Paste a list | 2b39a68 | done |
+| D4. Session generalisation, word editor, relations, delete, autosave and sync | (this commit) | done |
 | D5. Language settings: script switch, letter map and fused pair editors, name, icon, font, delete | | |
 | D6. Detection and tooltips, accessibility sweep, checklist, final report | | |
 
@@ -1290,3 +1290,69 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
   - **Errors:** none in the page or console (apart from the browser logging the deliberate 422).
   - **Regressions:** pytest 96; `d2regress.py` (relations view and canvas lines, no errors).
 - **Not verified:** real fonts and real icons (placeholders only); a screen reader; keyboard-only through the whole form with focus rings at every stop (that sweep is D6).
+
+**D4 as built**
+- **The regression gate first.** The earlier card suites (p3–p5) lived in an old scratchpad, so they were rebuilt before any engine change:
+  - `cards_regress.py` (18 checks): typed saves and newlines; split panes; a different-key outside change merging; same-key conflict with Keep mine and Load theirs; offline error with Retry; a draft kept in localStorage under the old key, back on screen after a reload with saves still blocked, saved once reachable; another window following; a 422 setting one value aside while the rest saves.
+  - It passed **18 of 18 on the old code first**. One check was corrected along the way: lifting the save block before the reload let the page's unload flush save the draft, so the restore path wasn't exercised. Saves now stay blocked through the reload.
+  - `cards_fields.py` (7 checks) covers the nested `fields` path: a merge per field, a conflict per field, and a refused field set aside while another field saves.
+- **`session.js`:** `CardSession` is now `EditSession(store, id, adapter)`. The logic is unchanged; only the kind-specific pieces moved into adapters.
+  - **`CARD`:** nested `fields`, `store.setCard`, `urls.card`, 409 body key `card`, and the same localStorage key as before.
+  - **`WORD`:** no nested key, `store.setWord`, `…/languages/{l}/words/{id}`, 409 key `word`, and the key `worldbuilder:draft:<world>:word:<id>`.
+  - Messages use the adapter's noun.
+  - `CardSession` and `WordSession` are small subclasses. `session.card` still works; `session.value` is the general name.
+  - Both card suites pass on the new code (18 of 18, 7 of 7).
+- **`status.js`:** `renderStatus` moved here from `kinds/card.js`, unchanged, so words share the pane's saved/saving/error/conflict indicator.
+- **Store and sync:**
+  - `store.words` caches each word's payload; also `loadWord`, `setWord(word, origin)` (event `word`), `refreshWord`, `wordSession`/`openWordSession`, and `removeWord` (event `word-removed`).
+  - `hasUnsaved` and `flushAll` include word sessions, so leaving or hiding the page saves them.
+  - `sync.js` broadcasts saved words; other windows' sessions merge them or raise the conflict prompt, and their word lists update their rows.
+- **`workspace.open(…, {state})`** seeds a new tab's state (the word a language opens on).
+- **Server:** deleting a word also returns the changed words (`{changed, words}`), so this window can broadcast them. pytest checks it.
+- **`lexicon/word_editor.js` (`WordEditor`)** is built once and updated in place by the card view's rule: never replace the focused field with the user's own edit or its echo; replace it, caret kept, for news from elsewhere.
+  - **Headword:** drawn in the script live as the spelling is typed. Below it, "No glyph for “9”…" lists letters a built-in script can't draw and points to the letter map.
+  - **Spelling:** a large serif title (`spellcheck="false"`). Emptying it shows "A word needs a spelling." under it and nothing is sent. Enter goes to the pronunciation.
+  - **Pronunciation:** between bars (`spellcheck="false"`). Enter goes to the first definition.
+  - **Part of speech:** a chip opening a menu with the approved list, any other parts already used in the language, **Other…** (an inline text field: Enter saves, Escape cancels, blur saves), and **None**.
+  - **Senses:**
+    - each has a remove control (shown on hover or focus, always on touch), a definition and an italic example (Enter moves to the example), lettered sub-senses with the same parts, and **+ sub-sense**; **+ another sense** follows the list;
+    - they're numbered (1., 2.; a), b)) only when there are several, and aria-labels name each ("Definition 2", "Sub-sense 1a");
+    - removing a sense or sub-sense with content offers **Undo**;
+    - a word with no senses shows one empty definition, saved once something is typed in it.
+  - **Sections:** the card sections' look. "Add a section" focuses the new heading (`spellcheck="false"`); the body keeps line breaks; delete has Undo.
+  - **Links:**
+    - grouped as Derived from, Derives, Related to and Opposite of, with the other word's language shown when it differs. A tooltip gives language, part of speech and first definition.
+    - A link opens its word: here for the same language, or that language's tab (opened if needed, on the word) for another one. Ctrl-click opens beside.
+    - Removing a link works from either end (`incoming` only for "Derives"), with **Undo** restoring it on the word that held it.
+    - **+ Add link** opens a form: a link type (including **Derives**, stored on the other word as its "derived from") and a combobox across every language. The combobox has up to 8 matches, ↑ ↓ Enter, `aria-activedescendant`, and same-spelled words told apart by "Otherlang · verb · …". "Already linked: …" when nothing new would be stored.
+    - Link lists refetch (200 ms) when this word's links change, or when another word gains or loses a link to it, including through another window or a deletion.
+  - **Delete word:** an inline confirmation ("Delete “X”? Its 2 links go too. This can't be undone.") with focus on Cancel. After deleting, the next word opens, the changed words are broadcast, and other panes and windows drop it.
+- **`kinds/language.js`:** the read-only entry is gone. The view holds one `WordEditor` at a time and adds:
+  - `openWord(languageId, wordId, {beside})`, which clears the search if needed;
+  - `showWordIn()`, for any language from anywhere (D6's tooltip will use it);
+  - `wordDeleted()`;
+  - row updates on `word` events (`WordList.upsert`, `remove`, `clearSearch`; `summaryOf()` builds a row from a full word);
+  - a new word now opens with its definition focused.
+- **Bugs found while testing:**
+  - Following a link into a language that wasn't open yet called the new view's `openWord` before its list had loaded. It now waits; the tab's state already names the word.
+  - In the link list, the language name was underlined along with the spelling. Only the spelling is now.
+- **Test fixes (not app bugs):**
+  - The D4 check waited on the links area's text, but the hidden link-type `<select>` always contains "Derives", so one wait could finish before the save. The waits now look at the link groups. The check then ran 50 of 50 three times in a row.
+  - The D3 check now uses its own throwaway world, because the user's data now holds a language and the intro only shows while there are none.
+- **Verified** (Edge, scratch copy of the user's data, port 8765):
+  - `d4.py`, **50 of 50** (three runs in a row):
+    - **Fields:** spellcheck off on spelling and pronunciation and on for definitions; the spelling saving, with the list row and the named headword following; the empty-spelling error with nothing saved; the unmapped-letter notice; Enter moving spelling → pronunciation → definition; the pronunciation saving.
+    - **Part of speech:** the menu's approved list, choosing, free text, and used parts being offered.
+    - **Senses and sections:** an example, a sub-sense and a second sense saving; numbering; remove and Undo; a section with a line break; the empty first sense on a word with none.
+    - **Links:**
+      - the picker telling homographs apart across languages;
+      - Related to stored here, and Derives stored on the other word;
+      - "Already linked";
+      - following a link here and into another language's tab, with the inverse shown there;
+      - removing from either end, and Undo;
+      - the other word's view following.
+    - **Saving:** a same-key conflict with Load theirs; a different key merging; another window following an edit; a draft under its own key surviving a reload and saving once reachable.
+    - **Delete:** the inline confirmation (links named, Cancel focused and returning focus); the word gone from the list and server, the next word opening, and the links to it removed and dropped from view.
+    - **Accessibility and errors:** no unnamed controls and no text below AA in the editor with the link form open; no page or console errors (apart from the deliberate 409s and blocked saves).
+  - **Regressions:** `cards_regress.py` 18 of 18; `cards_fields.py` 7 of 7; `d3.py` 72 of 72; `d2regress.py` (relations view and canvas lines, no errors); pytest 96.
+- **Not verified:** a screen reader; touch; two windows editing the same sense at the same moment beyond the same-key conflict (it's whole-list per key, as for card sections).

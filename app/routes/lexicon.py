@@ -156,8 +156,11 @@ async def update_word(world_id: str, language_id: str, word_id: str, payload: di
 
 @router.delete("/api/worlds/{world_id}/languages/{language_id}/words/{word_id}")
 async def delete_word(world_id: str, language_id: str, word_id: str):
-    """Returns the ids of words that lost a link to it, so open views can refresh."""
-    return {"changed": store.delete_word(world_id, language_id, word_id)}
+    """Returns the words that lost a link to it (ids and their new copies), so open
+    views, here and in other windows, can show them without the link."""
+    changed = store.delete_word(world_id, language_id, word_id)
+    words = [w.model_dump(mode="json") for w in store.all_words(world_id) if w.id in set(changed)]
+    return {"changed": changed, "words": words}
 
 
 def _relation_body(payload: dict[str, Any]) -> tuple[str, str]:

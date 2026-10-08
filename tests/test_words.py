@@ -157,6 +157,8 @@ def test_deleting_a_word_removes_links_to_it(client, world, lang):
 
     response = client.delete(words_url(world, lang, f"/{b['id']}"))
     assert response.status_code == 200 and sorted(response.json()["changed"]) == sorted([a["id"], c["id"]])
+    assert sorted(w["id"] for w in response.json()["words"]) == sorted([a["id"], c["id"]])
+    assert all(b["id"] not in [r["target_word_id"] for r in w["relations"]] for w in response.json()["words"])
     assert client.get(words_url(world, lang, f"/{b['id']}")).status_code == 404
     assert client.get(words_url(world, lang, f"/{c['id']}")).json()["word"]["relations"] == [
         {"type": "related_to", "target_word_id": a["id"]}]

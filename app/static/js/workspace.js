@@ -98,7 +98,8 @@ export class Workspace extends EventTarget {
 
   // --- opening and closing ---
 
-  open(kind, id, { beside = false, focus = false } = {}) {
+  // `state` seeds a new tab's own settings (e.g. which word a language opens on).
+  open(kind, id, { beside = false, focus = false, state = null } = {}) {
     const key = docKey(kind, id);
     const existing = this.paneShowing(key);
     if (existing) {
@@ -113,7 +114,7 @@ export class Workspace extends EventTarget {
     const current = from?.tabKey ? this.tab(from.tabKey) : null;
     if (!this.tab(key)) {
       const at = current ? this.tabs.indexOf(current) + 1 : this.tabs.length;
-      this.tabs.splice(at, 0, { key, kind, id });
+      this.tabs.splice(at, 0, { key, kind, id, ...(state ? { state } : {}) });
     }
 
     let pane;

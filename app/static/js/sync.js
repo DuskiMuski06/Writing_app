@@ -28,6 +28,10 @@ export function startSync(store) {
   store.addEventListener("world", (event) => {
     if (!event.detail.remote) post({ type: "world" });
   });
+  store.addEventListener("word", (event) => {
+    const { word, origin } = event.detail;
+    if (origin !== "broadcast" && word) post({ type: "word", word });
+  });
   store.addEventListener("lexicon", (event) => {
     if (!event.detail.remote) post({ type: "lexicon", languageId: event.detail.languageId });
   });
@@ -44,6 +48,8 @@ export function startSync(store) {
       store.refreshDocuments({ remote: true }).catch(() => {});
     } else if (data?.type === "document" && data.doc?.id) {
       if (store.getDoc(data.doc.kind, data.doc.id)) store.setDocument(data.doc, "broadcast");
+    } else if (data?.type === "word" && data.word?.id) {
+      store.setWord(data.word, "broadcast");
     } else if (data?.type === "lexicon" && data.languageId) {
       store.lexiconChanged(data.languageId, { remote: true });
     } else if (data?.type === "world") {

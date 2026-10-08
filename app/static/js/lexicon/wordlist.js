@@ -19,6 +19,20 @@ export function compareWords(a, b) {
   return collator.compare(a.spelling, b.spelling) || collator.compare(a.gloss || "", b.gloss || "") || (a.id < b.id ? -1 : 1);
 }
 
+/** A list row's data from a full word (as the server's summary builds it). */
+export function summaryOf(word) {
+  const definitions = [];
+  for (const sense of word.senses) {
+    if (sense.definition) definitions.push(sense.definition);
+    for (const sub of sense.subsenses) if (sub.definition) definitions.push(sub.definition);
+  }
+  return {
+    id: word.id, language_id: word.language_id, spelling: word.spelling, part_of_speech: word.part_of_speech,
+    gloss: word.senses.find((s) => s.definition)?.definition || definitions[0] || "",
+    definitions, revision: word.revision, updated_at: word.updated_at,
+  };
+}
+
 /** "noun · first definition", for telling same-spelled words apart. */
 export function distinguish(word) {
   return [word.part_of_speech, word.gloss].filter(Boolean).join(" · ") || "no definition yet";
@@ -90,6 +104,25 @@ export class WordList {
 
   get(id) {
     return this.words.find((w) => w.id === id) || null;
+  }
+
+  // One word saved: its row changes (and may move) without touching the others.
+  upsert(summary) {
+    const old = this.get(summary.id);
+    if (old && old.revision > summary.revision) return;
+    this.words = [...this.words.filter((w) => w.id !== summary.id), summary].sort(compareWords);
+    this.render();
+  }
+
+  remove(id) {
+    this.words = this.words.filter((w) => w.id !== id);
+    this.render();
+  }
+
+  clearSearch() {
+    this.search.value = "";
+    this.query = "";
+    this.render();
   }
 
   // Spellings shared by more than one word in this language.

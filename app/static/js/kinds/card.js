@@ -13,6 +13,7 @@ import { openMenu } from "../menu.js";
 import { moveToFolderMenu } from "../folders.js";
 import { PropertiesEditor } from "../properties.js";
 import { DEFAULT_RELATION, reading, readingChoices, resolve } from "../relations.js";
+import { renderStatus } from "../status.js";
 import { registerKind } from "./index.js";
 import { showRelations } from "./relations.js";
 
@@ -34,29 +35,6 @@ function cardRef(ctx, cardId) {
 
 // A type's icon in its palette tone, for menus that list card types.
 const toneIcon = (type) => h("span", { class: "tone-icon", style: { "--tone": toneVar(type) } }, typeIcon(type));
-
-// --- save status in the pane header ---
-
-function renderStatus(target, session) {
-  if (!target) return;
-  const { status } = session;
-  target.dataset.status = status;
-  if (status === "saving") target.replaceChildren(icon("cloud", "icon small"), "Saving…");
-  else if (status === "dirty") target.replaceChildren(h("span", { class: "status-dot" }), session.recovered ? "Restoring unsaved edits…" : "Unsaved");
-  else if (status === "saved") target.replaceChildren(icon("check", "icon small"), "Saved");
-  else if (status === "error") {
-    const retry = h("button", { type: "button", class: "status-action" }, icon("retry", "icon small"), "Retry");
-    retry.addEventListener("click", () => session.retry());
-    target.replaceChildren(icon("alert", "icon small"), h("span", { class: "status-text", title: session.error }, session.error || "Couldn't save."), retry);
-  } else if (status === "conflict") {
-    const mine = h("button", { type: "button", class: "status-action" }, "Keep mine");
-    const theirs = h("button", { type: "button", class: "status-action" }, "Load theirs");
-    mine.addEventListener("click", () => session.keepMine());
-    theirs.addEventListener("click", () => session.loadTheirs());
-    target.replaceChildren(icon("alert", "icon small"), h("span", { class: "status-text" }, "Changed elsewhere."), mine, theirs);
-  } else target.replaceChildren();
-  if (status !== "saving" && status !== "dirty") session.recovered = false;
-}
 
 // --- the hero image: click to replace or remove, drop a file to upload ---
 
