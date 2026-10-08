@@ -18,7 +18,7 @@
 // Dragging cards around only lasts until the layout is redrawn; keeping
 // positions is the canvas's job.
 import { api, urls } from "../api.js";
-import { announce, h, icon, iconButton, toneVar, typeIcon, uid } from "../dom.js";
+import { announce, h, icon, iconButton, svg, toneVar, typeIcon, uid } from "../dom.js";
 import { closeMenu, isMenuOpenFor, openMenu } from "../menu.js";
 import { getKind, registerKind } from "./index.js";
 
@@ -31,13 +31,8 @@ const MAX_ZOOM = 2.5;
 const TREE_MIN_FIT = 0.75;   // a tree is never fitted smaller than this: labels stay readable
 const FAN = 32;              // px between relations that join the same two cards
 const DRAG_SLOP = 4;         // px a press may move and still count as a click
-const SVG_NS = "http://www.w3.org/2000/svg";
 
-export function svg(tag, attrs = {}) {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value));
-  return el;
-}
+export { svg };  // the canvas imports it from here
 
 // A stable number in [0, 1) per id, so layouts come out the same every time.
 function hash(text) {

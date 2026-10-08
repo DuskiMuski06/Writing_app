@@ -1035,8 +1035,8 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
 | Step | Commit | Status |
 |---|---|---|
 | D0. Proposal | (no code) | done |
-| D1. Data, storage, validation, API (font and icon upload and serving), tests | (this commit) | done |
-| D2. Glyph engine port, tokeniser and fusion, fidelity check, uploaded-font rendering, logic tests | | |
+| D1. Data, storage, validation, API (font and icon upload and serving), tests | 49f4f3e | done |
+| D2. Glyph engine port, tokeniser and fusion, fidelity check, uploaded-font rendering, logic tests | (this commit) | done |
 | D3. Language kind: sidebar and new tab, intro, create form, view shell, word list, search, New word, Paste a list | | |
 | D4. Session generalisation, word editor, relations, delete, autosave and sync | | |
 | D5. Language settings: script switch, letter map and fused pair editors, name, icon, font, delete | | |
@@ -1150,3 +1150,71 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
 
     The migration dry run on the copy reports "Everything is already up to date": nothing here needs migrating.
 - **Not verified yet:** anything in the browser (that starts in D3). The real data hasn't been touched.
+
+**D2 as built**
+- **Modules in `static/js/scripts/`:**
+
+  | Module | Role |
+  |---|---|
+  | `tokenize.js` | Pure, no DOM. `defaultGlyphMap`/`defaultFontMap`; `compileMap` (cached per rows array); `tokenize(text, rows)` → `{units, unmapped}`; `fuse(units, pairs)`; `mapToText(text, rows)`; `unitsKey` |
+  | `registry.js` | `registerScript(id, {label, note, renderWord(units), renderGlyph(slot)})`, `getScript`, `allScripts` |
+  | `flow.js` | The flowing engine: letter families A and C, word building with nested fused pairs, the style transform, Catmull-Rom sampling, the broad-nib pen. `flowScript(style)` returns the two renderers |
+  | `vellum.js`, `dune.js` | The two flowing styles, with the prototype's parameters |
+  | `signs.js` | The free-standing engine: `spiral`, `dot`, `bar`, `dotsAbove`, `jitter`; `signScript(style)` |
+  | `maya.js`, `aztec.js` | The two sign styles: motifs and accents as element specs |
+  | `font.js` | `loadFont(worldId, languageId, font)` and `loadFontData(key, buffer)` (the create form's preview before upload), both through `FontFace`. Family `wb-lang-<language>-<file id>`, so a replaced font never shows the old one. Entries are `{family, state: loading/ready/error, ready}` |
+  | `index.js` | The entry point: `writeWord(language, spelling, {worldId})`, `glyphUnits`, `unmappedLetters`, `glyphTile(scriptId, slot)`, plus the registry's getters. It accepts a language document or a detection-index entry |
+
+- **Tokenising:**
+  - Text is NFC, walked by code point, and matching ignores case, longest sequence first.
+  - Whitespace runs become one gap, with gaps at the ends dropped. Any other character with no row is skipped and listed once in `unmapped`.
+  - Slots outside 0–29 are never drawn.
+  - `fuse` scans left to right and never reuses a glyph that's already in a pair. A gap breaks a pair.
+  - `mapToText` keeps unmapped characters exactly as typed, case included.
+- **What `writeWord` returns:**
+  - **built-in scripts:** an `<svg class="script-word" data-script role="img" aria-label=spelling focusable="false">`;
+  - **"font":** a `<span class="script-font" role="img">` that shows the Latin spelling (`data-state="loading"`, muted) until the font is ready, then the mapped text in the language's family through `textContent`, with the browser's shaping left on. If loading fails, `data-state="error"`: the spelling, an alert icon, a title and an aria-label saying the font couldn't be loaded;
+  - **"none"** (or an unknown id): `null`, so callers decide what to show.
+- **Drawing:**
+  - Everything is built with `createElementNS` (the shared `svg()` helper now lives in `dom.js`; `kinds/relations.js` re-exports it for the canvas).
+  - Ink is `currentColor`. There's no hex and no width or height attribute; CSS sizes the words: `svg.script-word` is 1.6em tall, Vellum 2.6em (below), `.script-font` 1.25em.
+  - Fused parts carry `data-fused` (no colour of their own).
+  - **Flowing words** share one vertical frame per script (every slot's reach, plus the prototype's padding). Horizontally they're tight with the same padding.
+  - **Glyph tiles** (`renderGlyph`) are framed tightly in both directions, as the prototype's alphabet strip is.
+  - **Sign words:** each sign is a nested 100×100 `<svg aria-hidden="true">` inside a `<g>` with `translate(x) rotate(r 50 50) translate(0 dy)`. The values are the prototype's tilt (degrees, to one decimal) and offset (pixels, to one decimal, × 100/76), with gaps of 6 px and 22 px × 100/76. The word's viewBox keeps a 10-unit margin for tilted corners.
+- **Caches:**
+  - **flowing scripts:** letter points per (family, slot), and finished geometry per style by `unitsKey`, in an LRU of 500;
+  - **sign scripts:** a template `<g>` per slot, cloned for each use.
+- **Two framing changes after looking at the result** (the glyph geometry is untouched):
+  - **Vellum** at 1.6em left its letter bodies about 4 px tall, because its loops reach 3.5 letter-heights and set the shared frame. It now defaults to 2.6em. Dune, Maya and Aztec read well at 1.6em.
+  - **Glyph tiles** first used the shared frame too and were tiny; they now frame tightly, like the reference strip.
+- **`aria-hidden` on nested sign boxes:** role queries (Playwright's, and so the audits) listed each sign's inner `<svg>` as an extra unnamed image. Browsers should treat children of `role="img"` as decoration; the attribute makes it explicit.
+- **Fidelity check** ("thalorand" with the pairs th, sh, kl, or, an, nd, la):
+  - **Exact geometry, in pytest:** `test_fidelity_with_the_reference` loads the reference page and the port in the same Edge page and compares:
+    - every path's `d` and `stroke-width`, and every dot's centre and radius (Vellum, Dune);
+    - every sign's elements and attributes, stroke width, fused-part transforms, tilt and offset (Maya, Aztec).
+
+    They're identical. A mutation check proved the test can fail: changing Vellum's pen by 0.01, one sign's offset seed, one control point of a Maya motif, or a fused sign's scale from .76 to .75 each makes it fail.
+  - **Screenshots** (`fidelity.py` in the scratchpad): the reference page as it is (amber included) against the port at the same displayed scale, both reduced to ink masks and cropped to their ink.
+    - The ink boxes agree within 2 px.
+    - After the best alignment (at most 1 px), 3.8–6.3% of ink pixels differ, all of them edge pixels.
+    - Ink in one image with no ink within 1 px in the other: **0** pixels for Vellum, Maya and Aztec, and **1** of 21,066 for Dune.
+    - The edge difference is anti-aliasing plus the reference's amber fused pairs, which threshold slightly thinner than the off-white.
+
+    **No visible difference.** The images are `fidelity/*-reference.png`, `*-port.png` and `*-diff.png` in the scratchpad.
+- **Tests:** `tests/test_glyph_logic.py` (10) runs in headless Edge from inside pytest. A small local server hands out `app/static`, the reference page and a generated placeholder font; the tests skip if Playwright or Edge is missing. They cover:
+  - tokenising (longest first, case, NFC, gaps, unmapped);
+  - out-of-range slots;
+  - fusion (no reuse, a space breaks a pair, digraph slots);
+  - `mapToText`;
+  - all four scripts deterministic, DOM-built, named, with no colours or sizes;
+  - one shared frame and CSS sizing (2.6em and 1.6em, width following the viewBox);
+  - 30 distinct glyph tiles per script;
+  - the font path: loading, then ready (mapped text, family registered with `document.fonts`), a missing file and a missing world id giving the error state;
+  - fidelity;
+  - no page errors.
+- **Verified:**
+  - pytest **96** (10 new);
+  - `rows.py` screenshots of words at row size with the app's CSS and theme: all four scripts, glyph tiles and the font path;
+  - `d2regress.py`: after moving `svg()`, the workspace loads on a scratch copy, the live Relations view and a canvas both draw their relation lines, and there are no page or console errors.
+- **Not verified:** the scripts haven't appeared in a real view yet (D3); real uploaded fonts (only generated placeholder fonts so far).

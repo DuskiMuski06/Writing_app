@@ -32,6 +32,13 @@ export function append(el, children) {
   return el;
 }
 
+// An SVG element with attributes set one by one (never parsed from a string).
+export function svg(tag, attrs = {}) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, String(value));
+  return el;
+}
+
 export function icon(name, className = "icon") {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("class", className);
