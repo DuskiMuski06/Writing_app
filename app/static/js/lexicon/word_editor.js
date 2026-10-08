@@ -687,12 +687,15 @@ export class WordEditor {
     this.linkInput.value = "";
     this.linkChoice = null;
     this.linkInput.focus();
+    this.allWords = null;
     try {
       this.allWords = await api.get(`${urls.world(this.store.worldId)}/words`);
     } catch (error) {
       this.allWords = [];
       this.linkError.textContent = `Couldn't load the words. ${error.message}`;
     }
+    // Anything typed while the words were loading is matched now.
+    if (this.linkInput.value.trim() && !this.linkChoice) this.renderOptions();
   }
 
   closeLinkForm({ refocus = true } = {}) {
@@ -716,6 +719,14 @@ export class WordEditor {
   }
 
   renderOptions() {
+    if (this.allWords === null) {
+      this.found = [];
+      this.activeOption = -1;
+      this.linkOptions.replaceChildren(h("li", { class: "lx-link-option is-empty", role: "presentation" }, "Loading words…"));
+      this.showOptions(Boolean(this.linkInput.value.trim()));
+      this.markActive();
+      return;
+    }
     const found = this.matches();
     this.activeOption = found.length ? 0 : -1;
     this.linkOptions.replaceChildren(...found.map((word, index) => {

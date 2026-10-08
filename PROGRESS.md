@@ -1038,8 +1038,8 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
 | D1. Data, storage, validation, API (font and icon upload and serving), tests | 49f4f3e | done |
 | D2. Glyph engine port, tokeniser and fusion, fidelity check, uploaded-font rendering, logic tests | 26b5141 | done |
 | D3. Language kind: sidebar and new tab, intro, create form, view shell, word list, search, New word, Paste a list | 2b39a68 | done |
-| D4. Session generalisation, word editor, relations, delete, autosave and sync | (this commit) | done |
-| D5. Language settings: script switch, letter map and fused pair editors, name, icon, font, delete | | |
+| D4. Session generalisation, word editor, relations, delete, autosave and sync | 933ecbc | done |
+| D5. Language settings: script switch, letter map and fused pair editors, name, icon, font, delete | (this commit) | done |
 | D6. Detection and tooltips, accessibility sweep, checklist, final report | | |
 
 **D0 verification:** a throwaway page in the scratchpad ran a copy of `editable.js` in Edge 154 (Playwright) with `CSS.highlights`. Marks followed typing, Ctrl+Z, and `setText` while focused, with the caret kept each time. Word boundaries held ("kislahan" and "vord" weren't marked). `caretPositionFromPoint` plus a rectangle check found the word under the pointer and nothing at a line's blank end. 2,000 words compiled and scanned 47,000 characters in about 5 ms.
@@ -1356,3 +1356,51 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
     - **Accessibility and errors:** no unnamed controls and no text below AA in the editor with the link form open; no page or console errors (apart from the deliberate 409s and blocked saves).
   - **Regressions:** `cards_regress.py` 18 of 18; `cards_fields.py` 7 of 7; `d3.py` 72 of 72; `d2regress.py` (relations view and canvas lines, no errors); pytest 96.
 - **Not verified:** a screen reader; touch; two windows editing the same sense at the same moment beyond the same-key conflict (it's whole-list per key, as for card sections).
+
+**D5 as built**
+- **`session.js`, three generalisations.** Cards and words are unchanged: card suites 18 of 18 and 7 of 7, words 50 of 50.
+  - News is matched by the value's own id, because document events carry no top-level id.
+  - The `conflictKey` adapter option covers the document route's 409, which uses `document` instead of the noun.
+  - Nested error keys:
+    - **Setting aside:** a refused value is set aside by the nested sub-key it belongs to. `data.letter_maps.glyph.3.seq` sets aside `letter_maps`, the unit that's sent.
+    - **Clearing:** editing a key clears every error under it.
+    - **Reading:** `errorsUnder(prefix)` reads them.
+- **Language settings now autosave:** the new `DOC` adapter and `DocSession` cover a language's `title` and `data` (merged key by key, as the document PATCH does). `store.openDocSession(id)` provides it; it's included in `hasUnsaved` and `flushAll`, and disposed when the document is removed. Files never go through it.
+- **`kinds/language.js`** is rewritten around the session:
+  - `doc` is the session's merged value. Script, map or font changes redraw the list's scripts and the open word's headword in place.
+  - **"Detect in writing"** now saves through the session.
+  - **A Settings button** (`aria-pressed`) beside the switch shows the settings in place of the word. It's remembered in `tab.state.mode`, so a reload reopens it, and choosing a word leaves it.
+  - **The pane status** follows the settings while they show. On the word side, a settings save that fails or conflicts raises a toast with **Open settings**.
+  - `deleteMessage(count)` is shared with the ⋯ menu.
+- **`lexicon/settings.js` (`LanguageSettings`):**
+  - **Name:** an empty name is pointed out under the field and never sent. The tab, pane title and sidebar follow the save.
+  - **Icon:** Choose… or Replace…, and Remove. Remove first keeps a copy of the file (fetched from its URL), so **Undo** uploads it again. Uploads are published to the store (the session takes them in like outside news) and the sidebar thumbnail follows.
+  - **Script:** cards like the create form's, each previewing the language's name. A "Your font" card appears when there's a font (family name · n characters).
+    - Uploading a font uses it at once.
+    - **Remove font** keeps a copy for Undo. It falls back to Latin letters, says so in the toast, and keeps the font map.
+    - Switching script never touches either map.
+  - **Letter map** (`LetterMapEditor`), for the kind of script in use; "Latin letters only" shows a note instead.
+    - Rows are edited locally with an id each, and sent whole as they change.
+    - Rows that aren't ready (no letters, more than 4, spaces, a duplicate ignoring case, a font row with no output or more than 16 characters) show their problem under the field and aren't sent, so the server never has to refuse the map. A summary says "n rows; m not saved until finished".
+    - **Built-in scripts:** each row has a glyph button. It opens the **glyph picker**: a 6×5 popover grid of the script's glyphs, each with the letters already mapped to it. Arrows, Home and End move, Enter picks, and Escape closes; it's one Tab stop, and focus returns to the button.
+    - **Fonts:** each row has an output field and **Pick…**, shown in the font. A character the font lacks is warned about (not refused), using the cached character list. Pick… opens the **character picker** (`lexicon/pickers.js`): a dialog of the font's characters grouped by Unicode block (400 per block, then "Show all n"), searchable by the character or a code such as E000, with arrow keys moving through a 10-column grid.
+    - **Add a row**, remove with Undo (only for a row that was saved), and **Reset to default** with Undo.
+  - **Fused pairs** (`FusedPairsEditor`, built-in scripts only):
+    - **How they work:** a note explains that pairs act on glyphs after the letter map.
+    - **The list:** each pair shows both glyphs, the fused result and its letters ("a + l"), with remove and Undo.
+    - **Adding:** each side takes typed letters (resolved through the letter map to exactly one glyph) or a glyph from the picker, and the fused result shows before **Add pair**. A pair already listed is pointed out.
+  - **Preview:** "Try a word" (starting with the language's name) draws it with the settings as they are now, and lists letters left out of the map.
+  - **Delete language:** an inline confirmation with the word count and what else goes, Cancel focused. Deleting closes the language's tabs here and, through sync, elsewhere.
+- **Bugs found while testing:**
+  - **The link picker (D4):** the word list loads when the form opens, and anything typed before it arrived stayed on "No word matches". It now says "Loading words…" and matches as soon as the list arrives. The fix was proved by holding the response back in a test.
+  - **Undo for a row that was never valid** offered to restore something that had never been saved. Undo now only appears for saved rows.
+- **Verified** (Edge, scratch copy of the user's data, port 8765):
+  - `d5.py`, **54 of 54** (three runs in a row):
+    - **Name, icon and detection:** settings opening with the name focused; rename saving with the tab and sidebar following; an empty name refused locally; the pane status; the switch saving through the session; icon upload (preview, sidebar thumbnail), removal and Undo.
+    - **Script and letter map:** the script switch saving and redrawing the list, with the map kept; a new row focused; the glyph picker opening, keyboard choosing glyph 27 for "th", focus returning; duplicate and too-long rows flagged and not saved; remove and Undo; reset and Undo.
+    - **Preview and pairs:** the preview drawn exactly as `writeWord` draws "thalo" with the edited map, and differently without the `th` row; pairs typed as letters, the fused draft, saved, duplicate pointed out, named, removed and restored.
+    - **Font:** a font upload used at once; its card counting 27 characters; the font map shown; the character picker's blocks, code-point search and keyboard pick writing the character; a missing glyph warned about; font removal falling back to Latin letters (font map kept) with the toast saying so; Undo re-uploading and using it; switching back keeping the glyph map.
+    - **Saving and delete:** a name conflict with Keep mine; reload reopening settings; another window redrawing its list after a script change; Delete language's inline confirmation (word count, Cancel focused), the tab closing, and links from another language removed.
+    - **Accessibility and errors:** no unnamed controls and no text below AA in the settings (both kinds), the glyph picker and the character picker; no page or console errors.
+  - **Regressions:** `cards_regress.py` 18 of 18; `cards_fields.py` 7 of 7; `d4.py` 50 of 50 (twice, after the picker fix); `d3.py` 72 of 72; `d2regress.py`; pytest 96.
+- **Not verified:** real fonts with large character sets (only placeholder fonts with 27 characters); a screen reader; touch.

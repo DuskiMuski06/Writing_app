@@ -8,9 +8,9 @@
 // drop the user's text: on failure the draft stays, is copied to localStorage, and
 // is retried.
 //
-// What differs between kinds lives in an adapter (CARD and WORD below): where to
-// PATCH, which store event brings news, how a save is published, where a 409 keeps
-// the server's copy, the noun for messages, and the localStorage key.
+// What differs between kinds lives in an adapter (CARD, WORD and DOC below): where
+// to PATCH, which store event brings news, how a save is published, where a 409
+// keeps the server's copy, the noun for messages, and the localStorage key.
 //
 // Events:
 //   "change"  { origin }  the merged value changed. origin is the view that made an
@@ -32,7 +32,7 @@ function errorMessage(error) {
 }
 
 export const CARD = {
-  noun: "card",                        // also the 409 body's key for the server copy
+  noun: "card",                        // for messages, and the 409 body's key unless conflictKey says otherwise
   event: "card",                       // the store event bringing news: { id, card, origin }
   nested: "fields",                    // merged key by key
   fromEvent: (detail) => detail.card,
@@ -50,6 +50,19 @@ export const WORD = {
   url: (store, id, session) => `${urls.words(store.worldId, session.languageId)}/${encodeURIComponent(id)}`,
   publish: (store, word, origin) => store.setWord(word, origin),
   storageKey: (store, id) => `worldbuilder:draft:${store.worldId}:word:${id}`,
+};
+
+// A saved document's settings (a language): `title`, plus `data` merged key by key,
+// as the document PATCH does. Files and other managed keys never go through here.
+export const DOC = {
+  noun: "language",
+  conflictKey: "document",
+  event: "document",                   // { doc, origin }
+  nested: "data",
+  fromEvent: (detail) => detail.doc,
+  url: (store, id) => `${urls.world(store.worldId)}/documents/${encodeURIComponent(id)}`,
+  publish: (store, doc, origin) => store.setDocument(doc, origin),
+  storageKey: (store, id) => `worldbuilder:draft:${store.worldId}:doc:${id}`,
 };
 
 export class EditSession extends EventTarget {
@@ -79,9 +92,9 @@ export class EditSession extends EventTarget {
     this.draftBase = {};
 
     this.onStoreNews = (event) => {
-      const { id: newsId, origin } = event.detail;
+      const { origin } = event.detail;
       const value = this.adapter.fromEvent(event.detail);
-      if (newsId !== this.id || origin === this || !value) return;
+      if (!value || value.id !== this.id || origin === this) return;
       if (this.base && value.revision < this.base.revision) return;
       if (this.base && value.revision > this.base.revision && this.clashesWith(value)) {
         // Someone else changed something we're in the middle of editing.
@@ -142,10 +155,10 @@ export class EditSession extends EventTarget {
     this.rememberBase(key, value);
     if (key === this.nested) {
       this.draft[key] = { ...this.draft[key], ...clone(value) };
-      for (const field of Object.keys(value)) this.invalid.delete(`${key}.${field}`);
+      for (const field of Object.keys(value)) this.clearInvalid((k) => this.nestedKey(k) === field);
     } else {
       this.draft[key] = clone(value);
-      this.invalid.delete(key);
+      this.clearInvalid((k) => k === key || k.startsWith(`${key}.`));
     }
     this.persistDraft();
     if (this.status !== "conflict") this.setStatus("dirty");
@@ -186,10 +199,22 @@ export class EditSession extends EventTarget {
     return this.invalid.get(this.nested ? `${this.nested}.${key}` : key) || "";
   }
 
-  // An error key from a 422 that points inside the nested value: its sub-key.
+  // An error key from a 422 that points inside the nested value: the sub-key it
+  // belongs to ("fields.status" -> "status"; "data.letter_maps.glyph.3.seq" ->
+  // "letter_maps", the unit that is sent and set aside).
   nestedKey(errorKey) {
     const prefix = `${this.nested}.`;
-    return this.nested && errorKey.startsWith(prefix) ? errorKey.slice(prefix.length) : null;
+    return this.nested && errorKey.startsWith(prefix) ? errorKey.slice(prefix.length).split(".")[0] : null;
+  }
+
+  // Errors whose value was edited again: that value goes out with the next save.
+  clearInvalid(matches) {
+    for (const key of [...this.invalid.keys()]) if (matches(key)) this.invalid.delete(key);
+  }
+
+  // Refused values under a prefix, by error key ("data.letter_maps.glyph.").
+  errorsUnder(prefix) {
+    return [...this.invalid].filter(([key]) => key.startsWith(prefix));
   }
 
   // The draft minus values the server has already refused.
@@ -284,7 +309,7 @@ export class EditSession extends EventTarget {
   }
 
   failed(error, sent) {
-    const server = error.status === 409 ? error.detail?.[this.adapter.noun] : null;
+    const server = error.status === 409 ? error.detail?.[this.adapter.conflictKey || this.adapter.noun] : null;
     if (server) {
       if (this.untouchedElsewhere(sent, server)) {
         // Someone saved other parts of it; ours can go on top of theirs.
@@ -439,5 +464,11 @@ export class CardSession extends EditSession {
 export class WordSession extends EditSession {
   constructor(store, languageId, id) {
     super(store, id, WORD, { languageId });
+  }
+}
+
+export class DocSession extends EditSession {
+  constructor(store, id) {
+    super(store, id, DOC);
   }
 }

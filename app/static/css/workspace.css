@@ -1400,3 +1400,100 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 .lx-paste-table tr.is-new .lx-paste-status { color: var(--accent-2); }
 .lx-paste-table tr.is-duplicate { color: var(--text-muted); }
 .lx-paste-table tr.is-invalid .lx-paste-status { color: var(--accent); white-space: normal; }
+
+/* Language settings (lexicon/settings.js, lexicon/pickers.js). */
+.lx-settings-toggle[aria-pressed="true"] { color: var(--text); background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+.lx-settings { max-width: 760px; display: grid; gap: 22px; }
+.lx-settings-title { margin: 6px 0 0; font-family: var(--font-serif); font-size: var(--text-h2); font-weight: 600; }
+.lx-settings-section { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.lx-settings-head {
+  margin: 0; color: var(--text-muted);
+  font-size: var(--text-xs); font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+}
+.lx-settings-note { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.lx-settings-note:empty { display: none; }
+.lx-input {
+  padding: 7px 10px; border: 1px solid var(--hairline-strong); border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent); color: var(--text);
+}
+.lx-input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.lx-icon-static { width: 48px; height: 60px; border-radius: 6px; overflow: hidden; background: var(--surface-soft); display: grid; place-items: center; color: var(--text-muted); }
+.lx-icon-static img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lx-icon-row { align-items: center; }
+.lx-font-row { gap: 10px; align-items: center; flex-wrap: wrap; }
+
+.lx-map-scroll { max-height: 420px; overflow-y: auto; border-radius: var(--radius); background: var(--surface-soft); }
+.lx-map-table { width: 100%; border-collapse: collapse; }
+.lx-map-table th {
+  position: sticky; top: 0; z-index: 1; padding: 7px 10px; text-align: left;
+  background: var(--surface); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600;
+}
+.lx-map-table td { padding: 5px 10px; border-top: 1px solid var(--hairline); vertical-align: middle; }
+.lx-map-seq, .lx-map-out {
+  width: 7em; padding: 4px 8px; border: 1px solid var(--hairline-strong); border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent); color: var(--text);
+  font-family: var(--font-serif); font-size: 15px;
+}
+.lx-map-out { width: 9em; }
+.lx-map-seq:focus-visible, .lx-map-out:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.lx-map-seq[aria-invalid="true"] { border-color: var(--accent); }
+.lx-map-error { display: block; margin-top: 3px; color: var(--accent); font-size: var(--text-sm); }
+.lx-map-error:empty { display: none; }
+.lx-map-error.is-warning { color: var(--text-muted); }
+.lx-map-glyph {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 76px; height: 40px; padding: 2px 10px;
+  border: 1px solid var(--hairline-strong); border-radius: 8px; background: none; color: var(--text);
+}
+.lx-map-glyph:hover { border-color: var(--accent-2); }
+.lx-map-glyph-art { width: 34px; height: 34px; display: grid; place-items: center; }
+.lx-map-glyph-n { color: var(--text-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.lx-map-out-cell { display: flex; align-items: center; gap: 6px; }
+.lx-map-drawn { font-size: 24px; }
+.lx-map-remove { opacity: 1; }
+.lx-map-actions { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+
+.lx-glyph-picker {
+  position: fixed; z-index: 60; padding: 8px;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius);
+  background: var(--surface-raised); box-shadow: var(--shadow-float);
+}
+.lx-glyph-grid { display: grid; grid-template-columns: repeat(6, 58px); gap: 4px; }
+.lx-glyph-cell {
+  display: grid; justify-items: center; gap: 2px; padding: 4px 2px;
+  border: 0; border-radius: 8px; background: none; color: var(--text);
+}
+.lx-glyph-cell:hover { background: var(--accent-2-soft); }
+.lx-glyph-cell.is-current { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.lx-glyph-cell:focus-visible { outline-offset: -2px; }
+.lx-glyph-cell-art { width: 40px; height: 40px; display: grid; place-items: center; }
+.lx-glyph-cell-letters { max-width: 54px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--text-xs); }
+
+.lx-pairs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lx-pair { display: flex; align-items: center; gap: 8px; }
+.lx-pair-glyph { width: 32px; height: 32px; display: grid; place-items: center; }
+.lx-pair-op { color: var(--text-muted); }
+.lx-pair-result { display: inline-flex; align-items: center; min-width: 40px; }
+.lx-pair-result svg.script-word { height: 40px; }
+.lx-pair-name { color: var(--text-muted); font-size: var(--text-sm); }
+.lx-pair .lx-remove { opacity: 1; margin-top: 0; }
+.lx-pair-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lx-pair-letters { width: 6em; }
+
+.lx-try-input { max-width: 320px; }
+.lx-try-out { min-height: 64px; display: flex; align-items: center; color: var(--text); overflow: hidden; }
+.lx-try-out svg.script-word[data-script] { height: 64px; max-width: 100%; }
+.lx-try-out svg.script-word[data-script="vellum"] { height: 100px; }
+.lx-try-out .script-font { font-size: 36px; }
+
+.lx-chars { width: min(720px, calc(100vw - 32px)); }
+.lx-chars-help { margin: 0; color: var(--text-muted); }
+.lx-chars-search { padding: 7px 10px; border: 1px solid var(--hairline-strong); border-radius: 8px; background: color-mix(in srgb, var(--bg) 55%, transparent); color: var(--text); }
+.lx-chars-search:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.lx-chars-body { max-height: min(56vh, 520px); overflow-y: auto; display: grid; gap: 14px; }
+.lx-char-block h3 { margin: 0 0 6px; color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
+.lx-char-block .count { font-weight: 400; }
+.lx-char-grid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; }
+.lx-char-cell { height: 44px; border: 0; border-radius: 7px; background: var(--surface-soft); color: var(--text); }
+.lx-char-cell:hover { background: var(--accent-2-soft); }
+.lx-char-cell:focus-visible { outline-offset: -2px; }
+.lx-char-glyph { font-size: 22px; line-height: 1; }

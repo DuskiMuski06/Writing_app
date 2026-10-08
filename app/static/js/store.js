@@ -16,7 +16,7 @@
 // `remote` is true when the news came from another window (see sync.js), so it
 // isn't echoed back.
 import { api, urls } from "./api.js";
-import { CardSession, WordSession } from "./session.js";
+import { CardSession, DocSession, WordSession } from "./session.js";
 
 export const docKey = (kind, id) => `${kind}:${id}`;
 
@@ -32,6 +32,7 @@ export class Store extends EventTarget {
     this.words = new Map();       // word id -> { word, targets, incoming } (GET …/words/{id})
     this.wordPending = new Map(); // word id -> in-flight load promise
     this.wordSessions = new Map(); // word id -> WordSession
+    this.docSessions = new Map(); // document id -> DocSession (a language's settings)
     this.flushers = new Set();    // other autosaving views: { flush(), pending }
     this.setDocuments(documents);
   }
@@ -69,7 +70,10 @@ export class Store extends EventTarget {
     this.setDocuments(await api.get(urls.documents(this.worldId)));
     // Saved documents that went away (deleted here or in another window) close.
     for (const doc of before) {
-      if (!this.getDoc(doc.kind, doc.id)) this.emit("doc-removed", { kind: doc.kind, id: doc.id });
+      if (this.getDoc(doc.kind, doc.id)) continue;
+      this.docSessions.get(doc.id)?.dispose();
+      this.docSessions.delete(doc.id);
+      this.emit("doc-removed", { kind: doc.kind, id: doc.id });
     }
     if (remote) {
       // Another window deleted something we may have open.
@@ -160,13 +164,29 @@ export class Store extends EventTarget {
     return session;
   }
 
+  allSessions() {
+    return [...this.sessions.values(), ...this.wordSessions.values(), ...this.docSessions.values()];
+  }
+
   get hasUnsaved() {
-    return [...this.sessions.values(), ...this.wordSessions.values()].some((session) => session.hasUnsaved)
+    return this.allSessions().some((session) => session.hasUnsaved)
       || [...this.flushers].some((flusher) => flusher.pending);
   }
 
   flushAll() {
-    return Promise.all([...this.sessions.values(), ...this.wordSessions.values(), ...this.flushers].map((saver) => saver.flush()));
+    return Promise.all([...this.allSessions(), ...this.flushers].map((saver) => saver.flush()));
+  }
+
+  // --- saved documents edited through a session (a language's settings) ---
+
+  async openDocSession(id) {
+    let session = this.docSessions.get(id);
+    if (!session) {
+      session = new DocSession(this, id);
+      this.docSessions.set(id, session);
+    }
+    if (!session.base) session.setBase(await api.get(`${urls.world(this.worldId)}/documents/${encodeURIComponent(id)}`));
+    return session;
   }
 
   // --- dictionary words ---
