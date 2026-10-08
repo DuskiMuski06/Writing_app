@@ -64,3 +64,37 @@ def image_file(world_id: str, card_id: str, filename: str) -> Path:
     if not _IMAGE_FILE.match(filename):
         raise InvalidId(f"invalid image file: {filename!r}")
     return card_images_dir(world_id, card_id) / filename
+
+
+# A language (a document of kind "language") keeps its words and uploaded files in
+# its own folder, so deleting the language is one folder removal.
+def languages_dir(world_id: str) -> Path:
+    return world_dir(world_id) / "languages"
+
+
+def language_dir(world_id: str, language_id: str) -> Path:
+    return languages_dir(world_id) / check_id(language_id)
+
+
+def words_dir(world_id: str, language_id: str) -> Path:
+    return language_dir(world_id, language_id) / "words"
+
+
+def word_file(world_id: str, language_id: str, word_id: str) -> Path:
+    return words_dir(world_id, language_id) / f"{check_id(word_id)}.json"
+
+
+def language_files_dir(world_id: str, language_id: str) -> Path:
+    return language_dir(world_id, language_id) / "files"
+
+
+_LANGUAGE_FILE = re.compile(
+    r"^[a-f0-9]{12}(\.thumb\.webp|\.chars\.json|\.(png|jpg|webp|gif|ttf|otf|woff|woff2))$"
+)
+
+
+def language_file(world_id: str, language_id: str, filename: str) -> Path:
+    # As with card images: only names this app generates, never the uploaded name.
+    if not _LANGUAGE_FILE.match(filename):
+        raise InvalidId(f"invalid language file: {filename!r}")
+    return language_files_dir(world_id, language_id) / filename

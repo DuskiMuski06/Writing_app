@@ -13,8 +13,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from app.models import Card, CardImage
 from app.storage import cards, paths
 from app.storage.worlds import NotFound
-
-MAX_BYTES = 10 * 1024 * 1024
+from app.uploads import MAX_IMAGE_BYTES as MAX_BYTES
 # Header-only check before decoding, so a small file that claims enormous dimensions
 # (a "decompression bomb") is rejected without allocating the memory.
 MAX_PIXELS = 50_000_000
@@ -33,7 +32,7 @@ class InvalidImage(ValueError):
         self.code = code
 
 
-def _inspect(data: bytes) -> tuple[str, Image.Image]:
+def inspect_image(data: bytes) -> tuple[str, Image.Image]:
     if len(data) > MAX_BYTES:
         raise InvalidImage("too_large", f"Images must be {MAX_BYTES // (1024 * 1024)} MB or smaller.")
     try:
@@ -54,15 +53,28 @@ def _inspect(data: bytes) -> tuple[str, Image.Image]:
     return fmt, image
 
 
-def _thumbnail(upright: Image.Image) -> Image.Image:
+def thumbnail(upright: Image.Image) -> Image.Image:
     return ImageOps.fit(upright.convert("RGBA"), THUMB_SIZE, Image.Resampling.LANCZOS)
+
+
+def prepare_image(data: bytes) -> tuple[str, Image.Image, bytes]:
+    """Check an uploaded picture and make its thumbnail, before anything is written.
+
+    Returns (file extension, the upright image, the thumbnail as WebP bytes).
+    Raises InvalidImage. Shared by card pictures and language icons.
+    """
+    fmt, image = inspect_image(data)
+    upright = ImageOps.exif_transpose(image)
+    out = io.BytesIO()
+    thumbnail(upright).save(out, "WEBP", quality=82)
+    return FORMAT_EXTENSIONS[fmt], upright, out.getvalue()
 
 
 def add_image(
     world_id: str, card_id: str, data: bytes, original_name: str = "", as_hero: bool = False
 ) -> CardImage:
     card = cards.get_card(world_id, card_id)
-    fmt, image = _inspect(data)
+    fmt, image = inspect_image(data)
     # Phone photos store rotation in EXIF; browsers apply it when displaying the
     # original, so the thumbnail and recorded size have to match.
     upright = ImageOps.exif_transpose(image)
@@ -79,7 +91,7 @@ def add_image(
     folder = paths.card_images_dir(world_id, card_id)
     folder.mkdir(parents=True, exist_ok=True)
     paths.image_file(world_id, card_id, record.file).write_bytes(data)
-    _thumbnail(upright).save(
+    thumbnail(upright).save(
         paths.image_file(world_id, card_id, record.thumb_file), "WEBP", quality=82
     )
 

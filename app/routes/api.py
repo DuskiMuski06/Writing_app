@@ -468,7 +468,10 @@ async def remove_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any
 
 @router.post("/worlds/{world_id}/documents/{doc_id}/duplicate", response_model=Document, status_code=201)
 async def duplicate_document(world_id: str, doc_id: str):
-    return doc_store.duplicate_doc(world_id, doc_id)
+    try:
+        return doc_store.duplicate_doc(world_id, doc_id)
+    except doc_store.NotDuplicable as exc:
+        raise HTTPException(422, {"errors": {"kind": str(exc)}})
 
 
 @router.delete("/worlds/{world_id}/documents/{doc_id}", status_code=204)

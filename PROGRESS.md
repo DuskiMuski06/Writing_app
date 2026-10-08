@@ -981,3 +981,172 @@ Proposed and confirmed 2026-10-04 ("go", with all four defaults).
 - **For the user:** restart `python run.py`.
 
 With this, the three views asked for on 2026-10-03 (Relation Tree, Timeline, Canvas) are all built on branch `views`.
+
+---
+
+## 11. Dictionary (branch `dictionary`)
+
+A per-world dictionary for invented languages. Requested 2026-10-08 with a written brief, the three VVD screenshots and the approved glyph prototype (all in `docs/reference/`). The D0 proposal was confirmed the same day. It's a planning tool: it never generates language, definitions or text, and it ships no sample languages, words or other content.
+
+### Confirmed decisions
+
+**From the brief:**
+- **Several languages per world.** A language has a name, an icon, a writing system and a list of words.
+- **Where it lives:** `language` is a document kind beside cards, relation trees, timelines and canvases, so it uses the sidebar, tabs and panes. The pane's maximise control stands in for VVD's full screen.
+- **Icon:** an uploaded picture, through the same checks and limits as card pictures, or a neutral built-in icon.
+- **Scripts:** four built-in ones drawn by our glyph engine (Vellum, Dune, Maya-inspired, Aztec-inspired), a font you upload, or "Latin letters only". Every script sits behind one registry. Fonts are never bundled.
+- **Glyph slots:** every built-in script has 30 slots (0–29). The default map sends a–z to 0–25; 26–29 are spare for digraphs. All four share the numbering, so switching between built-in scripts keeps the map and pairs.
+- **Letter maps:** a full editor for both kinds. Sequences are 1–4 characters, matched case-insensitively, longest first, with no duplicates. A separate map per kind is stored, so switching script never loses work. Font maps default to identity.
+- **Fused pairs:** built-in scripts only, an editable list per language, empty by default. Fonts use their own OpenType ligatures.
+- **Word fields:** Latin spelling, pronunciation, part of speech, senses with one level of sub-senses and an optional example each, free custom sections, and typed links to other words ("derived from", "related to", "opposite of"). Inverses ("Derives", "Related to", "Opposite of") are shown on the target and stored only once. A link can point into any language in the world.
+- **Search** covers the spelling and all definitions, through `fold()`. **Sort** is by Latin spelling with `Intl.Collator`.
+- **Paste a list:** `word = meaning` per line, with a preview. Duplicate spellings (same language, ignoring case) are skipped and counted. Each import creates one sense.
+- **Detection:** whole words, case-insensitive, no inflection, a per-language toggle. It's a display layer only and never changes saved text.
+- **First run:** the four-step intro shows only when the world has no languages; Start leads to the create form.
+
+**From D0 (the user's answers):**
+1. **Font parsing** uses **fontTools** and **brotli** on the server (both in `requirements.txt`). The parse is part of validation, so a file is stored only if it parses. The character list is extracted once at upload and cached; the picker groups it by Unicode block.
+2. **Font size limit:** 10 MB, a named constant next to the image one, with the same error style.
+3. **Marks:** a dotted underline in `--accent-3-text` (plain `--accent-3` is 2.0:1 on panels, below the 3:1 a meaningful mark needs). On hover a mark brightens to `--accent-2`.
+4. **Tooltip shortcut:** Ctrl+. as one named constant. It only acts, and only calls `preventDefault`, when the caret is inside a marked word. Escape closes the tooltip. It's listed in the checklist.
+5. **Homographs are allowed.** New word says "X already exists. Open it?" and lets you continue. The word list, link picker and tooltip tell same-spelled entries apart by part of speech and first definition. Paste import still skips duplicate spellings.
+6. **Detection surfaces:** card section bodies, card long-text properties, and in the dictionary the example sentences and the custom sections (Origin, Notes). Not sense definitions. A word's own spelling isn't marked inside its own entry.
+7. **Part-of-speech choices:** noun, verb, adjective, adverb, pronoun, preposition, postposition, conjunction, interjection, particle, article, numeral, prefix, suffix, phrase, plus free text and any already used in that language.
+8. **Spellcheck off** (`spellcheck="false"`) on the dictionary's spelling field, pronunciation field and section headings; on everywhere else.
+
+**D0 corrections to the brief, approved as written:**
+- **No "languages" screen:** each language is its own document, so the create form's link reads **Back** (to the intro) when you came from it, and **Cancel** (closes the tab) otherwise.
+- **Glyph caching:** Vellum and Dune join letters with one curve, so a letter's shape at a join depends on its neighbours. The cache keeps each slot's letter points per script, plus finished words by (script, tokens) in an LRU. Maya and Aztec cache per slot.
+- **Unmapped characters:** whitespace becomes a word gap; anything else is skipped (built-in scripts, listed in a notice) or shown unchanged (fonts).
+- **Fused pairs act on slots after tokenising**, so a pair [t, h] doesn't apply where `th` has its own slot.
+- **Font maps are case-insensitive:** the default map writes "K" as "k". Fonts whose capitals are different glyphs need explicit rows. Unmapped characters keep their case.
+- **No Duplicate for languages:** word ids are unique across the world, so a copy would clash.
+- **List summaries carry every definition** (search needs them), and sorting happens in the browser.
+- **Symmetric links** ("related to", "opposite of") can be removed from either word, with Undo.
+- **Spellings are stored in Unicode NFC.** Card text isn't normalised (that would move every mark).
+- **Word deletion** has the inline confirmation and no Undo. **Language deletion** has no Undo either (it would need a trash folder); its confirmation states the word count.
+- **Built-in flowing words** use one fixed vertical band per script, so every word in a list shares a scale and baseline. The glyph geometry is unchanged.
+- **Maya and Aztec words** are one SVG each: every sign is a nested `<svg>` (clipping as the reference's separate SVGs do) inside a rotated `<g>`, with the reference's pixel offsets converted at its 76 px sign size.
+- **Large pastes:** 1,000 lines at most per import; timed in D1.
+- **Creating a language** is one multipart request that checks the name, script, icon and font before writing anything.
+- **Script ids** are checked against a server list, so adding a script is a JS module plus one line in Python.
+
+### Steps
+| Step | Commit | Status |
+|---|---|---|
+| D0. Proposal | (no code) | done |
+| D1. Data, storage, validation, API (font and icon upload and serving), tests | (this commit) | done |
+| D2. Glyph engine port, tokeniser and fusion, fidelity check, uploaded-font rendering, logic tests | | |
+| D3. Language kind: sidebar and new tab, intro, create form, view shell, word list, search, New word, Paste a list | | |
+| D4. Session generalisation, word editor, relations, delete, autosave and sync | | |
+| D5. Language settings: script switch, letter map and fused pair editors, name, icon, font, delete | | |
+| D6. Detection and tooltips, accessibility sweep, checklist, final report | | |
+
+**D0 verification:** a throwaway page in the scratchpad ran a copy of `editable.js` in Edge 154 (Playwright) with `CSS.highlights`. Marks followed typing, Ctrl+Z, and `setText` while focused, with the caret kept each time. Word boundaries held ("kislahan" and "vord" weren't marked). `caretPositionFromPoint` plus a rectangle check found the word under the pointer and nothing at a line's blank end. 2,000 words compiled and scanned 47,000 characters in about 5 ms.
+
+**D1 as built**
+- **Dependencies:** `fonttools` and `brotli` in `requirements.txt` (run `pip install -r requirements.txt`).
+- **`app/uploads.py`:** `MAX_IMAGE_BYTES` and `MAX_FONT_BYTES` (both 10 MB) side by side, and `read_upload(upload, limit)`.
+  - `storage/images.py` takes its limit from here. `prepare_image()` (check, turn upright, make the WebP thumbnail, all before anything is written) is shared by card pictures and language icons.
+  - `storage/atomic.write_bytes` is the binary twin of `write_json`.
+- **Data on disk:**
+  - **A language** is `documents/<id>.json` with kind `language`. Its `data` is `LanguageData` in `doc_kinds.py`: `script`, `letter_maps {glyph: [{seq, slot}], font: [{seq, out}]}` (seeded a–z → 0–25 and a–z → itself), `fused_pairs`, `detect`, `icon` and `font`.
+  - **`icon` and `font`** are in `MANAGED["language"]`, so only the upload endpoints set them.
+  - **Words** are `languages/<lang>/words/<word>.json`. The model is `models.Word`: senses with one level of sub-senses, sections, relations, `revision` and `schema_version`.
+  - **Uploaded files** are `languages/<lang>/files/<12 hex>.<ext>`, plus `.thumb.webp` for an icon and `.chars.json` for a font's cached character list. `paths.language_file` accepts only generated names.
+- **`doc_kinds.CHECKS`:** a per-kind hook that runs after the model's type checks. Languages use `validation.check_language_data`:
+  - the script must be known, and "font" needs a font;
+  - sequences are 1–4 characters with no whitespace or control characters, stored NFC and lower-case, unique per map;
+  - slots run 0–29;
+  - font outputs are 1–16 characters with no control characters;
+  - at most 200 rows per map and 100 fused pairs, with no duplicates.
+
+  Errors are keyed like `data.letter_maps.glyph.3.seq`.
+- **`validation.validate_word_patch`:**
+
+  | Field | Limit |
+  |---|---|
+  | Spelling | 1–100 characters, one line, NFC |
+  | Pronunciation | 100 |
+  | Part of speech | 40 |
+  | Senses | 50 |
+  | Sub-senses | 20 per sense (anything nested deeper is dropped) |
+  | Definitions / examples | 2,000 / 1,000 |
+  | Sections | 30 (heading 120, body 20,000) |
+
+  Sense, sub-sense and section ids are kept when valid and unique, and regenerated otherwise.
+- **`app/lexicon.py`** (pure):
+  - script ids, `SLOT_COUNT` and the default maps;
+  - `RELATION_TYPES`: derived_from (read as "Derives" from the other end), plus related_to and opposite_of, which are two-way;
+  - `normalize_spelling` and `spelling_key`;
+  - word ids: `new_id` of the accent-folded spelling;
+  - `summary` (all definitions plus a `gloss`), `light`, and `parse_paste`.
+- **`app/fonts.py` `inspect_font`:**
+  1. The extension (`.ttf .otf .woff .woff2`) and the 10 MB limit.
+  2. The first bytes against the extension. `.ttf` and `.otf` accept either sfnt signature and are stored as what they really are. `.woff` and `.woff2` must match exactly. Collections (`ttcf`) are refused.
+  3. For WOFF and WOFF2, the header's length must be the file's length. Every compressed block (zlib tables, the brotli stream, metadata) is unpacked with a cap at its stated size, 64 MB in all, before fontTools sees it. fontTools itself unpacks without limits.
+  4. fontTools parses every table and must find a character map and glyphs.
+
+  The character list is grouped by Unicode block (using fontTools' own block data, with control characters left out) and cached beside the font at upload. Error codes: `unsupported`, `too_large`, `not_font`, `collection`, `mismatch`, `unreadable`, `empty`.
+- **`app/storage/lexicon.py`:**
+  - **Index:**
+    - `all_words()` scans the language folders with `os.scandir` and re-reads a file only when its modified time or size changed.
+    - The app's own writes go straight into the index, because a file's time can repeat within the clock's resolution.
+    - Languages whose document is gone are skipped, so a delete that stopped part-way leaves nothing visible.
+  - **Locks:**
+    - one per word for read-modify-write;
+    - the language's document lock for creating, importing and deleting words, and for deleting the language;
+    - never two word locks at once.
+  - **Words:**
+    - `create_word`;
+    - `patch_word`, which raises `WordConflict` when stale;
+    - `delete_word`, which then removes every link to the word (each holder re-read under its own lock) and returns the changed ids;
+    - `word_payload`, which gives `{word, targets, incoming}` with each word's language named.
+  - **Links:**
+    - `add_relation` refuses unknown types, self-links and missing targets. It adds nothing when either end already says the same (for two-way types).
+    - `remove_relation(…, incoming)` removes a link from either end.
+  - **Import:** `import_words(text, dry_run)` holds the language lock. It skips spellings already in the language (or earlier in the paste), ignoring case, and creates one sense per word.
+  - **Languages:**
+    - `create_language` checks the name, folder, script, icon and font together before writing anything. Files are written first, then the document; any failure removes the folder.
+    - `set_icon`, `remove_icon`, `set_font` and `remove_font` write the new file, repoint the document under its lock, then delete the old files.
+    - Removing the font switches a "font" language to "none" and keeps the font map.
+    - `delete_language` removes the document first, then the links into it from other languages, then the folder.
+  - **Detection:** `detection_index` returns the languages with detection on, plus each of their words' spelling, pronunciation, part of speech and first two definitions.
+- **`storage/docs.py`:** deleting a language document goes through `delete_language`. Duplicating one raises `NotDuplicable`, which the API returns as 422.
+- **`documents.doc_summary`:** language rows carry `thumb` (the icon thumbnail) and `word_count`.
+- **API (`app/routes/lexicon.py`):**
+
+  | Endpoint | What it does |
+  |---|---|
+  | `POST /api/worlds/{w}/languages` (multipart: name, script, folder_id, icon, font) | 201 with the document, or 422 with every field's error at once |
+  | `POST`/`DELETE …/languages/{l}/icon` and `…/font` | Upload or remove; 422 is `{errors: {icon or font}, code}` |
+  | `GET …/font/chars` | The font's cached character list |
+  | `GET`/`POST …/languages/{l}/words` | List or create words |
+  | `GET`/`PATCH`/`DELETE …/words/{id}` | One word; 409 `{message, word}`, 422 keyed per field |
+  | `POST`/`DELETE …/words/{id}/relations` | Body `{type, target_word_id, incoming?}`, returns `{words, added?}` |
+  | `POST …/words/import` | `{text, dry_run}`; up to 1,000 lines and 200,000 characters |
+  | `GET /api/worlds/{w}/words` | Every word, for the link picker |
+  | `GET /api/worlds/{w}/lexicon` | The detection index |
+  | `GET /worlds/{w}/languages/{l}/files/{name}` | Serves only files the language currently uses, with its media type, `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: same-origin` and an immutable cache. The cached character list isn't served |
+
+- **Not changed:** card pictures still write with `write_bytes` as before. Their names are always new, so nothing is ever overwritten. Only the shared checks moved.
+- **Timings** (`timing.py` in the scratchpad, run inside the OneDrive folder):
+  - a 1,000-line import takes 1.5 s, and its preview 0.02 s;
+  - with 2,000 words: a warm index scan takes 0.01 s, the word list 0.02 s, and opening a word with its links and inverses 0.01 s;
+  - no batching is needed.
+
+  Windows Defender makes the first read of a just-written file slow: about 15 ms each, so 30 s for 2,000 fresh files. The index never re-reads its own writes, so this can't happen within a running app. On a fresh start the files aren't new, and 2,000 words read in about 0.2 s.
+- **Verified:**
+  - **pytest: 86 tests** (34 new).
+    - `test_languages.py` (10): create and the seeded maps; the sidebar summary; every create error at once, with nothing written; icon and font at create; settings by PATCH with revisions; map and pair validation; managed keys; icon replace and remove; files served only by generated name; no Duplicate; the delete cascade (words, files and links into it); a part-way delete.
+    - `test_words.py` (12): fields and normalisation; every limit; revisions and 409; ids; links and inverses across languages; removal from either end; deletion sweeps; homographs and the list payload; paste preview and import; the index noticing outside edits; picker and detection payloads; missing languages.
+    - `test_fonts.py` (12): all four formats (plus CFF in WOFF2) stored and served with the right type and nosniff; a mislabelled `.otf`; the block-grouped list; every refusal code; the error wording; compressed-size caps; replace and remove; deletion with the language.
+  - **A test that passed for the wrong reason:** the first "WOFF bomb" test passed only because its table wasn't actually compressed, so fontTools failed somewhere else. The test now uses data that really expands, from 1 MB stated to 50 MB, for both zlib and brotli, and asserts that the cap's own message refuses it.
+  - **HTTP smoke test** (`d1smoke.py`, 18 checks) against a server on port 8765 with a scratch copy of the user's data:
+    - existing worlds list and render;
+    - create with a font and an icon, both served with the right headers;
+    - the character list; links and inverses; revisions; import; the detection index; the sidebar summary; Duplicate refused;
+    - delete removes the folder and leaves the document list as it was.
+
+    The migration dry run on the copy reports "Everything is already up to date": nothing here needs migrating.
+- **Not verified yet:** anything in the browser (that starts in D3). The real data hasn't been touched.

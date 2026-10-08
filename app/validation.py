@@ -7,9 +7,10 @@ Inline editing sends small partial updates, so each piece is validated on its ow
 """
 
 import re
+import unicodedata
 from typing import Any
 
-from app import world_calendar
+from app import lexicon, world_calendar
 from app.models import Calendar, CardType, FieldDef, FieldKind
 from app.schema_upgrade import new_section_id, normalize_newlines
 
@@ -308,3 +309,171 @@ def validate_card_type(card_type: CardType, others: list[CardType]) -> dict[str,
         labels.add(field.label.lower())
 
     return errors
+
+
+# --- dictionary: words, letter maps and fused pairs ---
+
+MAX_SPELLING = 100
+MAX_PRONUNCIATION = 100
+MAX_PART_OF_SPEECH = 40
+MAX_SENSES = 50
+MAX_SUBSENSES = 20
+MAX_DEFINITION = 2_000
+MAX_EXAMPLE = 1_000
+MAX_WORD_SECTIONS = 30
+MAX_WORD_HEADING = 120
+MAX_WORD_BODY = 20_000
+MAX_WORD_RELATIONS = 100
+MAX_MAP_ROWS = 200
+MAX_SEQUENCE = 4
+MAX_FONT_OUTPUT = 16
+MAX_FUSED_PAIRS = 100
+MAX_PASTE_LINES = 1_000
+MAX_PASTE_CHARS = 200_000
+
+WORD_PATCHABLE = {"spelling", "pronunciation", "part_of_speech", "senses", "sections"}
+
+
+def clean_spelling(raw: Any) -> tuple[str, str | None]:
+    spelling = lexicon.normalize_spelling(raw)
+    if not spelling:
+        return "", "A word needs a spelling."
+    if len(spelling) > MAX_SPELLING:
+        return "", f"Spellings can be at most {MAX_SPELLING} characters."
+    return spelling, None
+
+
+def _clean_text(raw: Any, limit: int, what: str) -> tuple[str, str | None]:
+    text = _single_line(raw)
+    if len(text) > limit:
+        return "", f"{what} can be at most {limit:,} characters."
+    return text, None
+
+
+def _clean_senses(raw: Any) -> tuple[list[dict[str, Any]], str | None]:
+    if not isinstance(raw, list) or len(raw) > MAX_SENSES:
+        return [], f"A word can have at most {MAX_SENSES} senses."
+    taken: set[str] = set()
+    senses = []
+
+    def entry(item: Any) -> tuple[dict[str, Any], str | None]:
+        item = item if isinstance(item, dict) else {}
+        definition, error = _clean_text(item.get("definition"), MAX_DEFINITION, "Definitions")
+        example, example_error = _clean_text(item.get("example"), MAX_EXAMPLE, "Examples")
+        return {"id": _item_id(item.get("id"), taken), "definition": definition, "example": example}, error or example_error
+
+    for item in raw:
+        sense, error = entry(item)
+        if error:
+            return [], error
+        subs = item.get("subsenses", []) if isinstance(item, dict) else []
+        if not isinstance(subs, list) or len(subs) > MAX_SUBSENSES:
+            return [], f"A sense can have at most {MAX_SUBSENSES} sub-senses."
+        sense["subsenses"] = []
+        for sub in subs:
+            # One level only: anything nested deeper is ignored, not stored.
+            cleaned, error = entry(sub)
+            if error:
+                return [], error
+            sense["subsenses"].append(cleaned)
+        senses.append(sense)
+    return senses, None
+
+
+def _clean_word_sections(raw: Any) -> tuple[list[dict[str, Any]], str | None]:
+    if not isinstance(raw, list) or len(raw) > MAX_WORD_SECTIONS:
+        return [], f"A word can have at most {MAX_WORD_SECTIONS} sections."
+    taken: set[str] = set()
+    sections = []
+    for item in raw:
+        item = item if isinstance(item, dict) else {}
+        heading = _single_line(item.get("heading"))
+        body = normalize_newlines(str(item.get("body") or ""))
+        if len(heading) > MAX_WORD_HEADING:
+            return [], f"Section headings can be at most {MAX_WORD_HEADING} characters."
+        if len(body) > MAX_WORD_BODY:
+            return [], f"Sections can be at most {MAX_WORD_BODY:,} characters."
+        sections.append({"id": _item_id(item.get("id"), taken), "heading": heading, "body": body})
+    return sections, None
+
+
+def validate_word_patch(patch: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """Clean a partial word update (or a new word's fields). Returns (changes,
+    {key: error}); as with cards, one bad value doesn't hold back the others."""
+    changes: dict[str, Any] = {}
+    errors: dict[str, str] = {}
+    cleaners = {
+        "spelling": clean_spelling,
+        "pronunciation": lambda raw: _clean_text(raw, MAX_PRONUNCIATION, "Pronunciations"),
+        "part_of_speech": lambda raw: _clean_text(raw, MAX_PART_OF_SPEECH, "Parts of speech"),
+        "senses": _clean_senses,
+        "sections": _clean_word_sections,
+    }
+    for key, clean in cleaners.items():
+        if key in patch:
+            value, error = clean(patch[key])
+            if error:
+                errors[key] = error
+            else:
+                changes[key] = value
+    return changes, errors
+
+
+def _bad_sequence(seq: str) -> str | None:
+    if not seq:
+        return "Type the letters this row stands for."
+    if len(seq) > MAX_SEQUENCE:
+        return f"A row can match at most {MAX_SEQUENCE} letters."
+    if any(c.isspace() or unicodedata.category(c) == "Cc" for c in seq):
+        return "Spaces and control characters can't be mapped."
+    return None
+
+
+def check_language_data(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """Rules for a language's settings beyond their types. Sequences are stored
+    NFC and lower-case, since matching ignores case. Errors are keyed like the
+    other document errors ("data.letter_maps.glyph.3.seq")."""
+    errors: dict[str, str] = {}
+    if data["script"] not in lexicon.SCRIPTS:
+        errors["data.script"] = "Unknown script."
+    elif data["script"] == "font" and not data.get("font"):
+        errors["data.script"] = "Upload a font first."
+
+    for kind in ("glyph", "font"):
+        rows = data["letter_maps"][kind]
+        if len(rows) > MAX_MAP_ROWS:
+            errors[f"data.letter_maps.{kind}"] = f"A letter map can have at most {MAX_MAP_ROWS} rows."
+            continue
+        seen: set[str] = set()
+        for index, row in enumerate(rows):
+            key = f"data.letter_maps.{kind}.{index}"
+            row["seq"] = unicodedata.normalize("NFC", row["seq"]).lower()
+            problem = _bad_sequence(row["seq"])
+            if problem is None and row["seq"] in seen:
+                problem = f"“{row['seq']}” is already in the map."
+            if problem:
+                errors[f"{key}.seq"] = problem
+            seen.add(row["seq"])
+            if kind == "glyph" and not 0 <= row["slot"] < lexicon.SLOT_COUNT:
+                errors[f"{key}.slot"] = f"Slots run from 0 to {lexicon.SLOT_COUNT - 1}."
+            if kind == "font":
+                out = row["out"]
+                if not out:
+                    errors[f"{key}.out"] = "Type what the font should draw."
+                elif len(out) > MAX_FONT_OUTPUT:
+                    errors[f"{key}.out"] = f"A row can produce at most {MAX_FONT_OUTPUT} characters."
+                elif any(unicodedata.category(c) == "Cc" for c in out):
+                    errors[f"{key}.out"] = "Control characters can't be drawn."
+
+    pairs = data["fused_pairs"]
+    if len(pairs) > MAX_FUSED_PAIRS:
+        errors["data.fused_pairs"] = f"At most {MAX_FUSED_PAIRS} fused pairs."
+    else:
+        seen_pairs: set[tuple[int, int]] = set()
+        for index, pair in enumerate(pairs):
+            if not all(0 <= slot < lexicon.SLOT_COUNT for slot in pair):
+                errors[f"data.fused_pairs.{index}"] = f"Slots run from 0 to {lexicon.SLOT_COUNT - 1}."
+            elif tuple(pair) in seen_pairs:
+                errors[f"data.fused_pairs.{index}"] = "That pair is already in the list."
+            seen_pairs.add(tuple(pair))
+    return data, errors

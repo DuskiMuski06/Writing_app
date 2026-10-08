@@ -1,4 +1,4 @@
-"""Saved documents other than cards: relation trees, timelines and canvases.
+"""Saved documents other than cards: relation trees, timelines, canvases, languages.
 
 One JSON file per document in data/worlds/<world>/documents/. Writes follow the
 same rules as cards: atomic, one lock per document for read-modify-write, and a
@@ -20,6 +20,10 @@ MAX_TITLE = 120
 
 
 class InvalidTitle(ValueError):
+    pass
+
+
+class NotDuplicable(ValueError):
     pass
 
 
@@ -141,6 +145,10 @@ def sweep_card(world_id: str, card_id: str) -> None:
 
 def duplicate_doc(world_id: str, doc_id: str) -> Document:
     source = get_doc(world_id, doc_id)
+    if source.kind == "language":
+        # Word ids are unique across the world (links name only the id), so a
+        # copied language's words would clash with the originals.
+        raise NotDuplicable("Languages can't be duplicated.")
     title = clean_title(f"Copy of {source.title}")[:MAX_TITLE]
     copy = source.model_copy(deep=True, update={
         "id": new_id(title), "title": title, "created_at": utcnow(), "revision": 0,
@@ -154,5 +162,9 @@ def delete_doc(world_id: str, doc_id: str) -> None:
     path = paths.document_file(world_id, doc_id)
     if not path.is_file():
         raise NotFound(f"document {doc_id!r} not found")
+    if get_doc(world_id, doc_id).kind == "language":
+        from app.storage import lexicon  # lexicon builds on this module
+        lexicon.delete_language(world_id, doc_id)  # its words, files and links in
+        return
     path.unlink()
     worlds.touch(world_id)

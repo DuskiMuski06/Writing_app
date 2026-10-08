@@ -10,6 +10,7 @@ from typing import Any
 from app.models import Card, CardType, Document, World
 from app.storage import cards as card_store
 from app.storage import docs as doc_store
+from app.storage import lexicon as lexicon_store
 from app.templating import type_tone
 
 
@@ -48,18 +49,23 @@ def card_summary(world_id: str, card: Card) -> dict[str, Any]:
     }
 
 
-def doc_summary(doc: Document) -> dict[str, Any]:
-    return {
+def doc_summary(world_id: str, doc: Document) -> dict[str, Any]:
+    summary = {
         "kind": doc.kind,
         "id": doc.id,
         "title": doc.title,
         "folder_id": doc.folder_id,
         "updated_at": doc.updated_at,
     }
+    if doc.kind == "language":
+        icon = doc.data.get("icon")
+        summary["thumb"] = f"/worlds/{world_id}/languages/{doc.id}/files/{icon['thumb_file']}" if icon else ""
+        summary["word_count"] = lexicon_store.word_count(world_id, doc.id)
+    return summary
 
 
 def list_documents(world_id: str) -> list[dict[str, Any]]:
     # Cards first; other kinds after them, each in its own sidebar group.
     return [card_summary(world_id, card) for card in card_store.all_cards(world_id)] + [
-        doc_summary(doc) for doc in doc_store.all_docs(world_id)
+        doc_summary(world_id, doc) for doc in doc_store.all_docs(world_id)
     ]

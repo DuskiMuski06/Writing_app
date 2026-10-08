@@ -1,17 +1,12 @@
 """Serving a card's image files. Uploads and edits go through /api."""
 
-from fastapi import APIRouter, UploadFile
+from fastapi import APIRouter
 from fastapi.responses import FileResponse
 
 from app.storage import images as image_store
+from app.uploads import read_upload  # noqa: F401  (re-exported for the API routes)
 
 router = APIRouter()
-
-
-async def read_upload(upload: UploadFile) -> bytes:
-    # Reads one byte past the limit so an oversized file is detected without
-    # buffering the whole thing.
-    return await upload.read(image_store.MAX_BYTES + 1)
 
 
 @router.get("/worlds/{world_id}/cards/{card_id}/images/{image_id}")

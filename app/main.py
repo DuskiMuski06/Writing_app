@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import migrations
-from app.routes import api, images, pages, types
+from app.routes import api, images, lexicon, pages, types
 from app.storage import paths
 from app.storage.paths import InvalidId
 from app.storage.worlds import NotFound
@@ -43,6 +43,7 @@ app.include_router(pages.router)
 app.include_router(types.router)
 app.include_router(images.router)
 app.include_router(api.router)
+app.include_router(lexicon.router)
 
 
 def _error(request: Request, message: str, status: int):

@@ -6,9 +6,11 @@ dropped, so a client can't stash arbitrary data in a file. New kinds (timeline,
 canvas) register their model in KINDS.
 """
 
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError
+
+from app import lexicon
 
 
 class ViewBox(BaseModel):
@@ -97,17 +99,88 @@ class CanvasData(BaseModel):
     show_relations: bool = True  # draw relation lines between the cards on it
 
 
+class GlyphRow(BaseModel):
+    """Latin letters (1-4) drawn as one glyph slot of a built-in script."""
+    model_config = ConfigDict(extra="ignore")
+
+    seq: StrictStr
+    slot: StrictInt
+
+
+class FontRow(BaseModel):
+    """Latin letters (1-4) written as `out`, text the uploaded font draws."""
+    model_config = ConfigDict(extra="ignore")
+
+    seq: StrictStr
+    out: StrictStr
+
+
+class LetterMaps(BaseModel):
+    # One map per kind of script, so switching between a built-in script and a font
+    # never loses either. Checked in full by validation.check_language_data.
+    glyph: list[GlyphRow] = Field(default_factory=lambda: [GlyphRow(**r) for r in lexicon.default_glyph_map()])
+    font: list[FontRow] = Field(default_factory=lambda: [FontRow(**r) for r in lexicon.default_font_map()])
+
+
+class LanguageIcon(BaseModel):
+    """An uploaded picture: the original and its 4:5 thumbnail, in the language's files."""
+    id: str
+    file: str
+    thumb_file: str
+    width: int = 0
+    height: int = 0
+    original_name: str = ""
+
+
+class LanguageFont(BaseModel):
+    """An uploaded font. Its character list is cached beside it (<id>.chars.json)."""
+    id: str
+    file: str
+    format: Literal["ttf", "otf", "woff", "woff2"]
+    size: int = 0
+    original_name: str = ""
+    family_name: str = ""
+    glyph_count: int = 0
+    char_count: int = 0
+
+
+class LanguageData(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    script: StrictStr = "none"  # a built-in script id, "none" (Latin letters only) or "font"
+    letter_maps: LetterMaps = Field(default_factory=LetterMaps)
+    # Adjacent glyph slots drawn as one fused unit (built-in scripts only).
+    fused_pairs: list[tuple[StrictInt, StrictInt]] = Field(default_factory=list)
+    detect: bool = False  # mark this language's words wherever the user writes
+    icon: LanguageIcon | None = None
+    font: LanguageFont | None = None
+
+
 KINDS: dict[str, type[BaseModel]] = {
     "tree": TreeData,
     "timeline": TimelineData,
     "canvas": CanvasData,
+    "language": LanguageData,
 }
 
 # Data keys that only their own endpoints may change (a whole-list PATCH would let
-# one window overwrite entries another window just added).
+# one window overwrite entries another window just added; file references must
+# only ever name files the upload endpoints wrote).
 MANAGED: dict[str, set[str]] = {
     "timeline": {"entries"},
     "canvas": {"items"},
+    "language": {"icon", "font"},
+}
+
+
+def _check_language(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    from app.validation import check_language_data  # validation imports app.lexicon too
+    return check_language_data(data)
+
+
+# Rules beyond the model's types: (data) -> (cleaned data, {error key: message}).
+CHECKS: dict[str, Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, str]]]] = {
+    "language": _check_language,
 }
 
 
@@ -121,9 +194,14 @@ def clean_data(kind: str, data: dict[str, Any]) -> dict[str, Any]:
     """The kind's data with defaults filled in; raises InvalidDocumentData."""
     model = KINDS[kind]
     try:
-        return model.model_validate(data).model_dump(mode="json")
+        cleaned = model.model_validate(data).model_dump(mode="json")
     except ValidationError as exc:
         raise InvalidDocumentData({
             "data." + ".".join(str(part) for part in error["loc"]): error["msg"]
             for error in exc.errors()
         })
+    if kind in CHECKS:
+        cleaned, errors = CHECKS[kind](cleaned)
+        if errors:
+            raise InvalidDocumentData(errors)
+    return cleaned

@@ -168,6 +168,51 @@ class Document(BaseModel):
     updated_at: str = Field(default_factory=utcnow)
 
 
+# --- dictionary words (app/lexicon.py, app/storage/lexicon.py) ---
+# Every key has a default, so a word file written by an older version still loads.
+
+class SubSense(BaseModel):
+    id: str = Field(default_factory=schema_upgrade.new_section_id)
+    definition: str = ""
+    example: str = ""
+
+
+class Sense(BaseModel):
+    id: str = Field(default_factory=schema_upgrade.new_section_id)
+    definition: str = ""
+    example: str = ""
+    subsenses: list[SubSense] = Field(default_factory=list)  # one level deep only
+
+
+class WordSection(BaseModel):
+    """A free, titled block of text on a word (e.g. Origin, Notes)."""
+    id: str = Field(default_factory=schema_upgrade.new_section_id)
+    heading: str = ""
+    body: str = ""
+
+
+class WordRelation(BaseModel):
+    """A link stored on the word that holds it; the other end's reading (its
+    inverse) is derived when the target is shown, never stored twice."""
+    type: str
+    target_word_id: str
+
+
+class Word(BaseModel):
+    id: str
+    language_id: str
+    spelling: str
+    pronunciation: str = ""
+    part_of_speech: str = ""
+    senses: list[Sense] = Field(default_factory=list)
+    sections: list[WordSection] = Field(default_factory=list)
+    relations: list[WordRelation] = Field(default_factory=list)
+    revision: int = 0
+    schema_version: int = 1
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)
+
+
 class Folder(BaseModel):
     """A named group of documents in the sidebar. One level deep."""
     id: str = Field(default_factory=lambda: uuid.uuid4().hex[:10])
