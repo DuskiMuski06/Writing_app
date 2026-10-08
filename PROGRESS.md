@@ -988,6 +988,8 @@ With this, the three views asked for on 2026-10-03 (Relation Tree, Timeline, Can
 
 A per-world dictionary for invented languages. Requested 2026-10-08 with a written brief, the three VVD screenshots and the approved glyph prototype (all in `docs/reference/`). The D0 proposal was confirmed the same day. It's a planning tool: it never generates language, definitions or text, and it ships no sample languages, words or other content.
 
+> **Status (paused 2026-10-08, end of day):** D0–D5 are done and committed on `dictionary`. **D6 (detection, tooltips, accessibility sweep, checklist, final report) is next**, waiting for the user's go. See "Where we stopped" at the end of this section for how to resume.
+
 ### Confirmed decisions
 
 **From the brief:**
@@ -1404,3 +1406,72 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
     - **Accessibility and errors:** no unnamed controls and no text below AA in the settings (both kinds), the glyph picker and the character picker; no page or console errors.
   - **Regressions:** `cards_regress.py` 18 of 18; `cards_fields.py` 7 of 7; `d4.py` 50 of 50 (twice, after the picker fix); `d3.py` 72 of 72; `d2regress.py`; pytest 96.
 - **Not verified:** real fonts with large character sets (only placeholder fonts with 27 characters); a screen reader; touch.
+
+### Where we stopped (2026-10-08)
+
+**Done and committed on branch `dictionary`** (branched from `master` at `3a714fa`):
+
+| Phase | Commit | What it holds |
+|---|---|---|
+| D1 | `49f4f3e` | Data, storage, validation, API, font and icon uploads, 34 pytest tests |
+| D2 | `26b5141` | Glyph engine port (exact fidelity with the reference), tokeniser, font rendering, browser logic tests |
+| D3 | `2b39a68` | Language kind, intro, create form, word list, search, New word, Paste a list |
+| D4 | `933ecbc` | `EditSession` (cards and words share one autosave engine), the word editor, links, delete |
+| D5 | `9491afd` | Language settings: name, icon, script, letter maps, fused pairs, preview, delete |
+
+The steps table above is up to date except that D6 hasn't started. The work isn't merged into `master`: the user decides that after D6.
+
+**What the user can do today:** everything except detection.
+- Create languages (built-in script, Latin letters only, or their own font).
+- Add, paste, search and edit words; link them across languages.
+- Change every setting.
+
+The "Detect in writing" switch already saves its value, but nothing is marked in cards yet; that's D6. The user's real data already holds one language ("Ballers"), so they've been using it. No phase changed the stored format, and no migration is needed.
+
+**Next: D6.** This is the plan given to the user at the end of D5, with the confirmed decisions above (D0 answers 3, 4 and 6):
+1. **`static/js/detect.js`:**
+   - **The index:** fetch `GET /api/worlds/{w}/lexicon` (the languages with detection on and their words), compile one pattern (longest spelling first, Unicode boundaries `(?<![\p{L}\p{M}\p{N}])…(?![\p{L}\p{M}\p{N}])`, flags `giu`), and keep the marks in one `CSS.highlights` entry.
+   - **Which editors:** `detect.watch(el)` is called from card section bodies (`kinds/card.js`, `sectionElement`), long-text properties (`properties.js`, `textEditor` with `multiline`), and the word editor's examples and section bodies. In the word editor, skip the word's own spelling. Not sense definitions.
+   - **Rescanning:** a `MutationObserver` per editor rescans on the next animation frame, which covers both typing and `setText`.
+   - **Rebuilding:** the index is rebuilt (400 ms debounce) on the store's `word`, `word-removed`, `lexicon` and `document` events (language docs), which already come from other windows too.
+2. **Marks:** `::highlight(lexicon)` draws a dotted underline in `--accent-3-text`. Hover brightens it to `--accent-2` through a second highlight entry, because the CSS Highlight API has no `:hover` for ranges.
+3. **Tooltip:**
+   - **Hover:** after about 350 ms, found by hit-testing with `caretPositionFromPoint` plus the range's rectangles; this approach was proven in the D0 check.
+   - **Content:** the word in its script (`writeWord`), pronunciation, part of speech, the first one or two senses, and the language name. Same spellings across languages (and homographs) are listed together.
+   - **Look:** the existing menu surface styling.
+   - **Keyboard:** **Ctrl+.** is one named constant. It acts (and calls `preventDefault`) only when the caret is inside a marked word, announces the tooltip's text through the live region, and Escape closes it.
+   - **Opening the word:** if the tooltip offers this, `showWordIn()` in `kinds/language.js` already does it.
+4. **Speed:** check typing in a long section with about 2,000 detected words. The D0 check scanned 47,000 characters in about 5 ms.
+5. **Accessibility sweep:** keyboard only through the create form, word editor and settings, with a focus ring at every Tab stop; names and contrast on the tooltip.
+6. **Wrap-up:**
+   - `docs/manual-test-checklist.md`: a new section **18. Dictionary**, including the Ctrl+. step;
+   - the **Dictionary: final report** here: verified, not verified, contrast exceptions, differences from the brief;
+   - mark D6 done in the steps table, then propose merging `dictionary` into `master`.
+
+**How to resume:**
+1. `git checkout dictionary`, `git log`, then reread this section and §7.
+2. Make a scratch copy of the data and start a server on port 8765. Never use `--reload` on Windows, and never point it at the real data. In PowerShell:
+   ```
+   $S = "<a scratch folder>"; New-Item -ItemType Directory -Force "$S\data" | Out-Null
+   Copy-Item -Recurse data\worlds "$S\data\worlds"; $env:WORLDBUILDER_DATA = "$S\data\worlds"
+   Start-Process .venv\Scripts\python.exe -ArgumentList "-m","uvicorn","app.main:app","--port","8765" -RedirectStandardOutput "$S\server.out" -RedirectStandardError "$S\server.err" -WindowStyle Hidden
+   ```
+   Stop it afterwards: `Get-CimInstance Win32_Process -Filter "Name='python.exe'" | ? { $_.CommandLine -like '*uvicorn*8765*' } | % { Stop-Process -Id $_.ProcessId -Force }`.
+3. **The browser checks are now in the repo**, in `tests/browser/`. They had lived in a session scratchpad, where the older p3–p5 suites were lost. They need the scratch server running; pytest doesn't collect them. Arguments are the repo folder and a scratch folder for screenshots and generated files.
+
+   | Script | What it checks | Last result |
+   |---|---|---|
+   | `cards_regress.py` | Card autosave regression | 18 of 18 |
+   | `cards_fields.py` | Card fields through the session | 7 of 7 |
+   | `d1smoke.py <repo> <data dir>` | API over HTTP | 18 of 18 |
+   | `d2regress.py` | Relations view and canvas | No errors |
+   | `d3.py <repo> <scratch>` | Language documents, create form, list | 72 of 72 (makes its own world) |
+   | `d4.py <scratch>` | Word editor | 50 of 50 |
+   | `d5.py <repo> <scratch>` | Settings | 54 of 54 |
+   | `fidelity.py <repo> <scratch>` | Screenshot fidelity | No ink more than 1 px apart |
+   | `rows.py`, `timing.py` | Looks and speed | Notes in D2 and D1 |
+
+   `probes.py` holds the unnamed-control and contrast probes they share. Run pytest (96) and these before and after D6's changes to existing editors.
+4. **Two things waiting on the user:**
+   - **The stray hex fallback:** `workspace.css` `.tl-quick-error` uses `var(--danger, #e57373)`, a red hex fallback outside `theme.css` that dates from T5. It's reported and unanswered, so it's left alone.
+   - **D6 itself:** wait for their go before starting.
