@@ -988,7 +988,7 @@ With this, the three views asked for on 2026-10-03 (Relation Tree, Timeline, Can
 
 A per-world dictionary for invented languages. Requested 2026-10-08 with a written brief, the three VVD screenshots and the approved glyph prototype (all in `docs/reference/`). The D0 proposal was confirmed the same day. It's a planning tool: it never generates language, definitions or text, and it ships no sample languages, words or other content.
 
-> **Status (2026-10-09):** all phases (D0–D6) are done and committed on `dictionary`. The final report is at the end of this section. The branch isn't merged into `master` yet: that's for the user to decide.
+> **Status (2026-10-09):** all phases (D0–D6) are done, and `dictionary` was merged into `master` (fast-forward to `39f16ef`) the same day, at the user's request. The final report is at the end of this section.
 
 ### Confirmed decisions
 
@@ -1503,4 +1503,4 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
 
 **For the user:**
 - Run `pip install -r requirements.txt` once (it adds fonttools and brotli), then restart `python run.py`, and Ctrl+F5 once.
-- Merging `dictionary` into `master` is the next step whenever you're ready.
+- `dictionary` is merged into `master` (2026-10-09).
