@@ -16,6 +16,7 @@ import { menuButton } from "./menu.js";
 import { loadWorkspace, startPersistence } from "./persist.js";
 import { Sidebar } from "./sidebar.js";
 import { Store } from "./store.js";
+import { applyStyle, stylePicker } from "./styles.js";
 import { startSync } from "./sync.js";
 import { Workspace } from "./workspace.js";
 
@@ -100,11 +101,13 @@ function worldSettings() {
     }
   });
 
+  // Picking a style previews it at once; only Save keeps it.
   formDialog({
     title: "World settings",
     fields: [
       { name: "name", label: "Name", value: world.name, required: true },
       { name: "description", label: "Description", value: world.description, multiline: true },
+      { control: stylePicker(world.style, applyStyle) },
     ],
     extras: [
       h("a", { class: "button ghost", href: `${worldUrl(world.id)}/types` }, "Card types…"),
@@ -114,6 +117,7 @@ function worldSettings() {
       const saved = await api.patch(urls.world(world.id), values);
       world.name = saved.name;
       world.description = saved.description;
+      world.style = saved.style;
       const summary = store.worlds.find((w) => w.id === world.id);
       if (summary) summary.name = saved.name;
       document.querySelector(".world-menu-name").textContent = saved.name;
@@ -121,6 +125,9 @@ function worldSettings() {
       renderRail();
       announce("World settings saved.");
     },
+  }).then((result) => {
+    // Cancel, Escape or the close button: put back the style the world has.
+    if (!result) applyStyle(world.style);
   });
 }
 

@@ -14,7 +14,8 @@ export function dialogShell(title, describedBy) {
 }
 
 /**
- * fields: [{ name, label, value, required, multiline, placeholder }]
+ * fields: [{ name, label, value, required, multiline, placeholder }], or { control }:
+ *   a ready-made node (with its own labels) whose named inputs submit with the rest.
  * extras: nodes placed in the footer's left side (links, destructive buttons).
  * Resolves with { name: value } on submit, or null if dismissed.
  */
@@ -23,6 +24,10 @@ export function formDialog({ title, fields, submitLabel = "Save", extras = [], o
     const dialog = dialogShell(title);
     const form = h("form", { class: "dialog-body", method: "dialog" });
     for (const field of fields) {
+      if (field.control) {
+        form.append(field.control);
+        continue;
+      }
       const id = uid("f-");
       const control = field.multiline
         ? h("textarea", { id, name: field.name, rows: 4, placeholder: field.placeholder, required: field.required })

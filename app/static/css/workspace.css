@@ -551,6 +551,28 @@ body.is-resizing .pane { pointer-events: none; }
 .form-error { margin: 0; color: var(--danger); font-size: var(--text-ui); }
 .form-error:empty { display: none; }
 
+/* World settings: the Style field. Each sample is drawn in its own style (theme.css
+   applies one to [data-style-preview]); the ring and focus use the page's colours,
+   handed in through --pick-*, since a custom property inherits its resolved value. */
+.style-field { margin: 0; padding: 0; border: 0; min-width: 0; }
+.style-legend { padding: 0; margin-bottom: 6px; color: var(--text-muted); font-size: var(--text-ui); }
+.style-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px; }
+.style-tile { --pick-ring: var(--text); --pick-gap: var(--surface-raised); --pick-focus: var(--accent); position: relative; cursor: pointer; }
+.style-radio { position: absolute; opacity: 0; pointer-events: none; }
+.style-sample {
+  display: grid; align-content: space-between; gap: 10px; min-height: 78px; padding: 9px 10px;
+  border-radius: var(--radius);
+  background: linear-gradient(var(--main), var(--main)), var(--backdrop);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  color: var(--text); font-family: var(--font-display); font-size: 13px; font-weight: var(--display-weight);
+  line-height: 1.2; letter-spacing: var(--display-track); text-transform: var(--display-case);
+}
+.style-tile:hover .style-sample { box-shadow: inset 0 0 0 1px var(--text); }
+.style-radio:checked + .style-sample { box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 0 0 2px var(--pick-gap), 0 0 0 4px var(--pick-ring); }
+.style-radio:focus-visible + .style-sample { outline: 2px solid var(--pick-focus); outline-offset: 6px; }
+.style-swatches { display: flex; gap: 5px; }
+.style-swatch { width: 14px; height: 14px; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+
 /* ---------- toasts ---------- */
 
 .toasts { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: grid; gap: 8px; }

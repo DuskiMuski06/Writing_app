@@ -4,6 +4,7 @@
 
   A world picks one of four styles (World settings). The server writes it on
   <html data-style="…">; pages outside a world have no data-style and use Classic.
+  [data-style-preview="…"] applies a style to one element: the picker's samples.
     Classic          :root below: the original look.
     Ember Tide       :root[data-style="ember-tide"]: navy glass over amber, teal and plum glows.
     Mirage Dusk      :root[data-style="mirage-dusk"]: umber glass over a dusk desert.
@@ -21,7 +22,7 @@
                                 Text that should read as tertiary uses --accent-3-text.
     --border       2.4 /  1.8   FAILS as text: hairlines and disabled states only.
 */
-:root {
+:root, [data-style-preview="classic"] {
   color-scheme: dark;
 
   /* Classic palette. */
@@ -126,7 +127,7 @@
 }
 
 /* ---------- Ember Tide ---------- */
-:root[data-style="ember-tide"] {
+:root[data-style="ember-tide"], [data-style-preview="ember-tide"] {
   color-scheme: dark;
 
   --bg: #0D1219;                       /* --main over the backdrop's base */
@@ -199,6 +200,9 @@
   --tone-6: #A3C78E;   /* sage */
 
   --font-serif: "Crimson Pro", Georgia, serif;
+  --font-display: var(--font-serif);
+  --display-weight: 600;
+  --display-case: none;
   --display-track: normal;
   --title-track: normal;
   --label-size: .72rem;
@@ -215,7 +219,7 @@
 }
 
 /* ---------- Mirage Dusk ---------- */
-:root[data-style="mirage-dusk"] {
+:root[data-style="mirage-dusk"], [data-style-preview="mirage-dusk"] {
   color-scheme: dark;
 
   --bg: #2A1609;                       /* --main over the backdrop's base */
@@ -311,7 +315,7 @@
 }
 
 /* ---------- Weathered Folio ---------- */
-:root[data-style="weathered-folio"] {
+:root[data-style="weathered-folio"], [data-style-preview="weathered-folio"] {
   color-scheme: light;
 
   --bg: #D4BA8B;
@@ -393,6 +397,8 @@
   --font-display: "IM Fell English", Georgia, serif;
   --font-label: "IM Fell English SC", Georgia, serif;
   --display-weight: 400;
+  --display-case: none;
+  --display-track: normal;
   --title-track: normal;
   --label-size: .95rem;
   --label-weight: 400;
