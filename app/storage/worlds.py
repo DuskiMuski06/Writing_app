@@ -2,8 +2,9 @@ import shutil
 import threading
 from contextlib import contextmanager
 
+from app import schema_upgrade
 from app.card_types import default_card_types
-from app.models import Calendar, CardType, RelationType, World, WorldSummary, new_id, utcnow
+from app.models import Calendar, CardType, RelationType, World, WorldSummary, check_style, new_id, utcnow
 from app.storage import paths
 from app.storage.atomic import read_json, write_json
 
@@ -72,18 +73,22 @@ def create_world(name: str, description: str = "") -> World:
         name=name,
         description=description.strip(),
         card_types=default_card_types(),
+        style=schema_upgrade.NEW_WORLD_STYLE,
     )
     paths.cards_dir(world.id).mkdir(parents=True, exist_ok=True)
     return _save(world)
 
 
-def update_world(world_id: str, name: str | None = None, description: str | None = None) -> World:
+def update_world(world_id: str, name: str | None = None, description: str | None = None,
+                 style: str | None = None) -> World:
     with world_lock(world_id):
         world = get_world(world_id)
         if name is not None and name.strip():
             world.name = name.strip()
         if description is not None:
             world.description = description.strip()
+        if style is not None:
+            world.style = check_style(style)
         world.updated_at = utcnow()
         return _save(world)
 

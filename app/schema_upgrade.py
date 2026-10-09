@@ -13,6 +13,8 @@ World additions (no version number; detected by the missing key):
   relation_types  seeded with DEFAULT_RELATION_TYPES when a world has none yet.
                   An empty list is kept as it is: the user removed them all.
   calendar        DEFAULT_CALENDAR (one open-ended era, no months) when missing.
+  style           "classic" when missing, so a world made before styles existed keeps
+                  its look until the user picks another; new worlds get NEW_WORLD_STYLE.
 """
 
 import copy
@@ -24,6 +26,10 @@ from typing import Any
 CARD_SCHEMA = 2
 
 TONE_COUNT = 6
+
+# World styles (theme.css :root[data-style]). Classic is the original look.
+STYLES = ("classic", "ember-tide", "mirage-dusk", "weathered-folio")
+NEW_WORLD_STYLE = "ember-tide"
 BUILTIN_TONES = {"character": 1, "place": 2, "item": 3, "faction": 6}
 
 # A heading line is short and reads like a title rather than a sentence.
@@ -183,6 +189,9 @@ def upgrade_world(data: Any) -> Any:
     if "calendar" not in data:
         data = dict(data)
         data["calendar"] = copy.deepcopy(DEFAULT_CALENDAR)
+    if "style" not in data:
+        data = dict(data)
+        data["style"] = "classic"
     return data
 
 
@@ -194,6 +203,7 @@ def world_needs_upgrade(data: Any) -> bool:
     return isinstance(data, dict) and (
         "relation_types" not in data
         or "calendar" not in data
+        or "style" not in data
         or any(isinstance(t, dict) and "color" in t for t in data.get("card_types") or [])
     )
 

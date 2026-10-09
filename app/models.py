@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app import schema_upgrade
 
@@ -241,6 +241,12 @@ class Calendar(BaseModel):
     months: list[Month] = Field(default_factory=list)
 
 
+def check_style(value: str) -> str:
+    if value not in schema_upgrade.STYLES:
+        raise ValueError(f"style must be one of: {', '.join(schema_upgrade.STYLES)}")
+    return value
+
+
 class World(BaseModel):
     id: str
     name: str
@@ -249,6 +255,7 @@ class World(BaseModel):
     folders: list[Folder] = Field(default_factory=list)
     relation_types: list[RelationType] = Field(default_factory=list)
     calendar: Calendar = Field(default_factory=lambda: Calendar.model_validate(schema_upgrade.DEFAULT_CALENDAR))
+    style: str = "classic"   # one of schema_upgrade.STYLES; new worlds get NEW_WORLD_STYLE
     created_at: str = Field(default_factory=utcnow)
     updated_at: str = Field(default_factory=utcnow)
 
@@ -256,6 +263,11 @@ class World(BaseModel):
     @classmethod
     def _upgrade(cls, data: Any) -> Any:
         return schema_upgrade.upgrade_world(data)
+
+    @field_validator("style")
+    @classmethod
+    def _known_style(cls, value: str) -> str:
+        return check_style(value)
 
     def card_type(self, type_id: str) -> CardType | None:
         return next((t for t in self.card_types if t.id == type_id), None)

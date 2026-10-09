@@ -7,10 +7,11 @@ be added later without extracting logic out of view code.
 from typing import Any
 
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app import canvases, doc_kinds, documents, relations, timelines, world_calendar
-from app.models import Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World, WorldSummary
+from app.models import (Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World,
+                        WorldSummary, check_style)
 from app.routes.images import read_upload
 from app.storage import cards as card_store
 from app.storage import docs as doc_store
@@ -32,6 +33,12 @@ class WorldCreate(BaseModel):
 class WorldUpdate(BaseModel):
     name: str | None = None
     description: str | None = None
+    style: str | None = None
+
+    @field_validator("style")
+    @classmethod
+    def _known_style(cls, value: str | None) -> str | None:
+        return value if value is None else check_style(value)
 
 
 class FieldIn(FieldDef):
@@ -129,7 +136,7 @@ async def workspace_payload(world_id: str):
 
 @router.patch("/worlds/{world_id}", response_model=World)
 async def update_world(world_id: str, payload: WorldUpdate):
-    return world_store.update_world(world_id, payload.name, payload.description)
+    return world_store.update_world(world_id, payload.name, payload.description, payload.style)
 
 
 @router.delete("/worlds/{world_id}", status_code=204)

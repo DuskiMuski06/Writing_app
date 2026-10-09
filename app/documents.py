@@ -29,6 +29,7 @@ def world_payload(world: World) -> dict[str, Any]:
         "folders": [f.model_dump(mode="json") for f in world.folders],
         "relation_types": [r.model_dump(mode="json") for r in world.relation_types],
         "calendar": world.calendar.model_dump(mode="json"),
+        "style": world.style,
     }
 
 
