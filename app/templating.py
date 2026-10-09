@@ -2,7 +2,7 @@ from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 
-from app.card_types import KIND_LABELS, TONES, TYPE_ICONS
+from app.card_types import KIND_LABELS, TONE_NAMES, TONES, TYPE_ICONS
 from app.models import Card, CardType, FieldDef, FieldKind
 from app.schema_upgrade import default_tone
 from app.validation import is_empty
@@ -21,6 +21,9 @@ def type_tone(card_type: CardType | str | None) -> int:
 
 
 def type_color(card_type: CardType | str | None) -> str:
+    """CSS for a type's colour: its custom hex, else its tone variable."""
+    if isinstance(card_type, CardType) and card_type.color:
+        return card_type.color
     return f"var(--tone-{type_tone(card_type)})"
 
 
@@ -38,6 +41,7 @@ templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 templates.env.globals.update(
     FieldKind=FieldKind,
     TONES=TONES,
+    TONE_NAMES=TONE_NAMES,
     TYPE_ICONS=TYPE_ICONS,
     KIND_LABELS=KIND_LABELS,
     type_color=type_color,

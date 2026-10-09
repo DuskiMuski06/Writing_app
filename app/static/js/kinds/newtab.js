@@ -27,7 +27,7 @@ function mount(container, _id, ctx) {
       .slice(0, 12);
     results.replaceChildren(...docs.map((doc) => {
       const kind = getKind(doc.kind);
-      const button = h("button", { type: "button", class: "quick-open-item", style: { "--tone": kind?.docTone?.(doc, ctx.store) || "" } },
+      const button = h("button", { type: "button", class: "quick-open-item", style: kind?.docTone?.(doc, ctx.store) || {} },
         h("span", { class: "doc-thumb is-icon" }, kind?.docIcon?.(doc, ctx.store) || icon(kind?.icon || "file", "icon small")),
         h("span", { class: "doc-title" }, doc.title));
       button.addEventListener("click", (event) => ctx.open(doc.kind, doc.id, { beside: event.ctrlKey || event.metaKey, replace: true }));

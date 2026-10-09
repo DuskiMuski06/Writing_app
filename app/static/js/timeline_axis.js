@@ -93,7 +93,7 @@ export class TimelineAxis {
 
   // entries: the timeline's entries (already filtered); cardDates: [{card_id, label,
   // date}]; mode: "dated" | "sequence"; view: saved {x, k} or null. look(cardId)
-  // gives a card's { icon: () => Node, tone } for its label, or null.
+  // gives a card's { icon: () => Node, tone: toneStyle() } for its label, or null.
   update({ entries, cardDates, mode, calendar, view, titleOf, look }) {
     // Positions mean dates in one mode and steps in the other: on a switch, refit
     // (and save that, so the old mode's saved view isn't applied again).
@@ -350,7 +350,7 @@ export class TimelineAxis {
       const top = axisY - lift - PILL_H;
       nodes.push(button(item, {
         class: `tla-item tla-point${item.card ? " is-card" : ""}${item.entry?.start?.approx ? " is-approx" : ""}`,
-        style: { left: `${x - width / 2}px`, top: `${top}px`, width: `${width}px`, height: `${lift + PILL_H + 5}px`, "--tone": item.look?.tone || "" },
+        style: { left: `${x - width / 2}px`, top: `${top}px`, width: `${width}px`, height: `${lift + PILL_H + 5}px`, ...item.look?.tone },
         dataset: { key: item.key, left: String(x - width / 2) },
       }, [
         h("span", { class: "tla-pill" }, item.look ? h("span", { class: "tla-pill-icon" }, item.look.icon()) : null, h("span", { class: "tla-pill-text" }, item.label)),
@@ -369,8 +369,8 @@ export class TimelineAxis {
       const visible = width - hiddenLeft - hiddenRight;
       nodes.push(button(item, {
         // Too narrow for its name: the bar alone (the name is in its tooltip and label).
-        class: `tla-item tla-span${item.entry?.start?.approx ? " is-approx" : ""}${visible < 56 ? " is-narrow" : ""}`,
-        style: { left: `${left}px`, top: `${axisY + TICK_ROW + row * (BAR_H + BAR_GAP)}px`, width: `${width}px`, "--tone": item.look?.tone || "" },
+        class: `tla-item tla-span${item.entry?.start?.approx ? " is-approx" : ""}${visible < 56 ? " is-narrow" : ""}${item.look ? " has-tone" : ""}`,
+        style: { left: `${left}px`, top: `${axisY + TICK_ROW + row * (BAR_H + BAR_GAP)}px`, width: `${width}px`, ...item.look?.tone },
         dataset: { key: item.key, left: String(left), width: String(width) },
       }, [
         h("span", { class: "tla-handle is-start", dataset: { handle: "start" } }),

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app import canvases, doc_kinds, documents, relations, timelines, world_calendar
 from app.models import (Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World,
-                        WorldSummary, check_style)
+                        WorldSummary, check_color, check_style)
 from app.routes.images import read_upload
 from app.storage import cards as card_store
 from app.storage import docs as doc_store
@@ -50,8 +50,14 @@ class CardTypeIn(BaseModel):
     name: str
     icon: str = ""
     tone: int = Field(default=0, ge=0, le=6)
+    color: str | None = None   # "#rrggbb"; wins over tone when set
     description: str = ""
     fields: list[FieldIn] = Field(default_factory=list)
+
+    @field_validator("color")
+    @classmethod
+    def _hex_color(cls, value: str | None) -> str | None:
+        return check_color(value)
 
     def draft(self) -> CardType:
         return CardType(

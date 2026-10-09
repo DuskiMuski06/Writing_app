@@ -79,7 +79,7 @@ export class Workspace extends EventTarget {
   tabIcon(tab) {
     const kind = getKind(tab.kind);
     const doc = this.store.getDoc(tab.kind, tab.id);
-    return h("span", { class: "tab-icon", style: { "--tone": doc ? kind?.docTone?.(doc, this.store) || "" : "" } },
+    return h("span", { class: "tab-icon", style: (doc && kind?.docTone?.(doc, this.store)) || {} },
       doc && kind?.docIcon ? kind.docIcon(doc, this.store) : icon(kind?.icon || "file", "icon small"));
   }
 

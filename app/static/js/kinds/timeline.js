@@ -14,7 +14,7 @@ import { formatDate, position } from "../calendar.js";
 import { TimelineAxis } from "../timeline_axis.js";
 import { worldDateInput } from "../dateinput.js";
 import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
-import { announce, fold, h, icon, iconButton, toneVar, typeIcon, uid } from "../dom.js";
+import { announce, fold, h, icon, iconButton, toneStyle, typeIcon, uid } from "../dom.js";
 import { closeMenu, isMenuOpenFor, openMenu } from "../menu.js";
 import { registerKind } from "./index.js";
 
@@ -192,7 +192,7 @@ function quickEntry(ctx, { date, calendar, cards, onSave, onMore, onClose, ignor
     matches = needle ? cards.filter((d) => fold(d.title).includes(needle)).slice(0, MAX_MATCHES) : [];
     list.replaceChildren(...matches.map((doc, i) => {
       const type = ctx.store.cardType(doc.type);
-      const li = h("li", { id: `${id}-o${i}`, role: "option", "aria-selected": "false", style: { "--tone": toneVar(type) } },
+      const li = h("li", { id: `${id}-o${i}`, role: "option", "aria-selected": "false", style: toneStyle(type) },
         h("span", { class: "tl-quick-icon" }, cardMark(doc, type)), doc.title);
       li.addEventListener("pointerdown", (event) => event.preventDefault());  // keep focus in the box
       li.addEventListener("click", () => pick(doc));
@@ -650,7 +650,7 @@ class TimelineView {
     const doc = this.ctx.store.getDoc("card", cardId);
     if (!doc) return null;
     const type = this.ctx.store.cardType(doc.type);
-    const button = h("button", { type: "button", class: "ref", style: { "--tone": toneVar(type) }, title: "Open the card" },
+    const button = h("button", { type: "button", class: "ref", style: toneStyle(type), title: "Open the card" },
       typeIcon(type, "icon small"), doc.title);
     button.addEventListener("click", () => this.ctx.open("card", cardId, { beside: true }));
     return button;
@@ -746,7 +746,7 @@ class TimelineView {
           const doc = store.getDoc("card", id);
           if (!doc) return null;
           const type = store.cardType(doc.type);
-          return { icon: () => cardMark(doc, type), tone: toneVar(type) };
+          return { icon: () => cardMark(doc, type), tone: toneStyle(type) };
         },
       });
       this.renderSummary(entries, shownDates, reach);

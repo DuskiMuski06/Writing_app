@@ -123,7 +123,7 @@ select:disabled { color: var(--text-muted); cursor: not-allowed; }
   display: grid; place-items: center;
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--type) 22%, transparent);
-  color: color-mix(in srgb, var(--type) 75%, var(--text));
+  color: var(--type-ui, color-mix(in srgb, var(--type) 75%, var(--text)));
   font-size: 18px;
 }
 .type-icon .icon { width: 20px; height: 20px; }
@@ -157,6 +157,51 @@ select:disabled { color: var(--text-muted); cursor: not-allowed; }
 .swatch:has(input:focus-visible)::before, .swatch.auto:has(input:focus-visible) > span {
   outline: 2px solid var(--accent); outline-offset: 4px;
 }
+/* Custom: a wheel of this style's tones until a colour is picked, then that colour. */
+.swatch.custom::before {
+  background: conic-gradient(var(--tone-1), var(--tone-2), var(--tone-3), var(--tone-4), var(--tone-5), var(--tone-6), var(--tone-1));
+}
+.swatch.custom.has-colour::before { background: var(--type); }
+
+.tone-field { position: relative; }
+.colour-pop {
+  position: absolute; z-index: 10; top: calc(100% + 8px); left: 0;
+  width: min(360px, 100%);
+  display: grid; gap: 10px; padding: 14px 16px;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius);
+  background: var(--surface-raised); box-shadow: var(--shadow-float);
+}
+.colour-pop[hidden] { display: none; }
+.colour-pop-title { margin: 0; font-weight: 600; font-size: var(--text-ui); }
+.colour-inputs { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: end; }
+.colour-field { display: grid; gap: 4px; color: var(--text-muted); font-size: var(--text-ui); }
+.colour-field input[type=color] {
+  width: 52px; height: 34px; padding: 2px; cursor: pointer;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius-control); background: var(--field-bg);
+}
+.colour-pop .error:empty { display: none; }
+.colour-preview-label { margin: 0 0 4px; color: var(--text-muted); font-size: var(--text-sm); }
+.colour-grounds {
+  display: grid; grid-template-columns: 1fr 1fr;
+  border-radius: var(--radius-control); overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+/* The style's sidebar and pane backgrounds, as the workspace draws them. */
+.colour-ground { display: grid; place-items: center; min-width: 0; padding: 16px 8px; }
+.colour-ground.is-side { background: linear-gradient(var(--side), var(--side)), var(--backdrop); }
+.colour-ground.is-main { background: linear-gradient(var(--main), var(--main)), var(--backdrop); }
+.colour-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  padding: 3px 11px 3px 8px; border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--type) var(--tone-fill-mix), transparent);
+  box-shadow: inset 0 0 0 1px var(--type-ui, var(--type));
+  color: var(--type-text, var(--text));
+  font-size: var(--text-sm); font-weight: 600;
+}
+.colour-chip-icon { display: inline-grid; place-items: center; color: var(--type-ui, var(--type)); }
+.colour-chip-icon .icon { width: 15px; height: 15px; }
+.colour-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.colour-pop-foot { display: flex; justify-content: flex-end; }
 
 .fields-editor { padding-top: 22px; border-top: 1px solid var(--hairline); }
 .fields-editor h2 { margin-bottom: 2px; font-size: 21px; }

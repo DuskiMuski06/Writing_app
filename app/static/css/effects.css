@@ -78,7 +78,7 @@
 }
 
 /* Floating layers stay readable: an opaque raised surface (theme.css), blurred. */
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.menu, .dialog, .toast, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip) {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.menu, .dialog, .toast, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip, .colour-pop) {
   backdrop-filter: blur(var(--blur));
   -webkit-backdrop-filter: blur(var(--blur));
 }
@@ -95,6 +95,17 @@
 :where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) :is(.rel-node, .cv-tile) { box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 6px 18px -10px var(--shadow-color); }
 :where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .tla-pill { box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 6px 16px -8px var(--shadow-color); }
 :where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .rel-edge-label { box-shadow: inset 0 0 0 1px var(--hairline); }
+
+/* Type colours: fills are a thin mix of the colour itself; lines and icons use its
+   readable variant (js/tones.js). Spans without a card take the style's span fill. */
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .doc-thumb.is-icon {
+  background: color-mix(in srgb, var(--tone, var(--accent-3)) var(--tone-fill-mix), transparent);
+}
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .card-image.is-empty { color: var(--tone-ui); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .tla-span { background-color: var(--span-1); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .tla-span:not(:focus-visible) { box-shadow: inset 0 0 0 1px var(--accent); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .tla-span.has-tone { background-color: color-mix(in srgb, var(--tone) var(--tone-fill-mix), transparent); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .tla-span.has-tone:not(:focus-visible) { box-shadow: inset 0 0 0 1px var(--tone-ui); }
 
 /* Glow on primary-accent elements: primary buttons, the current world, timeline
    dots and switches that are on. */
@@ -114,9 +125,9 @@
 
 /* ---------- paper: Weathered Folio ---------- */
 
-:where(:root[data-style="weathered-folio"]) .sidebar { background: var(--paper), var(--side); }
-:where(:root[data-style="weathered-folio"]) .main { background: var(--paper), var(--main); }
-:where(:root[data-style="weathered-folio"]) :is(.menu, .dialog, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip, .toast) {
+:where(:root[data-style="weathered-folio"]) :is(.sidebar, .colour-ground.is-side) { background: var(--paper), var(--side); }
+:where(:root[data-style="weathered-folio"]) :is(.main, .colour-ground.is-main) { background: var(--paper), var(--main); }
+:where(:root[data-style="weathered-folio"]) :is(.menu, .dialog, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip, .toast, .colour-pop) {
   background: var(--paper), var(--surface-raised);
   border-color: var(--hairline-strong);
 }

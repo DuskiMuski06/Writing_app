@@ -76,7 +76,8 @@ def test_migrate_backs_up_then_rewrites_once(data_dir):
     assert "description" not in card and card["schema_version"] == 2
     assert rebuild(card["sections"]) == HEADED.replace("\r\n", "\n")
     world = json.loads((world_dir / "world.json").read_text(encoding="utf-8"))
-    assert world["card_types"][0]["tone"] == 6 and "color" not in world["card_types"][0]
+    # The schema-1 hex became a tone; it isn't kept as a custom colour.
+    assert world["card_types"][0]["tone"] == 6 and world["card_types"][0].get("color") is None
     assert world["card_types"][0]["icon"] == "shield"
 
     assert migrations.migrate() == []  # second run: nothing to do, no second backup

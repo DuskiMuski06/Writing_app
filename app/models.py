@@ -46,13 +46,29 @@ class FieldDef(BaseModel):
     ref_types: list[str] = Field(default_factory=list)
 
 
+HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def check_color(value: str | None) -> str | None:
+    """A custom type colour: None (or empty) for none, else "#rrggbb", stored lower case."""
+    if value is None or value == "":
+        return None
+    if not HEX_COLOR.match(value):
+        raise ValueError("colour must be # followed by six hex digits")
+    return value.lower()
+
+
 class CardType(BaseModel):
     id: str
     name: str
     icon: str = ""
-    # Which palette tone (--tone-1 … --tone-6 in theme.css) marks this type; 0 picks
-    # one from the id. Types are told apart by the palette's accents, never new hues.
+    # Which quick-pick tone (--tone-1 … --tone-6, one set per style in theme.css)
+    # marks this type; 0 picks one from the id.
     tone: int = Field(default=0, ge=0, le=schema_upgrade.TONE_COUNT)
+    # Any colour instead, "#rrggbb" in lower case. When set it wins over the tone;
+    # picking a tone or Auto clears it. The app derives readable variants for
+    # display (js/tones.js) and never changes the stored value.
+    color: str | None = None
     description: str = ""
     fields: list[FieldDef] = Field(default_factory=list)
 
@@ -60,6 +76,11 @@ class CardType(BaseModel):
     @classmethod
     def _upgrade(cls, data: Any) -> Any:
         return schema_upgrade.upgrade_card_type(data)
+
+    @field_validator("color")
+    @classmethod
+    def _hex_color(cls, value: str | None) -> str | None:
+        return check_color(value)
 
     @property
     def resolved_tone(self) -> int:

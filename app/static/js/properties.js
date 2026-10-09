@@ -3,7 +3,7 @@
 // in place with a control that suits its field kind. Rows are keyed and updated in
 // place, so a row being edited is never rebuilt under the caret.
 import { worldDateInput } from "./dateinput.js";
-import { h, icon, iconButton, toneVar } from "./dom.js";
+import { h, icon, iconButton, setTone } from "./dom.js";
 import { watch as detectWords } from "./detect.js";
 import { makeEditable, setText } from "./editable.js";
 import { openMenu } from "./menu.js";
@@ -126,7 +126,7 @@ function cardRefEditor(field, onValue, ctx, selfId) {
   const sync = () => {
     openButton.hidden = !value;
     const doc = value && ctx.store.getDoc("card", value);
-    el.style.setProperty("--tone", doc ? toneVar(ctx.store.cardType(doc.type)) : "");
+    setTone(el, doc && ctx.store.cardType(doc.type), { clear: !doc });
   };
   select.addEventListener("change", () => {
     value = select.value;

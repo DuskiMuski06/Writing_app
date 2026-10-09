@@ -22,7 +22,7 @@
 // only; each card's relations on this canvas are also in its description.
 import { api, urls } from "../api.js";
 import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
-import { announce, fold, h, icon, iconButton, toneVar, typeIcon, uid } from "../dom.js";
+import { announce, fold, h, icon, iconButton, toneStyle, typeIcon, uid } from "../dom.js";
 import { openMenu } from "../menu.js";
 import { DRAG_TYPE } from "../sidebar.js";
 import { registerKind } from "./index.js";
@@ -87,7 +87,7 @@ function pickCards(ctx, { exclude }) {
         update();
       });
       const row = h("li", { dataset: { text: fold(`${doc.title} ${type?.name || ""}`) } },
-        h("label", { class: "cv-picker-row", style: { "--tone": toneVar(type) } }, box,
+        h("label", { class: "cv-picker-row", style: toneStyle(type) }, box,
           h("span", { class: "cv-picker-icon" }, typeIcon(type, "icon small")),
           h("span", { class: "cv-picker-title" }, doc.title),
           h("span", { class: "cv-picker-type" }, type?.name || "")));
@@ -313,7 +313,7 @@ class CanvasView {
         class: `cv-tile${doc.thumb ? " has-image" : ""}${selected ? " is-selected" : ""}${doc.visible === false ? " is-hidden-card" : ""}`,
         tabindex: item.id === this.current ? "0" : "-1",
         dataset: { id: item.id, card: item.card_id },
-        style: { "--tone": toneVar(type), left: `${item.x}px`, top: `${item.y}px` },
+        style: { ...toneStyle(type), left: `${item.x}px`, top: `${item.y}px` },
         "aria-describedby": `${this.uid}-rel-${item.id}`,
         "aria-label": `${doc.title}, ${type?.name || "card"}${selected ? ", selected" : ""}`,
         "aria-pressed": String(selected),

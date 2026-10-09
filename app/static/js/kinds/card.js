@@ -7,7 +7,7 @@
 import { api, urls } from "../api.js";
 import { chipEditor } from "../chips.js";
 import { confirmDialog } from "../dialogs.js";
-import { announce, h, icon, iconButton, typeIcon, toneVar, uid } from "../dom.js";
+import { announce, h, icon, iconButton, setTone, typeIcon, toneStyle, uid } from "../dom.js";
 import { focusEnd, focusStart, makeEditable, selectAll, setText } from "../editable.js";
 import { openMenu } from "../menu.js";
 import { moveToFolderMenu } from "../folders.js";
@@ -27,7 +27,7 @@ function cardRef(ctx, cardId) {
   const doc = ctx.store.getDoc("card", cardId);
   if (!doc) return h("span", { class: "ref missing" }, "Missing card");
   const type = ctx.store.cardType(doc.type);
-  const button = h("button", { type: "button", class: "ref", style: { "--tone": toneVar(type) },
+  const button = h("button", { type: "button", class: "ref", style: toneStyle(type),
     title: "Open (Ctrl-click to open beside)" }, typeIcon(type, "icon small"), doc.title);
   button.addEventListener("click", (event) =>
     ctx.open("card", cardId, { beside: event.ctrlKey || event.metaKey }));
@@ -35,7 +35,7 @@ function cardRef(ctx, cardId) {
 }
 
 // A type's icon in its palette tone, for menus that list card types.
-const toneIcon = (type) => h("span", { class: "tone-icon", style: { "--tone": toneVar(type) } }, typeIcon(type));
+const toneIcon = (type) => h("span", { class: "tone-icon", style: toneStyle(type) }, typeIcon(type));
 
 // --- the hero image: click to replace or remove, drop a file to upload ---
 
@@ -451,7 +451,7 @@ class CardView {
   renderParts(ownEcho) {
     const card = this.card;
     const type = this.ctx.store.cardType(card.type);
-    this.root.style.setProperty("--tone", toneVar(type));
+    setTone(this.root, type);
 
     this.typeButton.replaceChildren(typeIcon(type, "icon small"), type?.name || card.type, icon("chevron-down", "icon small type-badge-caret"));
     this.typeButton.setAttribute("aria-label", `Card type: ${type?.name || card.type}. Change type`);
@@ -737,7 +737,7 @@ registerKind("card", {
   singular: "Card",
   icon: "card",
   docIcon: (doc, store) => typeIcon(store.cardType(doc.type), "icon small"),
-  docTone: (doc, store) => toneVar(store.cardType(doc.type)),
+  docTone: (doc, store) => toneStyle(store.cardType(doc.type)),
   mount: (container, id, ctx) => new CardView(container, id, ctx),
   createMenu: true,
   create,

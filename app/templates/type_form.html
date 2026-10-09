@@ -51,19 +51,47 @@
     <input id="description" name="description" value="{{ card_type.description }}" placeholder="What kind of thing is this?">
   </div>
 
-  <fieldset class="field">
+  {# A custom colour wins over the tone; one typed wrong comes back for fixing. #}
+  {% set custom = typed_color or card_type.color or "" %}
+  <fieldset class="field tone-field">
     <legend>Tone</legend>
     <div class="swatches">
       <label class="swatch auto" title="Automatic">
-        <input type="radio" name="tone" value="0" {% if not card_type.tone %}checked{% endif %}>
+        <input type="radio" name="tone" value="0" {% if not card_type.tone and not custom %}checked{% endif %}>
         <span>Auto</span>
       </label>
-      {% for tone, label in TONES.items() %}
+      {% for tone, label in TONE_NAMES[world.style].items() %}
         <label class="swatch" style="--type: var(--tone-{{ tone }})" title="{{ label }}">
-          <input type="radio" name="tone" value="{{ tone }}" {% if card_type.tone == tone %}checked{% endif %}>
+          <input type="radio" name="tone" value="{{ tone }}" {% if card_type.tone == tone and not custom %}checked{% endif %}>
           <span class="visually-hidden">{{ label }}</span>
         </label>
       {% endfor %}
+      <label class="swatch custom{% if card_type.color %} has-colour{% endif %}" title="Custom colour"
+             {% if card_type.color %}style="--type: {{ card_type.color }}"{% endif %}>
+        <input type="radio" name="tone" value="custom" id="tone-custom" aria-controls="custom-colour" aria-expanded="false"
+               {% if custom %}checked{% endif %}>
+        <span class="visually-hidden">Custom colour</span>
+      </label>
+    </div>
+    <input type="hidden" name="color" id="custom-value" value="{{ custom }}">
+    <div class="colour-pop" id="custom-colour" role="group" aria-labelledby="custom-colour-title" {% if not errors.get('color') %}hidden{% endif %}>
+      <p class="colour-pop-title" id="custom-colour-title">Custom colour</p>
+      <div class="colour-inputs">
+        <label class="colour-field"><span>Colour</span>
+          <input type="color" id="colour-wheel" value="{{ card_type.color or '#808080' }}"></label>
+        <label class="colour-field"><span>Hex</span>
+          <input type="text" id="colour-hex" value="{{ custom }}" maxlength="7" spellcheck="false" autocomplete="off"
+                 placeholder="#000000" aria-describedby="colour-error" {% if errors.get('color') %}aria-invalid="true"{% endif %}></label>
+      </div>
+      <p class="error" id="colour-error" role="alert">{{ errors.get('color', '') }}</p>
+      <div class="colour-preview">
+        <p class="colour-preview-label">Preview</p>
+        <div class="colour-grounds">
+          <div class="colour-ground is-side"><span class="colour-chip"><span class="colour-chip-icon"></span><span class="colour-chip-name"></span></span></div>
+          <div class="colour-ground is-main"><span class="colour-chip"><span class="colour-chip-icon"></span><span class="colour-chip-name"></span></span></div>
+        </div>
+      </div>
+      <div class="colour-pop-foot"><button type="button" class="small" id="colour-done">Done</button></div>
     </div>
   </fieldset>
 
@@ -91,4 +119,5 @@
   {{ field_row("__ROW__", {"key": "", "label": "", "kind": FieldKind.TEXT, "required": False, "help": "", "options": [], "ref_types": []}, False, other_types, self_ref, self_label, card_type.id, None) }}
 </template>
 <script src="/static/type_editor.js" defer></script>
+<script type="module" src="/static/js/type_colours.js"></script>
 {% endblock %}

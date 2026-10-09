@@ -165,9 +165,15 @@ def upgrade_card(data: Any) -> Any:
 _GLYPH_ICONS = {"@": "user", "#": "map-pin", "*": "gem", "&": "shield"}
 
 
+def is_schema1_type(data: Any) -> bool:
+    # Schema 1 stored a hex `color` and no `tone`. Today's types always carry `tone`,
+    # and may carry a custom `color` of their own.
+    return isinstance(data, dict) and "color" in data and "tone" not in data
+
+
 def upgrade_card_type(data: Any) -> Any:
     """Schema 1 types: hex `color` becomes a palette `tone`, glyph icons become named icons."""
-    if not isinstance(data, dict) or "color" not in data:
+    if not is_schema1_type(data):
         return data
     data = dict(data)
     data.pop("color")
@@ -180,7 +186,7 @@ def upgrade_world(data: Any) -> Any:
     if not isinstance(data, dict):
         return data
     types = data.get("card_types")
-    if isinstance(types, list) and any(isinstance(t, dict) and "color" in t for t in types):
+    if isinstance(types, list) and any(is_schema1_type(t) for t in types):
         data = dict(data)
         data["card_types"] = [upgrade_card_type(t) for t in types]
     if "relation_types" not in data:
@@ -204,6 +210,6 @@ def world_needs_upgrade(data: Any) -> bool:
         "relation_types" not in data
         or "calendar" not in data
         or "style" not in data
-        or any(isinstance(t, dict) and "color" in t for t in data.get("card_types") or [])
+        or any(is_schema1_type(t) for t in data.get("card_types") or [])
     )
 

@@ -22,7 +22,7 @@
   <ul class="type-list">
     {% for card_type in world.card_types %}
       {% set count = counts.get(card_type.id, 0) %}
-      <li class="type-row" id="type-{{ card_type.id }}" style="--type: {{ type_color(card_type) }}">
+      <li class="type-row" id="type-{{ card_type.id }}" style="--type: {{ type_color(card_type) }}" data-type-color="{{ type_color(card_type) }}">
         <span class="type-icon" aria-hidden="true">{% if card_type.icon in TYPE_ICONS %}<svg class="icon"><use href="#i-{{ card_type.icon }}"/></svg>{% else %}{{ card_type.icon or card_type.name[:1] }}{% endif %}</span>
         <div class="type-info">
           <h2><a href="/worlds/{{ world.id }}/types/{{ card_type.id }}">{{ card_type.name }}</a></h2>
@@ -111,4 +111,5 @@
   if ("BroadcastChannel" in window) new BroadcastChannel({{ ("worldbuilder:" ~ world.id) | tojson }}).postMessage({ type: "world" });
 </script>
 {% endif %}
+<script type="module" src="/static/js/type_colours.js"></script>
 {% endblock %}

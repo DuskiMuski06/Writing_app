@@ -1,6 +1,9 @@
 // Small DOM helpers. All user text goes in as text nodes (append/textContent),
 // never through innerHTML, so nothing a user types can become markup.
 
+// A card type's colour and its readable variants (see tones.js).
+export { setTone, toneStyle } from "./tones.js";
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 export function h(tag, props = {}, ...children) {
@@ -66,9 +69,6 @@ export function typeIcon(cardType, className = "icon") {
   return icon("shapes", className);
 }
 
-export function toneVar(cardType) {
-  return `var(--tone-${cardType?.tone || 3})`;
-}
 
 export function clear(el) {
   el.replaceChildren();

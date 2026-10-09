@@ -7,7 +7,7 @@ from starlette.datastructures import FormData
 from app import relations, world_calendar
 from app.card_types import TONES
 from app.schema_upgrade import GREGORIAN_CALENDAR
-from app.models import CardType, FieldDef, FieldKind, World
+from app.models import HEX_COLOR, CardType, FieldDef, FieldKind, World
 from app.storage import cards as card_store
 from app.storage import types as type_store
 from app.storage import worlds as world_store
@@ -30,6 +30,18 @@ def _tone(value: object) -> int:
     except ValueError:
         return 0
     return tone if tone in TONES else 0
+
+
+def _typed_color(form: FormData) -> str:
+    """The hex typed for a custom colour, or "" when a tone (or Auto) is picked."""
+    return str(form.get("color", "")).strip() if form.get("tone") == "custom" else ""
+
+
+def _color_error(form: FormData) -> str:
+    typed = _typed_color(form)
+    if form.get("tone") == "custom" and not HEX_COLOR.match(typed):
+        return "Enter the colour as # and six hex digits (0–9, a–f)."
+    return ""
 
 
 def _draft_from_form(form: FormData) -> CardType:
@@ -59,6 +71,8 @@ def _draft_from_form(form: FormData) -> CardType:
         name=str(form.get("name", "")),
         icon=str(form.get("icon", "")),
         tone=_tone(form.get("tone")),
+        # A custom colour replaces the tone; picking a tone or Auto clears it.
+        color=_typed_color(form) if not _color_error(form) else None,
         description=str(form.get("description", "")),
         fields=fields,
     )
@@ -71,6 +85,7 @@ def _form_response(
     stored: CardType | None,
     errors: dict | None = None,
     status_code: int = 200,
+    typed_color: str = "",
 ):
     counts = type_store.cards_per_type(world.id)
     return templates.TemplateResponse(
@@ -86,6 +101,8 @@ def _form_response(
             "self_ref": type_store.SELF_REF if stored is None else stored.id,
             "card_count": counts.get(stored.id, 0) if stored else 0,
             "errors": errors or {},
+            # A custom colour that didn't validate, shown again for fixing.
+            "typed_color": typed_color,
         },
         status_code=status_code,
     )
@@ -247,8 +264,11 @@ async def new_type_form(request: Request, world_id: str):
 @router.post("/worlds/{world_id}/types")
 async def create_type(request: Request, world_id: str):
     world = world_store.get_world(world_id)
+    form = await request.form()
+    if error := _color_error(form):
+        return _form_response(request, world, _draft_from_form(form), None, {"color": error}, 422, _typed_color(form))
     try:
-        card_type = type_store.save_card_type(world_id, _draft_from_form(await request.form()))
+        card_type = type_store.save_card_type(world_id, _draft_from_form(form))
     except type_store.InvalidCardType as exc:
         return _form_response(request, world, exc.card_type, None, exc.errors, status_code=422)
     return RedirectResponse(f"/worlds/{world_id}/types?saved=type#type-{card_type.id}", status_code=303)
@@ -269,8 +289,11 @@ async def save_type(request: Request, world_id: str, type_id: str):
     stored = world.card_type(type_id)
     if stored is None:
         raise NotFound(f"card type {type_id!r} not found")
+    form = await request.form()
+    if error := _color_error(form):
+        return _form_response(request, world, _draft_from_form(form), stored, {"color": error}, 422, _typed_color(form))
     try:
-        type_store.save_card_type(world_id, _draft_from_form(await request.form()), type_id)
+        type_store.save_card_type(world_id, _draft_from_form(form), type_id)
     except type_store.InvalidCardType as exc:
         return _form_response(request, world, exc.card_type, stored, exc.errors, status_code=422)
     return RedirectResponse(f"/worlds/{world_id}/types?saved=type#type-{type_id}", status_code=303)

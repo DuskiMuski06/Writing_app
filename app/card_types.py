@@ -108,16 +108,16 @@ FACTION = CardType(
 
 BUILTIN_CARD_TYPES: list[CardType] = [CHARACTER, PLACE, ITEM, FACTION]
 
-# Palette tones a card type can use (the --tone-N variables in theme.css): the three
-# accents and a tint or shade of each. 0 means "pick one from the type's id".
-TONES = {
-    1: "Amber",
-    2: "Gold",
-    3: "Dusk violet",
-    4: "Light amber",
-    5: "Olive",
-    6: "Lavender",
+# Quick-pick tones a card type can use (the --tone-N variables in theme.css). Each
+# style has its own six; these are their names, Classic's first. 0 means "pick one
+# from the type's id". A type can also carry a custom colour instead.
+TONE_NAMES = {
+    "classic": {1: "Amber", 2: "Gold", 3: "Dusk violet", 4: "Light amber", 5: "Olive", 6: "Lavender"},
+    "ember-tide": {1: "Amber", 2: "Teal", 3: "Rose", 4: "Periwinkle", 5: "Ember", 6: "Sage"},
+    "mirage-dusk": {1: "Spice", 2: "Sky", 3: "Sand", 4: "Rust", 5: "Dusk violet", 6: "Oasis"},
+    "weathered-folio": {1: "Oxblood", 2: "Blue-black", 3: "Iron green", 4: "Sepia", 5: "Ochre", 6: "Plum"},
 }
+TONES = TONE_NAMES["classic"]
 
 # Icons a type can show (names in templates/partials/icons.html).
 TYPE_ICONS = ["user", "map-pin", "gem", "shield", "flag", "crown", "book", "star", "shapes"]

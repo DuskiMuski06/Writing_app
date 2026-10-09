@@ -98,6 +98,14 @@
   --tone-4: color-mix(in srgb, var(--accent) 55%, var(--text));
   --tone-5: color-mix(in srgb, var(--accent-2) 60%, var(--bg));
   --tone-6: color-mix(in srgb, var(--accent-3) 55%, var(--text));
+  /* Inputs for js/tones.js. A type's icons, borders and text use its colour mixed
+     toward --text: from --tone-mix-start percent down in 5% steps until it reaches
+     3:1 (icons, borders) or 4.5:1 (text) on every --tone-grounds colour: the darkest
+     and lightest points of the sidebar, then the panes, as rendered. Classic starts
+     at 75%, the mix it always used. */
+  --tone-mix-start: 75;
+  --tone-grounds: #272C32, #282D33, #1D1A1C, #1D1A1C;
+  --tone-fill-mix: 18%;                /* fills in the new styles (span bars, icon tiles) */
 
   /* Type. Serif for writing, sans-serif for the UI around it. Local fonts only. */
   --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
@@ -205,6 +213,8 @@
   --tone-4: #8EA6E6;   /* periwinkle */
   --tone-5: #E8743B;   /* ember */
   --tone-6: #A3C78E;   /* sage */
+  --tone-mix-start: 100;
+  --tone-grounds: #0D121C, #342B20, #0D121B, #3B2E21;
 
   --font-serif: "Crimson Pro", Georgia, serif;
   --font-display: var(--font-serif);
@@ -302,6 +312,8 @@
   --tone-4: #D0603A;   /* rust */
   --tone-5: #B39AD0;   /* dusk violet */
   --tone-6: #A6BE82;   /* oasis */
+  --tone-mix-start: 100;
+  --tone-grounds: #2A1308, #442713, #2A1408, #482A15;
 
   --font-sans: "Barlow", "Segoe UI", system-ui, sans-serif;
   --font-serif: "Spectral", Georgia, serif;
@@ -405,6 +417,8 @@
   --tone-4: #7A4A1C;   /* sepia */
   --tone-5: #8A6212;   /* ochre */
   --tone-6: #5A2A4A;   /* plum */
+  --tone-mix-start: 100;
+  --tone-grounds: #8C6C43, #CCB282, #906E44, #D8BF92;
 
   --font-sans: "EB Garamond", Georgia, serif;
   --font-serif: "EB Garamond", Georgia, serif;

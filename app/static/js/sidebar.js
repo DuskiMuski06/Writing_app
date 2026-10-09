@@ -552,7 +552,7 @@ export class Sidebar extends EventTarget {
     const key = docKey(doc.kind, doc.id);
     const thumb = doc.thumb
       ? h("img", { class: "doc-thumb", src: doc.thumb, alt: "", width: 24, height: 30, loading: "lazy", decoding: "async" })
-      : h("span", { class: "doc-thumb is-icon", style: { "--tone": kind.docTone?.(doc, this.store) || "" } },
+      : h("span", { class: "doc-thumb is-icon", style: kind.docTone?.(doc, this.store) || {} },
           kind.docIcon?.(doc, this.store) || icon(kind.icon, "icon small"));
     const classes = ["doc-item"];
     if (shown.has(key) && key !== activeKey) classes.push("is-shown");

@@ -18,7 +18,7 @@
 // Dragging cards around only lasts until the layout is redrawn; keeping
 // positions is the canvas's job.
 import { api, urls } from "../api.js";
-import { announce, h, icon, iconButton, svg, toneVar, typeIcon, uid } from "../dom.js";
+import { announce, h, icon, iconButton, svg, toneStyle, typeIcon, uid } from "../dom.js";
 import { closeMenu, isMenuOpenFor, openMenu } from "../menu.js";
 import { getKind, registerKind } from "./index.js";
 
@@ -543,7 +543,7 @@ export class RelationsView {
     if (focus) {
       const doc = this.doc(focus);
       const type = this.ctx.store.cardType(doc?.type);
-      const open = h("button", { type: "button", class: "ref", style: { "--tone": toneVar(type) }, title: "Open the card" },
+      const open = h("button", { type: "button", class: "ref", style: toneStyle(type), title: "Open the card" },
         typeIcon(type, "icon small"), this.title(focus));
       open.addEventListener("click", (event) => this.openCard(focus, event));
       const clear = iconButton("x", mode === "graph" ? "Clear selection" : "Show the whole world", { class: "icon-button small rel-centre-clear" });
@@ -599,7 +599,7 @@ export class RelationsView {
         class: `rel-node${isFocus ? " is-focus" : ""}${doc?.visible === false ? " is-hidden-card" : ""}`,
         tabindex: id === this.current ? "0" : "-1",
         dataset: { id },
-        style: { "--tone": toneVar(type), left: `${at.x}px`, top: `${at.y}px` },
+        style: { ...toneStyle(type), left: `${at.x}px`, top: `${at.y}px` },
         "aria-label": `${doc?.title || "Missing card"}, ${type?.name || "card"}${isFocus ? ", centre" : ""}. ${plural(n, "relation")}.`,
       },
         h("span", { class: "rel-node-icon" }, typeIcon(type, "icon small")),
@@ -718,7 +718,7 @@ export class RelationsView {
     const ref = (id) => {
       const doc = this.doc(id);
       const type = store.cardType(doc?.type);
-      const button = h("button", { type: "button", class: "ref", style: { "--tone": toneVar(type) }, title: "Open (Ctrl-click to open beside)" },
+      const button = h("button", { type: "button", class: "ref", style: toneStyle(type), title: "Open (Ctrl-click to open beside)" },
         typeIcon(type, "icon small"), this.title(id));
       button.addEventListener("click", (event) => this.openCard(id, event));
       return button;
@@ -1013,7 +1013,7 @@ export class RelationsView {
     }));
     const typeItems = (this.ctx.store.world?.card_types || []).map((type) => ({
       label: type.name,
-      icon: h("span", { class: "tone-icon", style: { "--tone": toneVar(type) } }, typeIcon(type)),
+      icon: h("span", { class: "tone-icon", style: toneStyle(type) }, typeIcon(type)),
       checkbox: true,
       checked: !hiddenTypes.includes(type.id),
       onSelect: () => this.applyFilter("hiddenTypes", toggle(hiddenTypes, type.id), `${hiddenTypes.includes(type.id) ? "Showing" : "Hiding"} ${type.name} cards.`),
