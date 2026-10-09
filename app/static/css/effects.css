@@ -125,10 +125,15 @@
 
 /* ---------- paper: Weathered Folio ---------- */
 
-:where(:root[data-style="weathered-folio"]) :is(.sidebar, .colour-ground.is-side) { background: var(--paper), var(--side); }
-:where(:root[data-style="weathered-folio"]) :is(.main, .colour-ground.is-main) { background: var(--paper), var(--main); }
+/* Each surface: its wash, the paper, its colour (theme.css). */
+:where(:root[data-style="weathered-folio"]) :is(.sidebar, .colour-ground.is-side) {
+  background: linear-gradient(var(--paper-wash-side), var(--paper-wash-side)), var(--paper), var(--side);
+}
+:where(:root[data-style="weathered-folio"]) :is(.main, .colour-ground.is-main) {
+  background: linear-gradient(var(--paper-wash-main), var(--paper-wash-main)), var(--paper), var(--main);
+}
 :where(:root[data-style="weathered-folio"]) :is(.menu, .dialog, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip, .toast, .colour-pop) {
-  background: var(--paper), var(--surface-raised);
+  background: linear-gradient(var(--paper-wash-raised), var(--paper-wash-raised)), var(--paper), var(--surface-raised);
   border-color: var(--hairline-strong);
 }
 
@@ -143,7 +148,7 @@
 
 /* Standalone pages: a sheet of paper on the desk. */
 :where(:root[data-style="weathered-folio"]) .shell {
-  background: var(--paper), var(--main);
+  background: linear-gradient(var(--paper-wash-main), var(--paper-wash-main)), var(--paper), var(--main);
   box-shadow: var(--shadow);
 }
 

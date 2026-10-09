@@ -13,14 +13,60 @@
   (their readable variants are derived in js/tones.js). Glass and paper effects that
   need more than values live in effects.css, still using only these variables.
 
-  Contrast (WCAG 2.x), Classic, measured against --bg #1D1A1C / --surface #2C343B:
+  Contrast (WCAG 2.x). Targets: text 4.5:1, borders, lines and icons 3:1. Measured by
+  tests/browser/contrast_table.py: glass panes over the brightest point of their
+  backdrop, Folio's paper at its darkest mottling (each surface washed, see --paper-wash),
+  translucent colours composited. Each row lists the grounds it is drawn on.
+
+  Classic, against --bg #1D1A1C / --surface #2C343B (unchanged by the styles):
     --text        13.8 / 10.1   body text
-    --text-muted   6.9 /  5.0   secondary text
+    --text-muted   6.9 /  5.0   secondary text, placeholders
     --accent       6.4 /  4.7   AA as text; also fills with --on-accent text (6.4)
     --accent-2    10.0 /  7.3   AA as text
     --accent-3     2.8 /  2.0   FAILS as text: fills, borders, underlines only.
                                 Text that should read as tertiary uses --accent-3-text.
+    --link         6.8 /  5.0   (--accent-3-text)
+    --edge         4.5 /  3.5   relation lines;  --edge-axis 4.0 / 3.3 timeline line
+    --edge-dim     3.0 /  2.6   lines not in hand: 3:1 on the page, under it on cards
     --border       2.4 /  1.8   FAILS as text: hairlines and disabled states only.
+                                --hairline-strong (input and node borders) 2.0 / 1.6:
+                                under 3:1, the fill or focus ring marks the control.
+
+  Ember Tide, against side #342B20 / main #3B2E21 / surface #463C31 / raised #161B25:
+    --text        12.3 / 11.6 /  9.5 / 15.3
+    --text-muted   7.6 /  7.3 /  6.2 /  9.0
+    --text-faint   3.6 on surface, 4.6 on raised   FAILS 4.5: placeholders only (the label names the field)
+    --accent       7.4 main / 9.8 raised as text; 7.9 side as icons; --on-accent on it 10.5
+    --select       6.5 /  6.2 /  5.1 (side / main / surface)
+    --link         8.6 /  8.1 /  6.6 / 10.6
+    --edge         3.0 on main (also --edge-dim, --edge-axis). Alpha .48, not the preview's .4:
+                   at .4 no pane opacity reaches 3:1 over the amber glow.
+    --hairline-strong  1.9   under 3:1, as in Classic
+
+  Mirage Dusk, against side #442713 / main #482A15 / surface #563922 / raised #311B0C:
+    --text        11.4 / 10.9 /  8.8 / 13.7
+    --text-muted   7.3 /  7.0 /  5.9 /  8.4
+    --text-faint   3.7 on surface, 4.7 on raised   FAILS 4.5: placeholders only
+    --accent       4.8 main / 6.0 raised as text; 5.0 side as icons; --on-accent on it 6.7
+    --select       5.0 /  4.8 /  3.9 (side / main / surface)
+    --link         7.2 /  6.9 /  5.6 /  8.7
+    --edge         3.3 on main (also --edge-dim, --edge-axis)
+    --hairline-strong  2.2   under 3:1, as in Classic
+
+  Weathered Folio, against the darkest washed paper: side #AD8F61 / main #BA9E70 /
+  surface #C8AC7C / raised #BA9E75 (plain paper is far lighter, see --tone-grounds):
+    --text         6.4 /  7.6 /  8.9 /  7.6
+    --text-muted   4.6 /  5.5 /  6.5 /  5.5
+    --text-faint   4.4 on surface, 3.8 on raised   FAILS 4.5: placeholders only
+    --accent       4.5 main / 4.5 raised as text; 3.8 side as icons; --on-accent on it 9.2
+    --select       3.8 /  4.5 /  5.3 (side / main / surface)
+    --link         5.0 /  5.9 /  7.0 /  5.9
+    --edge         5.5 on main; --edge-dim 3.5; --edge-axis 5.5
+    --hairline-strong  3.1 /  3.7 /  3.7
+    --rail-focus   the rail ink: oxblood is 1.5:1 on the leather rail
+
+  Type colours (quick tones and custom) are not in these tables: js/tones.js makes
+  each one reach 3:1 (icons) and 4.5:1 (text) on --tone-grounds in every style.
 */
 :root, [data-style-preview="classic"] {
   color-scheme: dark;
@@ -52,7 +98,8 @@
   --shadow-color: color-mix(in srgb, var(--bg) 80%, transparent);
   --shadow: 0 12px 32px -12px var(--shadow-color);
   --shadow-float: 0 18px 48px -10px var(--shadow-color);
-  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  --focus: var(--accent);             /* focus outlines */
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus);
   /* There is no red in the palette: problems use the primary accent plus an icon and words. */
   --danger: var(--accent);
 
@@ -67,6 +114,7 @@
   --rail-chip: var(--surface-soft);    /* a world's monogram button */
   --rail-hover-bg: var(--accent-2-soft);
   --rail-hover-ink: var(--accent-2);
+  --rail-focus: var(--focus);          /* focus on the rail's own background */
   --side: var(--surface-glass);        /* the document sidebar */
   --main: var(--bg);                   /* the panes */
   --tabs: var(--bg);                   /* the tab bar */
@@ -193,8 +241,8 @@
   --link: #82DAD5;
   --link-line: var(--link);
   --field-bg: color-mix(in srgb, var(--surface) 70%, transparent);
-  --edge: rgba(170,210,230,.4);
-  --edge-dim: color-mix(in srgb, var(--edge) 75%, transparent);
+  --edge: rgba(170,210,230,.48);         /* preview .4: under 3:1 on the brightest glow at any pane opacity */
+  --edge-dim: var(--edge);             /* a dimmer line would fall under 3:1; lit lines still stand out */
   --edge-axis: var(--edge);
   --edge-label-bg: var(--surface-2);
   --dot: rgba(200,225,255,.08);
@@ -293,7 +341,7 @@
   --link-line: var(--link);
   --field-bg: color-mix(in srgb, var(--surface) 70%, transparent);
   --edge: rgba(255,226,190,.44);
-  --edge-dim: color-mix(in srgb, var(--edge) 75%, transparent);
+  --edge-dim: var(--edge);             /* a dimmer line would fall under 3:1; lit lines still stand out */
   --edge-axis: var(--edge);
   --edge-label-bg: var(--surface-2);
   --dot: rgba(255,226,190,.09);
@@ -375,6 +423,7 @@
   --rail-chip: color-mix(in srgb, var(--rail-ink) 14%, transparent);
   --rail-hover-bg: color-mix(in srgb, var(--rail-ink) 24%, transparent);
   --rail-hover-ink: var(--rail-ink);
+  --rail-focus: var(--rail-ink);       /* oxblood is 1.5:1 on the leather */
   --side: #C7AB7A;
   --main: #D4BA8B;
   --tabs: #B99B69;
@@ -407,6 +456,13 @@
     radial-gradient(30% 26% at 100% 78%, rgba(80,44,12,.3), transparent 70%),
     radial-gradient(40% 22% at 55% 0%, rgba(80,44,12,.24), transparent 70%),
     radial-gradient(130% 100% at 50% 45%, rgba(0,0,0,0) 45%, rgba(60,32,8,.5) 100%);
+  /* The texture's darkest mottling put muted text under 4.5:1, so each surface lays
+     a wash of its own colour over the paper (effects.css): the least that brings
+     its text (text, muted, and the accent where it is text) to 4.5:1 on the darkest
+     point. The paper itself is as copied. */
+  --paper-wash-side: color-mix(in srgb, var(--side) 55%, transparent);
+  --paper-wash-main: color-mix(in srgb, var(--main) 63%, transparent);       /* also the accent's red text */
+  --paper-wash-raised: color-mix(in srgb, var(--surface-raised) 50%, transparent);
   --rule: repeating-linear-gradient(180deg, transparent 0 calc(1.8em - 1px), rgba(22,36,74,.22) calc(1.8em - 1px) 1.8em);
   --margin-line: linear-gradient(90deg, transparent 20px, rgba(110,26,16,.5) 20px 21px, transparent 21px 24px, rgba(110,26,16,.5) 24px 25px, transparent 25px);
   --ink-bleed: 0 0 .6px rgba(19,12,6,.6);
@@ -418,7 +474,7 @@
   --tone-5: #8A6212;   /* ochre */
   --tone-6: #5A2A4A;   /* plum */
   --tone-mix-start: 100;
-  --tone-grounds: #8C6C43, #CCB282, #906E44, #D8BF92;
+  --tone-grounds: #AD8F61, #CAAE7E, #BA9E70, #D6BC8E;
 
   --font-sans: "EB Garamond", Georgia, serif;
   --font-serif: "EB Garamond", Georgia, serif;

@@ -41,7 +41,8 @@ button:disabled { cursor: not-allowed; }
 a { color: var(--link); text-decoration-color: var(--link-line); text-underline-offset: 3px; }
 a:hover { color: var(--hover-ink); }
 
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.rail { --focus: var(--rail-focus); }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap;
@@ -432,7 +433,7 @@ body.is-resizing .pane { pointer-events: none; }
 }
 .editable:hover { outline-color: var(--hairline); }
 /* Editing regions show a clear ring while focused, mouse or keyboard alike. */
-.editable:focus, .editable:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.editable:focus, .editable:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 .editable:empty::before {
   content: attr(data-placeholder);
   color: var(--text-faint);
@@ -646,7 +647,7 @@ button.visibility:hover { color: var(--hover-ink); background: var(--hover-bg); 
   font-family: var(--font-serif); font-size: 16px;
 }
 .prop-input:hover { border-bottom-color: var(--hairline-strong); }
-.prop-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+.prop-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 3px; }
 select.prop-input { cursor: pointer; }
 select.prop-input option { background: var(--surface-raised); color: var(--text); }
 .prop-boolean { display: inline-flex; align-items: center; gap: 7px; font-size: var(--text-ui); cursor: pointer; }
@@ -847,7 +848,7 @@ select.rel-depth { font-size: var(--text-sm); }
   cursor: pointer; user-select: none;
 }
 .rel-node:hover { background: color-mix(in srgb, var(--accent-2) 10%, var(--surface)); }
-.rel-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.rel-node:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .rel-node-icon { display: inline-grid; color: var(--tone-ui); }
 .rel-node-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rel-node-flag { color: var(--text-muted); }
@@ -1080,7 +1081,7 @@ select.rel-depth { font-size: var(--text-sm); }
   font: inherit; text-align: left; cursor: grab; user-select: none;
 }
 .cv-tile:hover { background: color-mix(in srgb, var(--accent-2) 10%, var(--surface)); }
-.cv-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.cv-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .cv-tile.is-selected {
   background: color-mix(in srgb, var(--select) 16%, var(--surface));
   box-shadow: inset 0 0 0 1.5px var(--select), 0 6px 18px -10px var(--shadow-color);
@@ -1197,7 +1198,7 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 }
 .lx-script-option:hover { box-shadow: inset 0 0 0 1px var(--accent-2); }
 .lx-script-option.is-chosen { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
-.lx-script-option:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lx-script-option:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* The radio stays in the page for the keyboard and screen readers; the card shows its state. */
 .lx-script-radio { position: absolute; opacity: 0; pointer-events: none; }
 .lx-script-preview { height: 56px; display: flex; align-items: center; overflow: hidden; color: var(--text); }
