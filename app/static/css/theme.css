@@ -59,6 +59,8 @@
   /* Roles: where each part of the app takes its colour. Classic points them at the
      palette above; the other styles give most of them values of their own. */
   --page: var(--bg);                   /* standalone pages (card types, calendar…) */
+  --page-ink: var(--text);             /* text straight on --page (their top bar) */
+  --page-ink-2: var(--text-muted);
   --backdrop: var(--bg);               /* behind the workspace panes */
   --rail: var(--bg);                   /* the world switcher */
   --rail-ink: var(--text-muted);
@@ -84,6 +86,7 @@
   --edge-label-bg: var(--bg);
   --dot: var(--hairline);              /* canvas grid */
   --grid-image: radial-gradient(circle, var(--dot) 1px, transparent 1.4px);
+  --era: var(--accent-2);              /* era ticks and names on the timeline */
   --span-1: color-mix(in srgb, var(--accent) 26%, var(--surface));   /* a span without a card */
   --span-2: color-mix(in srgb, var(--accent-2) 26%, var(--surface));
 
@@ -157,6 +160,8 @@
   --shadow-float: var(--shadow);
 
   --page: #0A0D14;
+  --page-ink: #EBE8E1;
+  --page-ink-2: #9EA3AD;
   --backdrop:
     radial-gradient(48% 52% at 12% 16%, rgba(244,160,48,.4), transparent 70%),
     radial-gradient(46% 55% at 90% 22%, rgba(34,150,160,.42), transparent 70%),
@@ -185,12 +190,14 @@
   --edge-axis: var(--edge);
   --edge-label-bg: var(--surface-2);
   --dot: rgba(200,225,255,.08);
+  --era: var(--accent);
   --span-1: rgba(245,185,66,.26);
   --span-2: rgba(76,195,191,.24);
   --gap: 10px;
   --frame-radius: 16px;
   --blur: 22px;
   --pane-ring: inset 0 0 0 1px rgba(220,235,255,.08);
+  --pane-edge: rgba(220,235,255,.08);  /* the ring's colour, for panes drawn in two pieces */
 
   --tone-1: #F5B942;   /* amber */
   --tone-2: #4CC3BF;   /* teal */
@@ -249,6 +256,8 @@
   --shadow-float: var(--shadow);
 
   --page: #1C0E06;
+  --page-ink: #F0DFC2;
+  --page-ink-2: #BD9872;
   --backdrop:
     radial-gradient(55% 48% at 16% 6%, rgba(205,132,70,.6), transparent 70%),
     radial-gradient(48% 52% at 88% 20%, rgba(168,78,34,.6), transparent 70%),
@@ -278,12 +287,14 @@
   --edge-axis: var(--edge);
   --edge-label-bg: var(--surface-2);
   --dot: rgba(255,226,190,.09);
+  --era: var(--accent);
   --span-1: rgba(233,130,58,.3);
   --span-2: rgba(134,198,227,.2);
   --gap: 10px;
   --frame-radius: 12px;
   --blur: 24px;
   --pane-ring: inset 0 0 0 1px rgba(255,226,190,.09);
+  --pane-edge: rgba(255,226,190,.09);
 
   --tone-1: #E9823A;   /* spice */
   --tone-2: #86C6E3;   /* sky */
@@ -344,6 +355,8 @@
   --shadow-float: var(--shadow);
 
   --page: #15100B;
+  --page-ink: #EADBBD;
+  --page-ink-2: #B39C74;
   --backdrop: #C8AD7F;
   --rail: #2B1B0E;
   --rail-ink: #E6D2AA;
@@ -370,6 +383,7 @@
   --grid-image:
     linear-gradient(var(--dot) 1px, transparent 1px),
     linear-gradient(90deg, var(--dot) 1px, transparent 1px);
+  --era: var(--accent);
   --span-1: rgba(110,26,16,.2);
   --span-2: rgba(22,36,74,.18);
 

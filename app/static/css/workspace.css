@@ -899,13 +899,13 @@ select.rel-depth { font-size: var(--text-sm); }
 .tla-line { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px solid var(--edge-axis); }
 .tla-cap { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--text-muted); }
 .tla-tick { position: absolute; width: 0; height: 10px; margin-top: -5px; border-left: 1.5px solid var(--edge-axis); }
-.tla-tick.is-era { height: 26px; margin-top: -13px; border-left-color: var(--accent-2); }
+.tla-tick.is-era { height: 26px; margin-top: -13px; border-left-color: var(--era); }
 .tla-tick-label {
   position: absolute; top: 16px; transform: translateX(-50%);
   color: var(--text-muted); font-size: var(--text-xs); text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
 .tla-tick.is-era .tla-tick-label { top: 30px; }
-.tla-tick-label strong { color: var(--accent-2); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.tla-tick-label strong { color: var(--era); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 
 .tla-item { position: absolute; border: 0; padding: 0; background: none; color: var(--text); font: inherit; cursor: pointer; }
 .tla-item:focus-visible { outline: none; }

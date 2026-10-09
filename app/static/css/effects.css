@@ -1,0 +1,143 @@
+/* Style effects that take more than a value: the glass panes of Ember Tide and
+   Mirage Dusk, and the paper of Weathered Folio. Every rule here is scoped to a
+   style, so Classic never reaches them, and every colour comes from theme.css.
+   The style part sits in :where() so a rule here weighs the same as the component
+   rule it refines: states (focus, selected, approximate) still win over it.
+   (backdrop-filter also turns a pane into the box its position: fixed children
+   are placed in; menus, tooltips and pickers attach to <body>, so none are.) */
+
+/* Switching style fades the plain colours (gradients and paper can't fade). */
+@media (prefers-reduced-motion: no-preference) {
+  .rail, .sidebar, .main, .topbar, .tabstrip { transition: background-color .25s ease; }
+}
+
+/* ---------- glass: Ember Tide, Mirage Dusk ---------- */
+
+/* The rail, the sidebar (with its header) and the workspace (with its tabs) become
+   separate rounded panes over the backdrop, a gap between them and around them.
+   The top bar stays one grid item, so its two halves are painted as the tops of
+   the panes below them. */
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) body.workspace {
+  column-gap: var(--gap);
+  padding: var(--gap);
+}
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.rail, .topbar-lead, .sidebar, .tabstrip, .main) {
+  backdrop-filter: blur(var(--blur));
+  -webkit-backdrop-filter: blur(var(--blur));
+}
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .rail {
+  border-right: 0;
+  border-radius: var(--frame-radius);
+  box-shadow: var(--pane-ring);
+}
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .topbar {
+  gap: var(--gap);
+  border-bottom: 0;
+  background: none;
+}
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .topbar-lead {
+  background: var(--side);
+  border-radius: var(--frame-radius) var(--frame-radius) 0 0;
+  box-shadow: inset 0 1px var(--pane-edge), inset 1px 0 var(--pane-edge), inset -1px 0 var(--pane-edge);
+}
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .sidebar {
+  border-right: 0;
+  border-radius: 0 0 var(--frame-radius) var(--frame-radius);
+  box-shadow: inset 0 -1px var(--pane-edge), inset 1px 0 var(--pane-edge), inset -1px 0 var(--pane-edge);
+}
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .tabstrip {
+  padding-left: 8px;
+  background: linear-gradient(var(--tabs), var(--tabs)), linear-gradient(var(--main), var(--main));
+  border-bottom: 1px solid var(--hairline);
+  border-radius: var(--frame-radius) var(--frame-radius) 0 0;
+  box-shadow: inset 0 1px var(--pane-edge), inset 1px 0 var(--pane-edge), inset -1px 0 var(--pane-edge);
+}
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .main {
+  border-radius: 0 0 var(--frame-radius) var(--frame-radius);
+  box-shadow: inset 0 -1px var(--pane-edge), inset 1px 0 var(--pane-edge), inset -1px 0 var(--pane-edge);
+}
+/* Rounded panes clip what scrolls inside them. */
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.sidebar, .main) { overflow: hidden; }
+
+/* Sidebar collapsed: its empty column would leave two gaps, so the workspace moves
+   left over one, and the header joins the workspace's top as one bar. */
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) body.sidebar-collapsed .main { margin-left: calc(-1 * var(--gap)); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) body.sidebar-collapsed .sidebar { box-shadow: none; }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) body.sidebar-collapsed .topbar {
+  gap: 0;
+  background: linear-gradient(var(--tabs), var(--tabs)), linear-gradient(var(--main), var(--main));
+  border-bottom: 1px solid var(--hairline);
+  border-radius: var(--frame-radius) var(--frame-radius) 0 0;
+  box-shadow: inset 0 1px var(--pane-edge), inset 1px 0 var(--pane-edge), inset -1px 0 var(--pane-edge);
+  backdrop-filter: blur(var(--blur));
+  -webkit-backdrop-filter: blur(var(--blur));
+}
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) body.sidebar-collapsed :is(.topbar-lead, .tabstrip) {
+  background: none; border-bottom: 0; box-shadow: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+
+/* Floating layers stay readable: an opaque raised surface (theme.css), blurred. */
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.menu, .dialog, .toast, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip) {
+  backdrop-filter: blur(var(--blur));
+  -webkit-backdrop-filter: blur(var(--blur));
+}
+
+/* Cards on the graph and canvas, timeline pills and line labels: frosted surface.
+   Long lists are never blurred item by item. */
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.rel-node, .cv-tile, .tla-pill, .rel-edge-label) {
+  backdrop-filter: blur(var(--blur));
+  -webkit-backdrop-filter: blur(var(--blur));
+}
+
+/* Cards on the graph and canvas, timeline pills and line labels are outlined in
+   the strong border, as the preview draws them. */
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) :is(.rel-node, .cv-tile) { box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 6px 18px -10px var(--shadow-color); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .tla-pill { box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 6px 16px -8px var(--shadow-color); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .rel-edge-label { box-shadow: inset 0 0 0 1px var(--hairline); }
+
+/* Glow on primary-accent elements: primary buttons, the current world, timeline
+   dots and switches that are on. */
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.button.primary, .rail-world.is-current, .lx-switch[aria-checked="true"] .lx-switch-track) {
+  box-shadow: var(--accent-glow);
+}
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .tla-dot { box-shadow: 0 0 0 3px var(--bg), var(--accent-glow); }
+
+/* Standalone pages (card types, calendar…): the page is the outside of the app, the
+   content sits on a pane like the workspace's. */
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .shell {
+  margin-block: var(--gap);
+  border-radius: var(--frame-radius);
+  background: linear-gradient(var(--main), var(--main)), var(--backdrop);
+  box-shadow: var(--pane-ring);
+}
+
+/* ---------- paper: Weathered Folio ---------- */
+
+:where(:root[data-style="weathered-folio"]) .sidebar { background: var(--paper), var(--side); }
+:where(:root[data-style="weathered-folio"]) .main { background: var(--paper), var(--main); }
+:where(:root[data-style="weathered-folio"]) :is(.menu, .dialog, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip, .toast) {
+  background: var(--paper), var(--surface-raised);
+  border-color: var(--hairline-strong);
+}
+
+/* The card reads like a ruled notebook page: lines under the body text one line
+   apart (the rule's period is the 1.8 line height), a double margin line on the
+   left when the pane leaves room for it, and ink that bleeds a little. */
+:where(:root[data-style="weathered-folio"]) .card-view .section-body { background: var(--rule); }
+@container (min-width: 560px) {
+  :where(:root[data-style="weathered-folio"]) .pane-body:has(> .card-view) { background: var(--margin-line); }
+}
+:where(:root[data-style="weathered-folio"]) :is(.section-body, .card-title, .lx-entry-spelling) { text-shadow: var(--ink-bleed); }
+
+/* Standalone pages: a sheet of paper on the desk. */
+:where(:root[data-style="weathered-folio"]) .shell {
+  background: var(--paper), var(--main);
+  box-shadow: var(--shadow);
+}
+
+/* ---------- every new style ---------- */
+
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) body:not(.workspace) > .topbar .brand { color: var(--page-ink); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) body:not(.workspace) > .topbar :is(.crumbs, .crumbs .sep, .crumbs a) { color: var(--page-ink-2); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) body:not(.workspace) > .topbar { border-bottom-color: color-mix(in srgb, var(--page-ink) 14%, transparent); }
