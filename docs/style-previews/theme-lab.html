@@ -1,0 +1,898 @@
+<title>Worldbuilder Theme Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,600;1,400&family=Barlow:wght@400;500;600&family=Crimson+Pro:ital,wght@0,400;0,600;1,400&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Hanken+Grotesk:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Nunito+Sans:wght@400;600;700&family=Spectral:ital,wght@0,400;0,600;1,400&family=Syncopate:wght@400;700&display=swap">
+<style>
+/* Layout: theme picker on top, then a full-size mock of the app (rail | sidebar | tabbed workspace).
+   Each theme is one complete token set on :root[data-skin]; every component reads only these tokens. */
+:root{
+  color-scheme: dark;
+  --page:#0d0e11; --page-ink:#e9e6df; --page-ink-2:#9d9a92;
+  --backdrop:#141519;
+  --rail:#0f1013; --rail-ink:#a19e96;
+  --side:#1b1e25; --main:#141519; --tabs:#0f1013; --tab-active:#141519;
+  --surface:#232731; --surface-2:#2e3340;
+  --border:#2b2f39; --border-strong:#434a5a;
+  --ink:#f3f0e9; --ink-2:#b5b2a9; --ink-3:#85827b;
+  --accent:#f4b740; --accent-ink:#1a1206; --accent-soft:rgba(244,183,64,.16);
+  --link:#f6d08a; --edge:#8a8f9c; --dot:#2d313b;
+  --span-1:rgba(244,183,64,.26); --span-2:rgba(126,178,148,.28); --span-ink:#f3f0e9;
+  --sel-bar:3px;
+  --radius:8px; --radius-sm:6px; --pill:999px;
+  --gap:0px; --frame-radius:0px; --blur:0px;
+  --pane-divider:1px solid var(--border); --pane-ring:none;
+  --shadow:0 1px 0 rgba(0,0,0,.35);
+  --paper:none; --rule:none; --margin-line:none; --lh:1.75;
+  --accent-glow:0 0 0 transparent; --ink-bleed:none; --body-weight:400; --stains:none;
+  --accent-2:var(--accent); --accent-2-soft:var(--accent-soft);
+  --chip-bg:var(--surface); --chip-ink:var(--ink); --chip-border:var(--border-strong);
+  --canvas-bg:radial-gradient(circle, var(--dot) 1.2px, transparent 1.7px) 0 0/22px 22px;
+  --f-ui:"Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --f-nav:var(--f-ui);
+  --f-display:"Crimson Pro", Georgia, serif;
+  --f-body:"Crimson Pro", Georgia, serif;
+  --f-label:var(--f-ui);
+  --label-case:uppercase; --label-track:.08em; --label-size:.72rem; --label-weight:700;
+  --d-weight:600; --d-case:none; --d-track:0; --d-size:2.6rem;
+  --body-size:1.18rem;
+}
+
+/* Ember Glass: frosted panels, Ember's near-black and amber, with ember glows behind */
+:root[data-skin="emberglass"]{
+  color-scheme: dark;
+  --page:#09090b; --page-ink:#ece8df; --page-ink-2:#9f9b92;
+  --backdrop:
+    radial-gradient(50% 55% at 14% 18%, rgba(244,160,48,.42), transparent 70%),
+    radial-gradient(45% 50% at 86% 14%, rgba(205,82,30,.36), transparent 70%),
+    radial-gradient(60% 55% at 72% 96%, rgba(70,80,108,.55), transparent 70%),
+    radial-gradient(40% 45% at 32% 88%, rgba(160,62,24,.34), transparent 70%),
+    #0d0e11;
+  --rail:rgba(10,11,14,.62); --rail-ink:rgba(246,243,236,.78);
+  --side:rgba(12,13,17,.56); --main:rgba(12,13,17,.5); --tabs:rgba(10,11,14,.3); --tab-active:rgba(255,255,255,.08);
+  --surface:rgba(255,255,255,.07); --surface-2:rgba(255,255,255,.13);
+  --border:rgba(255,255,255,.1); --border-strong:rgba(255,255,255,.22);
+  --ink:#f6f3ec; --ink-2:rgba(246,243,236,.75); --ink-3:rgba(246,243,236,.5);
+  --accent:#f5b942; --accent-ink:#1a1206; --accent-soft:rgba(245,185,66,.18);
+  --accent-glow:0 0 18px rgba(245,185,66,.35);
+  --link:#f7d08a; --edge:rgba(255,255,255,.42); --dot:rgba(255,255,255,.08);
+  --span-1:rgba(245,185,66,.26); --span-2:rgba(140,160,200,.24); --span-ink:#f6f3ec;
+  --sel-bar:3px;
+  --radius:10px; --radius-sm:8px;
+  --gap:10px; --frame-radius:16px; --blur:22px;
+  --pane-divider:none; --pane-ring:inset 0 0 0 1px rgba(255,255,255,.08);
+  --shadow:0 8px 24px rgba(0,0,0,.3);
+}
+
+/* Mirage: Frosted Glass + Arrakis. Warm smoked glass over a sunlit dune backdrop */
+:root[data-skin="mirage"]{
+  color-scheme: dark;
+  --page:#2a160b; --page-ink:#f3e3c7; --page-ink-2:#c9a57f;
+  --backdrop:
+    radial-gradient(60% 50% at 18% 8%, rgba(240,190,120,.8), transparent 70%),
+    radial-gradient(50% 55% at 86% 22%, rgba(214,118,50,.75), transparent 70%),
+    radial-gradient(70% 50% at 50% 102%, rgba(118,50,20,.9), transparent 70%),
+    radial-gradient(45% 40% at 42% 55%, rgba(196,148,92,.55), transparent 70%),
+    #6a3a1c;
+  --rail:rgba(46,22,9,.72); --rail-ink:rgba(251,239,217,.82);
+  --side:rgba(50,26,11,.66); --main:rgba(50,26,11,.62); --tabs:rgba(46,22,9,.4); --tab-active:rgba(255,232,200,.1);
+  --surface:rgba(255,232,200,.09); --surface-2:rgba(255,232,200,.16);
+  --border:rgba(255,226,190,.13); --border-strong:rgba(255,226,190,.3);
+  --ink:#fbefd9; --ink-2:rgba(251,239,217,.78); --ink-3:rgba(251,239,217,.54);
+  --accent:#ef8a3c; --accent-ink:#2a1206; --accent-soft:rgba(239,138,60,.2);
+  --accent-glow:0 0 16px rgba(239,138,60,.35);
+  --link:#8fd0ee; --edge:rgba(255,226,190,.48); --dot:rgba(255,226,190,.1);
+  --span-1:rgba(239,138,60,.3); --span-2:rgba(143,208,238,.22); --span-ink:#fbefd9;
+  --sel-bar:0px;
+  --radius:6px; --radius-sm:4px; --pill:4px;
+  --gap:10px; --frame-radius:12px; --blur:24px;
+  --pane-divider:none; --pane-ring:inset 0 0 0 1px rgba(255,226,190,.1);
+  --shadow:0 8px 24px rgba(40,15,0,.3);
+  --f-ui:"Barlow", "Segoe UI", system-ui, sans-serif;
+  --f-nav:"Barlow", "Segoe UI", system-ui, sans-serif;
+  --f-display:"Syncopate", "Arial Black", sans-serif;
+  --f-body:"Spectral", Georgia, serif;
+  --f-label:"Barlow", "Segoe UI", sans-serif;
+  --label-track:.16em;
+  --d-weight:700; --d-case:uppercase; --d-track:.1em; --d-size:1.85rem; --body-size:1.06rem; --lh:1.8;
+}
+
+/* Frosted glass: floating translucent panels over a blurred backdrop */
+:root[data-skin="glass"]{
+  color-scheme: dark;
+  --page:#0b0c0a; --page-ink:#ecebe5; --page-ink-2:#a3a29a;
+  --backdrop:
+    radial-gradient(55% 55% at 18% 18%, rgba(118,138,78,.75), transparent 70%),
+    radial-gradient(45% 55% at 82% 26%, rgba(176,124,62,.6), transparent 70%),
+    radial-gradient(70% 55% at 55% 100%, rgba(58,92,92,.7), transparent 70%),
+    radial-gradient(40% 40% at 45% 50%, rgba(90,70,40,.45), transparent 70%),
+    #141611;
+  --rail:rgba(14,16,13,.55); --rail-ink:rgba(241,239,232,.75);
+  --side:rgba(14,16,13,.5); --main:rgba(14,16,13,.42); --tabs:rgba(14,16,13,.25); --tab-active:rgba(255,255,255,.09);
+  --surface:rgba(255,255,255,.07); --surface-2:rgba(255,255,255,.13);
+  --border:rgba(255,255,255,.09); --border-strong:rgba(255,255,255,.2);
+  --ink:#f3f1ea; --ink-2:rgba(243,241,234,.72); --ink-3:rgba(243,241,234,.48);
+  --accent:#efe6cc; --accent-ink:#1a1a14; --accent-soft:rgba(255,255,255,.11);
+  --link:#f3f1ea; --edge:rgba(255,255,255,.4); --dot:rgba(255,255,255,.09);
+  --span-1:rgba(239,230,204,.2); --span-2:rgba(160,196,150,.24); --span-ink:#f3f1ea;
+  --sel-bar:0px;
+  --radius:10px; --radius-sm:8px;
+  --gap:10px; --frame-radius:16px; --blur:22px;
+  --pane-divider:none; --pane-ring:inset 0 0 0 1px rgba(255,255,255,.08);
+  --shadow:0 8px 24px rgba(0,0,0,.25);
+  --f-ui:"Hanken Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-nav:"Libre Caslon Text", Georgia, serif;
+  --f-display:"Libre Caslon Text", Georgia, serif;
+  --f-body:"Libre Caslon Text", Georgia, serif;
+  --d-weight:700; --d-size:2.25rem; --body-size:1.02rem; --lh:1.85;
+}
+
+/* Arrakis: Dune-inspired sand, burnt sienna, spice orange, blue */
+:root[data-skin="arrakis"]{
+  color-scheme: light;
+  --page:#3a2414; --page-ink:#f1e2c8; --page-ink-2:#c9ab88;
+  --backdrop:#e2cba5;
+  --rail:#6e3b1f; --rail-ink:#f1dcc0;
+  --side:#d6b98f; --main:#ead9ba; --tabs:#caa97c; --tab-active:#ead9ba;
+  --surface:#ddc49d; --surface-2:#d1b58b;
+  --border:#c6a77d; --border-strong:#a4805a;
+  --ink:#2a170b; --ink-2:#5e3d25; --ink-3:#7a5638;
+  --accent:#c0531a; --accent-ink:#fff3e3; --accent-soft:rgba(192,83,26,.16);
+  --link:#1d6a93; --edge:#8a6544; --dot:#cfb58b;
+  --span-1:rgba(192,83,26,.26); --span-2:rgba(29,106,147,.2); --span-ink:#2a170b;
+  --sel-bar:0px;
+  --radius:3px; --radius-sm:2px; --pill:2px;
+  --paper:linear-gradient(180deg, rgba(255,244,220,.45), rgba(255,244,220,0) 45%);
+  --shadow:0 1px 0 rgba(90,50,20,.18);
+  --f-ui:"Barlow", "Segoe UI", system-ui, sans-serif;
+  --f-display:"Syncopate", "Arial Black", sans-serif;
+  --f-body:"Spectral", Georgia, serif;
+  --f-label:"Barlow", "Segoe UI", sans-serif;
+  --label-track:.16em;
+  --d-weight:700; --d-case:uppercase; --d-track:.1em; --d-size:1.85rem; --body-size:1.08rem;
+}
+
+/* Quill & Ink: an old notebook */
+:root[data-skin="quill"]{
+  color-scheme: light;
+  --page:#2a2119; --page-ink:#efe2c4; --page-ink-2:#bba57f;
+  --backdrop:#efe3c8;
+  --rail:#4f3320; --rail-ink:#ecd9b4;
+  --side:#e7d8b6; --main:#f3e8cf; --tabs:#e0cfa9; --tab-active:#f3e8cf;
+  --surface:#e9dcbc; --surface-2:#dfcda6;
+  --border:#cdb98f; --border-strong:#9f875b;
+  --ink:#2b1f14; --ink-2:#5b4632; --ink-3:#7d6748;
+  --accent:#8e2b1e; --accent-ink:#f8eedb; --accent-soft:rgba(142,43,30,.11);
+  --link:#253a66; --edge:#5b4632; --dot:rgba(37,58,102,.12);
+  --span-1:rgba(142,43,30,.16); --span-2:rgba(37,58,102,.14); --span-ink:#2b1f14;
+  --sel-bar:0px;
+  --radius:2px; --radius-sm:2px; --pill:3px;
+  --paper:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .36 0 0 0 0 .25 0 0 0 0 .12 0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(120% 90% at 50% 40%, rgba(0,0,0,0) 55%, rgba(110,70,30,.16) 100%);
+  --rule:repeating-linear-gradient(180deg, transparent 0 calc(1.8em - 1px), rgba(37,58,102,.2) calc(1.8em - 1px) 1.8em);
+  --margin-line:linear-gradient(90deg, transparent 22px, rgba(142,43,30,.4) 22px 23px, transparent 23px);
+  --lh:1.8;
+  --canvas-bg:
+    linear-gradient(var(--dot) 1px, transparent 1px) 0 0/24px 24px,
+    linear-gradient(90deg, var(--dot) 1px, transparent 1px) 0 0/24px 24px;
+  --shadow:1px 2px 0 rgba(60,40,20,.15);
+  --f-ui:"EB Garamond", Georgia, serif;
+  --f-display:"IM Fell English", Georgia, serif;
+  --f-body:"EB Garamond", Georgia, serif;
+  --f-label:"IM Fell English SC", Georgia, serif;
+  --label-case:none; --label-track:.04em; --label-size:.95rem; --label-weight:400;
+  --d-weight:400; --d-size:2.7rem; --body-size:1.22rem;
+}
+
+/* Iron Gall: Quill & Ink, darker and worn. Foxed, stained paper and heavy ink */
+:root[data-skin="irongall"]{
+  color-scheme: light;
+  --page:#17110c; --page-ink:#eadbbd; --page-ink-2:#b39c74;
+  --backdrop:#cdb68a;
+  --rail:#2e1d10; --rail-ink:#e6d2aa;
+  --side:#c9b083; --main:#d6c094; --tabs:#bda172; --tab-active:#d6c094;
+  --surface:#cab184; --surface-2:#bea373;
+  --border:#a3895a; --border-strong:#5e4628;
+  --ink:#140d07; --ink-2:#3b2a19; --ink-3:#5a442b;
+  --accent:#6e1a10; --accent-ink:#f3e4c4; --accent-soft:rgba(110,26,16,.15);
+  --link:#16244a; --edge:#3b2a19; --dot:rgba(22,36,74,.17);
+  --span-1:rgba(110,26,16,.2); --span-2:rgba(22,36,74,.18); --span-ink:#140d07;
+  --sel-bar:0px;
+  --radius:2px; --radius-sm:2px; --pill:3px;
+  --paper:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .19 0 0 0 0 .07 0 0 0 .2 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(circle at 63% 66%, rgba(115,66,22,.28) 0 2px, transparent 4px),
+    radial-gradient(circle at 31% 41%, rgba(115,66,22,.22) 0 2px, transparent 4px),
+    radial-gradient(circle at 74% 87%, rgba(115,66,22,.2) 0 3px, transparent 5px),
+    radial-gradient(130% 100% at 50% 45%, rgba(0,0,0,0) 48%, rgba(70,38,10,.4) 100%);
+  --stains:
+    radial-gradient(circle at 88% 14%, transparent 0 44px, rgba(105,60,18,.2) 46px 50px, rgba(105,60,18,.06) 52px, transparent 56px),
+    radial-gradient(22% 16% at 12% 86%, rgba(100,58,18,.18), transparent 70%);
+  --rule:repeating-linear-gradient(180deg, transparent 0 calc(1.8em - 1px), rgba(22,36,74,.3) calc(1.8em - 1px) 1.8em);
+  --margin-line:linear-gradient(90deg, transparent 20px, rgba(110,26,16,.55) 20px 21px, transparent 21px 24px, rgba(110,26,16,.55) 24px 25px, transparent 25px);
+  --lh:1.8;
+  --ink-bleed:0 0 .6px rgba(20,13,7,.6);
+  --body-weight:500;
+  --canvas-bg:
+    linear-gradient(var(--dot) 1px, transparent 1px) 0 0/24px 24px,
+    linear-gradient(90deg, var(--dot) 1px, transparent 1px) 0 0/24px 24px;
+  --shadow:1px 2px 0 rgba(40,25,10,.28);
+  --f-ui:"EB Garamond", Georgia, serif;
+  --f-nav:"EB Garamond", Georgia, serif;
+  --f-display:"IM Fell English", Georgia, serif;
+  --f-body:"EB Garamond", Georgia, serif;
+  --f-label:"IM Fell English SC", Georgia, serif;
+  --label-case:none; --label-track:.04em; --label-size:.95rem; --label-weight:400;
+  --d-weight:400; --d-size:2.8rem; --body-size:1.22rem;
+}
+
+/* Ember Tide: Ember Glass with complementary colours. Navy-tinted glass, amber + teal + rose */
+:root[data-skin="embertide"]{
+  color-scheme: dark;
+  --page:#0a0d14; --page-ink:#ebe8e1; --page-ink-2:#9ea3ad;
+  --backdrop:
+    radial-gradient(48% 52% at 12% 16%, rgba(244,160,48,.4), transparent 70%),
+    radial-gradient(46% 55% at 90% 22%, rgba(34,150,160,.42), transparent 70%),
+    radial-gradient(55% 50% at 68% 100%, rgba(128,62,128,.38), transparent 70%),
+    radial-gradient(38% 42% at 28% 90%, rgba(170,70,40,.3), transparent 70%),
+    #0c1119;
+  --rail:rgba(12,17,27,.64); --rail-ink:rgba(240,238,232,.78);
+  --side:rgba(14,20,31,.58); --main:rgba(14,20,31,.5); --tabs:rgba(12,17,27,.32); --tab-active:rgba(220,235,255,.08);
+  --surface:rgba(220,235,255,.07); --surface-2:rgba(220,235,255,.13);
+  --border:rgba(220,235,255,.1); --border-strong:rgba(220,235,255,.22);
+  --ink:#f4f1ea; --ink-2:rgba(240,238,232,.76); --ink-3:rgba(240,238,232,.5);
+  --accent:#f5b942; --accent-ink:#1a1206; --accent-soft:rgba(245,185,66,.18);
+  --accent-glow:0 0 16px rgba(245,185,66,.3);
+  --accent-2:#4cc3bf; --accent-2-soft:rgba(76,195,191,.17);
+  --chip-bg:rgba(214,128,170,.16); --chip-ink:#f4c8dc; --chip-border:rgba(214,128,170,.45);
+  --link:#82dad5; --edge:rgba(170,210,230,.4); --dot:rgba(200,225,255,.08);
+  --span-1:rgba(245,185,66,.26); --span-2:rgba(76,195,191,.24); --span-ink:#f4f1ea;
+  --sel-bar:3px;
+  --radius:10px; --radius-sm:8px;
+  --gap:10px; --frame-radius:16px; --blur:22px;
+  --pane-divider:none; --pane-ring:inset 0 0 0 1px rgba(220,235,255,.08);
+  --shadow:0 8px 24px rgba(0,0,0,.3);
+}
+
+/* Mirage Dusk: Mirage after sunset. Deeper umber glass, dimmer dunes */
+:root[data-skin="miragedusk"]{
+  color-scheme: dark;
+  --page:#1c0e06; --page-ink:#f0dfc2; --page-ink-2:#bd9872;
+  --backdrop:
+    radial-gradient(55% 48% at 16% 6%, rgba(205,132,70,.6), transparent 70%),
+    radial-gradient(48% 52% at 88% 20%, rgba(168,78,34,.6), transparent 70%),
+    radial-gradient(40% 40% at 70% 0%, rgba(96,52,86,.38), transparent 70%),
+    radial-gradient(70% 50% at 50% 104%, rgba(60,24,10,.95), transparent 70%),
+    radial-gradient(45% 40% at 40% 55%, rgba(150,100,58,.4), transparent 70%),
+    #3c200e;
+  --rail:rgba(30,15,6,.76); --rail-ink:rgba(248,234,210,.8);
+  --side:rgba(34,17,7,.7); --main:rgba(34,17,7,.66); --tabs:rgba(30,15,6,.45); --tab-active:rgba(255,226,190,.09);
+  --surface:rgba(255,226,190,.08); --surface-2:rgba(255,226,190,.14);
+  --border:rgba(255,226,190,.12); --border-strong:rgba(255,226,190,.28);
+  --ink:#f8ead2; --ink-2:rgba(248,234,210,.76); --ink-3:rgba(248,234,210,.52);
+  --accent:#e9823a; --accent-ink:#250f04; --accent-soft:rgba(233,130,58,.2);
+  --accent-glow:0 0 16px rgba(233,130,58,.32);
+  --link:#86c6e3; --edge:rgba(255,226,190,.44); --dot:rgba(255,226,190,.09);
+  --span-1:rgba(233,130,58,.3); --span-2:rgba(134,198,227,.2); --span-ink:#f8ead2;
+  --sel-bar:0px;
+  --radius:6px; --radius-sm:4px; --pill:4px;
+  --gap:10px; --frame-radius:12px; --blur:24px;
+  --pane-divider:none; --pane-ring:inset 0 0 0 1px rgba(255,226,190,.09);
+  --shadow:0 8px 24px rgba(20,8,0,.35);
+  --f-ui:"Barlow", "Segoe UI", system-ui, sans-serif;
+  --f-nav:"Barlow", "Segoe UI", system-ui, sans-serif;
+  --f-display:"Syncopate", "Arial Black", sans-serif;
+  --f-body:"Spectral", Georgia, serif;
+  --f-label:"Barlow", "Segoe UI", sans-serif;
+  --label-track:.16em;
+  --d-weight:700; --d-case:uppercase; --d-track:.1em; --d-size:1.85rem; --body-size:1.06rem; --lh:1.8;
+}
+
+/* Weathered Folio: Iron Gall with crumpled, mottled, edge-burnt paper instead of drawn stains */
+:root[data-skin="folio"]{
+  color-scheme: light;
+  --page:#15100b; --page-ink:#eadbbd; --page-ink-2:#b39c74;
+  --backdrop:#c8ad7f;
+  --rail:#2b1b0e; --rail-ink:#e6d2aa;
+  --side:#c7ab7a; --main:#d4ba8b; --tabs:#b99b69; --tab-active:#d4ba8b;
+  --surface:#c8ac7c; --surface-2:#bb9e6c;
+  --border:#9e8253; --border-strong:#5a4224;
+  --ink:#130c06; --ink-2:#3a2817; --ink-3:#574128;
+  --accent:#6e1a10; --accent-ink:#f3e4c4; --accent-soft:rgba(110,26,16,.15);
+  --link:#16244a; --edge:#3a2817; --dot:rgba(22,36,74,.15);
+  --span-1:rgba(110,26,16,.2); --span-2:rgba(22,36,74,.18); --span-ink:#130c06;
+  --sel-bar:0px;
+  --radius:2px; --radius-sm:2px; --pill:3px;
+  --paper:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='640'%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='turbulence' baseFrequency='.011' numOctaves='4' seed='7' stitchTiles='stitch' result='t'/%3E%3CfeDiffuseLighting in='t' surfaceScale='2.6' lighting-color='%23fff' result='l'%3E%3CfeDistantLight azimuth='225' elevation='58'/%3E%3C/feDiffuseLighting%3E%3CfeColorMatrix in='l' result='sh' values='0 0 0 0 .3 0 0 0 0 .18 0 0 0 0 .06 -.9 0 0 0 .8'/%3E%3CfeColorMatrix in='l' result='hi' values='0 0 0 0 1 0 0 0 0 .96 0 0 0 0 .86 1.6 0 0 0 -1.38'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.005' numOctaves='3' seed='3' stitchTiles='stitch' result='m0'/%3E%3CfeColorMatrix in='m0' result='m' values='0 0 0 0 .38 0 0 0 0 .22 0 0 0 0 .06 1.05 0 0 0 -.44'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='1' seed='11' stitchTiles='stitch' result='s0'/%3E%3CfeColorMatrix in='s0' result='s' values='0 0 0 0 .18 0 0 0 0 .1 0 0 0 0 .03 14 0 0 0 -10.2'/%3E%3CfeMerge%3E%3CfeMergeNode in='m'/%3E%3CfeMergeNode in='sh'/%3E%3CfeMergeNode in='hi'/%3E%3CfeMergeNode in='s'/%3E%3C/feMerge%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E"),
+    radial-gradient(28% 38% at 0% 35%, rgba(80,44,12,.34), transparent 70%),
+    radial-gradient(30% 26% at 100% 78%, rgba(80,44,12,.3), transparent 70%),
+    radial-gradient(40% 22% at 55% 0%, rgba(80,44,12,.24), transparent 70%),
+    radial-gradient(130% 100% at 50% 45%, rgba(0,0,0,0) 45%, rgba(60,32,8,.5) 100%);
+  --rule:repeating-linear-gradient(180deg, transparent 0 calc(1.8em - 1px), rgba(22,36,74,.22) calc(1.8em - 1px) 1.8em);
+  --margin-line:linear-gradient(90deg, transparent 20px, rgba(110,26,16,.5) 20px 21px, transparent 21px 24px, rgba(110,26,16,.5) 24px 25px, transparent 25px);
+  --lh:1.8;
+  --ink-bleed:0 0 .6px rgba(19,12,6,.6);
+  --body-weight:500;
+  --canvas-bg:
+    linear-gradient(var(--dot) 1px, transparent 1px) 0 0/24px 24px,
+    linear-gradient(90deg, var(--dot) 1px, transparent 1px) 0 0/24px 24px;
+  --shadow:1px 2px 0 rgba(40,25,10,.28);
+  --f-ui:"EB Garamond", Georgia, serif;
+  --f-nav:"EB Garamond", Georgia, serif;
+  --f-display:"IM Fell English", Georgia, serif;
+  --f-body:"EB Garamond", Georgia, serif;
+  --f-label:"IM Fell English SC", Georgia, serif;
+  --label-case:none; --label-track:.04em; --label-size:.95rem; --label-weight:400;
+  --d-weight:400; --d-size:2.8rem; --body-size:1.22rem;
+}
+
+*{box-sizing:border-box}
+html,body{background:var(--page);color:var(--page-ink)}
+body{font-family:var(--f-ui);padding-inline:16px;padding-block:20px 36px;font-size:14px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.i-sm{width:14px;height:14px}
+.i-lg{width:18px;height:18px}
+
+/* ---------- theme picker ---------- */
+.lab{max-width:1400px;margin:0 auto 16px;display:grid;gap:14px}
+.lab-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 24px}
+.lab h1{margin:0;font-family:var(--f-display);font-weight:var(--d-weight);text-transform:var(--d-case);letter-spacing:var(--d-track);font-size:1.7rem;line-height:1.1}
+.lab-sub{margin:0;color:var(--page-ink-2);max-width:72ch;line-height:1.5}
+.chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.chip{display:grid;gap:8px;text-align:left;padding:10px 12px;border-radius:10px;
+  border:1px solid color-mix(in srgb, var(--page-ink) 16%, transparent);
+  background:color-mix(in srgb, var(--page-ink) 5%, transparent)}
+.chip:hover{background:color-mix(in srgb, var(--page-ink) 10%, transparent)}
+.chip[aria-checked="true"]{border-color:var(--page-ink);background:color-mix(in srgb, var(--page-ink) 13%, transparent)}
+.chip-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.chip-name{font-weight:600;font-size:.95rem}
+.chip-num{font-size:.75rem;color:var(--page-ink-2);font-variant-numeric:tabular-nums}
+.chip-kind{font-size:.78rem;color:var(--page-ink-2)}
+.chip-dots{display:flex;gap:4px}
+.chip-dots span{flex:1;height:14px;border-radius:3px;box-shadow:inset 0 0 0 1px rgba(128,128,128,.35)}
+.about{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px 28px;align-items:start;
+  padding:12px 14px;border-radius:10px;border:1px solid color-mix(in srgb, var(--page-ink) 12%, transparent)}
+.about h2{margin:0 0 4px;font-size:1.05rem;font-weight:600}
+.about p{margin:0;color:var(--page-ink-2);line-height:1.5}
+.about .fonts{margin-top:6px;font-size:.85rem}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px 10px}
+.sw div{display:flex;align-items:center;gap:8px;min-width:0}
+.sw i{width:22px;height:22px;border-radius:5px;flex:none;box-shadow:inset 0 0 0 1px rgba(128,128,128,.4)}
+.sw span{display:grid;font-size:.78rem;line-height:1.25;min-width:0}
+.sw b{font-weight:600}
+.sw code{font-family:ui-monospace, "Cascadia Mono", Consolas, monospace;font-size:.72rem;color:var(--page-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hint{font-size:.8rem;color:var(--page-ink-2)}
+
+/* ---------- app mock ---------- */
+.stage{max-width:1400px;margin:0 auto;border-radius:14px;overflow:hidden;
+  border:1px solid color-mix(in srgb, var(--page-ink) 14%, transparent);box-shadow:0 22px 50px rgba(0,0,0,.35)}
+.app{display:grid;grid-template-columns:54px 290px minmax(0,1fr);gap:var(--gap);padding:var(--gap);height:700px;
+  background:var(--backdrop);color:var(--ink);font-family:var(--f-ui)}
+.rail,.side,.work{border-radius:var(--frame-radius);box-shadow:var(--pane-ring);min-height:0;
+  backdrop-filter:blur(var(--blur));-webkit-backdrop-filter:blur(var(--blur))}
+.rail,.side{border-right:var(--pane-divider)}
+
+.rail{background:var(--rail);color:var(--rail-ink);display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px 0}
+.ws{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:.72rem;letter-spacing:.02em;font-family:var(--f-ui);
+  border:0;background:color-mix(in srgb, var(--rail-ink) 14%, transparent);color:var(--rail-ink)}
+.ws.on{background:var(--accent);color:var(--accent-ink)}
+.ws.add{background:none}
+.rail .grow{flex:1}
+
+.side{background:var(--paper),var(--side);display:flex;flex-direction:column}
+.side-top{display:flex;align-items:center;gap:10px;padding:14px 14px 8px;color:var(--ink-2)}
+.world{font-family:var(--f-display);font-weight:var(--d-weight);text-transform:var(--d-case);letter-spacing:var(--d-track);
+  font-size:1.15rem;color:var(--ink);display:flex;align-items:center;gap:6px}
+.search-row{display:flex;align-items:center;gap:10px;padding:4px 14px 8px;color:var(--ink-2)}
+.search{flex:1;display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border:1px solid var(--border);
+  border-radius:var(--radius);background:color-mix(in srgb, var(--surface) 70%, transparent);color:var(--ink-3);font-size:.9rem;min-width:0}
+.side-scroll{flex:1;overflow:auto;padding:0 8px 8px}
+.sec-h{display:flex;justify-content:space-between;align-items:baseline;padding:14px 8px 6px;
+  font-family:var(--f-label);font-weight:var(--label-weight);font-size:var(--label-size);
+  text-transform:var(--label-case);letter-spacing:var(--label-track);color:var(--ink-2)}
+.sec-h span:last-child{font-variant-numeric:tabular-nums;letter-spacing:0}
+.item{position:relative;display:flex;align-items:center;gap:10px;width:100%;padding:6px 8px;border:0;border-radius:var(--radius-sm);
+  background:transparent;text-align:left;color:var(--ink);font-family:var(--f-nav);font-size:.95rem}
+.item:hover{background:var(--surface)}
+.item.on{background:var(--accent-2-soft)}
+.item.on::before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:var(--sel-bar);border-radius:2px;background:var(--accent-2)}
+.ico{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;background:var(--surface-2);color:var(--ink-2);flex:none}
+.item.on .ico{color:var(--accent-2)}
+.side-foot{display:flex;gap:14px;padding:12px 16px;border-top:1px solid var(--border);color:var(--ink-2)}
+
+.work{background:var(--stains),var(--paper),var(--main);display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.tabbar{display:flex;align-items:stretch;gap:2px;background:var(--tabs);border-bottom:1px solid var(--border);overflow-x:auto;padding:6px 8px 0;flex:none}
+.tab{display:flex;align-items:center;gap:8px;padding:8px 14px;border:0;border-top:2px solid transparent;
+  border-radius:var(--radius-sm) var(--radius-sm) 0 0;background:none;color:var(--ink-2);font-size:.9rem;white-space:nowrap}
+.tab:hover{color:var(--ink)}
+.tab.on{background:var(--tab-active);color:var(--ink);border-top-color:var(--accent)}
+.tab .x{opacity:0;margin-left:2px}
+.tab.on .x{opacity:.7}
+.tab.new{color:var(--ink-3)}
+.view-wrap{flex:1;min-height:0;overflow:auto}
+.winbar{display:flex;justify-content:flex-end;gap:16px;padding:12px 18px 0;color:var(--ink-2)}
+
+/* card */
+.doc{max-width:1080px;margin:0 auto;padding:4px 48px 48px;background:var(--margin-line)}
+.doc-head{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:40px;align-items:start}
+.meta-row{display:flex;align-items:center;gap:10px;color:var(--ink-2);margin-bottom:8px}
+.type-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:var(--pill);
+  border:1px solid var(--chip-border);background:var(--chip-bg);color:var(--chip-ink);font-weight:600;font-size:.85rem}
+.icon-btn{border:0;background:none;color:var(--ink-2);display:grid;place-items:center;padding:4px}
+.doc-title{margin:.25em 0 .4em;font-family:var(--f-display);font-weight:var(--d-weight);font-size:var(--d-size);
+  text-transform:var(--d-case);letter-spacing:var(--d-track);line-height:1.1;text-wrap:balance}
+.pill-add{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:var(--pill);
+  padding:3px 12px;background:transparent;color:var(--ink-2);font-size:.85rem}
+.prop{display:grid;grid-template-columns:130px minmax(0,1fr);align-items:center;gap:12px;margin-top:18px}
+.prop-k{color:var(--ink-2);font-size:.92rem}
+.prop-v{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--border-strong);
+  padding:6px 4px;font-family:var(--f-body);font-size:1.05rem;color:var(--ink-3)}
+.ghost{display:inline-flex;gap:8px;align-items:center;background:none;border:0;color:var(--ink-2);font-weight:500;font-size:.95rem;padding:10px 0}
+.ghost:hover{color:var(--ink)}
+.cover{margin:0;width:100%;max-width:100%;aspect-ratio:4/5;border-radius:var(--radius);border:1px solid var(--border);
+  background:repeating-linear-gradient(135deg, var(--surface) 0 10px, var(--surface-2) 10px 20px);
+  display:grid;place-items:center;align-content:center;gap:10px;color:var(--ink-3);box-shadow:var(--shadow)}
+.cover .i{width:56px;height:56px;stroke-width:1.2}
+.cover figcaption{font-size:.8rem}
+.doc-body{margin-top:30px;font-family:var(--f-body);font-size:var(--body-size);font-weight:var(--body-weight);color:var(--ink);text-shadow:var(--ink-bleed)}
+.doc-title,.headword{text-shadow:var(--ink-bleed)}
+.btn-accent,.ws.on,.ev-dot,.toggle i{box-shadow:var(--accent-glow)}
+.doc-body h3{margin:1.5em 0 .55em;padding-bottom:.35em;border-bottom:1px solid var(--border);
+  font-family:var(--f-display);font-weight:var(--d-weight);text-transform:var(--d-case);letter-spacing:var(--d-track);
+  font-size:calc(var(--d-size) * .58);line-height:1.2}
+.doc-body h3:first-child{margin-top:0}
+.doc-body p{margin:0;max-width:72ch;line-height:var(--lh);background:var(--rule)}
+.doc-body a{color:var(--link);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.blockbar{display:flex;flex-wrap:wrap;gap:8px;margin-top:40px}
+.blk{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:var(--radius-sm);
+  border:1px solid var(--border);background:var(--surface);color:var(--ink-2);font-size:.86rem}
+.blk:hover{color:var(--ink);border-color:var(--border-strong)}
+
+/* toolbars */
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:4px 20px 6px}
+.seg{display:inline-flex;padding:3px;border-radius:var(--radius);background:var(--surface)}
+.seg button{display:inline-flex;align-items:center;gap:6px;border:0;background:none;color:var(--ink-2);font-weight:500;font-size:.85rem;
+  padding:5px 10px;border-radius:calc(var(--radius) - 2px)}
+.seg button.on{background:var(--tab-active);color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent)}
+.btn-accent{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:var(--radius-sm);padding:7px 14px;
+  background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:.88rem}
+.muted{color:var(--ink-2);font-size:.88rem;display:inline-flex;align-items:center;gap:6px}
+.muted u{color:var(--ink);text-underline-offset:3px}
+.select{display:inline-flex;align-items:center;gap:22px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);padding:5px 10px;font-size:.88rem;background:var(--surface)}
+.zoom{margin-left:auto;display:flex;align-items:center;gap:14px;color:var(--ink-2);font-size:.85rem;font-variant-numeric:tabular-nums}
+.count{padding:2px 20px 10px;color:var(--ink-2);font-size:.85rem;border-bottom:1px solid var(--border)}
+
+/* graph */
+.canvas{position:relative;height:470px;background:var(--canvas-bg);overflow:hidden}
+.canvas svg.edges{position:absolute;inset:0;width:100%;height:100%}
+.edges path{fill:none;stroke:var(--edge);stroke-width:1.4}
+.node{position:absolute;transform:translate(-50%,-50%);display:inline-flex;align-items:center;gap:8px;padding:9px 14px;
+  border-radius:var(--radius);border:1px solid var(--border-strong);background:var(--surface);color:var(--ink);
+  font-size:1rem;font-weight:500;white-space:nowrap;box-shadow:var(--shadow);
+  backdrop-filter:blur(var(--blur));-webkit-backdrop-filter:blur(var(--blur))}
+.node.sel{border-color:var(--accent-2);box-shadow:0 0 0 3px var(--accent-2-soft), var(--shadow)}
+.node .i{color:var(--ink-2)}
+.node.sel .i{color:var(--accent-2)}
+.edge-label{position:absolute;transform:translate(-50%,-50%);font-size:.85rem;color:var(--ink-2);padding:1px 6px;border-radius:4px;
+  background:var(--surface-2);border:1px solid var(--border);white-space:nowrap;
+  backdrop-filter:blur(var(--blur));-webkit-backdrop-filter:blur(var(--blur))}
+
+/* timeline */
+.tl{position:relative;height:440px;overflow:hidden}
+.axis{position:absolute;left:0;right:0;top:50%;height:1px;background:var(--edge)}
+.tick{position:absolute;top:50%;width:1px;height:9px;background:var(--edge);transform:translate(-50%,-4px)}
+.tick-l{position:absolute;top:calc(50% + 14px);transform:translateX(-50%);font-size:.8rem;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:center}
+.tick-l b{display:block;font-family:var(--f-label);font-size:.72rem;letter-spacing:var(--label-track);text-transform:var(--label-case);color:var(--accent)}
+.ev-dot{position:absolute;top:50%;width:11px;height:11px;border-radius:50%;background:var(--accent);transform:translate(-50%,-50%)}
+.ev-stem{position:absolute;width:1px;background:var(--edge);transform:translateX(-50%)}
+.ev-chip{position:absolute;transform:translate(-50%,-100%);display:inline-flex;align-items:center;gap:6px;padding:5px 11px;
+  border-radius:var(--pill);background:var(--surface);border:1px solid var(--border-strong);font-weight:600;font-size:.85rem;white-space:nowrap;box-shadow:var(--shadow)}
+.ev-chip .i{color:var(--accent)}
+.span{position:absolute;height:30px;border-radius:var(--pill);display:grid;place-items:center;font-weight:600;font-size:.85rem;color:var(--span-ink);border:1px solid var(--accent)}
+.span.s1{background:var(--span-1)}
+.span.s2{background:var(--span-2);border-color:color-mix(in srgb, var(--edge) 70%, transparent)}
+.span.s3{background:repeating-linear-gradient(135deg, var(--surface) 0 6px, var(--surface-2) 6px 12px);border:1px dashed var(--border-strong);color:var(--ink-2)}
+
+/* language */
+.lang{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:100%}
+.words{border-right:1px solid var(--border);padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.word{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:var(--radius-sm);
+  font-family:var(--f-body);font-size:1.05rem;border:0;background:none;text-align:left;color:var(--ink)}
+.word.on{background:var(--accent-2-soft)}
+.word:not(.on){color:var(--ink-2)}
+.squig{width:70px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;opacity:.8}
+.words .grow{flex:1}
+.words .search{flex:none}
+.words-foot{display:flex;justify-content:space-between;color:var(--ink-2);font-size:.88rem;border-top:1px solid var(--border);padding-top:10px}
+.entry{padding:4px 48px 40px;font-family:var(--f-body);font-size:var(--body-size)}
+.entry-top{display:flex;justify-content:flex-end;align-items:center;gap:18px;font-family:var(--f-ui);font-size:.9rem;color:var(--ink-2)}
+.toggle{display:inline-flex;align-items:center;gap:8px;color:var(--ink)}
+.toggle i{width:34px;height:20px;border-radius:10px;background:var(--accent-2);position:relative}
+.toggle i::after{content:"";position:absolute;right:3px;top:3px;width:14px;height:14px;border-radius:50%;background:var(--accent-ink)}
+.entry .squig.big{width:260px;height:56px;stroke-width:2.4;color:var(--ink);opacity:1;margin-top:10px}
+.headword{margin:.1em 0 .1em;font-family:var(--f-display);font-weight:var(--d-weight);text-transform:var(--d-case);letter-spacing:var(--d-track);font-size:calc(var(--d-size) * .95);line-height:1.15}
+.pron{font-style:italic;color:var(--ink-2)}
+.pos{display:inline-block;margin:12px 0 18px;padding:3px 12px;border-radius:var(--pill);background:var(--surface);font-family:var(--f-ui);font-size:.85rem}
+.sense{padding-left:36px;display:grid;gap:4px}
+.sense .ex{font-style:italic;color:var(--ink-2)}
+.entry .ghost{font-family:var(--f-ui);margin-left:36px}
+.links{margin-top:28px;padding-top:16px;border-top:1px solid var(--border);font-family:var(--f-ui)}
+.links .sec-h{padding:0 0 6px}
+.links p{margin:0;color:var(--ink-2);font-size:.92rem}
+
+@media (max-width: 900px){
+  .app{grid-template-columns:minmax(0,1fr);height:640px}
+  .rail,.side{display:none}
+  .doc{padding:4px 20px 32px}
+  .doc-head{grid-template-columns:minmax(0,1fr);gap:20px}
+  .cover{max-width:200px}
+  .lang{grid-template-columns:minmax(0,1fr)}
+  .words{display:none}
+  .entry{padding:4px 20px 32px}
+  .about{grid-template-columns:minmax(0,1fr)}
+  .zoom{margin-left:0}
+}
+@media (prefers-reduced-motion: no-preference){
+  html,body,.app,.rail,.side,.work{transition:background-color .25s ease}
+}
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z"/></symbol>
+  <symbol id="i-gem" viewBox="0 0 24 24"><path d="M6 4h12l3 5-9 11L3 9z M3 9h18 M12 20L8.5 9 10 4 M12 20l3.5-11L14 4"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 24 24"><rect x="9.5" y="3" width="5" height="4" rx="1"/><rect x="3" y="16" width="5" height="4" rx="1"/><rect x="16" y="16" width="5" height="4" rx="1"/><path d="M12 7v5 M5.5 16v-4h13v4"/></symbol>
+  <symbol id="i-timeline" viewBox="0 0 24 24"><path d="M3 12h18 M7 8v8 M12 10v4 M17 7v10"/></symbol>
+  <symbol id="i-canvas" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-lang" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z M8 9.5h8 M8 12.5h5"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h7"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h16 M7 12h10 M10 17h4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z M12 13.5h6 M15 10.5v6"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14 M5 12h14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3 M12 18.5v3 M2.5 12h3 M18.5 12h3 M5.3 5.3l2.1 2.1 M16.6 16.6l2.1 2.1 M5.3 18.7l2.1-2.1 M16.6 7.4l2.1-2.1"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12 M18 6L6 18"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8" r="1.3"/></symbol>
+  <symbol id="i-hash" viewBox="0 0 24 24"><path d="M5 9h15 M4 15h15 M10 4L8 20 M16 4l-2 16"/></symbol>
+  <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18 M12 3c3 3.5 3 14.5 0 18 M12 3c-3 3.5-3 14.5 0 18"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11 M9 12h11 M9 18h11 M4.5 6h.5 M4.5 12h.5 M4.5 18h.5"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 16l-5-5-9 8"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 7h16 M4 12h16 M4 17h10"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="M9 3h6v3H9z M8 4.5H6V21h12V4.5h-2"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z M9 4v14 M15 6v14"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 4h14v11l-5 5H5z M14 20v-5h5"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16 M9 3v4 M15 3v4"/></symbol>
+</svg>
+
+<header class="lab">
+  <div class="lab-head">
+    <h1>Theme Lab</h1>
+    <p class="lab-sub">Round three: the three you kept, each next to its new variant. Pick one, then click the tabs or the sidebar in the mock to see a card, the relation graph, a timeline and a language entry. All content is placeholder text.</p>
+  </div>
+  <div class="chips" id="chips" role="radiogroup" aria-label="Theme"></div>
+  <div class="about" aria-live="polite">
+    <div>
+      <h2 id="aboutName"></h2>
+      <p id="aboutNote"></p>
+      <p class="fonts" id="aboutFonts"></p>
+    </div>
+    <div>
+      <div class="sw" id="swatches"></div>
+      <p class="hint" style="margin-top:8px">Tip: use the ← → arrow keys to flip between themes.</p>
+    </div>
+  </div>
+</header>
+
+<div class="stage">
+  <div class="app">
+    <nav class="rail" aria-label="Worlds">
+      <button class="ws on">HS</button>
+      <button class="ws">KA</button>
+      <button class="ws add" aria-label="New world"><svg class="i i-lg"><use href="#i-plus"/></svg></button>
+      <div class="grow"></div>
+      <button class="ws add" aria-label="Settings"><svg class="i i-lg"><use href="#i-gear"/></svg></button>
+    </nav>
+
+    <aside class="side">
+      <div class="side-top">
+        <svg class="i i-lg"><use href="#i-sidebar"/></svg>
+        <span class="world">My World <svg class="i i-sm"><use href="#i-chev"/></svg></span>
+      </div>
+      <div class="search-row">
+        <div class="search"><svg class="i"><use href="#i-search"/></svg>Search documents</div>
+        <svg class="i i-lg"><use href="#i-filter"/></svg>
+        <svg class="i i-lg"><use href="#i-folder"/></svg>
+      </div>
+      <div class="side-scroll">
+        <div class="sec-h"><span>Cards</span><span>4</span></div>
+        <button class="item on" data-view="card" data-title="Untitled Faction" data-type="Faction" data-icon="shield"><span class="ico"><svg class="i"><use href="#i-shield"/></svg></span>Untitled Faction</button>
+        <button class="item" data-view="card" data-title="Untitled Faction 2" data-type="Faction" data-icon="shield"><span class="ico"><svg class="i"><use href="#i-shield"/></svg></span>Untitled Faction 2</button>
+        <button class="item" data-view="card" data-title="Untitled Item" data-type="Item" data-icon="gem"><span class="ico"><svg class="i"><use href="#i-gem"/></svg></span>Untitled Item</button>
+        <button class="item" data-view="card" data-title="Untitled Place" data-type="Place" data-icon="pin"><span class="ico"><svg class="i"><use href="#i-pin"/></svg></span>Untitled Place</button>
+
+        <div class="sec-h"><span>Relation trees</span><span>1</span></div>
+        <button class="item" data-view="graph"><span class="ico"><svg class="i"><use href="#i-tree"/></svg></span>Untitled relations</button>
+
+        <div class="sec-h"><span>Timelines</span><span>1</span></div>
+        <button class="item" data-view="timeline"><span class="ico"><svg class="i"><use href="#i-timeline"/></svg></span>Untitled timeline</button>
+
+        <div class="sec-h"><span>Canvases</span><span>1</span></div>
+        <button class="item" data-view="graph"><span class="ico"><svg class="i"><use href="#i-canvas"/></svg></span>Untitled canvas</button>
+
+        <div class="sec-h"><span>Languages</span><span>1</span></div>
+        <button class="item" data-view="language"><span class="ico"><svg class="i"><use href="#i-lang"/></svg></span>Untitled language</button>
+      </div>
+      <div class="side-foot">
+        <svg class="i i-lg"><use href="#i-doc"/></svg>
+        <svg class="i i-lg"><use href="#i-tree"/></svg>
+        <svg class="i i-lg"><use href="#i-timeline"/></svg>
+        <svg class="i i-lg"><use href="#i-canvas"/></svg>
+        <svg class="i i-lg"><use href="#i-lang"/></svg>
+      </div>
+    </aside>
+
+    <main class="work">
+      <div class="tabbar" role="tablist">
+        <button class="tab on" data-view="card" role="tab"><svg class="i" id="tabCardIcon"><use href="#i-shield"/></svg><span id="tabCardTitle">Untitled Faction</span><svg class="i i-sm x"><use href="#i-x"/></svg></button>
+        <button class="tab" data-view="graph" role="tab"><svg class="i"><use href="#i-tree"/></svg>Untitled relations<svg class="i i-sm x"><use href="#i-x"/></svg></button>
+        <button class="tab" data-view="timeline" role="tab"><svg class="i"><use href="#i-timeline"/></svg>Untitled timeline<svg class="i i-sm x"><use href="#i-x"/></svg></button>
+        <button class="tab" data-view="language" role="tab"><svg class="i"><use href="#i-lang"/></svg>Untitled language<svg class="i i-sm x"><use href="#i-x"/></svg></button>
+        <button class="tab new" aria-label="New tab"><svg class="i"><use href="#i-plus"/></svg></button>
+      </div>
+
+      <div class="view-wrap">
+        <div class="winbar"><svg class="i i-lg"><use href="#i-dots"/></svg><svg class="i i-lg"><use href="#i-expand"/></svg><svg class="i i-lg"><use href="#i-x"/></svg></div>
+
+        <!-- CARD -->
+        <section class="view" data-for="card">
+          <div class="doc">
+            <div class="doc-head">
+              <div>
+                <div class="meta-row">
+                  <button class="type-chip"><svg class="i i-sm" id="chipIcon"><use href="#i-shield"/></svg><span id="cardType">Faction</span><svg class="i i-sm"><use href="#i-chev"/></svg></button>
+                  <button class="icon-btn" aria-label="Visibility"><svg class="i"><use href="#i-eye"/></svg></button>
+                </div>
+                <h2 class="doc-title" id="cardTitle">Untitled Faction</h2>
+                <div class="meta-row"><svg class="i"><use href="#i-tag"/></svg><button class="pill-add"><svg class="i i-sm"><use href="#i-plus"/></svg>Add</button></div>
+                <div class="meta-row"><svg class="i"><use href="#i-hash"/></svg><button class="pill-add"><svg class="i i-sm"><use href="#i-plus"/></svg>Add</button></div>
+                <div class="prop"><span class="prop-k">Kind</span><span class="prop-v">Choose a value<svg class="i"><use href="#i-chev"/></svg></span></div>
+                <button class="ghost"><svg class="i"><use href="#i-plus"/></svg>Add property</button>
+              </div>
+              <figure class="cover"><svg class="i" id="coverIcon"><use href="#i-shield"/></svg><figcaption>Card image</figcaption></figure>
+            </div>
+            <div class="doc-body">
+              <h3>Section heading</h3>
+              <p>This is placeholder body text, so you can judge how long paragraphs read in this theme. Mentions of other cards, like <a href="#" onclick="return false">Untitled Place</a>, appear as links, and the line length matches the real editor.</p>
+              <h3>Second section heading</h3>
+              <p>A second paragraph shows spacing between sections. Look at contrast, the weight of the headings, and whether the page feels comfortable to read for a long session. The divider under each heading uses the same border colour as the rest of the interface.</p>
+            </div>
+            <div class="blockbar">
+              <button class="blk"><svg class="i"><use href="#i-clip"/></svg>Paste block</button>
+              <button class="blk"><svg class="i"><use href="#i-text"/></svg>Text</button>
+              <button class="blk"><svg class="i"><use href="#i-image"/></svg>Media</button>
+              <button class="blk"><svg class="i"><use href="#i-globe"/></svg>World Graph</button>
+              <button class="blk"><svg class="i"><use href="#i-map"/></svg>Map</button>
+              <button class="blk"><svg class="i"><use href="#i-canvas"/></svg>Canvas</button>
+              <button class="blk"><svg class="i"><use href="#i-timeline"/></svg>Timeline</button>
+              <button class="blk"><svg class="i"><use href="#i-tree"/></svg>Relation tree</button>
+              <button class="blk"><svg class="i"><use href="#i-note"/></svg>Note</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- GRAPH -->
+        <section class="view" data-for="graph" hidden>
+          <div class="toolbar">
+            <div class="seg"><button><svg class="i"><use href="#i-tree"/></svg>Tree</button><button class="on"><svg class="i"><use href="#i-globe"/></svg>Graph</button><button><svg class="i"><use href="#i-doc"/></svg>Outline</button></div>
+            <span class="muted">Selected <svg class="i i-sm"><use href="#i-shield"/></svg><u>Untitled Faction 2</u><svg class="i i-sm"><use href="#i-x"/></svg></span>
+            <span class="muted"><svg class="i"><use href="#i-filter"/></svg></span>
+            <div class="zoom"><svg class="i"><use href="#i-minus"/></svg>120%<svg class="i"><use href="#i-plus"/></svg><svg class="i"><use href="#i-expand"/></svg></div>
+          </div>
+          <div class="count">4 cards · 4 relations</div>
+          <div class="canvas">
+            <svg class="edges" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <path vector-effect="non-scaling-stroke" d="M34 30 L58 58"/>
+              <path vector-effect="non-scaling-stroke" d="M34 30 L38 82"/>
+              <path vector-effect="non-scaling-stroke" d="M58 58 Q 54 82 38 82"/>
+              <path vector-effect="non-scaling-stroke" d="M58 58 L82 50"/>
+            </svg>
+            <div class="node" style="left:34%;top:30%"><svg class="i"><use href="#i-gem"/></svg>Untitled Item</div>
+            <div class="node" style="left:58%;top:58%"><svg class="i"><use href="#i-shield"/></svg>Untitled Faction</div>
+            <div class="node sel" style="left:82%;top:50%"><svg class="i"><use href="#i-shield"/></svg>Untitled Faction 2</div>
+            <div class="node" style="left:38%;top:82%"><svg class="i"><use href="#i-pin"/></svg>Untitled Place</div>
+            <div class="edge-label" style="left:70%;top:54%">linked to</div>
+          </div>
+        </section>
+
+        <!-- TIMELINE -->
+        <section class="view" data-for="timeline" hidden>
+          <div class="toolbar">
+            <button class="btn-accent"><svg class="i"><use href="#i-plus"/></svg>Add entry</button>
+            <div class="seg"><button class="on"><svg class="i"><use href="#i-timeline"/></svg>Axis</button><button><svg class="i"><use href="#i-list"/></svg>List</button></div>
+            <div class="seg"><button class="on">By date</button><button>Order only</button></div>
+            <span class="muted"><svg class="i"><use href="#i-cal"/></svg>Card dates</span>
+            <span class="muted">Focus <span class="select">Everything<svg class="i i-sm"><use href="#i-chev"/></svg></span></span>
+            <div class="zoom"><svg class="i"><use href="#i-minus"/></svg><span class="select">Zoom to…<svg class="i i-sm"><use href="#i-chev"/></svg></span><svg class="i"><use href="#i-plus"/></svg></div>
+          </div>
+          <div class="count">5 entries</div>
+          <div class="tl" id="tl">
+            <div class="axis"></div>
+          </div>
+        </section>
+
+        <!-- LANGUAGE -->
+        <section class="view" data-for="language" hidden>
+          <div class="lang">
+            <div class="words">
+              <div class="search"><svg class="i"><use href="#i-search"/></svg>Search…</div>
+              <button class="word on">headword<svg class="squig" viewBox="0 0 70 18"><path d="M3 12c4-8 7 6 11 0s7-6 11 0 7 6 11 0 7-8 11 0 6 6 9 0 5-6 8-2"/></svg></button>
+              <button class="word">second word<svg class="squig" viewBox="0 0 70 18"><path d="M3 9c5 0 6-6 11-6s4 12 10 12 6-10 12-10 5 8 10 8 8-6 12-4"/></svg></button>
+              <div class="grow"></div>
+              <div class="words-foot"><span>+ New word</span><span>Paste a list</span></div>
+            </div>
+            <div class="entry">
+              <div class="entry-top"><span class="muted"><svg class="i"><use href="#i-gear"/></svg>Settings</span><span class="toggle"><i></i>Detect in writing</span></div>
+              <svg class="squig big" viewBox="0 0 70 18"><path d="M3 12c4-8 7 6 11 0s7-6 11 0 7 6 11 0 7-8 11 0 6 6 9 0 5-6 8-2"/></svg>
+              <h2 class="headword">headword</h2>
+              <div class="pron">| pronunciation |</div>
+              <span class="pos">noun</span>
+              <div class="sense"><span>Definition text appears here</span><span class="ex">An example sentence in italics</span></div>
+              <button class="ghost"><svg class="i"><use href="#i-plus"/></svg>sub-sense</button><br>
+              <button class="ghost" style="margin-left:24px"><svg class="i"><use href="#i-plus"/></svg>another sense</button>
+              <div class="links"><div class="sec-h"><span>Links</span></div><p>No links yet.</p></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+const SKINS_ROUND2 = [
+  {id:'glass', name:'Frosted Glass', kind:'Translucent · from round 1',
+   note:'Like the VVD screenshot: rounded panels that float over a soft blurred backdrop, with gaps between them. In the real app the backdrop could be your world’s cover image.',
+   fonts:'Libre Caslon Text for headings, body text and the sidebar; Hanken Grotesk for the interface.',
+   dots:['#4d5a33','#7a5a32','#2f4646','#f3f1ea','#efe6cc']},
+  {id:'emberglass', name:'Ember Glass', kind:'New · Frosted Glass + Ember',
+   note:'Frosted Glass panels with Ember Contrast’s colours: near-black glass, bright text and amber, over a backdrop with warm ember glows. Amber buttons and selections glow slightly.',
+   fonts:'Crimson Pro for headings and body text; your system font for the interface.',
+   dots:['#4a2a10','#0d0e11','#3a3f52','#f6f3ec','#f5b942']},
+  {id:'mirage', name:'Mirage', kind:'New · Frosted Glass + Arrakis',
+   note:'Warm smoked-glass panels over a sunlit dune backdrop. Arrakis’s spice orange for actions, a pale desert-sky blue for links, wide capital headings and squarer corners than Frosted Glass.',
+   fonts:'Syncopate (wide capitals) for headings; Spectral for body text; Barlow for the interface.',
+   dots:['#e0a868','#c46a30','#3a1d0c','#fbefd9','#ef8a3c']},
+  {id:'arrakis', name:'Arrakis', kind:'Warm mid-tone · from round 1',
+   note:'Based on Dune: sand and dune tones, a burnt-sienna rail, spice orange for actions and a deep blue for links. Square corners and wide capital headings.',
+   fonts:'Syncopate (wide capitals) for headings; Spectral for body text; Barlow for the interface.',
+   dots:['#ead9ba','#d6b98f','#6e3b1f','#c0531a','#1d6a93']},
+  {id:'quill', name:'Quill & Ink', kind:'Paper · from round 1',
+   note:'An old notebook: aged, grainy paper, ruled lines under body text, a red margin line, brown-black ink, red for highlights and blue-black ink for links.',
+   fonts:'IM Fell English for headings; EB Garamond for body text and the interface.',
+   dots:['#f3e8cf','#e7d8b6','#4f3320','#2b1f14','#8e2b1e']},
+  {id:'irongall', name:'Iron Gall', kind:'New · darker Quill & Ink',
+   note:'Quill & Ink, older and heavier. Darker, browner paper with coarse grain, a cup ring, foxing spots and burnt edges. Near-black ink with a slight bleed, bolder body text, stronger ruled lines and a double red margin.',
+   fonts:'IM Fell English for headings; EB Garamond (medium weight) for body text and the interface.',
+   dots:['#d6c094','#c9b083','#2e1d10','#140d07','#6e1a10']},
+];
+const byId = id => SKINS_ROUND2.find(s => s.id === id);
+const SKINS = [
+  {...byId('emberglass'), kind:'Kept from round 2'},
+  {id:'embertide', name:'Ember Tide', kind:'New · Ember Glass + complements',
+   note:'Ember Glass with more colour so amber isn’t carrying everything. The glass is tinted deep navy instead of black, and the backdrop mixes amber, teal and plum glows. Amber stays on buttons and the active tab. Teal handles selection, links and toggles, and the card type chip is dusty rose.',
+   fonts:'Crimson Pro for headings and body text; your system font for the interface.',
+   dots:['#0c1119','#1d6f76','#f5b942','#4cc3bf','#d680aa']},
+  {...byId('mirage'), kind:'Kept from round 2'},
+  {id:'miragedusk', name:'Mirage Dusk', kind:'New · darker Mirage',
+   note:'Mirage after sunset. Deeper umber glass and dimmer dunes, a faint violet dusk in the sky, and a slightly deeper spice orange. Same fonts and shapes as Mirage.',
+   fonts:'Syncopate (wide capitals) for headings; Spectral for body text; Barlow for the interface.',
+   dots:['#cd8446','#a84e22','#221107','#f8ead2','#e9823a']},
+  {...byId('irongall'), kind:'Kept from round 2'},
+  {id:'folio', name:'Weathered Folio', kind:'New · Iron Gall, new stains',
+   note:'Iron Gall without the drawn stains. The paper is crumpled with fine creases, mottled with uneven brown patches, speckled and darkened toward the edges. The texture stays light behind the text so it remains readable.',
+   fonts:'IM Fell English for headings; EB Garamond (medium weight) for body text and the interface.',
+   dots:['#d4ba8b','#c7ab7a','#2b1b0e','#130c06','#6e1a10']},
+];
+const SWATCH_KEYS = [
+  ['Page','--main'],['Sidebar','--side'],['Rail','--rail'],['Surface','--surface'],
+  ['Text','--ink'],['Muted text','--ink-2'],['Accent','--accent'],['Links','--link'],['Borders','--border-strong']
+];
+
+const root = document.documentElement;
+const chipsEl = document.getElementById('chips');
+
+SKINS.forEach((s, i) => {
+  const b = document.createElement('button');
+  b.className = 'chip'; b.id = 'skin-' + s.id;
+  b.setAttribute('role','radio'); b.dataset.skin = s.id;
+  b.innerHTML = `<span class="chip-top"><span class="chip-name">${s.name}</span><span class="chip-num">${i+1}/6</span></span>
+    <span class="chip-dots">${s.dots.map(c=>`<span style="background:${c}"></span>`).join('')}</span>
+    <span class="chip-kind">${s.kind}</span>`;
+  b.addEventListener('click', () => setSkin(s.id));
+  chipsEl.appendChild(b);
+});
+
+function setSkin(id){
+  const s = SKINS.find(x => x.id === id) || SKINS[0];
+  root.dataset.skin = s.id;
+  chipsEl.querySelectorAll('.chip').forEach(c => {
+    const on = c.dataset.skin === s.id;
+    c.setAttribute('aria-checked', on); c.tabIndex = on ? 0 : -1;
+  });
+  document.getElementById('aboutName').textContent = s.name;
+  document.getElementById('aboutNote').textContent = s.note;
+  document.getElementById('aboutFonts').textContent = 'Fonts: ' + s.fonts;
+  const cs = getComputedStyle(root);
+  document.getElementById('swatches').innerHTML = SWATCH_KEYS.map(([label,key]) => {
+    const v = cs.getPropertyValue(key).trim();
+    return `<div><i style="background:${v}"></i><span><b>${label}</b><code title="${v}">${v}</code></span></div>`;
+  }).join('');
+  try { localStorage.setItem('themeLabSkin', s.id); } catch(e){}
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  if (e.target.closest && e.target.closest('input,textarea')) return;
+  const cur = Math.max(0, SKINS.findIndex(s => s.id === root.dataset.skin));
+  const next = (cur + (e.key === 'ArrowRight' ? 1 : -1) + SKINS.length) % SKINS.length;
+  setSkin(SKINS[next].id);
+  if (chipsEl.contains(document.activeElement)) document.getElementById('skin-' + SKINS[next].id).focus();
+  e.preventDefault();
+});
+
+/* views */
+const ICON = {shield:'#i-shield', gem:'#i-gem', pin:'#i-pin'};
+function showView(view, src){
+  document.querySelectorAll('.view').forEach(v => v.hidden = v.dataset.for !== view);
+  document.querySelectorAll('.tab[data-view]').forEach(t => t.classList.toggle('on', t.dataset.view === view));
+  document.querySelectorAll('.item').forEach(it => it.classList.remove('on'));
+  if (src && src.classList.contains('item')) src.classList.add('on');
+  else {
+    const match = view === 'card'
+      ? [...document.querySelectorAll('.item[data-view="card"]')].find(i => i.dataset.title === document.getElementById('cardTitle').textContent)
+      : document.querySelector(`.item[data-view="${view}"]`);
+    if (match) match.classList.add('on');
+  }
+  if (view === 'card' && src && src.dataset.title){
+    document.getElementById('cardTitle').textContent = src.dataset.title;
+    document.getElementById('tabCardTitle').textContent = src.dataset.title;
+    document.getElementById('cardType').textContent = src.dataset.type;
+    ['tabCardIcon','chipIcon','coverIcon'].forEach(id =>
+      document.getElementById(id).querySelector('use').setAttribute('href', ICON[src.dataset.icon]));
+  }
+  document.querySelector('.view-wrap').scrollTop = 0;
+}
+document.querySelectorAll('[data-view]').forEach(el => el.addEventListener('click', () => showView(el.dataset.view, el)));
+
+/* timeline build */
+(function(){
+  const tl = document.getElementById('tl');
+  const x = y => 4 + (y - 1) / 34 * 92;
+  let html = '';
+  [1,5,10,15,20,25,30,35].forEach(y => {
+    html += `<div class="tick" style="left:${x(y)}%"></div><div class="tick-l" style="left:${x(y)}%">${y===1?'<b>Year</b>':''}Year ${y}</div>`;
+  });
+  [[8,30],[11,20]].forEach(([y,top]) => {
+    html += `<div class="ev-stem" style="left:${x(y)}%;top:${top}%;height:${50-top}%"></div>
+      <div class="ev-chip" style="left:${x(y)}%;top:${top}%"><svg class="i i-sm"><use href="#i-shield"/></svg>Event</div>
+      <div class="ev-dot" style="left:${x(y)}%"></div>`;
+  });
+  html += `<div class="ev-dot" style="left:${x(1)}%;background:var(--edge)"></div><div class="ev-dot" style="left:${x(31)}%;background:var(--edge)"></div>`;
+  const span = (a,b,top,cls,label) => `<div class="span ${cls}" style="left:${x(a)}%;width:${x(b)-x(a)}%;top:${top}%">${label}</div>`;
+  html += span(1,11,62,'s1','Era one') + span(11,31,62,'s2','Era two') + span(9,13,72,'s3','Uncertain');
+  tl.insertAdjacentHTML('beforeend', html);
+})();
+
+let saved = null;
+try { saved = localStorage.getItem('themeLabSkin'); } catch(e){}
+setSkin(saved || 'glass');
+</script>

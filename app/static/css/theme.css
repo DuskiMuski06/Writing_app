@@ -1,8 +1,18 @@
 /*
   The only file in the project that names colours. Everything else uses these
-  variables, so the whole palette can be retuned here.
+  variables, so every style can be retuned here.
 
-  Contrast (WCAG 2.x, measured against --bg #1D1A1C / --surface #2C343B):
+  A world picks one of four styles (World settings). The server writes it on
+  <html data-style="…">; pages outside a world have no data-style and use Classic.
+    Classic          :root below: the original look.
+    Ember Tide       :root[data-style="ember-tide"]: navy glass over amber, teal and plum glows.
+    Mirage Dusk      :root[data-style="mirage-dusk"]: umber glass over a dusk desert.
+    Weathered Folio  :root[data-style="weathered-folio"]: aged paper and ink, opaque.
+  Each style has its own palette, and card types may also carry any custom colour
+  (their readable variants are derived in js/tones.js). Glass and paper effects that
+  need more than values live in effects.css, still using only these variables.
+
+  Contrast (WCAG 2.x), Classic, measured against --bg #1D1A1C / --surface #2C343B:
     --text        13.8 / 10.1   body text
     --text-muted   6.9 /  5.0   secondary text
     --accent       6.4 /  4.7   AA as text; also fills with --on-accent text (6.4)
@@ -14,7 +24,7 @@
 :root {
   color-scheme: dark;
 
-  /* Palette. No other hues anywhere in the app. */
+  /* Classic palette. */
   --bg: #1D1A1C;
   --surface: #2C343B;
   --border: #525861;
@@ -36,6 +46,7 @@
   --accent-2-soft: color-mix(in srgb, var(--accent-2) 14%, transparent);
   --accent-3-soft: color-mix(in srgb, var(--accent-3) 45%, transparent);
   --accent-3-text: color-mix(in srgb, var(--accent-3) 50%, var(--text));   /* 5.0:1 on --surface */
+  --text-faint: var(--text-muted);     /* placeholders and counts */
   --text-disabled: var(--border);
   --shadow-color: color-mix(in srgb, var(--bg) 80%, transparent);
   --shadow: 0 12px 32px -12px var(--shadow-color);
@@ -44,7 +55,39 @@
   /* There is no red in the palette: problems use the primary accent plus an icon and words. */
   --danger: var(--accent);
 
-  /* Card-type tones: the three accents and their tints, never new hues. */
+  /* Roles: where each part of the app takes its colour. Classic points them at the
+     palette above; the other styles give most of them values of their own. */
+  --page: var(--bg);                   /* standalone pages (card types, calendar…) */
+  --backdrop: var(--bg);               /* behind the workspace panes */
+  --rail: var(--bg);                   /* the world switcher */
+  --rail-ink: var(--text-muted);
+  --rail-chip: var(--surface-soft);    /* a world's monogram button */
+  --rail-hover-bg: var(--accent-2-soft);
+  --rail-hover-ink: var(--accent-2);
+  --side: var(--surface-glass);        /* the document sidebar */
+  --main: var(--bg);                   /* the panes */
+  --tabs: var(--bg);                   /* the tab bar */
+  --tab-active: var(--surface-glass);
+  --hover-bg: var(--accent-2-soft);
+  --hover-ink: var(--accent-2);
+  --select: var(--accent);             /* the current document, word or graph card */
+  --select-soft: var(--accent-soft);
+  --select-bar: 3px;                   /* its bar on the left; 0 for none */
+  --accent-glow: none;                 /* glow on primary-accent elements (effects.css) */
+  --link: var(--accent-3-text);
+  --link-line: var(--accent-3);
+  --field-bg: color-mix(in srgb, var(--bg) 55%, transparent);   /* inputs */
+  --edge: color-mix(in srgb, var(--text-muted) 75%, transparent);        /* relation lines */
+  --edge-dim: color-mix(in srgb, var(--text-muted) 55%, transparent);    /* lines not in hand */
+  --edge-axis: color-mix(in srgb, var(--text-muted) 70%, transparent);   /* timeline line, ticks, stems */
+  --edge-label-bg: var(--bg);
+  --dot: var(--hairline);              /* canvas grid */
+  --grid-image: radial-gradient(circle, var(--dot) 1px, transparent 1.4px);
+  --span-1: color-mix(in srgb, var(--accent) 26%, var(--surface));   /* a span without a card */
+  --span-2: color-mix(in srgb, var(--accent-2) 26%, var(--surface));
+
+  /* Card-type tones: the three accents and their tints. A type may instead carry its
+     own colour; either way js/tones.js derives readable text and icon variants. */
   --tone-1: var(--accent);
   --tone-2: var(--accent-2);
   --tone-3: var(--accent-3);
@@ -56,6 +99,18 @@
   --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  --font-display: var(--font-serif);   /* titles and headings */
+  --font-label: var(--font-sans);      /* small section labels */
+  --display-weight: 600;
+  --display-case: none;
+  --display-track: normal;
+  --title-track: -0.01em;              /* the card title */
+  --label-size: var(--text-xs);
+  --label-weight: 700;
+  --label-track: .08em;
+  --label-case: uppercase;
+  --body-weight: 400;
+  --body-lh: 1.7;
   --text-xs: 11px;
   --text-sm: 12.5px;
   --text-ui: 13.5px;
@@ -64,8 +119,315 @@
   --text-title: 34px;
 
   --radius-sm: 6px;
+  --radius-control: 8px;               /* buttons, inputs, list rows */
   --radius: 10px;
+  --radius-lg: 14px;                   /* dialogs */
   --radius-pill: 999px;
+}
+
+/* ---------- Ember Tide ---------- */
+:root[data-style="ember-tide"] {
+  color-scheme: dark;
+
+  --bg: #0D1219;                       /* --main over the backdrop's base */
+  --surface: rgba(220,235,255,.07);
+  --surface-2: rgba(220,235,255,.13);
+  --surface-glass: var(--surface);
+  --surface-soft: var(--surface);
+  --surface-raised: rgba(17,24,37,.94);
+  --border: rgba(220,235,255,.22);
+  --hairline: rgba(220,235,255,.1);
+  --hairline-strong: rgba(220,235,255,.22);
+  --text: #F4F1EA;
+  --text-muted: rgba(240,238,232,.76);
+  --text-faint: rgba(240,238,232,.5);
+  --text-disabled: var(--text-faint);
+  --accent: #F5B942;
+  --on-accent: #1A1206;
+  --accent-soft: rgba(245,185,66,.18);
+  --accent-glow: 0 0 16px rgba(245,185,66,.3);
+  --accent-2: #4CC3BF;
+  --accent-2-soft: rgba(76,195,191,.17);
+  --accent-3: var(--text-muted);
+  --accent-3-soft: var(--surface);
+  --accent-3-text: var(--link);
+  --shadow-color: rgba(0,0,0,.3);
+  --shadow: 0 8px 24px rgba(0,0,0,.3);
+  --shadow-float: var(--shadow);
+
+  --page: #0A0D14;
+  --backdrop:
+    radial-gradient(48% 52% at 12% 16%, rgba(244,160,48,.4), transparent 70%),
+    radial-gradient(46% 55% at 90% 22%, rgba(34,150,160,.42), transparent 70%),
+    radial-gradient(55% 50% at 68% 100%, rgba(128,62,128,.38), transparent 70%),
+    radial-gradient(38% 42% at 28% 90%, rgba(170,70,40,.3), transparent 70%),
+    #0C1119;
+  --rail: rgba(12,17,27,.64);
+  --rail-ink: rgba(240,238,232,.78);
+  --rail-chip: color-mix(in srgb, var(--rail-ink) 14%, transparent);
+  --rail-hover-bg: color-mix(in srgb, var(--rail-ink) 24%, transparent);
+  --rail-hover-ink: var(--text);
+  --side: rgba(14,20,31,.58);
+  --main: rgba(14,20,31,.5);
+  --tabs: rgba(12,17,27,.32);
+  --tab-active: rgba(220,235,255,.08);
+  --hover-bg: var(--surface-2);
+  --hover-ink: var(--text);
+  --select: var(--accent-2);
+  --select-soft: var(--accent-2-soft);
+  --select-bar: 3px;
+  --link: #82DAD5;
+  --link-line: var(--link);
+  --field-bg: color-mix(in srgb, var(--surface) 70%, transparent);
+  --edge: rgba(170,210,230,.4);
+  --edge-dim: color-mix(in srgb, var(--edge) 75%, transparent);
+  --edge-axis: var(--edge);
+  --edge-label-bg: var(--surface-2);
+  --dot: rgba(200,225,255,.08);
+  --span-1: rgba(245,185,66,.26);
+  --span-2: rgba(76,195,191,.24);
+  --gap: 10px;
+  --frame-radius: 16px;
+  --blur: 22px;
+  --pane-ring: inset 0 0 0 1px rgba(220,235,255,.08);
+
+  --tone-1: #F5B942;   /* amber */
+  --tone-2: #4CC3BF;   /* teal */
+  --tone-3: #D680AA;   /* rose */
+  --tone-4: #8EA6E6;   /* periwinkle */
+  --tone-5: #E8743B;   /* ember */
+  --tone-6: #A3C78E;   /* sage */
+
+  --font-serif: "Crimson Pro", Georgia, serif;
+  --display-track: normal;
+  --title-track: normal;
+  --label-size: .72rem;
+  --text-body: 1.18rem;
+  --text-h2: calc(var(--text-title) * .58);
+  --text-title: 2.6rem;
+  --body-lh: 1.75;
+
+  --radius-sm: 8px;
+  --radius-control: 8px;
+  --radius: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+}
+
+/* ---------- Mirage Dusk ---------- */
+:root[data-style="mirage-dusk"] {
+  color-scheme: dark;
+
+  --bg: #2A1609;                       /* --main over the backdrop's base */
+  --surface: rgba(255,226,190,.08);
+  --surface-2: rgba(255,226,190,.14);
+  --surface-glass: var(--surface);
+  --surface-soft: var(--surface);
+  --surface-raised: rgba(44,23,10,.95);
+  --border: rgba(255,226,190,.28);
+  --hairline: rgba(255,226,190,.12);
+  --hairline-strong: rgba(255,226,190,.28);
+  --text: #F8EAD2;
+  --text-muted: rgba(248,234,210,.76);
+  --text-faint: rgba(248,234,210,.52);
+  --text-disabled: var(--text-faint);
+  --accent: #E9823A;
+  --on-accent: #250F04;
+  --accent-soft: rgba(233,130,58,.2);
+  --accent-glow: 0 0 16px rgba(233,130,58,.32);
+  --accent-2: var(--accent);
+  --accent-2-soft: var(--accent-soft);
+  --accent-3: var(--text-muted);
+  --accent-3-soft: var(--surface);
+  --accent-3-text: var(--link);
+  --shadow-color: rgba(20,8,0,.35);
+  --shadow: 0 8px 24px rgba(20,8,0,.35);
+  --shadow-float: var(--shadow);
+
+  --page: #1C0E06;
+  --backdrop:
+    radial-gradient(55% 48% at 16% 6%, rgba(205,132,70,.6), transparent 70%),
+    radial-gradient(48% 52% at 88% 20%, rgba(168,78,34,.6), transparent 70%),
+    radial-gradient(40% 40% at 70% 0%, rgba(96,52,86,.38), transparent 70%),
+    radial-gradient(70% 50% at 50% 104%, rgba(60,24,10,.95), transparent 70%),
+    radial-gradient(45% 40% at 40% 55%, rgba(150,100,58,.4), transparent 70%),
+    #3C200E;
+  --rail: rgba(30,15,6,.76);
+  --rail-ink: rgba(248,234,210,.8);
+  --rail-chip: color-mix(in srgb, var(--rail-ink) 14%, transparent);
+  --rail-hover-bg: color-mix(in srgb, var(--rail-ink) 24%, transparent);
+  --rail-hover-ink: var(--text);
+  --side: rgba(34,17,7,.7);
+  --main: rgba(34,17,7,.66);
+  --tabs: rgba(30,15,6,.45);
+  --tab-active: rgba(255,226,190,.09);
+  --hover-bg: var(--surface-2);
+  --hover-ink: var(--text);
+  --select: var(--accent);
+  --select-soft: var(--accent-soft);
+  --select-bar: 0px;
+  --link: #86C6E3;
+  --link-line: var(--link);
+  --field-bg: color-mix(in srgb, var(--surface) 70%, transparent);
+  --edge: rgba(255,226,190,.44);
+  --edge-dim: color-mix(in srgb, var(--edge) 75%, transparent);
+  --edge-axis: var(--edge);
+  --edge-label-bg: var(--surface-2);
+  --dot: rgba(255,226,190,.09);
+  --span-1: rgba(233,130,58,.3);
+  --span-2: rgba(134,198,227,.2);
+  --gap: 10px;
+  --frame-radius: 12px;
+  --blur: 24px;
+  --pane-ring: inset 0 0 0 1px rgba(255,226,190,.09);
+
+  --tone-1: #E9823A;   /* spice */
+  --tone-2: #86C6E3;   /* sky */
+  --tone-3: #E3C08A;   /* sand */
+  --tone-4: #D0603A;   /* rust */
+  --tone-5: #B39AD0;   /* dusk violet */
+  --tone-6: #A6BE82;   /* oasis */
+
+  --font-sans: "Barlow", "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Spectral", Georgia, serif;
+  --font-display: "Syncopate", "Arial Black", sans-serif;
+  --font-label: var(--font-sans);
+  --display-weight: 700;
+  --display-case: uppercase;
+  --display-track: .1em;
+  --title-track: .1em;
+  --label-size: .72rem;
+  --label-track: .16em;
+  --text-body: 1.06rem;
+  --text-h2: calc(var(--text-title) * .58);
+  --text-title: 1.85rem;
+  --body-lh: 1.8;
+
+  --radius-sm: 4px;
+  --radius-control: 4px;
+  --radius: 6px;
+  --radius-lg: 12px;
+  --radius-pill: 4px;
+}
+
+/* ---------- Weathered Folio ---------- */
+:root[data-style="weathered-folio"] {
+  color-scheme: light;
+
+  --bg: #D4BA8B;
+  --surface: #C8AC7C;
+  --surface-2: #BB9E6C;
+  --surface-glass: var(--surface);
+  --surface-soft: var(--surface);
+  --surface-raised: #DCC49A;
+  --border: #5A4224;
+  --hairline: #9E8253;
+  --hairline-strong: #5A4224;
+  --text: #130C06;
+  --text-muted: #3A2817;
+  --text-faint: #574128;
+  --text-disabled: var(--text-faint);
+  --accent: #6E1A10;
+  --on-accent: #F3E4C4;
+  --accent-soft: rgba(110,26,16,.15);
+  --accent-2: var(--accent);
+  --accent-2-soft: var(--accent-soft);
+  --accent-3: var(--text-muted);
+  --accent-3-soft: var(--surface);
+  --accent-3-text: var(--link);
+  --shadow-color: rgba(40,25,10,.28);
+  --shadow: 1px 2px 0 rgba(40,25,10,.28);
+  --shadow-float: var(--shadow);
+
+  --page: #15100B;
+  --backdrop: #C8AD7F;
+  --rail: #2B1B0E;
+  --rail-ink: #E6D2AA;
+  --rail-chip: color-mix(in srgb, var(--rail-ink) 14%, transparent);
+  --rail-hover-bg: color-mix(in srgb, var(--rail-ink) 24%, transparent);
+  --rail-hover-ink: var(--rail-ink);
+  --side: #C7AB7A;
+  --main: #D4BA8B;
+  --tabs: #B99B69;
+  --tab-active: #D4BA8B;
+  --hover-bg: var(--surface-2);
+  --hover-ink: var(--text);
+  --select: var(--accent);
+  --select-soft: var(--accent-soft);
+  --select-bar: 0px;
+  --link: #16244A;
+  --link-line: var(--link);
+  --field-bg: color-mix(in srgb, var(--surface) 70%, transparent);
+  --edge: #3A2817;
+  --edge-dim: color-mix(in srgb, var(--edge) 75%, transparent);
+  --edge-axis: var(--edge);
+  --edge-label-bg: var(--surface-2);
+  --dot: rgba(22,36,74,.15);
+  --grid-image:
+    linear-gradient(var(--dot) 1px, transparent 1px),
+    linear-gradient(90deg, var(--dot) 1px, transparent 1px);
+  --span-1: rgba(110,26,16,.2);
+  --span-2: rgba(22,36,74,.18);
+
+  /* Paper, copied from the approved preview: crumpled creases, mottling and specks,
+     then four gradients that darken the edges unevenly. */
+  --paper:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='640'%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='turbulence' baseFrequency='.011' numOctaves='4' seed='7' stitchTiles='stitch' result='t'/%3E%3CfeDiffuseLighting in='t' surfaceScale='2.6' lighting-color='%23fff' result='l'%3E%3CfeDistantLight azimuth='225' elevation='58'/%3E%3C/feDiffuseLighting%3E%3CfeColorMatrix in='l' result='sh' values='0 0 0 0 .3 0 0 0 0 .18 0 0 0 0 .06 -.9 0 0 0 .8'/%3E%3CfeColorMatrix in='l' result='hi' values='0 0 0 0 1 0 0 0 0 .96 0 0 0 0 .86 1.6 0 0 0 -1.38'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.005' numOctaves='3' seed='3' stitchTiles='stitch' result='m0'/%3E%3CfeColorMatrix in='m0' result='m' values='0 0 0 0 .38 0 0 0 0 .22 0 0 0 0 .06 1.05 0 0 0 -.44'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='1' seed='11' stitchTiles='stitch' result='s0'/%3E%3CfeColorMatrix in='s0' result='s' values='0 0 0 0 .18 0 0 0 0 .1 0 0 0 0 .03 14 0 0 0 -10.2'/%3E%3CfeMerge%3E%3CfeMergeNode in='m'/%3E%3CfeMergeNode in='sh'/%3E%3CfeMergeNode in='hi'/%3E%3CfeMergeNode in='s'/%3E%3C/feMerge%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E"),
+    radial-gradient(28% 38% at 0% 35%, rgba(80,44,12,.34), transparent 70%),
+    radial-gradient(30% 26% at 100% 78%, rgba(80,44,12,.3), transparent 70%),
+    radial-gradient(40% 22% at 55% 0%, rgba(80,44,12,.24), transparent 70%),
+    radial-gradient(130% 100% at 50% 45%, rgba(0,0,0,0) 45%, rgba(60,32,8,.5) 100%);
+  --rule: repeating-linear-gradient(180deg, transparent 0 calc(1.8em - 1px), rgba(22,36,74,.22) calc(1.8em - 1px) 1.8em);
+  --margin-line: linear-gradient(90deg, transparent 20px, rgba(110,26,16,.5) 20px 21px, transparent 21px 24px, rgba(110,26,16,.5) 24px 25px, transparent 25px);
+  --ink-bleed: 0 0 .6px rgba(19,12,6,.6);
+
+  --tone-1: #6E1A10;   /* oxblood */
+  --tone-2: #16244A;   /* blue-black */
+  --tone-3: #3F5A3A;   /* iron green */
+  --tone-4: #7A4A1C;   /* sepia */
+  --tone-5: #8A6212;   /* ochre */
+  --tone-6: #5A2A4A;   /* plum */
+
+  --font-sans: "EB Garamond", Georgia, serif;
+  --font-serif: "EB Garamond", Georgia, serif;
+  --font-display: "IM Fell English", Georgia, serif;
+  --font-label: "IM Fell English SC", Georgia, serif;
+  --display-weight: 400;
+  --title-track: normal;
+  --label-size: .95rem;
+  --label-weight: 400;
+  --label-track: .04em;
+  --label-case: none;
+  --body-weight: 500;
+  --text-body: 1.22rem;
+  --text-h2: calc(var(--text-title) * .58);
+  --text-title: 2.8rem;
+  --body-lh: 1.8;
+
+  --radius-sm: 2px;
+  --radius-control: 2px;
+  --radius: 2px;
+  --radius-lg: 2px;
+  --radius-pill: 3px;
+}
+
+/* The card-type chip ("Faction ▾") takes its type's colour, --tone, which is only in
+   scope inside the card, so its roles are declared on the chip itself. */
+.type-badge {
+  --chip-bg: var(--accent-3-soft);
+  --chip-border: color-mix(in srgb, var(--tone) 55%, transparent);
+  --chip-ink: var(--text);
+}
+:root[data-style="ember-tide"] .type-badge {
+  --chip-bg: color-mix(in srgb, var(--tone) 16%, transparent);
+  --chip-border: color-mix(in srgb, var(--tone) 45%, transparent);
+  --chip-ink: var(--tone-text, var(--text));
+}
+:root[data-style="mirage-dusk"] .type-badge,
+:root[data-style="weathered-folio"] .type-badge {
+  --chip-bg: var(--surface);
+  --chip-border: var(--hairline-strong);
+  --chip-ink: var(--text);
 }
 
 ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--text); }
