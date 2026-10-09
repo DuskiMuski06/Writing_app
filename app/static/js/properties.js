@@ -4,6 +4,7 @@
 // place, so a row being edited is never rebuilt under the caret.
 import { worldDateInput } from "./dateinput.js";
 import { h, icon, iconButton, toneVar } from "./dom.js";
+import { watch as detectWords } from "./detect.js";
 import { makeEditable, setText } from "./editable.js";
 import { openMenu } from "./menu.js";
 
@@ -26,6 +27,7 @@ function textEditor(field, onValue, multiline) {
   const el = makeEditable(h(multiline ? "div" : "span", { class: `prop-text${multiline ? " is-multiline" : ""}` }), {
     multiline, label: field.label, placeholder: "Empty", onChange: onValue,
   });
+  if (multiline) detectWords(el);  // long text: dictionary words with detection on are marked
   return { el, set: (value) => setText(el, value ?? ""), focus: () => el.focus() };
 }
 

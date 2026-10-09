@@ -311,7 +311,11 @@ export class EditSession extends EventTarget {
   failed(error, sent) {
     const server = error.status === 409 ? error.detail?.[this.adapter.conflictKey || this.adapter.noun] : null;
     if (server) {
-      if (this.untouchedElsewhere(sent, server)) {
+      if (this.alreadyThere(sent, server)) {
+        // The server already holds exactly what we sent (another window restored
+        // and saved the same draft, or a retry landed): nothing to resolve.
+        this.saved(server, sent);
+      } else if (this.untouchedElsewhere(sent, server)) {
         // Someone saved other parts of it; ours can go on top of theirs.
         this.base = server;
         this.adapter.publish(this.store, server, this);
@@ -353,6 +357,14 @@ export class EditSession extends EventTarget {
       if (this.status === "error") this.setStatus("dirty");
       this.save();
     }, delay);
+  }
+
+  // True if the server's copy already has every value we sent.
+  alreadyThere(sent, server) {
+    return Object.entries(sent).every(([key, value]) => {
+      if (key !== this.nested) return same(server[key], value);
+      return Object.entries(value).every(([field, fieldValue]) => same(server[key]?.[field], fieldValue));
+    });
   }
 
   // True if the server's copy still has the values our edit started from for every

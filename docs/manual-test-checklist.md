@@ -27,7 +27,7 @@ Run through this in your own browser after starting the app with `python run.py`
 - [ ] **2.3** Search for nonsense. It says "Nothing matches …".
 - [ ] **2.4** Click the panel button at the far left of the tab bar. The sidebar collapses and the button's label changes. Click again to bring it back.
 - [ ] **2.5** ⌨ Tab into the search box, press ↓ to reach the list, and use ↑ ↓ Home End. Enter opens the focused card, and Ctrl+Enter opens it in a new pane beside the current one.
-- [ ] **2.6** The quick-create row at the bottom has a working **New card** button and a **Relation trees** button (the branching icon) that offers **Show relations** and **New relation tree…**. Canvas and timeline are greyed out ("coming later").
+- [ ] **2.6** The quick-create row at the bottom has, left to right: **New card**, **Relation trees** (the branching icon, offering **Show relations** and **New relation tree…**), **New timeline**, **New canvas** and **New language** (the speech-bubble icon). Each one works.
 
 ## 3. Tabs and panes
 
@@ -294,3 +294,54 @@ Use a few cards, two of them with a picture, and some relations between them (an
   - Space selects; Shift+arrows on a selected card move the whole selection.
   - Enter opens the card beside; Delete takes it off; Escape clears the selection; + − 0 zoom and fit.
 - [ ] **17.14** Optional, if you use a screen reader: a card reads as "<title>, <type>[, selected]", then its relations on this canvas ("Related here: Varn located in Kalud Reach.").
+
+## 18. Dictionary (invented languages)
+
+Use a throwaway world (step 1.4), so the intro in 18.1 shows. Have a picture and, if you like, a font file of your own (.ttf, .otf, .woff or .woff2) to hand. Type any spellings you like: nothing here is filled in for you.
+
+**Making a language**
+- [ ] **18.1** **New language** (bottom row of the sidebar) opens a **New language** tab with the four-step intro. **Start** leads to the form, with the cursor in the name. **Back** returns to the intro.
+- [ ] **18.2** The form:
+  - type a name: each script card shows it written in that script, and "Latin letters only" shows it as typed;
+  - choose a script with a click or the arrow keys;
+  - add a picture as the icon (**Remove** takes it off again);
+  - **Or upload a font of your own…** adds a "Your font" card, previewed in the font before anything is uploaded.
+- [ ] **18.3** Clear the name and press **Create**: "A language needs a name." appears under the field, with the cursor back in it. Type a name and **Create**: the language replaces the tab and appears under **LANGUAGES** in the sidebar, with its icon.
+- [ ] **18.4** **New language** again: with a language already there, it goes straight to the form, and the link reads **Cancel**, which closes the tab.
+
+**Words**
+- [ ] **18.5** The empty language shows "No words yet", with **New word** and **Paste a list**. **New word**: type a spelling, press Enter. The word is listed and opened, with the cursor in its first definition.
+- [ ] **18.6** **New word** with a spelling that already exists: "… already exists … Open it" appears. **Open it** opens that word; Enter instead adds a second word with the same spelling. In the list, both show their part of speech and first definition so you can tell them apart.
+- [ ] **18.7** **Paste a list**: paste a few lines as `word = meaning`, including one already in the language and one without "=". The preview counts new, skipped and unreadable lines, line by line. **Import** adds the new words, and a message says how many were skipped.
+- [ ] **18.8** Search by part of a spelling, then by part of a meaning: the list narrows. Nonsense says "No words match". With many words, the script on the right of each row appears as you scroll.
+
+**The word editor** (everything is edited in place; "Saved" shows in the pane's header)
+- [ ] **18.9** The headword is drawn in the script and follows as you change the spelling. A character with no glyph (a digit, say) is named in a note under it. Emptying the spelling shows "A word needs a spelling." and isn't saved.
+- [ ] **18.10** Pronunciation between bars; Enter moves spelling → pronunciation → first definition. Spellcheck doesn't underline the spelling, pronunciation or section headings.
+- [ ] **18.11** The part-of-speech chip: pick one from the list, or **Other…** to type your own (it's offered from then on in this language); **None** clears it.
+- [ ] **18.12** Senses: type a definition and an example (italic), **+ sub-sense**, **+ another sense** (now numbered 1., 2. with sub-senses a), b)). Remove one with its ×: **Undo** brings it back.
+- [ ] **18.13** **Add a section**: a heading (e.g. Origin) and text with line breaks. Delete it: **Undo**.
+- [ ] **18.14** Links: **+ Add link**, choose a type and find a word (words from other languages show their language; same spellings show part of speech and meaning). **Link**. The other word shows the link from its side ("Derives" for "Derived from"). Click a linked word to open it (another language opens its own tab). Remove a link from either word: **Undo** restores it.
+- [ ] **18.15** **Delete word** asks inline, naming how many links go with it, with **Cancel** focused. Delete: the next word opens, and the word's links disappear from the other words.
+- [ ] **18.16** Open the same language in a second window and edit a word in the first: the second follows. Edit the same definition in both at once: "Changed elsewhere" offers **Keep mine** / **Load theirs**.
+
+**Settings**
+- [ ] **18.17** **Settings** (top right of the language): rename it (the tab and sidebar follow); replace or remove the icon (**Undo** after removing).
+- [ ] **18.18** Switch scripts: the word list and the open word are redrawn. Upload a font: it's used at once, and its card shows its name and number of characters. Remove the font: the language shows Latin letters, the message says so, and **Undo** brings the font back.
+- [ ] **18.19** Letter map, built-in script: **Add a row**, type two letters (e.g. a pair your language writes as one sound), press its glyph button and pick a glyph with the arrow keys and Enter. **Try a word** shows the change. A duplicate or a five-letter row is flagged and not saved until fixed. **Reset to default**, then **Undo**.
+- [ ] **18.20** Letter map, your font: each row's output is shown in the font; **Pick…** lists the font's characters by Unicode block (search for a code like E000). A character the font doesn't have is warned about.
+- [ ] **18.21** Fused pairs (built-in scripts): type two letters (or pick two glyphs); the joined sign shows before **Add pair**. Remove it: **Undo**.
+- [ ] **18.22** **Delete language** in Settings asks inline, with the number of words. Use it on a throwaway language only: the tab closes and it leaves the sidebar.
+
+**Detect in writing**
+- [ ] **18.23** Turn on **Detect in writing** for a language. In a card's section and in a long-text property, type one of its words: it gets a dotted underline at once, in any case ("Word", "WORD"), but not inside a longer word. A language with detection off isn't marked.
+- [ ] **18.24** Hover a marked word: it brightens, and after a moment a tooltip shows it in the script, its pronunciation, part of speech, first one or two meanings and the language. A spelling shared by two languages lists both.
+- [ ] **18.25** ⌨ Put the cursor inside a marked word and press **Ctrl+.**: the same tooltip appears (and is read out by a screen reader). **Escape** closes it. Elsewhere, Ctrl+. does nothing.
+- [ ] **18.26** In the dictionary, a word's examples and sections mark *other* words, never the word's own spelling. Definitions are never marked.
+- [ ] **18.27** Add, rename or delete a word, or turn detection off, in one pane or window: the marks in the others follow within a second or two, without reloading.
+- [ ] **18.28** Marks never change your text: copy a marked paragraph and paste it elsewhere; it's plain text. Undo (Ctrl+Z) works as usual.
+- [ ] **18.29** In a very long section (several thousand words), marks stay smooth to type around; while you type in such a section its own marks pause and come back a moment after you stop.
+
+**Keyboard**
+- [ ] **18.30** ⌨ The whole of 18.1–18.21 works from the keyboard: Tab shows an amber ring at every stop; the word list and the script cards are one Tab stop each (arrow keys inside); menus and pickers close with Escape and return to the button that opened them.
+

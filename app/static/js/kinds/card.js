@@ -13,6 +13,7 @@ import { openMenu } from "../menu.js";
 import { moveToFolderMenu } from "../folders.js";
 import { PropertiesEditor } from "../properties.js";
 import { DEFAULT_RELATION, reading, readingChoices, resolve } from "../relations.js";
+import { watch as detectWords } from "../detect.js";
 import { renderStatus } from "../status.js";
 import { registerKind } from "./index.js";
 import { showRelations } from "./relations.js";
@@ -523,6 +524,7 @@ class CardView {
       placeholder: "Write here…",
       onChange: (text) => this.editSection(section.id, { body: text }),
     });
+    detectWords(body);  // dictionary words with detection on are marked
     const up = iconButton("arrow-up", "Move section up", { class: "icon-button section-tool" });
     const down = iconButton("arrow-down", "Move section down", { class: "icon-button section-tool" });
     const remove = iconButton("trash", "Delete section", { class: "icon-button section-tool" });

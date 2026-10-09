@@ -8,6 +8,7 @@
 // id and built once, so typing is never interrupted by a redraw. Links have their
 // own endpoints (they can be stored on the other word), so they bypass the session.
 import { api, urls } from "../api.js";
+import { watch as detectWords } from "../detect.js";
 import { announce, fold, h, icon, iconButton, uid } from "../dom.js";
 import { focusEnd, focusStart, makeEditable, setText } from "../editable.js";
 import { openMenu } from "../menu.js";
@@ -56,6 +57,8 @@ export class WordEditor {
     this.sectionEls = new Map();
     this.links = { targets: {}, incoming: [] };
     this.pendingFocus = null;
+    // Detection never marks the word's own spelling in its own examples and sections.
+    this.ownSpelling = () => this.session?.value?.spelling || "";
 
     this.root = h("article", { class: "lx-entry lx-editor", "aria-busy": "true" },
       h("p", { class: "pane-message" }, "Loading…"));
@@ -294,6 +297,7 @@ export class WordEditor {
       placeholder: "Example (optional)",
       onChange: (text) => this.editSense(sense.id, { example: text }),
     });
+    detectWords(parts.example, { skip: this.ownSpelling });  // never the word's own spelling here
     parts.remove = iconButton("x", "Remove this sense", { class: "icon-button lx-remove" });
     parts.remove.addEventListener("click", () => this.removeSense(sense.id));
     parts.subs = h("ol", { class: "lx-subsenses" });
@@ -319,6 +323,7 @@ export class WordEditor {
       placeholder: "Example (optional)",
       onChange: (text) => this.editSub(senseId, sub.id, { example: text }),
     });
+    detectWords(parts.example, { skip: this.ownSpelling });
     parts.remove = iconButton("x", "Remove this sub-sense", { class: "icon-button lx-remove" });
     parts.remove.addEventListener("click", () => this.removeSub(senseId, sub.id));
     parts.root = h("li", { class: "lx-subsense", dataset: { id: sub.id } },
@@ -464,6 +469,7 @@ export class WordEditor {
       placeholder: "Write here…",
       onChange: (text) => this.editSection(section.id, { body: text }),
     });
+    detectWords(parts.body, { skip: this.ownSpelling });
     const remove = iconButton("trash", "Delete section", { class: "icon-button section-tool" });
     remove.addEventListener("click", () => this.removeSection(section.id));
     parts.root = h("section", { class: "card-section lx-section-edit", dataset: { id: section.id } },

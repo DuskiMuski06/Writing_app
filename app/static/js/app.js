@@ -9,6 +9,7 @@ import "./kinds/language.js";
 import "./kinds/newtab.js";
 import { api, urls } from "./api.js";
 import { getKind } from "./kinds/index.js";
+import { startDetection } from "./detect.js";
 import { confirmDialog, formDialog } from "./dialogs.js";
 import { announce, h, icon } from "./dom.js";
 import { menuButton } from "./menu.js";
@@ -174,6 +175,7 @@ if (!store.world) {
   else if (!restored) workspace.newTab();
   startPersistence({ worldId: store.worldId, workspace, sidebar });
   startSync(store);
+  startDetection(store);  // marks dictionary words in what the user writes
 
   // Save what's pending when the tab is hidden or closed, and warn before leaving
   // with edits that haven't reached the server yet.

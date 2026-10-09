@@ -980,7 +980,7 @@ select.rel-depth { font-size: var(--text-sm); }
 .card-mark { display: block; width: 20px; height: 20px; border-radius: 50%; object-fit: cover; object-position: center 30%;
   background: var(--surface-soft); box-shadow: 0 0 0 1px var(--hairline); pointer-events: none; -webkit-user-drag: none; }
 .tla-pill:has(.card-mark) { padding-left: 5px; }
-.tl-quick-error { margin: 0; color: var(--danger, #e57373); font-size: var(--text-xs); }
+.tl-quick-error { margin: 0; color: var(--danger); font-size: var(--text-xs); }
 .tl-quick-error:empty { display: none; }
 .tl-quick-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tl-quick-hint { color: var(--text-muted); font-size: var(--text-xs); }
@@ -1302,8 +1302,11 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 .lx-example { margin: 2px 0 0; font-style: italic; color: var(--text-muted); }
 .lx-remove { width: 24px; height: 24px; margin-top: 2px; opacity: 0; transition: opacity 120ms ease; }
 .lx-remove .icon { width: 13px; height: 13px; }
+/* Shown on hover, and whenever focus is anywhere in that sense or link (as card
+   section tools are), so keyboard users see it before they reach it. */
 .lx-sense:hover > .lx-remove, .lx-subsense:hover > .lx-remove, .lx-remove:focus-visible,
-.lx-link-list li:hover > .lx-remove { opacity: 1; }
+.lx-sense:focus-within > .lx-remove, .lx-subsense:focus-within > .lx-remove,
+.lx-link-list li:hover > .lx-remove, .lx-link-list li:focus-within > .lx-remove { opacity: 1; }
 @media (hover: none) { .lx-remove { opacity: 1; } }
 .lx-add {
   display: inline-flex; align-items: center; gap: 5px; margin-top: 6px; padding: 3px 6px;
@@ -1497,3 +1500,36 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 .lx-char-cell:hover { background: var(--accent-2-soft); }
 .lx-char-cell:focus-visible { outline-offset: -2px; }
 .lx-char-glyph { font-size: 22px; line-height: 1; }
+
+/* "Detect in writing" (js/detect.js): marks are CSS Custom Highlight ranges, so they
+   never touch the text. A dotted underline in the readable tertiary tint (a mark
+   that carries meaning needs 3:1; plain --accent-3 is 2.0:1 on panels); the word
+   under the pointer moves to its own highlight and brightens. */
+::highlight(lexicon) {
+  text-decoration: underline dotted 2px var(--accent-3-text);
+  text-underline-offset: 3px;
+}
+::highlight(lexicon-hover) {
+  text-decoration: underline dotted 2px var(--accent-2);
+  text-underline-offset: 3px;
+}
+.lx-tip {
+  position: fixed; z-index: 70; max-width: min(360px, calc(100vw - 16px));
+  display: grid; gap: 10px; padding: 10px 14px;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius);
+  background: var(--surface-raised); box-shadow: var(--shadow-float);
+  color: var(--text); font-family: var(--font-sans); font-size: var(--text-ui);
+  pointer-events: none;
+}
+.lx-tip-entry + .lx-tip-entry { padding-top: 10px; border-top: 1px solid var(--hairline); }
+.lx-tip-script { color: var(--text); overflow: hidden; }
+.lx-tip-script svg.script-word[data-script] { height: 40px; max-width: 100%; }
+.lx-tip-script svg.script-word[data-script="vellum"] { height: 62px; }
+.lx-tip-script .script-font { font-size: 28px; }
+.lx-tip-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.lx-tip-spelling { font-family: var(--font-serif); font-size: 18px; font-weight: 600; }
+.lx-tip-pron { font-family: var(--font-serif); color: var(--text-muted); }
+.lx-tip-pos { color: var(--text-muted); font-size: var(--text-sm); }
+.lx-tip-glosses { margin: 4px 0 0; padding-left: 1.3em; font-family: var(--font-serif); font-size: 15px; }
+.lx-tip-none { margin: 4px 0 0; color: var(--text-muted); }
+.lx-tip-language { margin: 4px 0 0; color: var(--text-muted); font-size: var(--text-sm); }

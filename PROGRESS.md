@@ -988,7 +988,7 @@ With this, the three views asked for on 2026-10-03 (Relation Tree, Timeline, Can
 
 A per-world dictionary for invented languages. Requested 2026-10-08 with a written brief, the three VVD screenshots and the approved glyph prototype (all in `docs/reference/`). The D0 proposal was confirmed the same day. It's a planning tool: it never generates language, definitions or text, and it ships no sample languages, words or other content.
 
-> **Status (paused 2026-10-08, end of day):** D0–D5 are done and committed on `dictionary`. **D6 (detection, tooltips, accessibility sweep, checklist, final report) is next**, waiting for the user's go. See "Where we stopped" at the end of this section for how to resume.
+> **Status (2026-10-09):** all phases (D0–D6) are done and committed on `dictionary`. The final report is at the end of this section. The branch isn't merged into `master` yet: that's for the user to decide.
 
 ### Confirmed decisions
 
@@ -1041,8 +1041,8 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
 | D2. Glyph engine port, tokeniser and fusion, fidelity check, uploaded-font rendering, logic tests | 26b5141 | done |
 | D3. Language kind: sidebar and new tab, intro, create form, view shell, word list, search, New word, Paste a list | 2b39a68 | done |
 | D4. Session generalisation, word editor, relations, delete, autosave and sync | 933ecbc | done |
-| D5. Language settings: script switch, letter map and fused pair editors, name, icon, font, delete | (this commit) | done |
-| D6. Detection and tooltips, accessibility sweep, checklist, final report | | |
+| D5. Language settings: script switch, letter map and fused pair editors, name, icon, font, delete | 9491afd | done |
+| D6. Detection and tooltips, accessibility sweep, checklist, final report | (this commit) | done |
 
 **D0 verification:** a throwaway page in the scratchpad ran a copy of `editable.js` in Edge 154 (Playwright) with `CSS.highlights`. Marks followed typing, Ctrl+Z, and `setText` while focused, with the caret kept each time. Word boundaries held ("kislahan" and "vord" weren't marked). `caretPositionFromPoint` plus a rectangle check found the word under the pointer and nothing at a line's blank end. 2,000 words compiled and scanned 47,000 characters in about 5 ms.
 
@@ -1407,71 +1407,100 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
   - **Regressions:** `cards_regress.py` 18 of 18; `cards_fields.py` 7 of 7; `d4.py` 50 of 50 (twice, after the picker fix); `d3.py` 72 of 72; `d2regress.py`; pytest 96.
 - **Not verified:** real fonts with large character sets (only placeholder fonts with 27 characters); a screen reader; touch.
 
-### Where we stopped (2026-10-08)
+**Paused after D5 (2026-10-08), resumed 2026-10-09.** The handoff commit `f9c4f12` moved the browser checks from a session scratchpad into `tests/browser/`, where they now live. Run them against a scratch server on port 8765, started with a scratch copy of the data as described in §7; never use `--reload` on Windows, and never point it at the real data.
 
-**Done and committed on branch `dictionary`** (branched from `master` at `3a714fa`):
+**D6 as built**
+- **`static/js/detect.js`:** one shared `Detector`, started from `app.js` (`startDetection(store)`).
+  - **Index:** `GET /api/worlds/{w}/lexicon` returns the languages with detection on and their words. Same spellings across languages are grouped under one key, sorted by language name.
+  - **Pattern:** one regular expression, longest spelling first, `(?<![\p{L}\p{M}\p{N}])(?:…)(?![\p{L}\p{M}\p{N}])` with `giu`. So it matches whole words with Unicode boundaries ("zubé" doesn't match, "é zub" does), ignoring case, including spellings of several words ("taln ar").
+  - **Rebuilding:** the index is rebuilt (400 ms debounce) on the store's `word`, `word-removed`, `lexicon`, `documents-refreshed` and language `document` events, which already carry news from other windows.
+- **What's watched:** `watch(el, {skip})` covers card section bodies (`kinds/card.js`), long-text properties (`properties.js`), and in the word editor the sense and sub-sense examples and section bodies. Never sense definitions. `skip()` returns the word's current spelling, so it's never marked inside its own entry, even when another language shares the spelling.
+- **Marks:**
+  - They're `CSS.highlights` ranges: `::highlight(lexicon)` is a dotted 2px underline in `--accent-3-text` (decision 3: plain `--accent-3` is 2.0:1 on panels).
+  - The hovered word moves to `lexicon-hover` in `--accent-2`, so there's one underline, never two.
+  - Nothing is added to the DOM: the text, the caret, Ctrl+Z, `setText` and saved data are untouched.
+- **Speed** (measured, then designed for):
+  1. **The measurement:** with 2,000 detected words and a 65,000-character section (2,400 marks), registering every mark cost about 60 ms a keystroke, against 14 ms with detection off. The browser repaints every registered highlight range after a text change.
+  2. **Fewer registered marks:** every mark is still tracked (live ranges, in document order), but only those within a screen of the visible area are registered. A binary search on positions finds them, and scrolling swaps them in and out. Typing rescans only a window around the change, found by diffing the text node's old and new text: the browser has already shifted the live ranges after it. New lines and `setText` rescan the editor.
+  3. **The remaining cost:** the browser still repaints the highlights of the text node being typed in, and that grows with its length: +12 ms at 11,000 characters, +45 ms at 43,000 (headless Edge, software rendering). So while the user types in an editor longer than `LONG_TEXT` (8,000 characters), that editor's own marks pause, and come back `TYPING_PAUSE` (600 ms) after the last keystroke. Other editors, and shorter ones, keep their marks.
+  4. **Result:** keystroke to frame is 14–16 ms median at every length from 2,700 to 65,000 characters (worst 24–38 ms), and a rescan takes about 2 ms.
+- **Tooltip:**
+  - **Hover:** shows after 350 ms. The word is found by hit-testing with `caretPositionFromPoint` plus the range's rectangles, so it never triggers at a line's blank end.
+  - **Content:** the word in each language's script, the spelling, pronunciation, part of speech, the first two definitions and the language name.
+  - **Look:** the menu surface; it doesn't take the pointer.
+  - **Keyboard:** **Ctrl+.** (`TOOLTIP_SHORTCUT`, one constant) acts, and calls `preventDefault`, only when the caret is inside a marked word. It also announces the tooltip's text through the live region. Elsewhere the key is left alone.
+  - **Closing:** Escape, typing, scrolling or leaving the window closes it.
+- **A fix in the shared autosave engine (`session.js`), outside the dictionary:**
+  - **The problem:** a second window restoring an unsaved draft re-sends it against the old revision. If the first window had already saved the same values, the second window showed "Changed elsewhere" for nothing. This affected cards since the redesign (Phase 5).
+  - **The fix:** a 409 whose server copy already holds every value sent (`alreadyThere`) is now handled as a successful save.
+  - **The check:** `tests/browser/draft_echo.py` (3 checks) reproduced it first (it failed with "conflict"), and passes after.
+- **The palette fix the user approved:** `.tl-quick-error` (T5) no longer has the `#e57373` fallback. No hex remains in `app/` outside `theme.css` (checked with grep).
+- **Accessibility polish:** the remove buttons of senses, sub-senses and links now also show whenever focus is anywhere in that sense or link (as card section tools do), not only on the button itself.
+- **Checklist:** `docs/manual-test-checklist.md` has a new section **18. Dictionary** (30 steps: making a language, words, the editor, settings, Detect in writing with the **Ctrl+.** step, keyboard). Item 2.6 is updated to the current quick-create row, which still described canvas and timeline as "coming later".
+- **Verified** (Edge, scratch copies of the user's data, port 8765; every check makes its own throwaway world or language):
+  - `tests/browser/d6.py`, **31 of 31** (and again after the last change):
+    - **What's marked:** the right words (whole words, any case, two-word spellings; not words in detection-off languages, not longer words, not "zubé"); the long-text property watched; no markup added.
+    - **Hover:** the tooltip after a pause; both languages listed for a shared spelling; pronunciation, part of speech and only two definitions; each script drawn; the brighter hover mark; AA contrast; hiding on leave.
+    - **Keyboard:** Ctrl+. inside a word (shown, key taken, announced); Escape; Ctrl+. elsewhere left alone.
+    - **Typing:** a typed word marked, with the caret kept; the saved text exactly as typed; Ctrl+Z still working.
+    - **Following changes:** turning a language off and on; a new word marked at once; a renamed word's marks moving.
+    - **The dictionary:** examples marked except the word's own spelling; custom sections marked; definitions not.
+    - **Across windows and at length:** another window's switch reaching this one; only marks near the screen registered (165 of 2,400+); typing in a 64,800-character section with 2,000+ words (median about 20 ms, rescan about 2 ms); a long section's own marks pausing while typed in (other editors keeping theirs) and returning after.
+    - **Errors:** no page or console errors (a handled 409 between two windows is filtered, as in D4 and D5).
+  - `tests/browser/keyboard.py`, **23 of 23**:
+    - **Tab sweeps:** the create form (5 stops), a language with a word open (27) and its settings (89). Every stop is visible with a focus indicator, Tab keeps moving, and the word list and script cards are one stop each.
+    - **Order and menus:** the editor's fields come in reading order; the part-of-speech menu and the glyph picker return focus on Escape; the glyph picker is one Tab stop with arrow keys.
+    - **Names, contrast and errors:** names and contrast on each surface; no page errors.
+  - `tests/browser/draft_echo.py` 3 of 3.
+  - **Regressions:** `d5.py` 54 of 54, `d4.py` 50 of 50, `d3.py` 72 of 72, `cards_regress.py` 18 of 18, `cards_fields.py` 7 of 7, `d2regress.py` (relations view and canvas, no errors), pytest 96.
+  - **One wrong result found along the way:** the first keyboard sweep reported the remove buttons as invisible. They fade in over 120 ms, and the probe looked before the fade finished. The sweep now waits 150 ms per stop, and the focus-within rule above makes them visible earlier anyway.
 
-| Phase | Commit | What it holds |
-|---|---|---|
-| D1 | `49f4f3e` | Data, storage, validation, API, font and icon uploads, 34 pytest tests |
-| D2 | `26b5141` | Glyph engine port (exact fidelity with the reference), tokeniser, font rendering, browser logic tests |
-| D3 | `2b39a68` | Language kind, intro, create form, word list, search, New word, Paste a list |
-| D4 | `933ecbc` | `EditSession` (cards and words share one autosave engine), the word editor, links, delete |
-| D5 | `9491afd` | Language settings: name, icon, script, letter maps, fused pairs, preview, delete |
+### Dictionary: final report
 
-The steps table above is up to date except that D6 hasn't started. The work isn't merged into `master`: the user decides that after D6.
+**Built (D1–D6):**
+- **Languages:** several per world, each a document in the sidebar.
+  - Each has a name, an icon (an uploaded picture or a neutral icon) and a script: Vellum, Dune, Maya-inspired, Aztec-inspired, Latin letters only, or an uploaded font. Font uploads are checked thoroughly before storing and served safely.
+  - There's a first-run intro, a create form with live previews, and settings for everything: letter maps for both kinds of script (a glyph picker, or a character picker by Unicode block), fused pairs, a preview, and delete.
+- **Words:**
+  - an alphabetical list with search across spellings and meanings, and homographs told apart;
+  - New word with an "already exists" notice;
+  - Paste a list with a preview;
+  - an in-place editor for spelling, pronunciation, part of speech, senses with examples and sub-senses, sections of the user's own, and typed links across languages, with inverses shown and removal from either end;
+  - deleting a word removes the links pointing to it.
+- **Saving:** one autosave engine for cards, words and language settings, so conflicts, drafts and cross-window sync behave the same everywhere.
+- **Detect in writing:** marks in card sections, long-text properties, and the dictionary's examples and sections, with a tooltip by hover or Ctrl+.. It's a display layer only.
+- **The glyph engine:** ported from the approved prototype, with exactly the same geometry. pytest compares it with the reference page.
 
-**What the user can do today:** everything except detection.
-- Create languages (built-in script, Latin letters only, or their own font).
-- Add, paste, search and edit words; link them across languages.
-- Change every setting.
+**Verified:**
+- pytest 96 (the API, font safety and the glyph logic and fidelity in headless Edge);
+- the Edge checks in `tests/browser/` (listed under each phase), all passing on 2026-10-09;
+- everything on scratch copies of the user's data. The user's data was never used for testing, and nothing in this feature changes its format; no migration is needed.
 
-The "Detect in writing" switch already saves its value, but nothing is marked in cards yet; that's D6. The user's real data already holds one language ("Ballers"), so they've been using it. No phase changed the stored format, and no migration is needed.
+**Not verified:**
+- **Browsers:** Firefox and Safari. Highlights need the CSS Custom Highlight API: Firefox 140+, Safari 17.2+. Without it, detection simply does nothing.
+- **Assistive tech and touch:** a real screen reader (names, roles and announcements were checked in the DOM only); touch input; Windows contrast themes (the user doesn't use them).
+- **Real fonts:** real uploaded fonts with large character sets (only generated placeholder fonts so far).
+- **Speed on a real screen:** typing speed on a real GPU-rendered window. The measurements are from headless Edge, which renders in software and is probably slower.
 
-**Next: D6.** This is the plan given to the user at the end of D5, with the confirmed decisions above (D0 answers 3, 4 and 6):
-1. **`static/js/detect.js`:**
-   - **The index:** fetch `GET /api/worlds/{w}/lexicon` (the languages with detection on and their words), compile one pattern (longest spelling first, Unicode boundaries `(?<![\p{L}\p{M}\p{N}])…(?![\p{L}\p{M}\p{N}])`, flags `giu`), and keep the marks in one `CSS.highlights` entry.
-   - **Which editors:** `detect.watch(el)` is called from card section bodies (`kinds/card.js`, `sectionElement`), long-text properties (`properties.js`, `textEditor` with `multiline`), and the word editor's examples and section bodies. In the word editor, skip the word's own spelling. Not sense definitions.
-   - **Rescanning:** a `MutationObserver` per editor rescans on the next animation frame, which covers both typing and `setText`.
-   - **Rebuilding:** the index is rebuilt (400 ms debounce) on the store's `word`, `word-removed`, `lexicon` and `document` events (language docs), which already come from other windows too.
-2. **Marks:** `::highlight(lexicon)` draws a dotted underline in `--accent-3-text`. Hover brightens it to `--accent-2` through a second highlight entry, because the CSS Highlight API has no `:hover` for ranges.
-3. **Tooltip:**
-   - **Hover:** after about 350 ms, found by hit-testing with `caretPositionFromPoint` plus the range's rectangles; this approach was proven in the D0 check.
-   - **Content:** the word in its script (`writeWord`), pronunciation, part of speech, the first one or two senses, and the language name. Same spellings across languages (and homographs) are listed together.
-   - **Look:** the existing menu surface styling.
-   - **Keyboard:** **Ctrl+.** is one named constant. It acts (and calls `preventDefault`) only when the caret is inside a marked word, announces the tooltip's text through the live region, and Escape closes it.
-   - **Opening the word:** if the tooltip offers this, `showWordIn()` in `kinds/language.js` already does it.
-4. **Speed:** check typing in a long section with about 2,000 detected words. The D0 check scanned 47,000 characters in about 5 ms.
-5. **Accessibility sweep:** keyboard only through the create form, word editor and settings, with a focus ring at every Tab stop; names and contrast on the tooltip.
-6. **Wrap-up:**
-   - `docs/manual-test-checklist.md`: a new section **18. Dictionary**, including the Ctrl+. step;
-   - the **Dictionary: final report** here: verified, not verified, contrast exceptions, differences from the brief;
-   - mark D6 done in the steps table, then propose merging `dictionary` into `master`.
+**Contrast exceptions:**
+- **No new colours:** none were added.
+- **Marks:** they use `--accent-3-text`, not `--accent-3` (decision 3).
+- **Glyphs:** script glyphs are ink in the text colour and pass as large text.
+- **The switch:** the "Detect in writing" switch's off-state track uses a `--text-muted` outline (6.9:1) so its shape reaches 3:1.
 
-**How to resume:**
-1. `git checkout dictionary`, `git log`, then reread this section and §7.
-2. Make a scratch copy of the data and start a server on port 8765. Never use `--reload` on Windows, and never point it at the real data. In PowerShell:
-   ```
-   $S = "<a scratch folder>"; New-Item -ItemType Directory -Force "$S\data" | Out-Null
-   Copy-Item -Recurse data\worlds "$S\data\worlds"; $env:WORLDBUILDER_DATA = "$S\data\worlds"
-   Start-Process .venv\Scripts\python.exe -ArgumentList "-m","uvicorn","app.main:app","--port","8765" -RedirectStandardOutput "$S\server.out" -RedirectStandardError "$S\server.err" -WindowStyle Hidden
-   ```
-   Stop it afterwards: `Get-CimInstance Win32_Process -Filter "Name='python.exe'" | ? { $_.CommandLine -like '*uvicorn*8765*' } | % { Stop-Process -Id $_.ProcessId -Force }`.
-3. **The browser checks are now in the repo**, in `tests/browser/`. They had lived in a session scratchpad, where the older p3–p5 suites were lost. They need the scratch server running; pytest doesn't collect them. Arguments are the repo folder and a scratch folder for screenshots and generated files.
+**Different from the brief:**
+- **Built-in scripts' framing:**
+  - flowing words share one vertical frame per script, so a list lines up;
+  - Vellum's default height is 2.6em, because its loops are tall;
+  - glyph tiles are framed tightly, like the prototype's alphabet strip;
+  - none of this changes the geometry.
+- **Engine fix:** the shared autosave engine gained `alreadyThere` (above). It's a fix for cards too, not only words.
+- **Long sections:** while typing in a section longer than 8,000 characters, that section's own marks pause and return 0.6 s after typing stops. This keeps typing smooth.
+- **Removing files:** removing an icon or font keeps a copy in the page for Undo (Undo uploads it again). Removing the font switches a "font" language to Latin letters and keeps its font map.
+- **Saving rules:** letter-map rows that aren't ready are shown with their problem and not saved, so the server never refuses a map. Word links have their own endpoints, so they don't go through the autosave.
+- **Temporary tabs:** the "New language" tab is a general transient-tab feature in the workspace.
+- **The tooltip:** it doesn't take the pointer. To open a word, use the dictionary or a link (`showWordIn` is ready if a tooltip action is wanted later).
 
-   | Script | What it checks | Last result |
-   |---|---|---|
-   | `cards_regress.py` | Card autosave regression | 18 of 18 |
-   | `cards_fields.py` | Card fields through the session | 7 of 7 |
-   | `d1smoke.py <repo> <data dir>` | API over HTTP | 18 of 18 |
-   | `d2regress.py` | Relations view and canvas | No errors |
-   | `d3.py <repo> <scratch>` | Language documents, create form, list | 72 of 72 (makes its own world) |
-   | `d4.py <scratch>` | Word editor | 50 of 50 |
-   | `d5.py <repo> <scratch>` | Settings | 54 of 54 |
-   | `fidelity.py <repo> <scratch>` | Screenshot fidelity | No ink more than 1 px apart |
-   | `rows.py`, `timing.py` | Looks and speed | Notes in D2 and D1 |
-
-   `probes.py` holds the unnamed-control and contrast probes they share. Run pytest (96) and these before and after D6's changes to existing editors.
-4. **Two things waiting on the user:**
-   - **The stray hex fallback:** `workspace.css` `.tl-quick-error` uses `var(--danger, #e57373)`, a red hex fallback outside `theme.css` that dates from T5. It's reported and unanswered, so it's left alone.
-   - **D6 itself:** wait for their go before starting.
+**For the user:**
+- Run `pip install -r requirements.txt` once (it adds fonttools and brotli), then restart `python run.py`, and Ctrl+F5 once.
+- Merging `dictionary` into `master` is the next step whenever you're ready.
