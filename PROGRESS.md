@@ -1665,7 +1665,7 @@ workspace.css and app.css read only these.
 
 Tags and saved filters, global search, mentions and backlinks, and a better graph. Requested 2026-10-10 with a written brief (F1–F6), built one phase at a time with the user's go-ahead between phases. Branch `finding` from `master` after `styles` was merged; one commit per phase.
 
-> **Status (2026-10-10):** F1–F5 done, waiting for the go-ahead for F6 (and a decision on F5's typing cost).
+> **Status (2026-10-10):** F1–F5 done and accepted; F6 (the graph) in progress. `finding` is not to be merged until the user decides after the final report.
 
 ### Confirmed decisions (from the brief)
 - **Display only.** Nothing here changes, suggests, generates or rewrites the user's text. Search and mentions read it and never write to it.
@@ -2163,3 +2163,16 @@ The user changed F4's spec on 2026-10-10:
   - Edge, on a fresh copy of the user's data: `d6` 31 (unmodified), `keyboard` 23, `d3` 72, `d4` 50, `d5` 54, `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `d2regress` (no errors);
   - World styles: `styles_check` 16, `styles_colour` 17, `styles_extremes` 12.
 - **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+**F5 accepted (2026-10-10): the typing cost is left as it is (option d).** The measurements above are the record:
+- **the worst case** (72,000 characters with 2,400 dictionary words and 2,400 card names): about +1.5 ms at the median, up to +12 ms on the slowest keystroke;
+- **text without card names:** about +1.7 ms at the median, within the runs' spread;
+- **short text with both layers:** about +5 ms.
+
+**If typing ever feels slow in real use,** the next steps are, in order:
+- **(b)** register marks only within about half a screen of what's visible, instead of a whole screen, so fewer ranges are repainted per keystroke;
+- **(c)** while typing, pause the marks in the text node being typed in, even in short text. This is the most effective, but marks there then appear about 0.6 s after typing stops.
+
+(a), a lower long-text threshold when both layers are present, was the third option offered. `tests/browser/f5_speed.py` repeats the comparison: run it with `app/` stashed and unstashed, in turns.
+
+**Regression check for the pane-layout bug:** `tests/browser/d6_layout.py` (with the dictionary checks; `d6` itself is unchanged). Dictionary marks must survive a pane opening beside the card, closing, and maximise then restore. On the code before F5 (`dbc979a`) it fails 3 of 5 (every mark collapsed to ""); on the F5 code it passes 5 of 5.
