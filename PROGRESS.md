@@ -1665,7 +1665,7 @@ workspace.css and app.css read only these.
 
 Tags and saved filters, global search, mentions and backlinks, and a better graph. Requested 2026-10-10 with a written brief (F1–F6), built one phase at a time with the user's go-ahead between phases. Branch `finding` from `master` after `styles` was merged; one commit per phase.
 
-> **Status (2026-10-10):** F1–F5 done and accepted; F6 (the graph) in progress. `finding` is not to be merged until the user decides after the final report.
+> **Status (2026-10-10):** F1–F6 built. F6 works but isn't tuned: its speed is reported, with the decision on tuning left to the user. `finding` is not to be merged until the user decides after the final report.
 
 ### Confirmed decisions (from the brief)
 - **Display only.** Nothing here changes, suggests, generates or rewrites the user's text. Search and mentions read it and never write to it.
@@ -1685,7 +1685,7 @@ Tags and saved filters, global search, mentions and backlinks, and a better grap
 | F3. Global search (Ctrl+K) | 9c4184d (search), d9ab614 (read path) | done |
 | F4. Mentions and backlinks, tags that name cards | 36367d3 | done |
 | F5. Card names marked in writing (proposed, confirmed) | 1b1f511 | done |
-| F6. Graph: hubs, isolated cards, groups, mentions layer, scope | | |
+| F6. Graph: hubs, isolated cards, groups, mentions layer, scope | (this commit) | built, speed not tuned |
 
 ### The synthetic large world
 `python -m tests.synthetic_world <scratch data/worlds dir> [--seed N]` writes one world and prints its id. Everything is random syllables (no real prose):
@@ -2176,3 +2176,93 @@ The user changed F4's spec on 2026-10-10:
 (a), a lower long-text threshold when both layers are present, was the third option offered. `tests/browser/f5_speed.py` repeats the comparison: run it with `app/` stashed and unstashed, in turns.
 
 **Regression check for the pane-layout bug:** `tests/browser/d6_layout.py` (with the dictionary checks; `d6` itself is unchanged). Dictionary marks must survive a pane opening beside the card, closing, and maximise then restore. On the code before F5 (`dbc979a`) it fails 3 of 5 (every mark collapsed to ""); on the F5 code it passes 5 of 5.
+
+### F6 as built (the graph: hubs, isolated cards, groups, mentions, scope)
+**The user's conditions (2026-10-10):**
+- measure on the 2,000-card world and say before tuning anything;
+- keep tag references apart from text mentions in the API and in the selection label;
+- make everything new reachable in the Outline;
+- old saved trees look exactly as before (new settings in TreeData with defaults; tested);
+- don't merge `finding`.
+
+- **Server:**
+  - `GET /relations` is a plain `def` on the card snapshot (the read path of F3 B), and returns a `JSONResponse`.
+  - `?mentions=1` adds `mentions: [{source, target, text, tag}]` from `mentions.pair_counts()`, with text and tag counts kept apart.
+  - `doc_kinds.TreeData` gains:
+    - `size_by_degree: bool | None = None` (None, never set: off);
+    - `show_isolated = False`, `mentions = False`, `group = ""`, `tags = []`, `scope_filter = ""`.
+- **`kinds/relations.js`:**
+  - **Settings:** `settings()` gains `sizeByDegree` (default on for the live view and new trees; `sizeDefault: false` for saved trees without the key), `showIsolated`, `mentions`, `group`, `tags` and `scopeFilter`. `fromTreeData` and `toTreeData` carry them.
+  - **Scope:** `inScope(id)` adds the tags (any of, folded as tags compare) and the chosen saved filter's cards (`GET …/documents/{id}/results`, loaded with the relations) to the card-type filter. A saved filter that no longer exists is flagged in the summary and ignored; it's never asked for.
+  - **Connections:** per render, `stats` holds:
+    - `degree`: relations, mention links, and mentions with text and tag apart;
+    - `isolated`: cards in view with no edge in the layers that are on;
+    - `groups`: connected components of 2 or more cards, by union-find, biggest first, keyed by their smallest card id;
+    - `mentionEdges`.
+  - **Toolbar** (`.rel-extras`, in Graph and in Outline without a centre): **"N with no relations"** (a toggle, `aria-pressed`, always visible there), **"N groups"** (a menu: All groups, or each group by size and its top three cards) and **Most connected** (a menu of the top 10 with counts). The selection label adds the degree: "3 relations · 3 mentions (1 by tag)".
+  - **Drawing:**
+    - **Sized cards:** with "Size by connections" on, `--node-scale` = 1 + min(0.9, 0.18 × log2(1 + links)). The node scales from its centre (CSS transform). Line ends, fitting and the layout's width estimate use the same scale.
+    - **The isolated tray:** a grid of 230 × 52 cells, 120 px under the graph's lowest card, as wide as the graph (at least 6 columns), with a "No relations (N)" label. It's outside the force layout. The cards are quieter (panel colour, muted text, still AA) and say "No relations" in their names.
+    - **A chosen group:** everything else is quieter (cards like the tray, lines at `--edge-dim`), and the view fits the group.
+    - **The mentions layer:** long-dashed arrows (12 6; card-link properties are 5 4), always pointing from the naming card, labelled "n mentions (m by tag)" when lit. Mention links count for layout, groups, "isolated" and the size.
+  - **Outline:** the relation sections are unchanged and come first. After them come **Most connected** (counts, plus **Select in graph**), **Groups (n)** (a `details` per group listing its cards with counts, plus **Show in graph**), **Isolated** (the list, or **List them**) and **Mentions** (who names whom, with counts). Long lists show 50, then Show all. An Outline centred on a card ends with **Connections → Show the whole world**.
+  - **Filter menu:** **Mentions** (beside card-link properties); **Cards from** (the whole world, or each saved filter, plus a flagged one that's gone); **Tags (any of)** (the 30 most used); **View → Size by connections**. Its checkbox and radio items now keep the menu open (F1's `keepOpen`).
+- **`kinds/tree.js`:** "New relation tree…" starts with `size_by_degree: true`, as the live view does.
+- **CSS:** `.rel-node.is-sized`, `.is-isolated` and `.is-dimmed`; `.rel-edge.is-mention` and `.is-dimmed`; `.rel-tray-label`, `.rel-extras`, `.rel-degree`, `.rel-outline-extra`, `.rel-outline-groups`. Existing tokens only.
+- **Checklist:** section **25** (11 steps).
+
+**Two bugs fixed along the way** (both from R3): `replaceChildren` writes a `null` argument as the text "null".
+- **Empty-state messages:** the relations view's messages that have no buttons (for example "No relationships yet…") ended with "null".
+- **The centre label:** once the degree was added to it, a tree's label read "Varnnull". Both now leave out the missing parts.
+
+**Defaults applied in F6:**
+1. **Size by connections:** on for the live view and new trees. Off for trees saved before F6 (no key), so they look as they did.
+2. **Groups** are components of at least 2 cards (a single card is "isolated", not a group). A chosen group is remembered with the view (`group`), keyed by its smallest card id, and forgotten if that group no longer exists.
+3. **"Isolated", the groups and the sizes** are measured over the layers that are on: relations after the filters, plus mention links when that layer is on.
+4. **The isolated tray** is drawn only in Graph. In the Outline the same cards are a list. Tree layouts are unchanged.
+5. **"Most connected"** ranks by links (relations plus mention links), ties by title. Choosing one, from the menu or the Outline, switches to Graph and selects the card.
+6. **The mentions layer** shows card-to-card mentions only (no words or timeline entries), in both directions, with text and tag counts apart. It isn't used in Tree layouts or in an Outline centred on a card.
+7. **Scope:** tags mean "any of"; a saved filter and tags combine (both must match); the centre card always stays. The menu lists the 30 most used tags.
+8. **The new Outline sections** go after the relation sections, so the start of an old tree's Outline reads exactly as before. The toolbar gains its buttons in every tree (Graph and Outline).
+9. **Filter menu:** its checkbox and radio items now keep the menu open, as the sidebar's do since F1.
+
+**Verified:**
+- **pytest:** `tests/test_graph.py`, 4 new:
+  - the relations payload is unchanged without the layer (JSON equal to `relations.graph` on every card file);
+  - the layer's counts keep text and tags apart (3 text and 1 tag from one card; a card never names itself);
+  - an old saved tree is served as stored, and the model's defaults (the ones the client assumes) change nothing; reading doesn't rewrite the file;
+  - the new settings save and validate.
+- **Old saved trees, `tests/browser/f6_oldtree.py`:** three trees in the pre-F6 file format (a graph with a hidden relation and a saved zoom, a tree centred on a card with a type hidden and fields off, an outline) were captured with the code before F6 and again with F6. **Every card's position, size, classes and spoken name, every line's path, the labels, the summary, the zoom and the Outline's relation sections are identical.** The toolbar gains its F6 buttons. Two captures of the old code were also identical (the layout is deterministic).
+- **Edge `tests/browser/f6_graph.py`, 34 of 34:**
+  - **hubs:** the toolbar counts; isolated cards not drawn until asked; the hub drawn bigger than a leaf; Most connected by keyboard, selecting with focus, the selection label, the announcement and the card's spoken count;
+  - **the tray:** labelled, below the graph, dimmed, spoken as "No relations", selectable; names and contrast;
+  - **groups:** sizes in the menu; choosing one dims the rest, says so and zooms to it; All groups;
+  - **mentions:** dashed arrows with an arrowhead, announced; "isolated" following the layer; the selection label "3 relations · 3 mentions (1 by tag)"; the lit arrow's label; names and contrast;
+  - **scope:** a tag, a saved filter, and a deleted saved filter flagged and ignored, then Clear;
+  - **Outline:** all four sections with counts; a group's details by keyboard; Select in graph with focus and ring; the centred Outline's Show the whole world; Show in graph for a group; names and contrast;
+  - **saving:** Save as tree keeping every option, and back after a reload;
+  - no page or console errors.
+- **Regressions:**
+  - pytest: 175 with the slow ones;
+  - Edge, on the copy holding the synthetic world: `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32;
+  - Edge, on a fresh copy of the user's data: `d2regress` (relations view and canvas lines, no errors), `d6_layout` 5, `d6` 31, `keyboard` 23, `d3` 72, `d4` 50, `d5` 54, `cards_regress` 18, `cards_fields` 7, `draft_echo` 3.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+**Speed** (`tests/browser/f6_speed.py`, the synthetic world: 2,000 cards, 500 related by 1,500 links; headless Edge; two runs each). The user asked to be told before anything is tuned, so **nothing is tuned yet**:
+
+| | Before F6 | After F6 |
+|---|---|---|
+| Open the whole-world graph (500 cards drawn) | 2.1–3.0 s (Classic 2.1) | 1.6–3.5 s |
+| Pan, per frame | median 138–139 ms, worst 282–789 (Classic: median 62, worst 77) | median 47–136 ms, worst 190–219 |
+| Zoom (Ctrl+wheel), per frame | median 88–179 ms, worst 283–301 (Classic 167, worst 259) | median 179–186 ms, worst 291–977 |
+| Select a card | 1.0–2.5 s (Classic 2.7) | 3.0 s |
+| Turn on the isolated tray (1,500 more cards) | — | 4.2–4.4 s |
+| Turn on the mentions layer (1,998 cards drawn) | — | **66–72 s** |
+| Pan with the mentions layer on, per frame | — | **median 2.4–2.5 s**, worst 3.6–3.9 s |
+
+**Where the time goes** (`profile_graph.py` in the scratchpad, measurement only):
+- **Selecting:** `render()` takes about 2 s of script, almost all of it the force layout (80 rounds over every pair of cards), even though a selection moves nothing. Drawing the cards takes about 40 ms of script and the lines about 40–80 ms; re-lighting (`applyLit`) about 3 ms.
+- **Panning:** no script at all. The cost is the browser repainting 500 cards and 1,500 lines on each frame: 77 ms in Classic, 163 ms in Ember Tide, whose glass blur on every card about doubles it.
+- **The mentions layer:** the synthetic text names other cards very densely (it repeats titles at random), so almost every card joins the graph. The layout's cost grows with the square of the card count.
+
+**Targets:** "the layout must settle and pan/zoom must stay smooth" isn't met, before F6 or after: pan and zoom take 47–186 ms a frame where smooth is about 16 ms. **The decision is the user's** (options in the F6 report to the user).

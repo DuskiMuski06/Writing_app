@@ -496,3 +496,29 @@ Use the world from section 23, with a language whose **Detect in writing** is on
 - [ ] **24.11** Open and close a pane beside a card with marks: the marks (card names and dictionary words) stay.
 - [ ] **24.12** In each style, card-name and dictionary underlines are easy to tell apart. In Weathered Folio the underline doesn't touch the ruled lines.
 - [ ] **24.13** In a very long section full of names and words, typing stays smooth; while you type in it, both kinds of marks pause and come back a moment after you stop.
+
+
+## 25. The relations graph: connections, groups, mentions, scope
+
+Use the world from sections 23–24: a few cards related by links, a couple with no relations at all, one whose text names another card, and a saved filter. Open **Show relations** for the whole world (Relation trees button → Show relations), in **Graph**.
+
+**Connections**
+- [ ] **25.1** Cards with more relations are drawn bigger (filter button → **View: Size by connections**, on by default; turn it off and every card is one size).
+- [ ] **25.2** ⌨ **Most connected** (toolbar) lists the top 10 cards with their counts; choosing one selects it in the graph, with focus on it. The toolbar then reads "Selected Varn · 3 relations".
+- [ ] **25.3** The toolbar always says how many cards have **no relations** ("3 with no relations"). Press it: those cards appear in a tray under the graph, labelled "No relations (3)", drawn quieter. They select like any card. Press it again to hide them.
+- [ ] **25.4** **n groups** lists the separate groups of related cards by size. Choose one: the view fits it and the rest is dimmed. **All groups** brings everything back.
+
+**Mentions** (filter button → **Mentions**, off by default)
+- [ ] **25.5** Cards that name each other in their text or tags are joined by **long-dashed arrows**, from the card that does the naming. (Card-link properties keep their short dashes.)
+- [ ] **25.6** Select a card: the toolbar adds "7 mentions (2 by tag)", and its mention arrows are labelled with their counts. Relations and mentions are counted apart.
+- [ ] **25.7** With mentions on, a card that's only named (no relations) is no longer counted as having no relations.
+
+**What's shown** (filter button)
+- [ ] **25.8** **Cards from**: the whole world, or a saved filter (only the cards it matches). **Tags (any of)**: only cards with one of the ticked tags. Card types as before. Delete the saved filter in use: the graph says it no longer exists and shows everything again; nothing else breaks.
+
+**Outline** (the screen-reader path)
+- [ ] **25.9** ⌨ After the relations, the Outline lists **Most connected** (each with its counts and **Select in graph**), **Groups** (each a disclosure listing its cards, with **Show in graph**), **Isolated** (the cards with no relations, or a **List them** button) and, with mentions on, **Mentions** (who names whom, with counts). Long lists show 50, then **Show all**.
+- [ ] **25.10** Centred on a card (Tree, or a selection), the Outline ends with **Connections → Show the whole world**.
+
+**Saved trees**
+- [ ] **25.11** A relation tree saved before this update looks exactly as it did (no sizing, no tray, no mentions). New options chosen in a tree are saved with it and come back after a reload.

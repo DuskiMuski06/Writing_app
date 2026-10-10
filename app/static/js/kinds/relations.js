@@ -10,6 +10,13 @@
 //   Outline  the same relations as text, grouped by type: quick to scan, and the
 //            way to read them with a screen reader.
 //
+// Graph and Outline also show (F6): how connected each card is (node size grows
+// with its connections, "Most connected"), the cards with no relations (a tray at
+// the edge of the graph), the separate groups of related cards, and a layer of
+// mentions (cards naming each other in their text or tags, app/mentions.py), drawn
+// as dashed arrows. What's shown can be narrowed to card types, tags or the cards
+// a saved filter matches. Everything the graph shows can be reached in the Outline.
+//
 // Two ways in. The live view ("Show relations") keeps its settings (layout, centre
 // card, depth, filters, zoom) in its tab's `tab.state`, saved with the workspace.
 // A saved relation tree (kinds/tree.js) is the same view whose settings live in a
@@ -20,6 +27,7 @@
 import { api, urls } from "../api.js";
 import { announce, h, icon, iconButton, svg, toneStyle, typeIcon, uid } from "../dom.js";
 import { closeMenu, isMenuOpenFor, openMenu } from "../menu.js";
+import { tagGroups, tagKey } from "../tags.js";
 import { getKind, registerKind } from "./index.js";
 
 const WORLD = "world";       // tab id of the whole-world view
@@ -31,6 +39,10 @@ const MAX_ZOOM = 2.5;
 const TREE_MIN_FIT = 0.75;   // a tree is never fitted smaller than this: labels stay readable
 const FAN = 32;              // px between relations that join the same two cards
 const DRAG_SLOP = 4;         // px a press may move and still count as a click
+const MOST_CONNECTED = 10;   // cards in the "Most connected" list
+const TRAY_CELL = { w: 230, h: 52 };  // the isolated-cards tray's grid
+const TRAY_GAP = 120;        // between the graph and the tray
+const OUTLINE_FIRST = 50;    // rows of a long Outline list before "Show all"
 
 export { svg };  // the canvas imports it from here
 
@@ -43,9 +55,45 @@ function hash(text) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+// "7 mentions (2 by tag)": text and tag references counted apart (app/mentions.py).
+export const mentionText = (text, tag) => `${plural(text + tag, "mention")}${tag ? ` (${tag} by tag)` : ""}`;
+
+// How much bigger a card is drawn for its connections (relations, plus mention
+// links when that layer is on): 1 for none, growing slowly, at most 1.9.
+const scaleFor = (links) => 1 + Math.min(0.9, Math.log2(1 + links) * 0.18);
+
+// Separate groups of connected cards: [{ key (its smallest id), ids }], biggest first.
+function componentsOf(ids, edges) {
+  const parent = new Map(ids.map((id) => [id, id]));
+  const find = (id) => {
+    while (parent.get(id) !== id) {
+      parent.set(id, parent.get(parent.get(id)));
+      id = parent.get(id);
+    }
+    return id;
+  };
+  for (const edge of edges) {
+    if (!parent.has(edge.source) || !parent.has(edge.target)) continue;
+    const a = find(edge.source);
+    const b = find(edge.target);
+    if (a !== b) parent.set(a < b ? b : a, a < b ? a : b);
+  }
+  const groups = new Map();
+  for (const id of ids) {
+    const root = find(id);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(id);
+  }
+  return [...groups.values()]
+    .map((members) => ({ key: members.reduce((a, b) => (a < b ? a : b)), ids: members }))
+    .sort((a, b) => b.ids.length - a.ids.length || (a.key < b.key ? -1 : 1));
+}
+
 // View settings from whatever was saved, with anything missing or wrong replaced
 // by defaults. `focus` is the card to centre on when nothing says otherwise.
-function settings(saved = {}, focus = "") {
+// `sizeDefault`: "Size by connections" when nothing was saved. The live view starts
+// with it on; a tree saved before F6 has no such key and stays as it was (off).
+function settings(saved = {}, focus = "", { sizeDefault = true } = {}) {
   return {
     mode: ["tree", "graph", "outline"].includes(saved.mode) ? saved.mode : focus ? "tree" : "graph",
     focus: typeof saved.focus === "string" ? saved.focus : focus,
@@ -53,6 +101,12 @@ function settings(saved = {}, focus = "") {
     hiddenRelations: Array.isArray(saved.hiddenRelations) ? saved.hiddenRelations : [],
     hiddenTypes: Array.isArray(saved.hiddenTypes) ? saved.hiddenTypes : [],
     fields: saved.fields !== false,
+    sizeByDegree: typeof saved.sizeByDegree === "boolean" ? saved.sizeByDegree : sizeDefault,
+    showIsolated: saved.showIsolated === true,
+    mentions: saved.mentions === true,
+    group: typeof saved.group === "string" ? saved.group : "",
+    tags: Array.isArray(saved.tags) ? saved.tags.filter((t) => typeof t === "string") : [],
+    scopeFilter: typeof saved.scopeFilter === "string" ? saved.scopeFilter : "",
   };
 }
 
@@ -62,7 +116,11 @@ const viewOf = (saved) => (saved?.view && Number.isFinite(saved.view.k) ? { ...s
 // view's snapshot ({ ...settings, view }) and back.
 export function fromTreeData(data = {}) {
   return {
-    ...settings({ ...data, hiddenRelations: data.hidden_relations, hiddenTypes: data.hidden_types }),
+    ...settings({
+      ...data, hiddenRelations: data.hidden_relations, hiddenTypes: data.hidden_types,
+      sizeByDegree: data.size_by_degree ?? undefined, showIsolated: data.show_isolated, mentions: data.mentions,
+      group: data.group, tags: data.tags, scopeFilter: data.scope_filter,
+    }, "", { sizeDefault: false }),
     view: viewOf(data),
   };
 }
@@ -76,6 +134,12 @@ export function toTreeData(snapshot) {
     hidden_types: snapshot.hiddenTypes,
     fields: snapshot.fields,
     view: snapshot.view || null,
+    size_by_degree: snapshot.sizeByDegree,
+    show_isolated: snapshot.showIsolated,
+    mentions: snapshot.mentions,
+    group: snapshot.group,
+    tags: snapshot.tags,
+    scope_filter: snapshot.scopeFilter,
   };
 }
 
@@ -265,6 +329,10 @@ export class RelationsView {
     this.hover = "";
     this.fittedKey = null;
     this.view = null;
+    this.stats = null;            // per render: degree, isolated cards, groups, mention links
+    this.trayIds = new Set();     // isolated cards drawn in the tray
+    this.whole = true;            // showing the whole world (not a tree around one card)
+    this.scopeIds = null;         // the cards a chosen saved filter matches
 
     this.source = source;
     this.state = settings(source.state);
@@ -308,7 +376,7 @@ export class RelationsView {
     this.filterButton = iconButton("filter", "Filter relations", { class: "icon-button rel-filter", "aria-haspopup": "menu", "aria-expanded": "false" });
     this.filterButton.addEventListener("click", () => {
       if (isMenuOpenFor(this.filterButton)) closeMenu();
-      else openMenu(this.filterButton, this.filterItems(), { label: "Filter relations" });
+      else openMenu(this.filterButton, this.filterItems(), { label: "Filter relations", rebuild: () => this.filterItems() });
     });
 
     const zoomOut = iconButton("minus", "Zoom out", { class: "icon-button" });
@@ -316,7 +384,7 @@ export class RelationsView {
     const fit = iconButton("maximize", "Fit to view", { class: "icon-button" });
     zoomOut.addEventListener("click", () => this.zoomBy(1 / 1.25));
     zoomIn.addEventListener("click", () => this.zoomBy(1.25));
-    fit.addEventListener("click", () => this.fit());
+    fit.addEventListener("click", () => this.fit());  // everything, even with a group chosen
     this.zoomLabel = h("span", { class: "rel-zoom-label", "aria-hidden": "true" }, "100%");
     this.zoomTools = h("div", { class: "rel-zoom", role: "group", "aria-label": "Zoom" }, zoomOut, this.zoomLabel, zoomIn, fit);
 
@@ -327,9 +395,26 @@ export class RelationsView {
       saveAs.addEventListener("click", () => getKind("tree").saveAs(this.ctx, this.snapshot(), this.suggestedName()));
     }
 
+    // Connections (Graph and Outline): cards with no relations, groups, hubs.
+    this.isolatedButton = h("button", { type: "button", class: "button ghost small rel-extra", "aria-pressed": "false" });
+    this.isolatedButton.addEventListener("click", () => this.toggleIsolated());
+    this.groupsButton = h("button", { type: "button", class: "button ghost small rel-extra", "aria-haspopup": "menu", "aria-expanded": "false" });
+    this.groupsButton.addEventListener("click", () => {
+      if (isMenuOpenFor(this.groupsButton)) closeMenu();
+      else openMenu(this.groupsButton, this.groupItems(), { label: "Groups" });
+    });
+    this.hubsButton = h("button", { type: "button", class: "button ghost small rel-extra", "aria-haspopup": "menu", "aria-expanded": "false" },
+      "Most connected");
+    this.hubsButton.addEventListener("click", () => {
+      if (isMenuOpenFor(this.hubsButton)) closeMenu();
+      else openMenu(this.hubsButton, this.hubItems(), { label: "Most connected cards" });
+    });
+    this.extras = h("div", { class: "rel-extras", role: "group", "aria-label": "Connections" },
+      this.isolatedButton, this.groupsButton, this.hubsButton);
+
     this.toolbar = h("div", { class: "rel-toolbar" },
       h("div", { class: "rel-modes", role: "group", "aria-label": "Layout" }, this.modeButtons),
-      this.centre, this.depth, this.filterButton, saveAs,
+      this.centre, this.depth, this.filterButton, saveAs, this.extras,
       h("span", { class: "rel-spacer" }),
       this.zoomTools);
     this.summary = h("p", { class: "rel-summary" });
@@ -360,8 +445,23 @@ export class RelationsView {
 
   async load() {
     clearTimeout(this.loadTimer);
+    const world = urls.world(this.ctx.store.worldId);
+    const { mentions, scopeFilter } = this.state;
     try {
-      this.data = await api.get(`${urls.world(this.ctx.store.worldId)}/relations`);
+      // The mentions layer and a saved filter's cards come with the relations.
+      const [data, scope] = await Promise.all([
+        api.get(`${world}/relations${mentions ? "?mentions=1" : ""}`),
+        // A saved filter the store no longer lists is gone: not asked for, flagged.
+        scopeFilter && this.ctx.store.getDoc("filter", scopeFilter)
+          ? api.get(`${world}/documents/${encodeURIComponent(scopeFilter)}/results`).catch((error) => {
+            if (error.status === 404) return null;  // the saved filter is gone: kept, flagged, ignored
+            throw error;
+          })
+          : null,
+      ]);
+      this.data = data;
+      this.scopeIds = scope ? new Set(scope.rows.map((row) => row.id)) : null;
+      this.scopeMissing = Boolean(scopeFilter) && !scope;
     } catch (error) {
       if (!this.alive) return;
       if (!this.data) this.showMessage(`Couldn't load the relations. ${error.message}`, { retry: true });
@@ -415,19 +515,70 @@ export class RelationsView {
   }
 
   filtersActive() {
-    return this.state.hiddenRelations.length > 0 || this.state.hiddenTypes.length > 0 || !this.state.fields;
+    const { hiddenRelations, hiddenTypes, fields, tags, scopeFilter } = this.state;
+    return hiddenRelations.length > 0 || hiddenTypes.length > 0 || !fields || tags.length > 0 || Boolean(scopeFilter);
+  }
+
+  // Whether a card is in view: it exists, its type isn't hidden, it has one of the
+  // chosen tags and the saved filter matches it. The centre card always is.
+  inScope(id) {
+    const doc = this.doc(id);
+    if (!doc) return false;
+    if (id === this.state.focus) return true;
+    if (this.state.hiddenTypes.includes(doc.type)) return false;
+    if (this.state.tags.length) {
+      const has = new Set((doc.tags || []).map(tagKey));
+      if (!this.state.tags.some((tag) => has.has(tagKey(tag)))) return false;
+    }
+    return !this.scopeIds || this.scopeIds.has(id);
   }
 
   // Edges left after the filters, between cards that still exist. The centre card
   // always stays, even if its card type is filtered out.
   visibleEdges() {
-    const { hiddenRelations, hiddenTypes, fields, focus } = this.state;
-    const shown = (id) => {
-      const doc = this.doc(id);
-      return Boolean(doc) && (id === focus || !hiddenTypes.includes(doc.type));
-    };
+    const { hiddenRelations, fields } = this.state;
     return (this.data?.edges || []).filter((edge) =>
-      !hiddenRelations.includes(edge.type) && (fields || edge.origin !== "field") && shown(edge.source) && shown(edge.target));
+      !hiddenRelations.includes(edge.type) && (fields || edge.origin !== "field") && this.inScope(edge.source) && this.inScope(edge.target));
+  }
+
+  // The mentions layer: one edge per (mentioning card, mentioned card) in view.
+  mentionEdges() {
+    if (!this.state.mentions || !this.data?.mentions) return [];
+    return this.data.mentions
+      .filter((m) => this.inScope(m.source) && this.inScope(m.target))
+      .map((m) => ({ ...m, kind: "mention", type: "mention", origin: "mention" }));
+  }
+
+  // Cards in view with no edge in the layers that are on.
+  isolatedIds(connected) {
+    return [...this.ctx.store.documents.values()]
+      .filter((doc) => doc.kind === "card" && !connected.has(doc.id) && this.inScope(doc.id))
+      .map((doc) => doc.id)
+      .sort((a, b) => this.title(a).localeCompare(this.title(b)));
+  }
+
+  // Per card: relations, mention links and mentions (text and tag apart).
+  statsFor(ids, relationEdges, mentionEdges) {
+    const degree = new Map(ids.map((id) => [id, { relations: 0, links: 0, text: 0, tag: 0 }]));
+    for (const edge of relationEdges) {
+      for (const id of [edge.source, edge.target]) {
+        const d = degree.get(id);
+        if (d) { d.relations += 1; d.links += 1; }
+      }
+    }
+    for (const edge of mentionEdges) {
+      for (const id of [edge.source, edge.target]) {
+        const d = degree.get(id);
+        if (d) { d.links += 1; d.text += edge.text; d.tag += edge.tag; }
+      }
+    }
+    return degree;
+  }
+
+  degreeText(id) {
+    const d = this.stats?.degree.get(id);
+    if (!d) return "";
+    return [plural(d.relations, "relation"), this.state.mentions ? mentionText(d.text, d.tag) : ""].filter(Boolean).join(" · ");
   }
 
   // --- rendering ---
@@ -436,7 +587,6 @@ export class RelationsView {
     if (!this.data) return;
     if (this.state.focus && !this.doc(this.state.focus)) this.state.focus = "";  // deleted meanwhile
     if (!this.state.focus && this.state.mode === "tree") this.state.mode = "graph";
-    this.renderToolbar();
 
     const edges = this.visibleEdges();
     const { mode, focus, depth } = this.state;
@@ -445,18 +595,35 @@ export class RelationsView {
 
     let ids;
     let shownEdges = edges;
-    if (focus && mode !== "graph") {
+    let mentionEdges = [];
+    this.whole = !(focus && mode !== "graph");  // the whole world (graph, or outline with no centre)
+    if (!this.whole) {
       const tree = treeLayout(focus, edges, depth, (e) => this.typeOf(e), (id) => this.title(id));
       ids = [...tree.keys()];
       const inTree = new Set(ids);
       shownEdges = edges.filter((e) => inTree.has(e.source) && inTree.has(e.target));
       this.layout = tree;
     } else {
-      ids = [...new Set(edges.flatMap((e) => [e.source, e.target]))];
+      mentionEdges = this.mentionEdges();
+      shownEdges = mentionEdges.length ? [...edges, ...mentionEdges] : edges;
+      ids = [...new Set(shownEdges.flatMap((e) => [e.source, e.target]))];
     }
+    const connected = new Set(ids);
+    this.stats = {
+      degree: this.statsFor(ids, shownEdges.filter((e) => e.kind !== "mention"), mentionEdges),
+      isolated: this.whole ? this.isolatedIds(connected) : [],
+      groups: this.whole ? componentsOf(ids, shownEdges).filter((g) => g.ids.length > 1) : [],
+      mentionEdges,
+    };
+    if (this.state.group && !this.stats.groups.some((g) => g.key === this.state.group)) this.state.group = "";
+    this.renderToolbar();
+    this.renderExtras();
     this.renderSummary(ids, shownEdges);
+    const tray = this.whole && this.state.showIsolated ? this.stats.isolated : [];
+    this.trayIds = new Set(this.state.mode === "graph" ? tray : []);
+    this.trayLabel = null;
 
-    if (!(this.data.edges || []).length) {
+    if (!(this.data.edges || []).length && !mentionEdges.length && !tray.length) {
       this.showMessage("No relationships yet. Add one with “Add link” at the bottom of a card, or fill in a card-link property such as Located in.");
       return;
     }
@@ -464,7 +631,7 @@ export class RelationsView {
       this.showMessage(`${this.title(focus)} has no relationships${this.filtersActive() ? " with these filters" : " yet"}.`, { clear: this.filtersActive() });
       return;
     }
-    if (!ids.length) {
+    if (!ids.length && !tray.length) {
       this.showMessage("Nothing matches these filters.", { clear: true });
       return;
     }
@@ -481,19 +648,24 @@ export class RelationsView {
     this.canvas.hidden = false;
     this.zoomTools.hidden = false;
 
-    const layoutKey = JSON.stringify([mode, mode === "graph" ? "" : focus, depth, this.state.hiddenRelations, this.state.hiddenTypes, this.state.fields]);
+    const layoutKey = JSON.stringify([mode, mode === "graph" ? "" : focus, depth, this.state.hiddenRelations, this.state.hiddenTypes, this.state.fields,
+      ...(this.state.tags.length || this.state.scopeFilter || this.state.mentions || this.state.sizeByDegree
+        ? [this.state.tags, this.state.scopeFilter, this.state.mentions, this.state.sizeByDegree] : [])]);
     if (layoutKey !== this.layoutKey) this.moved.clear();
     if (mode === "graph") {
-      const widthOf = (id) => 46 + Math.min(this.title(id).length, 26) * 7.4;
+      const scale = (id) => (this.state.sizeByDegree ? scaleFor(this.stats.degree.get(id)?.links || 0) : 1);
+      const widthOf = (id) => (46 + Math.min(this.title(id).length, 26) * 7.4) * scale(id);
       this.positions = forceLayout(ids.sort(), shownEdges, this.positions, widthOf);
       this.layout = new Map(this.positions);
+      this.placeTray(tray);
     }
     for (const [id, at] of this.moved) if (this.layout.has(id)) this.layout.set(id, { ...this.layout.get(id), ...at });
 
-    this.drawNodes(ids);
+    this.drawNodes(mode === "graph" ? [...ids, ...tray] : ids);
     this.shownEdges = shownEdges;
     this.drawEdges();
     this.applyLit();
+    this.applyGroup();
 
     if (layoutKey !== this.layoutKey) {
       const first = this.layoutKey === undefined;
@@ -525,8 +697,24 @@ export class RelationsView {
       button.addEventListener("click", () => this.centreOn(""));
       actions.push(button);
     }
-    this.message.replaceChildren(h("p", {}, text), actions.length ? h("p", { class: "rel-message-actions" }, actions) : null);
+    // (replaceChildren would write a null as the text "null"; h() skips it.)
+    this.message.replaceChildren(...[h("p", {}, text), actions.length ? h("p", { class: "rel-message-actions" }, actions) : null].filter(Boolean));
     this.message.hidden = false;
+  }
+
+  // "N with no relations", "N groups", "Most connected": Graph and Outline.
+  renderExtras() {
+    this.extras.hidden = !this.whole;
+    if (!this.whole) return;
+    const { isolated, groups } = this.stats;
+    this.isolatedButton.textContent = `${isolated.length} with no relations`;
+    this.isolatedButton.setAttribute("aria-pressed", String(this.state.showIsolated));
+    this.isolatedButton.classList.toggle("is-on", this.state.showIsolated);
+    this.isolatedButton.title = this.state.showIsolated ? "Hide the cards with no relations" : "Show the cards with no relations";
+    this.groupsButton.textContent = plural(groups.length, "group");
+    this.groupsButton.classList.toggle("is-on", Boolean(this.state.group));
+    this.groupsButton.disabled = !groups.length;
+    this.hubsButton.disabled = !this.stats.degree.size;
   }
 
   renderToolbar() {
@@ -548,7 +736,11 @@ export class RelationsView {
       open.addEventListener("click", (event) => this.openCard(focus, event));
       const clear = iconButton("x", mode === "graph" ? "Clear selection" : "Show the whole world", { class: "icon-button small rel-centre-clear" });
       clear.addEventListener("click", () => this.centreOn(""));
-      this.centre.replaceChildren(h("span", { class: "rel-centre-label" }, mode === "graph" ? "Selected" : "Centred on"), open, clear);
+      // How connected the selected card is (relations and, with the layer on,
+      // mentions with those by tag counted apart).
+      const degree = mode === "graph" && this.stats?.degree.has(focus) ? this.degreeText(focus) : "";
+      this.centre.replaceChildren(...[h("span", { class: "rel-centre-label" }, mode === "graph" ? "Selected" : "Centred on"), open,
+        degree ? h("span", { class: "rel-degree" }, degree) : null, clear].filter(Boolean));
     } else {
       this.centre.replaceChildren(h("span", { class: "rel-centre-label" }, "Whole world"));
     }
@@ -561,13 +753,29 @@ export class RelationsView {
   renderSummary(ids, edges) {
     const { mode, focus, depth } = this.state;
     const parts = [];
+    const mentions = edges.filter((e) => e.kind === "mention").length;
     if (focus && mode !== "graph") parts.push(`${plural(ids.length - 1, "card")} within ${plural(depth, "step")}`);
     else parts.push(plural(ids.length, "card"));
-    parts.push(plural(edges.length, "relation"));
+    parts.push(plural(edges.length - mentions, "relation"));
+    if (mentions) parts.push(plural(mentions, "mention link"));
     if (!focus || mode === "graph") {
-      const unrelated = [...this.ctx.store.documents.values()].filter((d) => d.kind === "card" && !ids.includes(d.id)).length;
-      if (unrelated) parts.push(`${plural(unrelated, "card")} without relations not shown`);
+      const isolated = this.stats.isolated.length;
+      const plain = !this.state.showIsolated && !this.state.mentions && !this.state.tags.length && !this.state.scopeFilter;
+      if (plain) {
+        // As before F6, so trees saved before it read the same.
+        const unrelated = [...this.ctx.store.documents.values()].filter((d) => d.kind === "card" && !ids.includes(d.id)).length;
+        if (unrelated) parts.push(`${plural(unrelated, "card")} without relations not shown`);
+      } else if (isolated) {
+        parts.push(this.state.showIsolated
+          ? `${plural(isolated, "card")} without relations ${mode === "graph" ? "in the tray" : "listed below"}`
+          : `${plural(isolated, "card")} without relations not shown`);
+      }
+      if (this.state.group) {
+        const group = this.stats.groups.find((g) => g.key === this.state.group);
+        if (group) parts.push(`showing a group of ${group.ids.length}`);
+      }
     }
+    if (this.scopeMissing) parts.push("the saved filter chosen here no longer exists, so it's ignored");
     const children = [parts.join(" · ")];
     if (this.filtersActive()) {
       const clear = h("button", { type: "button", class: "link-button" }, "Clear");
@@ -594,13 +802,20 @@ export class RelationsView {
       const at = this.layout.get(id);
       const isFocus = id === this.state.focus;
       const n = counts.get(id) || 0;
+      const isolated = this.trayIds.has(id);
+      const d = this.stats?.degree.get(id);
+      const scale = this.state.sizeByDegree && !isolated && d ? scaleFor(d.links) : 1;
+      const mentions = this.state.mentions && d ? ` ${mentionText(d.text, d.tag)}.` : "";
+      const name = `${doc?.title || "Missing card"}, ${type?.name || "card"}${isFocus ? ", centre" : ""}.`;
       const node = h("button", {
         type: "button",
-        class: `rel-node${isFocus ? " is-focus" : ""}${doc?.visible === false ? " is-hidden-card" : ""}`,
+        class: `rel-node${isFocus ? " is-focus" : ""}${doc?.visible === false ? " is-hidden-card" : ""}${isolated ? " is-isolated" : ""}${scale !== 1 ? " is-sized" : ""}`,
         tabindex: id === this.current ? "0" : "-1",
         dataset: { id },
-        style: { ...toneStyle(type), left: `${at.x}px`, top: `${at.y}px` },
-        "aria-label": `${doc?.title || "Missing card"}, ${type?.name || "card"}${isFocus ? ", centre" : ""}. ${plural(n, "relation")}.`,
+        style: { ...toneStyle(type), left: `${at.x}px`, top: `${at.y}px`, ...(scale !== 1 ? { "--node-scale": scale.toFixed(3) } : {}) },
+        "aria-label": isolated
+          ? `${name} No relations${this.state.mentions ? " or mentions" : ""}.`
+          : `${name} ${plural(n, "relation")}.${mentions}`,
       },
         h("span", { class: "rel-node-icon" }, typeIcon(type, "icon small")),
         h("span", { class: "rel-node-title" }, doc?.title || "Missing card"),
@@ -615,7 +830,9 @@ export class RelationsView {
   // Lines between cards, with an arrowhead for one-way relations and a label
   // reading from source to target. Field relations are dashed.
   drawEdges() {
-    const half = new Map([...this.nodeEls].map(([id, el]) => [id, { w: el.offsetWidth / 2 + 4, h: el.offsetHeight / 2 + 4 }]));
+    // A card drawn bigger for its connections (--node-scale) has a bigger box.
+    const scaleOf = (el) => Number(el.style.getPropertyValue("--node-scale")) || 1;
+    const half = new Map([...this.nodeEls].map(([id, el]) => [id, { w: (el.offsetWidth / 2) * scaleOf(el) + 4, h: (el.offsetHeight / 2) * scaleOf(el) + 4 }]));
     this.edgesStale = [...this.nodeEls.values()].some((el) => !el.offsetWidth);
     const paths = [];
     const labels = [];
@@ -628,7 +845,9 @@ export class RelationsView {
       const a = this.layout.get(edge.source);
       const b = this.layout.get(edge.target);
       if (!a || !b) continue;
-      const type = this.typeOf(edge);
+      // A mention link reads "7 mentions (2 by tag)" and always points one way.
+      const mention = edge.kind === "mention";
+      const type = mention ? { label: mentionText(edge.text, edge.tag), symmetric: false } : this.typeOf(edge);
       let start, end, c1, c2;
       if (this.state.mode === "tree" && a.col !== b.col) {
         const dir = Math.sign(b.x - a.x);
@@ -668,7 +887,7 @@ export class RelationsView {
         c1 = { x: c1.x + nx, y: c1.y + ny };
         c2 = { x: c2.x + nx, y: c2.y + ny };
       }
-      const classes = `rel-edge${edge.origin === "field" ? " is-field" : ""}`;
+      const classes = `rel-edge${edge.origin === "field" ? " is-field" : ""}${mention ? " is-mention" : ""}`;
       const group = svg("g", { class: classes });
       group.append(svg("path", { d: `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`, class: "rel-line" }));
       if (!type.symmetric) {
@@ -689,13 +908,52 @@ export class RelationsView {
         x: u * u * u * start.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * end.x,
         y: u * u * u * start.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * end.y,
       };
-      const label = h("span", { class: `rel-edge-label${edge.origin === "field" ? " is-field" : ""}`, style: { left: `${mid.x}px`, top: `${mid.y}px` } },
-        type.label);
+      const label = h("span", { class: `rel-edge-label${edge.origin === "field" ? " is-field" : ""}${mention ? " is-mention" : ""}`,
+        style: { left: `${mid.x}px`, top: `${mid.y}px` } }, type.label);
       labels.push(label);
       this.edgeEls.push({ edge, group, label });
     }
     this.edgeLayer.replaceChildren(...paths);
-    this.labelLayer.replaceChildren(...labels);
+    this.labelLayer.replaceChildren(...labels, this.trayLabel || []);
+  }
+
+  // The cards with no relations, in a tidy grid under the graph: not part of the
+  // force layout, and drawn dimmed. The label is visual; each card says it too.
+  placeTray(tray) {
+    this.trayLabel = null;
+    if (!tray.length) return;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const at of this.positions.values()) {
+      minX = Math.min(minX, at.x);
+      maxX = Math.max(maxX, at.x);
+      maxY = Math.max(maxY, at.y);
+    }
+    if (!this.positions.size) {
+      minX = 0;
+      maxX = 0;
+      maxY = -TRAY_GAP;
+    }
+    const cols = Math.max(1, Math.floor(Math.max(maxX - minX, TRAY_CELL.w * 6) / TRAY_CELL.w));
+    const top = maxY + TRAY_GAP;
+    tray.forEach((id, i) => {
+      this.layout.set(id, { x: minX + (i % cols) * TRAY_CELL.w + TRAY_CELL.w / 2, y: top + Math.floor(i / cols) * TRAY_CELL.h });
+    });
+    this.trayLabel = h("span", { class: "rel-tray-label", style: { left: `${minX}px`, top: `${top - 46}px` } },
+      `No relations (${tray.length})`);
+  }
+
+  // A chosen group: the rest is dimmed.
+  applyGroup() {
+    const group = this.state.group && this.stats.groups.find((g) => g.key === this.state.group);
+    const members = group ? new Set(group.ids) : null;
+    for (const [id, el] of this.nodeEls) el.classList.toggle("is-dimmed", Boolean(members) && !members.has(id));
+    for (const { edge, group: g, label } of this.edgeEls || []) {
+      const out = Boolean(members) && !(members.has(edge.source) && members.has(edge.target));
+      g.classList.toggle("is-dimmed", out);
+      label.classList.toggle("is-dimmed", out);
+    }
   }
 
   // Graph: the selected card (and the one under the pointer or keyboard) light up
@@ -725,7 +983,7 @@ export class RelationsView {
     };
     const order = [...this.types.keys()];
     const groups = new Map();
-    for (const edge of edges) {
+    for (const edge of edges.filter((e) => e.kind !== "mention")) {
       if (!groups.has(edge.type)) groups.set(edge.type, []);
       groups.get(edge.type).push(edge);
     }
@@ -743,7 +1001,85 @@ export class RelationsView {
         h("ul", { class: "link-list" }, list.sort(byTitle).map((edge) =>
           h("li", {}, ref(edge.source), h("span", { class: "relation" }, type.label), ref(edge.target),
             edge.origin === "field" ? h("span", { class: "rel-outline-note" }, "from a property") : null))));
-    }));
+    }), ...(this.whole ? this.outlineExtras(ref) : [this.outlineWorldNote()]));
+  }
+
+  // Centred on one card, the Outline lists its neighbourhood; the world's
+  // connections (Most connected, Groups, …) are one step away.
+  outlineWorldNote() {
+    const button = h("button", { type: "button", class: "button ghost small" }, icon("globe", "icon small"), "Show the whole world");
+    button.addEventListener("click", () => this.centreOn(""));
+    return h("section", { class: "rel-outline-extra" }, h("h3", {}, "Connections"),
+      h("p", {}, `Centred on ${this.title(this.state.focus)}. Most connected cards, groups, cards with no relations and mentions are listed for the whole world. `, button));
+  }
+
+  // The Outline's view of everything the graph adds (F6), after the relations:
+  // the most connected cards, the groups, the cards with no relations and the
+  // mentions. Every one can be reached and acted on from here.
+  outlineExtras(ref) {
+    const { degree, groups, isolated, mentionEdges } = this.stats;
+    const section = (title, ...body) => h("section", { class: "rel-outline-extra" }, h("h3", {}, title), ...body);
+    const inGraph = (label, run) => {
+      const button = h("button", { type: "button", class: "button ghost small" }, label);
+      button.addEventListener("click", run);
+      return button;
+    };
+    const long = (key, items, row) => {
+      this.outlineAll ??= new Set();
+      const shown = this.outlineAll.has(key) ? items : items.slice(0, OUTLINE_FIRST);
+      const out = [h("ul", { class: "link-list" }, shown.map((item) => h("li", {}, row(item))))];
+      if (shown.length < items.length) {
+        const more = h("button", { type: "button", class: "link-button" }, `Show all ${items.length}`);
+        more.addEventListener("click", () => {
+          this.outlineAll.add(key);
+          this.render();
+        });
+        out.push(more);
+      }
+      return out;
+    };
+    const out = [];
+    const hubs = this.hubs();
+    if (hubs.length) {
+      out.push(section("Most connected", h("ol", { class: "link-list" }, hubs.map((id) => h("li", {}, ref(id),
+        h("span", { class: "relation" }, this.degreeText(id)),
+        inGraph("Select in graph", () => this.selectHub(id)))))));
+    }
+    if (groups.length) {
+      out.push(section(`Groups (${groups.length})`, h("ul", { class: "rel-outline-groups" }, groups.map((group) => {
+        const members = [...group.ids].sort((a, b) => (degree.get(b)?.links || 0) - (degree.get(a)?.links || 0) || this.title(a).localeCompare(this.title(b)));
+        return h("li", {},
+          h("details", {},
+            h("summary", {}, `Group of ${group.ids.length}: ${members.slice(0, 3).map((id) => this.title(id)).join(", ")}${members.length > 3 ? ", …" : ""}`),
+            ...long(`group:${group.key}`, members, (id) => [ref(id), h("span", { class: "relation" }, this.degreeText(id))])),
+          inGraph("Show in graph", () => this.showGroup(group.key)));
+      }))));
+    }
+    if (this.state.showIsolated) {
+      out.push(section(`Isolated (${isolated.length})`,
+        isolated.length ? long("isolated", isolated, (id) => ref(id)) : h("p", { class: "rel-outline-note" }, "Every card here has a relation."),
+        inGraph("Hide them", () => this.toggleIsolated())));
+    } else if (isolated.length) {
+      out.push(section("Isolated", h("p", {}, `${plural(isolated.length, "card")} with no relations aren't listed. `,
+        inGraph("List them", () => this.toggleIsolated()))));
+    }
+    if (this.state.mentions) {
+      const rows = [...mentionEdges].sort((a, b) => b.text + b.tag - (a.text + a.tag) || this.title(a.source).localeCompare(this.title(b.source)));
+      out.push(section(`Mentions (${plural(rows.length, "link")})`, rows.length
+        ? long("mentions", rows, (m) => [ref(m.source), h("span", { class: "relation" }, `names (${mentionText(m.text, m.tag)})`), ref(m.target)])
+        : h("p", { class: "rel-outline-note" }, "No card names another here.")));
+    }
+    return out;
+  }
+
+  // The most connected cards (relations, plus mention links when that layer is on).
+  hubs() {
+    const degree = this.stats?.degree || new Map();
+    return [...degree.entries()]
+      .filter(([id, d]) => d.links > 0 && !this.trayIds?.has(id))
+      .sort((a, b) => b[1].links - a[1].links || this.title(a[0]).localeCompare(this.title(b[0])))
+      .slice(0, MOST_CONNECTED)
+      .map(([id]) => id);
   }
 
   // --- pan and zoom ---
@@ -774,7 +1110,8 @@ export class RelationsView {
     this.setView({ x: cx - (cx - view.x) * ratio, y: cy - (cy - view.y) * ratio, k });
   }
 
-  fit() {
+  // Fit everything (or only these cards: a group) in view.
+  fit(only = null) {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
     if (!width || !height || !this.nodeEls.size) {
@@ -784,11 +1121,13 @@ export class RelationsView {
     this.pendingFit = false;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const [id, el] of this.nodeEls) {
+      if (only && !only.has(id)) continue;
       const at = this.layout.get(id);
-      minX = Math.min(minX, at.x - el.offsetWidth / 2);
-      maxX = Math.max(maxX, at.x + el.offsetWidth / 2);
-      minY = Math.min(minY, at.y - el.offsetHeight / 2);
-      maxY = Math.max(maxY, at.y + el.offsetHeight / 2);
+      const s = Number(el.style.getPropertyValue("--node-scale")) || 1;
+      minX = Math.min(minX, at.x - (el.offsetWidth * s) / 2);
+      maxX = Math.max(maxX, at.x + (el.offsetWidth * s) / 2);
+      minY = Math.min(minY, at.y - (el.offsetHeight * s) / 2);
+      maxY = Math.max(maxY, at.y + (el.offsetHeight * s) / 2);
     }
     const pad = 48;
     const k = Math.min(1.2, (width - pad * 2) / Math.max(maxX - minX, 1), (height - pad * 2) / Math.max(maxY - minY, 1));
@@ -996,6 +1335,93 @@ export class RelationsView {
     announce(id ? `${this.state.mode === "graph" ? "Selected" : "Centred on"} ${this.title(id)}.` : "Showing the whole world.");
   }
 
+  // --- the graph's F6 options ---
+
+  toggleIsolated() {
+    this.state.showIsolated = !this.state.showIsolated;
+    this.save();
+    this.render();
+    const n = this.stats.isolated.length;
+    announce(this.state.showIsolated
+      ? `Showing ${plural(n, "card")} with no relations${this.state.mode === "graph" ? ", in a tray under the graph" : ""}.`
+      : `Hiding the ${plural(n, "card")} with no relations.`);
+  }
+
+  async toggleMentions() {
+    this.state.mentions = !this.state.mentions;
+    this.save();
+    await this.load();
+    announce(this.state.mentions
+      ? `Mentions shown: ${plural(this.stats.mentionEdges.length, "mention link")}, as dashed arrows.`
+      : "Mentions hidden.");
+  }
+
+  toggleSize() {
+    this.state.sizeByDegree = !this.state.sizeByDegree;
+    this.save();
+    this.render();
+    announce(this.state.sizeByDegree ? "Cards are sized by their connections." : "Cards are all one size.");
+  }
+
+  // Choose a group (its key, "" for all): fit the view to it and dim the rest.
+  showGroup(key) {
+    if (this.state.mode !== "graph") this.state.mode = "graph";
+    this.state.group = key;
+    this.save();
+    this.render();
+    const group = this.stats.groups.find((g) => g.key === key);
+    if (group) this.fit(new Set(group.ids));
+    else this.fit();
+    announce(group ? `Showing a group of ${plural(group.ids.length, "card")}; the rest is dimmed.` : "Showing every group.");
+    if (group) {
+      const first = [...group.ids].sort((a, b) => (this.stats.degree.get(b)?.links || 0) - (this.stats.degree.get(a)?.links || 0))[0];
+      this.current = first;
+      this.nodeEls.get(first)?.focus({ preventScroll: true });
+    }
+  }
+
+  // "Most connected": select the card in the graph.
+  selectHub(id) {
+    if (this.state.mode !== "graph") this.state.mode = "graph";
+    this.state.focus = id;
+    this.current = id;
+    this.save();
+    this.render();
+    this.scrollIntoView(id);
+    this.nodeEls.get(id)?.focus({ preventScroll: true });
+    announce(`Selected ${this.title(id)}: ${this.degreeText(id)}.`);
+  }
+
+  groupItems() {
+    const { groups, degree } = this.stats;
+    const name = (group) => [...group.ids].sort((a, b) => (degree.get(b)?.links || 0) - (degree.get(a)?.links || 0))
+      .slice(0, 3).map((id) => this.title(id)).join(", ");
+    const listed = groups.slice(0, 30);
+    return [
+      { heading: "Groups of related cards" },
+      { label: "All groups", checked: !this.state.group, onSelect: () => this.showGroup("") },
+      ...listed.map((group) => ({
+        label: `${group.ids.length} cards: ${name(group)}`, checked: this.state.group === group.key, onSelect: () => this.showGroup(group.key),
+      })),
+      ...(groups.length > listed.length ? [{ label: `and ${groups.length - listed.length} smaller groups (in the Outline)`, disabled: true }] : []),
+    ];
+  }
+
+  hubItems() {
+    const { store } = this.ctx;
+    const hubs = this.hubs();
+    if (!hubs.length) return [{ label: "No connections yet", disabled: true }];
+    return [
+      { heading: "Most connected" },
+      ...hubs.map((id) => {
+        const type = store.cardType(this.doc(id)?.type);
+        const links = this.stats.degree.get(id).links;
+        return { label: this.title(id), icon: h("span", { class: "tone-icon", style: toneStyle(type) }, typeIcon(type)),
+          hint: String(links), hintLabel: this.degreeText(id), onSelect: () => this.selectHub(id) };
+      }),
+    ];
+  }
+
   openCard(id, event = null) {
     // Ctrl-click keeps the usual meaning; otherwise open beside this view.
     this.ctx.open("card", id, { beside: true, focus: Boolean(event && event.type === "keydown") });
@@ -1008,6 +1434,7 @@ export class RelationsView {
     const relationItems = [...this.types.values()].filter((t) => used.has(t.id)).map((type) => ({
       label: type.label,
       checkbox: true,
+      keepOpen: true,
       checked: !hiddenRelations.includes(type.id),
       onSelect: () => this.applyFilter("hiddenRelations", toggle(hiddenRelations, type.id), `${hiddenRelations.includes(type.id) ? "Showing" : "Hiding"} “${type.label}”.`),
     }));
@@ -1015,34 +1442,78 @@ export class RelationsView {
       label: type.name,
       icon: h("span", { class: "tone-icon", style: toneStyle(type) }, typeIcon(type)),
       checkbox: true,
+      keepOpen: true,
       checked: !hiddenTypes.includes(type.id),
       onSelect: () => this.applyFilter("hiddenTypes", toggle(hiddenTypes, type.id), `${hiddenTypes.includes(type.id) ? "Showing" : "Hiding"} ${type.name} cards.`),
     }));
     return [
       { heading: "Relations" },
       ...(relationItems.length ? relationItems : [{ label: "None yet", disabled: true }]),
-      { label: "Card-link properties", checkbox: true, checked: fields, hint: "dashed",
+      { label: "Card-link properties", checkbox: true, checked: fields, hint: "dashed", keepOpen: true,
         onSelect: () => this.applyFilter("fields", !fields, fields ? "Hiding relations from card-link properties." : "Showing relations from card-link properties.") },
+      { label: "Mentions", checkbox: true, checked: this.state.mentions, hint: "dashed arrows", keepOpen: true,
+        onSelect: () => this.toggleMentions() },
       { separator: true },
       { heading: "Card types" },
       ...typeItems,
+      ...this.scopeItems(),
+      { separator: true },
+      { heading: "View" },
+      { label: "Size by connections", checkbox: true, checked: this.state.sizeByDegree, keepOpen: true, onSelect: () => this.toggleSize() },
       ...(this.filtersActive() ? [{ separator: true }, { label: "Show everything", icon: "x", onSelect: () => this.clearFilters() }] : []),
+    ];
+  }
+
+  // "Cards from" (the whole world or a saved filter) and "Tags".
+  scopeItems() {
+    const { store } = this.ctx;
+    const filters = [...store.documents.values()].filter((d) => d.kind === "filter")
+      .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
+    const scope = this.state.scopeFilter;
+    const setScope = (id, title) => () => this.applyFilter("scopeFilter", id, id ? `Showing the cards “${title}” matches.` : "Showing the whole world.");
+    const tags = tagGroups(store).slice(0, 30);
+    const chosen = new Set(this.state.tags.map(tagKey));
+    const toggleTag = (tag) => () => {
+      const key = tagKey(tag);
+      const next = chosen.has(key) ? this.state.tags.filter((t) => tagKey(t) !== key) : [...this.state.tags, tag];
+      this.applyFilter("tags", next, next.length ? `Showing cards tagged ${next.map((t) => `#${t}`).join(" or ")}.` : "Showing cards with any tags.");
+    };
+    return [
+      { separator: true },
+      { heading: "Cards from" },
+      { label: "The whole world", checked: !scope, keepOpen: true, onSelect: setScope("", "") },
+      ...filters.map((f) => ({ label: f.title, icon: "filter", checked: scope === f.id, keepOpen: true, onSelect: setScope(f.id, f.title) })),
+      ...(scope && !filters.some((f) => f.id === scope) ? [{ label: "A saved filter that no longer exists", checked: true, keepOpen: true, onSelect: setScope("", "") }] : []),
+      ...(tags.length ? [{ separator: true }, { heading: "Tags (any of)" }] : []),
+      ...tags.map((g) => ({ label: `#${g.tag}`, checkbox: true, checked: chosen.has(g.key), keepOpen: true, hint: String(g.count),
+        hintLabel: plural(g.count, "card"), onSelect: toggleTag(g.tag) })),
     ];
   }
 
   applyFilter(key, value, message) {
     this.state[key] = value;
     this.save();
+    if (key === "scopeFilter") {
+      this.load();  // the saved filter's cards come from the server
+      announce(message);
+      return;
+    }
     this.render();
     announce(`${message} ${this.summary.textContent.split(" · Filtered")[0]}.`);
   }
 
   clearFilters() {
+    const reload = Boolean(this.state.scopeFilter);
     this.state.hiddenRelations = [];
     this.state.hiddenTypes = [];
     this.state.fields = true;
+    this.state.tags = [];
+    this.state.scopeFilter = "";
+    this.scopeIds = null;
+    this.scopeMissing = false;
     this.save();
-    this.render();
+    if (reload) this.load();
+    else this.render();
     announce("Filters cleared.");
   }
 

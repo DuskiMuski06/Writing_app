@@ -239,15 +239,26 @@ async def replace_calendar(world_id: str, payload: dict[str, Any] = Body(...)):
 
 
 @router.get("/worlds/{world_id}/relations")
-async def relation_graph(world_id: str):
+def relation_graph(world_id: str, mentions_layer: int = Query(0, alias="mentions")):
     """Every relationship between cards (links and card-reference fields), as edges.
 
     Each edge points the way its type reads (`source` located in `target`); `owner`
     is the card that stores it. `relation_types` lists the world's types plus any
     one-off relations in use (`registered: false`).
+
+    With `?mentions=1`, also `mentions`: one entry per (mentioning card, mentioned
+    card) with `text` (times its text names the card) and `tag` (tags on it that
+    name the card), kept apart (app/mentions.py). Cards come from the snapshot,
+    off the event loop (a plain def), as for the card and document GETs.
     """
     world = world_store.get_world(world_id)
-    return relations.graph(world, card_store.all_cards(world_id))
+    result = relations.graph(world, snapshot.cards(world_id))
+    if mentions_layer:
+        result["mentions"] = [
+            {"source": source, "target": target, "text": counts["text"], "tag": counts["tag"]}
+            for (source, target), counts in sorted(mentions.index_for(world_id).pair_counts().items())
+        ]
+    return JSONResponse(result)
 
 
 @router.get("/worlds/{world_id}/documents")

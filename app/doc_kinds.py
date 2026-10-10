@@ -31,6 +31,14 @@ class TreeData(BaseModel):
     hidden_types: list[str] = Field(default_factory=list)
     fields: bool = True  # show relations that come from card-reference fields
     view: ViewBox | None = None
+    # Added with the graph's F6 options. Every default draws a tree saved before
+    # them exactly as it was: size_by_degree None (never set) means off.
+    size_by_degree: bool | None = None  # node size grows with connections
+    show_isolated: bool = False         # cards with no relations, in a tray at the edge
+    mentions: bool = False              # the mentions layer (app/mentions.py)
+    group: str = ""                     # the connected group shown (its smallest card id); "" = all
+    tags: list[str] = Field(default_factory=list)  # only cards with any of these tags; [] = all
+    scope_filter: str = ""              # only cards a saved filter matches (a "filter" document id)
 
 
 class AxisView(BaseModel):

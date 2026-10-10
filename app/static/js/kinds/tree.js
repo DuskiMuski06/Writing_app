@@ -108,7 +108,8 @@ function create(ctx, anchor) {
     { label: "Show relations", icon: "globe", hint: "whole world", onSelect: () => openWorldRelations(ctx) },
     {
       label: "New relation tree…", icon: "plus",
-      onSelect: () => saveAs(ctx, fromTreeData({}), `${ctx.store.world?.name || "World"} relations`),
+      // A new tree starts as the live view does: sized by connections.
+      onSelect: () => saveAs(ctx, fromTreeData({ size_by_degree: true }), `${ctx.store.world?.name || "World"} relations`),
     },
   ], { label: "Relation trees" });
 }

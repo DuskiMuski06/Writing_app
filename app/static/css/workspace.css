@@ -1062,6 +1062,38 @@ select.rel-depth { font-size: var(--text-sm); }
 .rel-node.is-near { box-shadow: inset 0 0 0 1px var(--accent-2), 0 6px 18px -10px var(--shadow-color); }
 .rel-node.is-hidden-card .rel-node-title { color: var(--text-muted); }
 
+/* F6: connections. Cards sized by their connections grow from the centre; the
+   box used for line ends and fitting is scaled the same (relations.js). */
+.rel-node.is-sized { transform: translate(-50%, -50%) scale(var(--node-scale)); }
+/* Cards with no relations (the tray) and cards outside a chosen group are drawn
+   quieter: the panel colour and muted text (still AA), no shadow. */
+.rel-node.is-isolated, .rel-node.is-dimmed { background: var(--surface-soft); color: var(--text-muted); box-shadow: none; }
+.rel-node.is-isolated .rel-node-icon, .rel-node.is-dimmed .rel-node-icon { color: var(--text-muted); }
+.rel-edge.is-dimmed .rel-line { stroke: var(--edge-dim); }
+.rel-edge.is-dimmed .rel-arrow { fill: var(--edge-dim); }
+.rel-edge-label.is-dimmed { opacity: .6; }
+/* Mention links: long dashes (card-link properties use short ones), always an arrow. */
+.rel-edge.is-mention .rel-line { stroke-dasharray: 12 6; }
+.rel-edge-label.is-mention { font-style: italic; }
+.rel-tray-label {
+  position: absolute; transform: translateY(-50%); white-space: nowrap;
+  color: var(--text-muted); font-family: var(--font-label); font-size: var(--label-size);
+  font-weight: var(--label-weight); letter-spacing: var(--label-track); text-transform: var(--label-case);
+}
+.rel-extras { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.rel-extra { padding: 3px 10px; font-size: var(--text-sm); }
+.rel-extra.is-on { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.rel-degree { color: var(--text-muted); white-space: nowrap; }
+.rel-outline-extra { max-width: 760px; margin: 26px 0 0; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.rel-outline-extra h3 {
+  margin: 0 0 10px; font-family: var(--font-display); font-weight: var(--display-weight); font-size: 17px;
+}
+.rel-outline-extra li { flex-wrap: wrap; }
+.rel-outline-groups { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rel-outline-groups > li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 12px; }
+.rel-outline-groups details { flex: 1; min-width: 0; }
+.rel-outline-groups summary { cursor: pointer; }
+.rel-outline-groups details .link-list { margin: 8px 0 0 18px; }
 .rel-message { margin: 12vh auto 0; max-width: 440px; padding: 0 20px; text-align: center; color: var(--text-muted); }
 .rel-message-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
