@@ -72,10 +72,9 @@ class CardType(BaseModel):
     description: str = ""
     fields: list[FieldDef] = Field(default_factory=list)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _upgrade(cls, data: Any) -> Any:
-        return schema_upgrade.upgrade_card_type(data)
+    # Schema-1 types (a hex colour, no tone) are upgraded with their world
+    # (schema_upgrade.upgrade_world), never here: a new type built with a custom
+    # colour and the default tone would look the same and lose its colour.
 
     @field_validator("color")
     @classmethod
