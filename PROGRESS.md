@@ -1682,7 +1682,7 @@ Tags and saved filters, global search, mentions and backlinks, and a better grap
 |---|---|---|
 | F1. Tags: rules, autocomplete, sidebar tag filter, tag manager | fee157c | done |
 | F2. Saved filters and the shared filter engine | 6ef6ab3 | done |
-| F3. Global search (Ctrl+K) | (this commit) | search done |
+| F3. Global search (Ctrl+K) | 9c4184d (search) | search done |
 | F4. Mentions and backlinks | | |
 | F5. Inline mention marks (optional; propose first) | | |
 | F6. Graph: hubs, isolated cards, groups, mentions layer, scope | | |
