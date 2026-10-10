@@ -9,6 +9,10 @@
 // menu. Each kind's group shows the folders that hold something of that kind;
 // the Cards group also shows empty ones, so there's somewhere to drop.
 //
+// Tags: the filter menu filters cards by tag (any or all of those chosen), and
+// clicking a tag chip anywhere calls filterByTag. Tags compare ignoring case and
+// accents (tags.js), so the filter keeps whichever spelling was chosen.
+//
 // Emits "change" when something worth remembering changes (collapsed, sort,
 // filters, closed folders); persist.js saves it.
 import { api, urls } from "./api.js";
@@ -17,11 +21,14 @@ import { announce, fold, h, icon } from "./dom.js";
 import { allKinds, getKind } from "./kinds/index.js";
 import { openMenu } from "./menu.js";
 import { docKey } from "./store.js";
+import { tagGroups, tagKey } from "./tags.js";
+import { openTagManager } from "./tagmanager.js";
 
 // Documents dragged from the list: onto a folder here, or a card onto a canvas.
 export const DRAG_TYPE = "application/x-worldbuilder-doc";
 const SORTS = { title: "Title A–Z", updated: "Recently updated", type: "Type" };
 const VISIBILITY = { all: "All cards", visible: "Visible only", hidden: "Hidden only" };
+const TAG_MODES = { any: "Any of these tags", all: "All of these tags" };
 
 export class Sidebar extends EventTarget {
   constructor({ store, workspace, root, notify }) {
@@ -41,6 +48,8 @@ export class Sidebar extends EventTarget {
     this.sort = "title";
     this.visibility = "all";
     this.types = [];              // empty = every type
+    this.tags = [];               // tag spellings; empty = no tag filter
+    this.tagMode = "any";         // "any" or "all" of this.tags
     this.closedFolders = new Set();
     this.renaming = null;         // folder id being renamed
 
@@ -107,6 +116,8 @@ export class Sidebar extends EventTarget {
       sort: this.sort,
       visibility: this.visibility,
       types: this.types,
+      tags: this.tags,
+      tagMode: this.tagMode,
       closedFolders: [...this.closedFolders],
     };
   }
@@ -117,6 +128,9 @@ export class Sidebar extends EventTarget {
     if (state.visibility in VISIBILITY) this.visibility = state.visibility;
     const known = new Set((this.store.world?.card_types || []).map((t) => t.id));
     this.types = (state.types || []).filter((id) => known.has(id));
+    // Tags no card has any more stay in the filter (shown with 0) until cleared.
+    this.tags = Array.isArray(state.tags) ? state.tags.filter((tag) => typeof tag === "string") : [];
+    if (state.tagMode in TAG_MODES) this.tagMode = state.tagMode;
     this.closedFolders = new Set(state.closedFolders || []);
     if (state.collapsed) this.setCollapsed(true, { silent: true });
     this.render();
@@ -138,7 +152,13 @@ export class Sidebar extends EventTarget {
   // --- filtering and sorting ---
 
   get filtered() {
-    return this.visibility !== "all" || this.types.length > 0;
+    return this.visibility !== "all" || this.types.length > 0 || this.tags.length > 0;
+  }
+
+  clearFilters() {
+    this.visibility = "all";
+    this.types = [];
+    this.tags = [];
   }
 
   matches(doc) {
@@ -146,11 +166,76 @@ export class Sidebar extends EventTarget {
       if (this.types.length && !this.types.includes(doc.type)) return false;
       if (this.visibility === "visible" && doc.visible === false) return false;
       if (this.visibility === "hidden" && doc.visible !== false) return false;
+      if (this.tags.length) {
+        const has = new Set((doc.tags || []).map(tagKey));
+        const wanted = this.tags.map(tagKey);
+        if (this.tagMode === "all" ? !wanted.every((key) => has.has(key)) : !wanted.some((key) => has.has(key))) return false;
+      }
+    } else if (this.tags.length) {
+      return false;  // only cards have tags
     }
     const needle = fold(this.query.trim());
     if (!needle) return true;
     const type = doc.kind === "card" ? this.store.cardType(doc.type) : null;
-    return [doc.title, ...(doc.aliases || []), type?.name].some((text) => fold(text).includes(needle));
+    return [doc.title, ...(doc.aliases || []), ...(doc.tags || []), type?.name].some((text) => fold(text).includes(needle));
+  }
+
+  // A tag chip was clicked: show cards with that tag, or (add) add it to the tags
+  // already filtered on.
+  filterByTag(tag, { add = false } = {}) {
+    const key = tagKey(tag);
+    const has = this.tags.some((t) => tagKey(t) === key);
+    if (add) {
+      if (!has) this.tags = [...this.tags, tag];
+    } else {
+      this.tags = [tag];
+    }
+    if (this.collapsed) this.setCollapsed(false, { silent: true });
+    this.render();
+    this.changed();
+    const count = [...this.store.documents.values()].filter((doc) => this.matches(doc)).length;
+    const names = this.tags.join(this.tagMode === "all" ? " and " : " or ");
+    announce(`Sidebar filtered to tag ${names}: ${count} ${count === 1 ? "card" : "cards"}.`);
+  }
+
+  // The tag manager renamed, merged or deleted tags: the filter follows.
+  followTagChanges(changes) {
+    if (!this.tags.length) return;
+    const next = [];
+    for (const tag of this.tags) {
+      const renamed = Object.entries(changes).find(([old]) => tagKey(old) === tagKey(tag));
+      const value = renamed ? renamed[1] : tag;
+      if (value !== null && !next.some((t) => tagKey(t) === tagKey(value))) next.push(value);
+    }
+    this.tags = next;
+    this.render();
+    this.changed();
+  }
+
+  tagMenuItems(set) {
+    const groups = tagGroups(this.store);
+    const chosen = new Set(this.tags.map(tagKey));
+    // Chosen tags no card has any more still show, so they can be unticked.
+    const missing = this.tags.filter((tag) => !groups.some((g) => g.key === tagKey(tag)));
+    const toggle = (tag) => set(() => {
+      const key = tagKey(tag);
+      this.tags = chosen.has(key) ? this.tags.filter((t) => tagKey(t) !== key) : [...this.tags, tag];
+    });
+    if (!groups.length && !missing.length) return [{ label: "No tags yet", disabled: true }];
+    const cards = (n) => `${n} ${n === 1 ? "card" : "cards"}`;
+    return [
+      ...Object.entries(TAG_MODES).map(([value, label]) => ({
+        label, checked: this.tagMode === value, keepOpen: true,
+        onSelect: set(() => { this.tagMode = value; }),
+      })),
+      ...missing.map((tag) => ({
+        label: tag, checkbox: true, checked: true, keepOpen: true, hint: "0", hintLabel: "no cards", onSelect: toggle(tag),
+      })),
+      ...groups.map((group) => ({
+        label: group.tag, checkbox: true, checked: chosen.has(group.key), keepOpen: true,
+        hint: String(group.count), hintLabel: cards(group.count), onSelect: toggle(group.tag),
+      })),
+    ];
   }
 
   compare = (a, b) => {
@@ -170,7 +255,7 @@ export class Sidebar extends EventTarget {
       this.changed();
     };
     const types = this.store.world?.card_types || [];
-    openMenu(this.filterButton, [
+    const build = () => [
       { heading: "Sort by" },
       ...Object.entries(SORTS).map(([value, label]) => ({
         label, checked: this.sort === value, onSelect: set(() => { this.sort = value; }),
@@ -186,6 +271,7 @@ export class Sidebar extends EventTarget {
         label: type.name,
         checkbox: true,
         checked: this.types.includes(type.id),
+        keepOpen: true,
         onSelect: set(() => {
           this.types = this.types.includes(type.id)
             ? this.types.filter((id) => id !== type.id)
@@ -193,8 +279,13 @@ export class Sidebar extends EventTarget {
         }),
       })),
       { separator: true },
-      { label: "Clear filters", icon: "x", disabled: !this.filtered, onSelect: set(() => { this.visibility = "all"; this.types = []; }) },
-    ], { label: "Filter and sort" });
+      { heading: "Tags" },
+      ...this.tagMenuItems(set),
+      { label: "Manage tags…", icon: "hash", onSelect: () => openTagManager(this.workspace.ctx, { sidebar: this, opener: this.filterButton }) },
+      { separator: true },
+      { label: "Clear filters", icon: "x", disabled: !this.filtered, onSelect: set(() => this.clearFilters()) },
+    ];
+    openMenu(this.filterButton, build(), { label: "Filter and sort", rebuild: build });
   }
 
   // --- folders ---
@@ -426,13 +517,15 @@ export class Sidebar extends EventTarget {
     if (this.filtered) {
       const clear = h("button", { type: "button", class: "link-button" }, "Clear");
       clear.addEventListener("click", () => {
-        this.visibility = "all";
-        this.types = [];
+        this.clearFilters();
         this.render();
         this.changed();
         this.filterButton.focus();
       });
-      groups.push(h("p", { class: "doc-filter-note" }, `Filtered: ${docs.length} of ${all.length}`, " · ", clear));
+      const tagNote = this.tags.length
+        ? ` · ${this.tags.length > 1 ? `${this.tagMode} of ` : ""}${this.tags.map((t) => `#${t}`).join(", ")}`
+        : "";
+      groups.push(h("p", { class: "doc-filter-note" }, `Filtered: ${docs.length} of ${all.length}${tagNote}`, " · ", clear));
     }
 
     // Kinds in registration order: cards first, later kinds after.

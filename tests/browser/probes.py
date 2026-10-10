@@ -68,3 +68,15 @@ CONTRAST = r"""(root) => {
   }
   return out;
 }"""
+
+# The focused element and whether something shows focus: its own outline or
+# box-shadow, or one on a container up to two levels out (focus-within rings).
+FOCUS = r"""() => {
+  const el = document.activeElement;
+  const ring = (n) => { const s = getComputedStyle(n);
+    return (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0) || (s.boxShadow && s.boxShadow !== 'none'); };
+  let shown = false;
+  for (let n = el, depth = 0; n && depth < 3; n = n.parentElement, depth++) if (ring(n)) { shown = true; break; }
+  const label = el.getAttribute('aria-label') || el.textContent.trim().slice(0, 30) || el.placeholder || el.className;
+  return { label, tag: el.tagName, ring: shown };
+}"""

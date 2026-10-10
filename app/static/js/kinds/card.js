@@ -6,6 +6,7 @@
 // or focus of whatever the user is working in.
 import { api, urls } from "../api.js";
 import { chipEditor } from "../chips.js";
+import { adoptTag, cleanTag, MAX_TAG, suggestTags, tagKey } from "../tags.js";
 import { confirmDialog } from "../dialogs.js";
 import { announce, h, icon, iconButton, setTone, typeIcon, toneStyle, uid } from "../dom.js";
 import { focusEnd, focusStart, makeEditable, selectAll, setText } from "../editable.js";
@@ -405,7 +406,21 @@ class CardView {
     });
 
     this.aliases = chipEditor({ label: "Aliases", singular: "alias", iconName: "tag", className: "aliases", onChange: edit("aliases") });
-    this.tags = chipEditor({ label: "Tags", singular: "tag", iconName: "hash", className: "tags", onChange: edit("tags") });
+    const { store } = this.ctx;
+    this.tags = chipEditor({
+      label: "Tags", singular: "tag", iconName: "hash", className: "tags", onChange: edit("tags"),
+      maxLength: MAX_TAG + 1,  // room for a leading "#", which is dropped
+      normalize: (text) => {
+        const tag = cleanTag(text.replace(/,/g, " "));
+        if (tag.length > MAX_TAG) return { error: `A tag can be at most ${MAX_TAG} characters.` };
+        return { value: tag && adoptTag(store, tag) };  // the world's spelling, if it has the tag
+      },
+      same: (a, b) => tagKey(a) === tagKey(b),
+      suggest: (text, values) => suggestTags(store, text, values),
+      onChipClick: (tag, event) => this.ctx.filterByTag?.(tag, { add: event.ctrlKey || event.metaKey }),
+      chipLabel: (tag) => `Show cards tagged ${tag}`,
+      chipTitle: "Show cards with this tag in the sidebar. Ctrl+click adds it to the filter.",
+    });
     this.properties = new PropertiesEditor(this);
     this.image = new HeroImage(this);
     this.links = new LinksFooter(this);

@@ -152,6 +152,8 @@ if (!store.world) {
     notify,
   });
   const sidebar = new Sidebar({ store, workspace, root: document.getElementById("sidebar"), notify });
+  // Clicking a tag chip anywhere filters the sidebar to it (Ctrl adds it).
+  workspace.ctx.filterByTag = (tag, options) => sidebar.filterByTag(tag, options);
   workspace.addEventListener("change", () => sidebar.render());
 
   document.getElementById("open-settings").addEventListener("click", worldSettings);

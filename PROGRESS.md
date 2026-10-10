@@ -1658,3 +1658,115 @@ workspace.css and app.css read only these.
 - Restart `python run.py`, then press Ctrl+F5. The migration runs once and backs up first.
 - Existing worlds stay Classic until you pick a style in World settings.
 - `styles` is merged into `master` (2026-10-10).
+
+---
+
+## 13. Finding and connecting things (branch `finding`)
+
+Tags and saved filters, global search, mentions and backlinks, and a better graph. Requested 2026-10-10 with a written brief (F1–F6), built one phase at a time with the user's go-ahead between phases. Branch `finding` from `master` after `styles` was merged; one commit per phase.
+
+> **Status (2026-10-10):** F1 done, waiting for the go-ahead for F2.
+
+### Confirmed decisions (from the brief)
+- **Display only.** Nothing here changes, suggests, generates or rewrites the user's text. Search and mentions read it and never write to it.
+- **Extend, don't rebuild:** `Card.tags` and the chip editor, `card_store.list_cards(tag=)`, the card's "Referenced by", `kinds/relations.js`, `detect.js`.
+- **No new hues**; hex only in `theme.css`. Plain ES modules; stdlib Python plus `requirements.txt`, asking before any new dependency.
+- **Escaping by construction:** `h()` and `textContent` only. Search and mention snippets come from the server as plain text plus ranges; the client builds the emphasis.
+- **Writes:** every write through `storage/atomic.write_json`, every card read-modify-write inside `card_lock`, revision conflicts handled as existing editing does.
+- **Old data keeps loading:** new fields have defaults, no migration, and only the optional keys the brief names.
+- **Testing:** never against the real data. A scratch copy with `WORLDBUILDER_DATA` on port 8765, plus the synthetic large world from `tests/synthetic_world.py` for every speed check. pytest for server logic, Edge checks `tests/browser/f1_*.py` … `f6_*.py`.
+- **Not to add:** drag-to-connect in the graph, creating links or cards from mentions, fuzzy or AI search, tag colours, tags on non-card documents, export, anything that edits or suggests text.
+
+### Steps
+| Step | Commit | Status |
+|---|---|---|
+| F1. Tags: rules, autocomplete, sidebar tag filter, tag manager | (this commit) | done |
+| F2. Saved filters and the shared filter engine | | |
+| F3. Global search (Ctrl+K) | | |
+| F4. Mentions and backlinks | | |
+| F5. Inline mention marks (optional; propose first) | | |
+| F6. Graph: hubs, isolated cards, groups, mentions layer, scope | | |
+
+### The synthetic large world
+`python -m tests.synthetic_world <scratch data/worlds dir> [--seed N]` writes one world and prints its id. Everything is random syllables (no real prose):
+- 2,000 cards, about 0.95 MB of section text (most cards short, 12 between 8,000 and 20,000 characters), plus field values and custom properties;
+- tags from a pool of 40 with a long tail, and case variants of the two commonest;
+- 500 cards related by 1,500 links (each pair once);
+- 300 dictionary words in two languages, with definitions, examples and some sections;
+- 3 timelines of 100 entries, 40% about a card, each with a note;
+- section text sometimes repeats a card title, an alias or a dictionary word, so mention and detection scans have work to do.
+
+It takes about 30 s to write (on the scratchpad drive).
+
+### F1 as built
+- **`app/tags.py`** (pure):
+  - `clean_tag`: NFC, inner whitespace collapsed, one leading `#` dropped, trimmed;
+  - `fold`: NFD, combining marks dropped, lower case (the same as `fold()` in `dom.js`);
+  - `MAX_TAG` = 40 and `MAX_TAGS` = 100 per card;
+  - `groups(tag lists)`: every tag, variants that fold the same together, each with its most-used spelling (ties: first in code-point order) and card counts;
+  - `clean_tags(raw, existing, known)` for a card's list;
+  - `retagged(tags, changes)` and `clean_changes` for the tag manager.
+- **Tags on a card** (`validation.validate_card_patch` and card create):
+  - tags already on the card are kept exactly as stored, even old ones that break today's rules or differ only by case (no automatic rewriting);
+  - new tags are cleaned, dropped if the list already has them ignoring case and accents, and take the world's most-used spelling (`card_store.known_tags`, read only when a new tag appears);
+  - over 40 characters is a 422 on `tags`.
+- **`card_store.list_cards(tag=)`** compares folded. `all_tags` is unchanged. `validation.parse_tags` is gone (unused).
+- **Card summaries** (`documents.card_summary`) now carry `tags`, and `store.setCard` keeps them current.
+- **Tag manager endpoints:**
+  - `GET /api/worlds/{w}/tags` → `{tags: groups}`;
+  - `POST …/tags/apply {changes: {exact spelling: new spelling | null}}` → `{changed: [cards], skipped: [{card_id, title, error}], undo: [{card_id, before, after}]}`. `card_store.retag` goes card by card, re-reading each under `card_lock`. A card that fails is skipped and reported; a card deleted meanwhile is ignored. Changes are by exact spelling, so repeating the request finishes the job.
+  - `POST …/tags/undo {undo}` puts `before` back on cards whose tags are still `after`, and names the rest.
+  - Rename, merge, delete and Tidy are all `apply` with different maps, built on the client.
+- **`store.setCards(cards, origin)`:** many cards at once. Summaries update with one `documents` event, only loaded cards get a `card` event (their views and sessions merge or raise the usual conflict), and other windows get one `cards` broadcast (`sync.js`). Without it, a rename across 2,000 cards would re-render the sidebar 2,000 times here and in every other window.
+- **`js/tags.js`:** `cleanTag`, `tagKey`, `tagGroups(store)` (from the summaries), `adoptTag`, `suggestTags` (word-start matches first, then substrings, most used first within each).
+- **`chips.js`:** new options, used only by tags (aliases are unchanged):
+  - `normalize` (may return an error, shown under the row with the text kept), `same`;
+  - `suggest`: turns the input into a combobox (WAI-ARIA 1.2: `role=combobox`, `aria-autocomplete=list`, `aria-expanded`, `aria-controls`, `aria-activedescendant`). It opens on "+ Add" with the most-used tags. ↑ ↓ move, Enter picks the highlighted one (or commits what's typed), Escape closes the list and then the input, and mouse picks keep focus in the input;
+  - `onChipClick`: the chip's text becomes a button.
+  - Chips are now keyed by exact value, so two stored spellings of one tag both show.
+- **Card view:** tag chips filter the sidebar on click or Enter ("Show cards tagged X"); Ctrl adds to the filter (`workspace.ctx.filterByTag`).
+- **Sidebar:**
+  - `tags` and `tagMode` (any/all) in the filter, persisted with the rest (old saved state reads as no tag filter);
+  - tags that no card has any more stay in the filter (listed with 0) until unticked or cleared;
+  - the note reads "Filtered: n of m · all of #A, #B · Clear";
+  - a tag filter hides other documents (only cards have tags);
+  - search text also matches tags;
+  - `filterByTag` opens a collapsed sidebar and announces the count; `followTagChanges` keeps the filter on renamed tags.
+- **Filter menu:** a **Tags** section (Any/All, then each tag with its count, spoken as "n cards"), **Manage tags…**, and Clear filters covering tags.
+  - **`menu.js` `keepOpen`:** with a `rebuild` function, an item can leave the menu open; it's rebuilt in place with scroll and focus kept. Tag and card-type checkboxes and Any/All use it, so several can be ticked in a row.
+- **`js/tagmanager.js`:** a modal dialog with Find, **Tidy variants…**, a summary line, and a row per tag (`#Tag`, count, "Also spelled …", Rename / Merge into / Delete).
+  - Every action confirms with the number of cards affected.
+  - Renaming onto an existing tag says it will merge and keeps that tag's spelling.
+  - Results go in the dialog's own status line with **Undo**. A corner toast can't be reached while a modal is open.
+  - Focus stays on the same row's button across refreshes, else goes to Find. Closing returns focus to the filter button.
+- **CSS:** `.chip-link`, `.chip-error`, `.chip-combo` / `.chip-options` (the lexicon link picker's look), and the `.tm-*` rows. Existing tokens only.
+- **Checklist:** section **20. Tags** (19 steps); 2.2 mentions tags.
+
+**Defaults applied in F1** (things the brief left open):
+1. A tag filter hides relation trees, timelines, canvases and languages, since they can't have tags.
+2. Clicking a tag chip while the sidebar is collapsed opens it.
+3. Checkbox items in the filter menu (tags, and now card types too) keep the menu open; before, ticking a type closed it.
+4. Rename and Merge act on every spelling of a tag (the row shows them together). Renaming onto an existing tag merges into it, using that tag's spelling.
+5. Tidy's tie-break: when two spellings have the same count, the first in code-point order wins (capitals sort first).
+6. Undo lives in the manager's status line (the modal blocks corner toasts) and only covers the last action.
+7. A card deleted while a rename runs is ignored, not reported as skipped.
+8. No version bump in `schema_upgrade`: nothing new is stored. The workspace layout's sidebar state gains `tags` and `tagMode`, read with defaults.
+
+**Verified:**
+- **pytest:** 126 (12 new in `tests/test_tags.py`): cleaning and folding; groups; adoption; old spellings kept; world spellings read only when a new tag appears; summaries and the folded list filter; the tag list; rename, merge, delete and Tidy; refusals; a failing card skipped and a rerun finishing it; the re-read under the lock; Undo only on untouched cards.
+- **Edge `tests/browser/f1_tags.py` (usage: `<scratch data/worlds> <synthetic world id>`), 55 of 55,** on the scratch server (a copy of the user's data plus the synthetic world):
+  - **the combobox:** its roles, the most-used order, narrowing, ↓ with `aria-activedescendant`, named options, Enter, `#`/case adoption, duplicates, spaces, the 40-character message, the two Escapes; names and contrast with the list open;
+  - **filtering:** chip click, Ctrl+click and Enter, with the note, the announcement and the focus ring;
+  - **the menu:** tag checkboxes with spoken counts, keepOpen, Any/All, focus kept, names and contrast, Escape; reload, Clear, search by tag;
+  - **the manager:** counts, variants together, Find focused, names and contrast, a Tab sweep (Tidy plus 12 row buttons, every one with a ring, focus kept in the dialog); Tidy (with its count) and Undo; Rename (count, open card and a second window following); renaming onto an existing tag; Merge into (select focused); Delete (Cancel focused); focus back to the filter button;
+  - **on the 2,000-card world:** tag list 2.5–5 ms, filter by a tag 62–81 ms, adding a second tag 84–105 ms, clearing 125–136 ms (re-rendering about 1,500 rows), the filter menu with 39 tags 15–18 ms;
+  - no page or console errors.
+- **Regressions** (on a copy of the user's data only): `cards_regress` 18 of 18, `cards_fields` 7 of 7, `draft_echo` 3 of 3, `d3` 72 of 72, `d4` 50 of 50, `d5` 54 of 54, `d6` 31 of 31, `keyboard` 23 of 23.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css` (grep of the diff).
+
+**Testing notes:**
+- The card suites (`cards_regress`, `cards_fields`) open the most recently updated world (`/api/worlds`[0]). With the synthetic world on the same server, that's the 2,000-card world, and they fail for timing reasons (below). Run them against a server holding only a copy of the user's data.
+- `d3` and `d5` need `PYTHONPATH="<repo>;<repo>/tests"` (Windows separator) to import `app` and `conftest`.
+- Windows' console can't print "⌨"; keep check names ASCII-safe.
+
+**Found, not changed (outside F1):** on the 2,000-card world, `GET /cards/{id}` takes about 700 ms, and `GET /documents` about 700 ms, because each reads every card file (backlinks, summaries). Opening a card in a large world waits on that. F3's per-world cache (invalidated on writes) could serve these too; to be raised with the user before F3.

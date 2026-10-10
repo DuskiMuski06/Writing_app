@@ -8,9 +8,9 @@ Inline editing sends small partial updates, so each piece is validated on its ow
 
 import re
 import unicodedata
-from typing import Any
+from typing import Any, Callable, Iterable
 
-from app import lexicon, world_calendar
+from app import lexicon, tags as tag_rules, world_calendar
 from app.models import Calendar, CardType, FieldDef, FieldKind
 from app.schema_upgrade import new_section_id, normalize_newlines
 
@@ -28,18 +28,6 @@ MAX_PROPERTY_VALUE = 5_000
 MAX_CUSTOM_PROPERTIES = 100
 
 _ITEM_ID = re.compile(r"^[a-z0-9]{1,32}$")
-
-
-def parse_tags(raw: str | list[str] | None) -> list[str]:
-    if not raw:
-        return []
-    parts = raw if isinstance(raw, list) else raw.split(",")
-    seen: list[str] = []
-    for part in parts:
-        tag = str(part).strip()
-        if tag and tag not in seen:
-            seen.append(tag)
-    return seen
 
 
 def _coerce(field: FieldDef, value: Any) -> Any:
@@ -187,8 +175,13 @@ def validate_card_patch(
     existing_fields: dict[str, Any],
     card_index: dict[str, str] | None = None,
     calendar: Calendar | None = None,
+    existing_tags: Iterable[str] = (),
+    known_tags: Callable[[], dict[str, str]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Clean a partial card update. Returns (changes, {key: error}).
+
+    Tags follow app/tags.py: those already on the card (`existing_tags`) are kept
+    as stored; new ones are cleaned and take the world's spelling (`known_tags`).
 
     Only keys present in `patch` are touched. Text is stored exactly as typed apart
     from line endings and surrounding whitespace on single-line values.
@@ -231,7 +224,11 @@ def validate_card_patch(
             changes["aliases"] = aliases
 
     if "tags" in patch:
-        changes["tags"] = parse_tags(patch["tags"] if isinstance(patch["tags"], list) else [])
+        tags, error = tag_rules.clean_tags(patch["tags"], existing_tags, known_tags)
+        if error:
+            errors["tags"] = error
+        else:
+            changes["tags"] = tags
 
     if "visible" in patch:
         if isinstance(patch["visible"], bool):

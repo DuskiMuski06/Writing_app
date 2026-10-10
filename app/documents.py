@@ -41,6 +41,7 @@ def card_summary(world_id: str, card: Card) -> dict[str, Any]:
         "title": card.title,
         "type": card.type,
         "aliases": card.aliases,
+        "tags": card.tags,
         "folder_id": card.folder_id,
         "visible": card.visible,
         "thumb": (

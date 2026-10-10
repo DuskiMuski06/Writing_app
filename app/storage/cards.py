@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from typing import Any, Iterable
 
 from app import relations
+from app import tags as tag_rules
 from app.models import Card, FieldKind, Link, Section, World, new_id, utcnow
 from app.storage import docs, paths, worlds
 from app.storage.atomic import read_json, write_json
@@ -86,7 +87,8 @@ def list_cards(
     if type_id:
         cards = [c for c in cards if c.type == type_id]
     if tag:
-        cards = [c for c in cards if tag in c.tags]
+        key = tag_rules.fold(tag)
+        cards = [c for c in cards if any(tag_rules.fold(t) == key for t in c.tags)]
     if query and query.strip():
         needle = query.strip().lower()
         cards = [c for c in cards if _matches(c, needle)]
@@ -98,6 +100,71 @@ def all_tags(world_id: str) -> list[str]:
     for card in all_cards(world_id):
         tags.update(card.tags)
     return sorted(tags)
+
+
+def known_tags(world_id: str) -> dict[str, str]:
+    """{folded tag: the spelling the world uses most}, for new tags to adopt."""
+    return tag_rules.preferred(tag_rules.spelling_counts(card.tags for card in all_cards(world_id)))
+
+
+def retag(world_id: str, changes: dict[str, str | None]) -> dict[str, Any]:
+    """Rename, merge or delete tags across the world, one card at a time.
+
+    Each card is re-read under its lock, so an edit saved meanwhile is kept. A
+    card that can't be written is skipped and reported; the changes are by exact
+    spelling, so running the same request again finishes the job. `undo` holds
+    each changed card's tags before and after, for restore_tags.
+    """
+    changed: list[Card] = []
+    skipped: list[dict[str, str]] = []
+    undo: list[dict[str, Any]] = []
+    for card in all_cards(world_id):
+        if not any(tag in changes for tag in card.tags):
+            continue
+        try:
+            with card_lock(world_id, card.id):
+                fresh = get_card(world_id, card.id)
+                after = tag_rules.retagged(fresh.tags, changes)
+                if after == fresh.tags:
+                    continue
+                before = list(fresh.tags)
+                fresh.tags = after
+                save_card(world_id, fresh)
+        except NotFound:
+            continue  # deleted meanwhile: nothing left to change
+        except Exception as exc:  # noqa: BLE001 - reported to the user, the rest go on
+            skipped.append({"card_id": card.id, "title": card.title, "error": str(exc) or type(exc).__name__})
+            continue
+        changed.append(fresh)
+        undo.append({"card_id": fresh.id, "before": before, "after": after})
+    if changed:
+        worlds.touch(world_id)
+    return {"changed": changed, "skipped": skipped, "undo": undo}
+
+
+def restore_tags(world_id: str, entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Undo a retag: put back `before` on cards whose tags are still `after`."""
+    changed: list[Card] = []
+    skipped: list[dict[str, str]] = []
+    for entry in entries:
+        card_id = entry["card_id"]
+        try:
+            with card_lock(world_id, card_id):
+                fresh = get_card(world_id, card_id)
+                if fresh.tags != entry["after"]:
+                    skipped.append({"card_id": card_id, "title": fresh.title, "error": "Its tags changed since."})
+                    continue
+                fresh.tags = list(entry["before"])
+                save_card(world_id, fresh)
+        except NotFound:
+            continue
+        except Exception as exc:  # noqa: BLE001
+            skipped.append({"card_id": card_id, "title": card_id, "error": str(exc) or type(exc).__name__})
+            continue
+        changed.append(fresh)
+    if changed:
+        worlds.touch(world_id)
+    return {"changed": changed, "skipped": skipped}
 
 
 def create_card(

@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field, field_validator
 
-from app import canvases, doc_kinds, documents, relations, timelines, world_calendar
+from app import canvases, doc_kinds, documents, relations, tags as tag_rules, timelines, world_calendar
 from app.models import (Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World,
                         WorldSummary, check_color, check_style)
 from app.routes.images import read_upload
@@ -508,8 +508,11 @@ async def create_card(world_id: str, payload: CardCreate):
     world = world_store.get_world(world_id)
     card_type = _card_type_or_400(world, payload.type)
     values = _validate_or_422(world, card_type, payload.fields)
+    tags, error = tag_rules.clean_tags(payload.tags, (), lambda: card_store.known_tags(world_id))
+    if error:
+        raise HTTPException(422, {"errors": {"tags": error}})
     return card_store.create_card(
-        world_id, card_type.id, payload.title, values, payload.tags, payload.sections
+        world_id, card_type.id, payload.title, values, tags, payload.sections
     )
 
 
@@ -555,7 +558,10 @@ async def update_card(world_id: str, card_id: str, payload: dict[str, Any] = Bod
             raise HTTPException(422, {"errors": {"type": "That card type doesn't exist in this world."}})
         card_type = new_type  # the rest of the patch is checked against the new type
     index = card_store.card_index(world_id) if "fields" in payload else None
-    changes, errors = validate_card_patch(payload, card_type, card.fields, index, world.calendar)
+    changes, errors = validate_card_patch(
+        payload, card_type, card.fields, index, world.calendar,
+        existing_tags=card.tags, known_tags=lambda: card_store.known_tags(world_id),
+    )
     if errors:
         raise HTTPException(422, {"errors": errors})
     if "folder_id" in payload:
@@ -576,6 +582,46 @@ async def update_card(world_id: str, card_id: str, payload: dict[str, Any] = Bod
             "message": "This card was saved somewhere else since you started editing.",
             "card": exc.current.model_dump(mode="json"),
         })
+
+
+@router.get("/worlds/{world_id}/tags")
+async def list_tags(world_id: str):
+    """Every tag in use with its card count, spellings that differ only by case
+    or accents grouped together (see app/tags.py)."""
+    world_store.get_world(world_id)
+    return {"tags": tag_rules.groups(card.tags for card in card_store.all_cards(world_id))}
+
+
+def _retag_payload(result: dict[str, Any]) -> dict[str, Any]:
+    return {**result, "changed": [card.model_dump(mode="json") for card in result["changed"]]}
+
+
+@router.post("/worlds/{world_id}/tags/apply")
+async def apply_tags(world_id: str, payload: dict[str, Any] = Body(...)):
+    """The tag manager: `changes` maps exact spellings to a new spelling (rename,
+    merge, tidy) or null (delete). Card by card; see card_store.retag."""
+    world_store.get_world(world_id)
+    changes, errors = tag_rules.clean_changes(payload.get("changes"))
+    if errors:
+        raise HTTPException(422, {"errors": errors})
+    return _retag_payload(card_store.retag(world_id, changes))
+
+
+@router.post("/worlds/{world_id}/tags/undo")
+async def undo_tags(world_id: str, payload: dict[str, Any] = Body(...)):
+    """Put back what /tags/apply changed, on cards whose tags haven't moved since."""
+    world_store.get_world(world_id)
+    raw = payload.get("undo")
+    entries = []
+    if isinstance(raw, list):
+        for item in raw:
+            if (isinstance(item, dict) and isinstance(item.get("card_id"), str)
+                    and all(isinstance(item.get(k), list) and all(isinstance(t, str) for t in item[k])
+                            for k in ("before", "after"))):
+                entries.append(item)
+    if not entries or len(entries) != len(raw):
+        raise HTTPException(422, {"errors": {"undo": "Nothing to undo."}})
+    return _retag_payload(card_store.restore_tags(world_id, entries))
 
 
 @router.post("/worlds/{world_id}/cards/{card_id}/links", response_model=Card)

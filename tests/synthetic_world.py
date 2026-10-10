@@ -1,0 +1,194 @@
+"""A large synthetic world for speed checks. Placeholder text only.
+
+    python -m tests.synthetic_world <data dir> [--seed N]
+
+writes one new world into <data dir> (a scratch folder, never the real data) and
+prints its id. Everything is made from random syllables, so no real prose is
+involved. The same seed gives the same world (apart from generated ids).
+
+What it holds (the sizes the finding-and-connecting brief asks for):
+- 2,000 cards with about 1 MB of section text, plus field values and custom
+  properties; tags drawn from 40 with a few case/accent variants; some folders
+- 500 of the cards related to each other by 1,500 links
+- 300 dictionary words in two languages, with definitions, examples and sections
+- 3 timelines with 100 entries each, some about cards, with notes
+
+Section text now and then repeats another card's title or alias, or a dictionary
+word, so mention and detection scans have something to find.
+"""
+
+import argparse
+import random
+import sys
+from pathlib import Path
+
+CARDS = 2000
+RELATED = 500
+RELATIONS = 1500
+WORDS = 300
+TIMELINES = 3
+ENTRIES = 100
+PROSE_BYTES = 1_000_000
+
+SYLLABLES = ("ka", "ve", "ro", "li", "sen", "tor", "ma", "qu", "ith", "dal", "ne", "os", "ur", "bri", "an",
+             "el", "zo", "fen", "gar", "hu", "ys", "mor", "tha", "pel", "cri", "wa", "lo", "dun", "esh", "ri")
+
+
+def _word(rng: random.Random, lo: int = 1, hi: int = 3) -> str:
+    return "".join(rng.choice(SYLLABLES) for _ in range(rng.randint(lo, hi)))
+
+
+def _name(rng: random.Random, taken: set[str]) -> str:
+    while True:
+        parts = [_word(rng, 1, 3).capitalize() for _ in range(rng.choice((1, 1, 2, 2, 3)))]
+        name = " ".join(parts)
+        if len(name) >= 3 and name.lower() not in taken:
+            taken.add(name.lower())
+            return name
+
+
+def _sentence(rng: random.Random, names: list[str], spellings: list[str]) -> str:
+    words = []
+    for _ in range(rng.randint(6, 18)):
+        roll = rng.random()
+        if roll < 0.025 and names:
+            words.append(rng.choice(names))
+        elif roll < 0.035 and spellings:
+            words.append(rng.choice(spellings))
+        else:
+            words.append(_word(rng))
+    return " ".join(words).capitalize() + rng.choice((".", ".", ".", "?", "!"))
+
+
+def _prose(rng: random.Random, size: int, names: list[str], spellings: list[str]) -> str:
+    out: list[str] = []
+    length = 0
+    while length < size:
+        paragraph = " ".join(_sentence(rng, names, spellings) for _ in range(rng.randint(2, 6)))
+        out.append(paragraph)
+        length += len(paragraph) + 2
+    text = "\n\n".join(out)
+    return text[:size].rsplit(" ", 1)[0] + "." if len(text) > size else text
+
+
+def build(data_dir: Path, seed: int = 7, cards: int = CARDS) -> str:
+    """Write the world into data_dir and return its id."""
+    from app.models import Card, CustomProperty, Link, Section, new_id
+    from app.storage import cards as card_store
+    from app.storage import docs as doc_store
+    from app.storage import folders as folder_store
+    from app.storage import lexicon as lexicon_store
+    from app.storage import paths, worlds
+
+    paths.DATA_DIR = Path(data_dir).resolve()
+    paths.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    rng = random.Random(seed)
+    world = worlds.create_world("Synthetic large world", "Generated for speed checks.")
+    w = world.id
+
+    folders = [folder_store.create_folder(w, f"Folder {_word(rng).capitalize()}").id for _ in range(6)]
+
+    # Dictionary first, so card prose can use its spellings.
+    spellings: list[str] = []
+    taken_spellings: set[str] = set()
+    for index, script in enumerate(("vellum", "dune")):
+        language = lexicon_store.create_language(w, f"Language {_word(rng).capitalize()}", script)
+        for _ in range(WORDS // 2):
+            spelling = _word(rng, 2, 3)
+            while spelling in taken_spellings:
+                spelling = _word(rng, 2, 4)
+            taken_spellings.add(spelling)
+            spellings.append(spelling)
+            lexicon_store.create_word(w, language.id, {
+                "spelling": spelling,
+                "pronunciation": _word(rng),
+                "part_of_speech": rng.choice(("noun", "verb", "adjective")),
+                "senses": [{"definition": _sentence(rng, [], []), "example": _sentence(rng, [], spellings[-20:])}
+                           for _ in range(rng.randint(1, 3))],
+                "sections": [{"heading": "Notes", "body": _sentence(rng, [], spellings[-20:])}] if rng.random() < 0.3 else [],
+            })
+
+    # Tags: a long tail, plus case and accent variants of the commonest ones.
+    tag_pool = [_word(rng, 2, 3).capitalize() for _ in range(40)]
+    variants = {tag_pool[0]: [tag_pool[0].lower(), tag_pool[0].upper()], tag_pool[1]: [tag_pool[1].lower()]}
+
+    taken: set[str] = set()
+    titles = [_name(rng, taken) for _ in range(cards)]
+    aliases = {i: [_name(rng, taken)] for i in range(0, cards, 7)}
+    mentionable = titles[:600] + [a for i in list(aliases)[:100] for a in aliases[i]]
+    types = [t.id for t in world.card_types]
+
+    # About PROSE_BYTES of section text: most cards short, a few long.
+    sizes = [rng.choice((120, 200, 300, 400)) for _ in range(cards)]
+    for i in rng.sample(range(cards), 12):
+        sizes[i] = rng.randint(8_000, 30_000)
+    scale = PROSE_BYTES / sum(sizes)
+    sizes = [max(60, int(s * scale)) for s in sizes]
+
+    ids = [new_id(title) for title in titles]
+    for i, title in enumerate(titles):
+        tags = []
+        for _ in range(rng.choice((0, 1, 1, 2, 2, 3, 4))):
+            tag = tag_pool[min(int(rng.paretovariate(1.2)) - 1, len(tag_pool) - 1)]
+            if tag in variants and rng.random() < 0.15:
+                tag = rng.choice(variants[tag])
+            if tag not in tags:
+                tags.append(tag)
+        size = sizes[i]
+        sections = [Section(heading="Overview", body=_prose(rng, size // 2, mentionable, spellings))]
+        if size > 200:
+            sections.append(Section(heading=_word(rng).capitalize(), body=_prose(rng, size - size // 2, mentionable, spellings)))
+        card_type = rng.choice(types)
+        card = Card(
+            id=ids[i], type=card_type, title=title, sections=sections,
+            aliases=aliases.get(i, []), tags=tags, folder_id=rng.choice(folders) if rng.random() < 0.3 else "",
+            visible=rng.random() > 0.1,
+            fields={"role": _word(rng)} if card_type == "character" else {},
+            custom_properties=[CustomProperty(label="Note", value=_sentence(rng, mentionable, []))] if rng.random() < 0.1 else [],
+        )
+        card_store.save_card(w, card)
+
+    # 1,500 links among the first 500 cards, each pair once.
+    relation_ids = [r.id for r in world.relation_types]
+    pairs: set[tuple[int, int]] = set()
+    links: dict[int, list[Link]] = {}
+    while len(pairs) < RELATIONS:
+        a, b = rng.sample(range(RELATED), 2)
+        if (a, b) in pairs or (b, a) in pairs:
+            continue
+        pairs.add((a, b))
+        links.setdefault(a, []).append(Link(target_card_id=ids[b], relation=rng.choice(relation_ids)))
+    for i, held in links.items():
+        card = card_store.get_card(w, ids[i])
+        card.links = held
+        card_store.save_card(w, card)
+
+    for t in range(TIMELINES):
+        doc = doc_store.create_doc(w, "timeline", f"Timeline {_word(rng).capitalize()}", {})
+
+        def add(data, t=t):
+            data["entries"] = [{
+                "id": f"e{t}x{n}",
+                "title": _name(rng, set()),
+                "card_id": ids[rng.randrange(cards)] if rng.random() < 0.4 else "",
+                "start": {"era": "year", "year": rng.randint(1, 3000)},
+                "note": _sentence(rng, mentionable, spellings),
+                "lane": "",
+            } for n in range(ENTRIES)]
+
+        doc_store.edit_data(w, doc.id, add)
+
+    worlds.touch(w)
+    return w
+
+
+def main(argv: list[str]) -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("data_dir", type=Path, help="a scratch data/worlds folder (never the real data)")
+    parser.add_argument("--seed", type=int, default=7)
+    args = parser.parse_args(argv)
+    print(build(args.data_dir, args.seed))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

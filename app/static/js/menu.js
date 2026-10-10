@@ -20,10 +20,14 @@ export function isMenuOpenFor(anchor) {
 }
 
 /**
- * items: [{ label, icon, onSelect, disabled, checked, checkbox, danger, hint } | { separator: true } | { heading }]
+ * items: [{ label, icon, onSelect, disabled, checked, checkbox, danger, hint, keepOpen } | { separator: true } | { heading }]
  * `checked` makes an item a radio choice; add `checkbox: true` for an on/off toggle.
+ * With `rebuild` (a function returning fresh items), `keepOpen` items leave the
+ * menu open after they act: it's rebuilt in place, scrolled and focused as it was,
+ * so several choices can be made in a row.
  */
-export function openMenu(anchor, items, { label = "", align = "start" } = {}) {
+export function openMenu(anchor, items, options = {}) {
+  const { label = "", align = "start", rebuild = null } = options;
   closeMenu();
   const menu = h("div", { class: "menu", role: "menu", "aria-label": label || null });
 
@@ -48,9 +52,20 @@ export function openMenu(anchor, items, { label = "", align = "start" } = {}) {
       item.icon ? (item.icon instanceof Node ? item.icon : icon(item.icon)) : h("span", { class: "icon" }),
       h("span", { class: "menu-label" }, item.label),
       checkable && item.checked ? icon("check", "icon small menu-check") : null,
-      item.hint ? h("span", { class: "menu-hint" }, item.hint) : null,
+      item.hint ? h("span", { class: "menu-hint", "aria-hidden": item.hintLabel ? "true" : null }, item.hint) : null,
+      item.hintLabel ? h("span", { class: "visually-hidden" }, `, ${item.hintLabel}`) : null,
     );
     button.addEventListener("click", () => {
+      if (item.keepOpen && rebuild) {
+        const index = enabled().indexOf(button);
+        const scroll = menu.scrollTop;
+        item.onSelect?.();
+        const next = openMenu(anchor, rebuild(), options);
+        next.scrollTop = scroll;
+        const again = [...next.querySelectorAll(".menu-item:not(:disabled)")];
+        again[Math.min(index, again.length - 1)]?.focus({ preventScroll: true });
+        return;
+      }
       closeMenu({ restoreFocus: true });
       item.onSelect?.();
     });

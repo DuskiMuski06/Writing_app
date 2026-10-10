@@ -5,6 +5,7 @@
 // Events (CustomEvent, detail shown):
 //   "documents"  {}                       the summary list changed
 //   "card"       { id, card, origin }     a card's full data changed
+//   "cards"      { cards, origin }        several cards changed at once (setCards)
 //   "card-removed" { id }
 //   "world"      { remote }               world info (folders, types) changed
 //   "documents-refreshed" { remote }      the list was re-fetched from the server
@@ -60,9 +61,9 @@ export class Store extends EventTarget {
     return this.documents.get(docKey(kind, id)) || null;
   }
 
-  upsertDoc(summary) {
+  upsertDoc(summary, { quiet = false } = {}) {
     this.documents.set(docKey(summary.kind, summary.id), summary);
-    this.emit("documents");
+    if (!quiet) this.emit("documents");
   }
 
   async refreshDocuments({ remote = false } = {}) {
@@ -260,23 +261,41 @@ export class Store extends EventTarget {
 
   // A newer version of a card arrived (from a save, or another view).
   setCard(card, origin = null) {
+    if (this.updateCard(card)) this.emit("documents");
+    this.emit("card", { id: card.id, card, origin });
+  }
+
+  // Many cards changed at once (the tag manager): the summaries update with one
+  // "documents" event, and only cards that are loaded somewhere get a "card"
+  // event (their views and editing sessions). Other windows hear one "cards".
+  setCards(cards, origin = null) {
+    if (!cards.length) return;
+    for (const card of cards) this.updateCard(card);
+    this.emit("documents");
+    for (const card of cards) {
+      if (this.cards.has(card.id) || this.sessions.has(card.id)) this.emit("card", { id: card.id, card, origin, batch: true });
+    }
+    this.emit("cards", { cards, origin });
+  }
+
+  updateCard(card) {
     // Only cards already loaded are cached: a cache entry also carries backlinks,
     // which a bare card can't supply.
     const entry = this.cards.get(card.id);
     if (entry && (!entry.card || card.revision >= entry.card.revision)) entry.card = card;
     const summary = this.getDoc("card", card.id);
-    if (summary) {
-      this.upsertDoc({
-        ...summary,
-        title: card.title,
-        type: card.type,
-        aliases: card.aliases || [],
-        folder_id: card.folder_id || "",
-        visible: card.visible !== false,
-        updated_at: card.updated_at,
-      });
-    }
-    this.emit("card", { id: card.id, card, origin });
+    if (!summary) return false;
+    this.upsertDoc({
+      ...summary,
+      title: card.title,
+      type: card.type,
+      aliases: card.aliases || [],
+      tags: card.tags || [],
+      folder_id: card.folder_id || "",
+      visible: card.visible !== false,
+      updated_at: card.updated_at,
+    }, { quiet: true });
+    return true;
   }
 
   // Fetch one card again after a change that didn't go through its session

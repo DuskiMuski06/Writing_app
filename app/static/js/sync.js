@@ -19,8 +19,12 @@ export function startSync(store) {
   };
 
   store.addEventListener("card", (event) => {
-    const { card, origin } = event.detail;
-    if (origin !== "broadcast" && card) post({ type: "card", card });
+    const { card, origin, batch } = event.detail;
+    if (origin !== "broadcast" && card && !batch) post({ type: "card", card });
+  });
+  store.addEventListener("cards", (event) => {
+    const { cards, origin } = event.detail;
+    if (origin !== "broadcast") post({ type: "cards", cards });
   });
   store.addEventListener("documents-refreshed", (event) => {
     if (!event.detail.remote) post({ type: "documents" });
@@ -44,6 +48,8 @@ export function startSync(store) {
       if (store.getDoc("card", data.card.id) || store.cards.has(data.card.id)) {
         store.setCard(data.card, "broadcast");
       }
+    } else if (data?.type === "cards" && Array.isArray(data.cards)) {
+      store.setCards(data.cards.filter((card) => store.getDoc("card", card.id) || store.cards.has(card.id)), "broadcast");
     } else if (data?.type === "documents") {
       store.refreshDocuments({ remote: true }).catch(() => {});
     } else if (data?.type === "document" && data.doc?.id) {

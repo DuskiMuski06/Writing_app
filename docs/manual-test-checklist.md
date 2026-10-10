@@ -23,7 +23,7 @@ Run through this in your own browser after starting the app with `python run.py`
 ## 2. Sidebar
 
 - [ ] **2.1** The sidebar lists your cards with their image thumbnail or a type icon tinted in the type's colour.
-- [ ] **2.2** Type part of a card's title, an alias, or a type name ("faction") into **Search documents**. The list filters as you type. Escape clears it.
+- [ ] **2.2** Type part of a card's title, an alias, a tag, or a type name ("faction") into **Search documents**. The list filters as you type. Escape clears it.
 - [ ] **2.3** Search for nonsense. It says "Nothing matches …".
 - [ ] **2.4** Click the panel button at the far left of the tab bar. The sidebar collapses and the button's label changes. Click again to bring it back.
 - [ ] **2.5** ⌨ Tab into the search box, press ↓ to reach the list, and use ↑ ↓ Home End. Enter opens the focused card, and Ctrl+Enter opens it in a new pane beside the current one.
@@ -374,3 +374,33 @@ Your existing worlds stay **Classic** until you pick another style, so start wit
 - [ ] **19.19** Try a very light colour (`#f5f0e0`) and a very dark one (`#101010`), switching through all four styles: the type's icons, and in Ember Tide its chip text, stay readable everywhere.
 - [ ] **19.20** Pick one of the six circles (or **Auto**) and save: the custom colour is gone, and Custom shows its wheel again.
 - [ ] **19.21** ⌨ The Tone row is one Tab stop (arrow keys inside). Arrow onto **Custom**: the popover opens. **Escape** closes it and returns to the circle.
+
+
+## 20. Tags
+
+Use a throwaway world (step 1.4) with three or four cards, or a copy of your data: the tag manager changes every card that has a tag.
+
+**Typing tags** (the **#** row on a card)
+- [ ] **20.1** ⌨ Activate **+ Add** in the # row. A list of the world's tags opens under the box, most used first, each with its card count.
+- [ ] **20.2** Type the start of a tag: the list narrows. ↓ and ↑ move through it (the chosen one is highlighted), Enter adds it. Enter with nothing highlighted adds what you typed.
+- [ ] **20.3** Type a tag the world already has in another case or with/without accents (e.g. "#MAGIC" when "Magic" exists): the chip uses the world's spelling, "Magic". The leading # is dropped, and runs of spaces become one.
+- [ ] **20.4** Type a tag the card already has, in any case: nothing is added. Type 41 characters: a message says tags can be at most 40 characters, and the text stays so you can shorten it.
+- [ ] **20.5** Escape closes the list first; a second Escape closes the box and returns to **+ Add**.
+
+**Filtering by tag**
+- [ ] **20.6** Click a tag chip's text (not its ×): the sidebar shows only cards with that tag, in any case or accents, and other documents are hidden. The note reads "Filtered: n of m · #Tag · Clear". If the sidebar was collapsed, it opens.
+- [ ] **20.7** Ctrl+click another tag chip: it joins the filter ("#A, #B"), showing cards with either.
+- [ ] **20.8** ⌨ Tab to a tag chip's text and press Enter: same as a click.
+- [ ] **20.9** Open the filter/sort button. Under **Tags**, each tag has a count; ticking several keeps the menu open. **All of these tags** shows only cards with every ticked tag; **Any of these tags** shows cards with at least one.
+- [ ] **20.10** Reload: the tag filter is still on. **Clear** (in the note or the menu) clears tags along with the other filters.
+- [ ] **20.11** Type a tag's name into **Search documents**: cards with that tag appear even if their titles don't match.
+
+**The tag manager** (filter/sort button → **Manage tags…**)
+- [ ] **20.12** Every tag is listed with how many cards have it. Spellings that differ only by case or accents are on one row ("Also spelled magic (1), Mágic (1)"). **Find a tag** narrows the list.
+- [ ] **20.13** **Rename**: type a new name and confirm. The confirmation says how many cards change. Every card, open cards included, shows the new name; so does another window of the same world. A sidebar tag filter follows the new name.
+- [ ] **20.14** Rename a tag to one that already exists: the confirmation says the two will merge, and the cards take the existing spelling.
+- [ ] **20.15** **Merge into**: pick another tag from the list. A card that had both keeps one.
+- [ ] **20.16** **Delete**: the confirmation (Cancel has focus) says how many cards lose the tag; the cards themselves stay.
+- [ ] **20.17** **Tidy variants…** gives every tag with several spellings its most-used one, listing a few examples ("magic → Magic") and the card count first.
+- [ ] **20.18** After any of these, the line under the list says what happened, with **Undo**. Undo puts the old tags back on cards nobody has changed since; any that were changed are named and left as they are.
+- [ ] **20.19** ⌨ The whole manager works from the keyboard: Find, Tidy and each row's Rename / Merge into / Delete are Tab stops with a visible ring; Escape closes it and returns focus to the filter/sort button.

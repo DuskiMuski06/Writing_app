@@ -631,6 +631,32 @@ button.visibility:hover { color: var(--hover-ink); background: var(--hover-bg); 
   font-size: var(--text-sm);
 }
 .chip-input:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--accent); }
+/* A tag chip's text filters the sidebar to it. */
+.chip-link {
+  padding: 0; border: 0; background: none; color: inherit; font: inherit;
+  cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 2px;
+}
+.chip-link:hover { color: var(--hover-ink); text-decoration-color: currentColor; }
+.chip-link:focus-visible { border-radius: var(--radius-sm); }
+.chip-error { flex-basis: 100%; margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.chip-error:empty { display: none; }
+/* Tag suggestions under the chip input (a combobox's listbox). */
+.chip-combo { position: relative; display: inline-flex; }
+.chip-options {
+  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0;
+  min-width: 100%; max-width: 280px; max-height: 260px; overflow-y: auto;
+  list-style: none; margin: 0; padding: 4px;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius);
+  background: var(--surface-raised); box-shadow: var(--shadow-float);
+}
+.chip-option {
+  display: flex; align-items: baseline; gap: 10px; padding: 5px 8px;
+  border-radius: calc(var(--radius-sm) + 1px); cursor: pointer; font-size: var(--text-sm);
+}
+.chip-option[aria-selected="true"], .chip-option:hover { background: var(--hover-bg); }
+.chip-option[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--accent); }
+.chip-option-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-option-hint { color: var(--text-muted); font-size: var(--text-xs); }
 
 /* Properties */
 .props-block { margin-top: 16px; }
@@ -752,7 +778,36 @@ button.card-image:focus-visible { outline-offset: 3px; }
   content: ""; position: absolute; top: 5px; right: 5px;
   width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
 }
-.doc-filter-note { margin: 6px 8px 0; color: var(--text-muted); font-size: var(--text-sm); }
+.doc-filter-note { margin: 6px 8px 0; color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+
+/* ---------- the tag manager ---------- */
+
+.dialog.tag-manager { width: min(640px, calc(100vw - 32px)); }
+.tm-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tm-find {
+  flex: 1; min-width: 160px; height: 32px; padding: 0 10px;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius-control);
+  background: var(--field-bg); color: var(--text); font-size: var(--text-ui);
+}
+.tm-find:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tm-summary { margin: 10px 0 6px; color: var(--text-muted); font-size: var(--text-sm); }
+.tm-list { list-style: none; margin: 0; padding: 0; max-height: min(52vh, 480px); overflow-y: auto; }
+.tm-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px;
+  padding: 7px 4px; border-bottom: 1px solid var(--hairline);
+}
+.tm-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
+.tm-tag { font-family: var(--font-serif); font-size: 16px; overflow-wrap: anywhere; }
+.tm-count, .tm-variants { color: var(--text-muted); font-size: var(--text-sm); }
+.tm-variants { flex-basis: 100%; }
+.tm-actions { display: flex; gap: 2px; }
+.tm-empty { padding: 10px 4px; color: var(--text-muted); }
+.tm-status { margin: 10px 0 0; min-height: 1.4em; font-size: var(--text-sm); }
+.tm-select {
+  height: 32px; padding: 0 8px; border: 1px solid var(--hairline-strong); border-radius: var(--radius-control);
+  background: var(--field-bg); color: var(--text); font-size: var(--text-ui);
+}
+.tm-select:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .link-button {
   padding: 0; border: 0; background: none;
   color: var(--link); text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: 3px;
