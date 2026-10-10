@@ -15,6 +15,11 @@
 //                                  aria-activedescendant); ↑ ↓ move, Enter picks
 //   onChipClick(value, event)   makes each chip's text a button
 //   chipLabel(value)            that button's accessible name
+//   decorate(value) -> { key, node } | null   something shown before the chip's
+//                                  text (a tag's card button); rebuilt by
+//                                  refresh() only when its key changes
+// A suggestion may carry `icon` (a node shown before it) and `exact: true` (added
+// exactly as spelled, skipping normalize: a card's title chosen as a tag).
 import { h, icon, uid } from "./dom.js";
 
 const defaultNormalize = (text) => ({ value: text.replace(/,/g, " ").replace(/\s+/g, " ").trim() });
@@ -23,7 +28,7 @@ const defaultSame = (a, b) => a.toLowerCase() === b.toLowerCase();
 export function chipEditor({
   label, singular, iconName, className = "", onChange,
   normalize = defaultNormalize, same = defaultSame, suggest = null, onChipClick = null, chipLabel = null,
-  chipTitle = "", maxLength = 120,
+  chipTitle = "", maxLength = 120, decorate = null,
 }) {
   let values = [];
   const nodes = new Map();  // value -> <li>
@@ -59,10 +64,10 @@ export function chipEditor({
     focusAfter?.();
   };
 
-  const commit = (text = input.value) => {
+  const commit = (text = input.value, { exact = false } = {}) => {
     input.value = "";
     if (!text.trim()) return false;
-    const result = normalize(text, values);
+    const result = exact ? { value: text } : normalize(text, values);
     if (result.error) {
       error.textContent = result.error;
       input.value = text;  // keep it so it can be fixed
@@ -93,6 +98,7 @@ export function chipEditor({
     options.replaceChildren(...shown.map((option, i) => {
       const li = h("li", { class: "chip-option", role: "option", id: `${listId}-${i}`, "aria-selected": "false",
         "aria-label": option.label || option.value },
+        option.icon || null,
         h("span", { class: "chip-option-text" }, option.value),
         option.hint ? h("span", { class: "chip-option-hint", "aria-hidden": "true" }, option.hint) : null);
       // Keep focus in the input while choosing with the mouse.
@@ -108,7 +114,7 @@ export function chipEditor({
   function pick(index) {
     const option = shown[index];
     if (!option) return;
-    commit(option.value);
+    commit(option.value, { exact: Boolean(option.exact) });
     showOptions(false);
     input.focus();
   }
@@ -198,7 +204,25 @@ export function chipEditor({
     } else {
       text = h("span", { class: "chip-text" }, value);
     }
-    return h("li", { class: "chip" }, text, button);
+    const li = h("li", { class: "chip" }, text, button);
+    decorateChip(li, value);
+    return li;
+  }
+
+  // The decoration (a tag's card button) sits first in the chip. Rebuilt only
+  // when its key changes, so a focused button isn't pulled away.
+  function decorateChip(li, value) {
+    if (!decorate) return;
+    const result = decorate(value);
+    const key = result?.key ?? "";
+    if (li.dataset.decoration === key) return;
+    li.dataset.decoration = key;
+    li.querySelector(".chip-decoration")?.remove();
+    li.classList.toggle("is-decorated", Boolean(result));
+    if (result) {
+      result.node.classList.add("chip-decoration");
+      li.prepend(result.node);
+    }
   }
 
   function render() {
@@ -224,6 +248,11 @@ export function chipEditor({
     update(next) {
       values = [...new Set(next || [])];
       render();
+      this.refresh();
+    },
+    // Re-check every chip's decoration (titles or aliases changed somewhere).
+    refresh() {
+      for (const [value, li] of nodes) decorateChip(li, value);
     },
   };
 }

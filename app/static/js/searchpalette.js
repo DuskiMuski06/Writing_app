@@ -17,6 +17,7 @@ import { emphasised, h, icon, toneStyle, typeIcon, uid } from "./dom.js";
 import { getKind } from "./kinds/index.js";
 import { showWordIn } from "./kinds/language.js";
 import { tagGroups } from "./tags.js";
+import { tagCardMark } from "./tagcards.js";
 
 export const SEARCH_SHORTCUT = { key: "k", label: "Ctrl+K" };
 const SEARCH_DELAY = 120;  // ms
@@ -160,6 +161,9 @@ export function openSearch(ctx, { opener = document.activeElement } = {}) {
         h("span", { class: "sp-text" },
           h("span", { class: "sp-title" }, emphasised(item.title, item.title_ranges || [], "sp-hit")),
           h("span", { class: "sp-sub" }, item.subtitle || ""),
+          item.tags?.length
+            ? h("span", { class: "sp-tags" }, item.tags.map((tag) => h("span", { class: "sp-tag" }, tagCardMark(store, tag, item.id), `#${tag}`)))
+            : null,
           item.snippet
             ? h("span", { class: "sp-snippet" }, h("span", { class: "sp-where" }, `${item.field}: `), emphasised(item.snippet.text, item.snippet.ranges, "sp-hit"))
             : null));

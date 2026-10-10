@@ -18,6 +18,7 @@ import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
 import { announce, emphasised, h, icon, toneStyle, typeIcon, uid } from "../dom.js";
 import { DRAG_TYPE } from "../sidebar.js";
 import { adoptTag, cleanTag, MAX_TAG, suggestTags, tagKey } from "../tags.js";
+import { tagCardButton } from "../tagcards.js";
 import { registerKind } from "./index.js";
 
 const SAVE_DELAY = 600;    // ms, as for cards and trees
@@ -31,7 +32,7 @@ const CARD_EVENTS = ["card", "cards", "card-removed", "documents-refreshed", "wo
 // Mirrors app/filters.py FilterSpec defaults, OPS and KIND_OPS.
 export const DEFAULT_SPEC = {
   query: "", types: [], tags: [], tag_mode: "any", folder: "", visibility: "all",
-  relations: "any", image: "any", updated_within: null, conditions: [], sort: "title",
+  relations: "any", image: "any", references: "any", updated_within: null, conditions: [], sort: "title",
 };
 const OPS = {
   contains: "contains", equals: "is exactly", is: "is", is_any: "is any of", is_not: "is not",
@@ -260,6 +261,10 @@ class FilterView {
     const image = this.select("image", "Picture", spec.image,
       [["any", "With or without"], ["has", "Has a picture"], ["none", "No picture"]],
       (value) => { spec.image = value; this.changed(); });
+    // Named in other text or by a tag on another card (app/mentions.py).
+    const references = this.select("references", "Referenced", spec.references,
+      [["any", "With or without"], ["has", "Referenced somewhere"], ["none", "Isn't referenced anywhere"]],
+      (value) => { spec.references = value; this.changed(); });
     const days = h("input", { type: "number", class: "fl-input fl-days", id: id("days"), min: 1, max: 36500, step: 1,
       value: spec.updated_within ?? "", placeholder: "any", dataset: { fk: "days" }, "aria-describedby": id("days-unit") });
     days.addEventListener("input", () => {
@@ -277,7 +282,7 @@ class FilterView {
       h("div", { class: "fl-field fl-wide fl-tag-field" },
         h("span", { class: "fl-label", "aria-hidden": "true" }, "Tags"), this.tags.root,
         h("div", { class: "fl-segs", role: "group", "aria-label": "Match tags" }, h("span", { class: "fl-seg-label", "aria-hidden": "true" }, "Match"), modeButtons)),
-      h("div", { class: "fl-grid" }, folder, visibility, relations, image,
+      h("div", { class: "fl-grid" }, folder, visibility, relations, image, references,
         h("div", { class: "fl-field" }, h("label", { for: id("days") }, "Saved in the last"),
           h("span", { class: "fl-days-row" }, days, h("span", { id: id("days-unit"), class: "fl-unit" }, "days")))),
       this.conditionsBlock(),
@@ -465,7 +470,7 @@ class FilterView {
     const shown = this.showAll ? rows : rows.slice(0, FIRST_ROWS);
     const hadFocus = this.list.contains(document.activeElement);
     if (!shown.some((row) => row.id === this.focusRow)) this.focusRow = shown[0]?.id || null;
-    this.list.replaceChildren(...shown.map((row) => h("li", {}, this.row(row))));
+    this.list.replaceChildren(...shown.map((row) => h("li", { class: "fl-item" }, this.row(row), this.rowTags(row))));
     if (!rows.length) {
       this.list.append(h("li", { class: "fl-empty" },
         this.store.documents.size ? "No cards match this filter." : "This world has no cards yet."));
@@ -480,7 +485,7 @@ class FilterView {
     const thumb = row.thumb
       ? h("img", { class: "doc-thumb", src: row.thumb, alt: "", width: 24, height: 30, loading: "lazy", decoding: "async" })
       : h("span", { class: "doc-thumb is-icon", style: toneStyle(type) }, typeIcon(type, "icon small"));
-    const meta = [type?.name || row.type, ...row.tags.map((t) => `#${t}`)].join(" · ");
+    const meta = type?.name || row.type;
     const snippet = row.snippet
       ? h("span", { class: "fl-snippet" }, h("span", { class: "fl-where" }, `${row.snippet.where}: `), emphasised(row.snippet.text, row.snippet.ranges))
       : null;
@@ -494,6 +499,16 @@ class FilterView {
         h("span", { class: "fl-row-meta" }, meta),
         snippet),
       row.visible === false ? h("span", { class: "doc-hidden", title: "Hidden", "aria-label": "hidden" }, icon("eye-off", "icon small")) : null);
+  }
+
+  // The row's tags. A tag that names a card gets that card's button (out of the
+  // Tab order: → from the row reaches it, ← or Escape goes back).
+  rowTags(row) {
+    if (!row.tags.length) return null;
+    return h("ul", { class: "fl-tags", "aria-label": `Tags of ${row.title}` }, row.tags.map((tag) => {
+      const named = tagCardButton(this.ctx, tag, row.id, { tabindex: "-1" });
+      return h("li", { class: `chip fl-tag${named ? " is-decorated" : ""}` }, named?.node || null, h("span", {}, `#${tag}`));
+    }));
   }
 
   enableRows() {
@@ -516,8 +531,27 @@ class FilterView {
       for (const other of this.list.querySelectorAll(".fl-row")) other.tabIndex = other === button ? 0 : -1;
     });
     this.list.addEventListener("keydown", (event) => {
+      const tagButton = event.target.closest(".tag-card");
+      if (tagButton) {
+        const all = [...tagButton.closest(".fl-item").querySelectorAll(".tag-card")];
+        const at = all.indexOf(tagButton);
+        if (event.key === "ArrowRight" && all[at + 1]) all[at + 1].focus();
+        else if (event.key === "ArrowLeft" && all[at - 1]) all[at - 1].focus();
+        else if (event.key === "ArrowLeft" || event.key === "Escape") tagButton.closest(".fl-item").querySelector(".fl-row").focus();
+        else return;
+        event.preventDefault();
+        return;
+      }
       const button = event.target.closest(".fl-row");
       if (!button) return;
+      if (event.key === "ArrowRight") {
+        const first = button.closest(".fl-item").querySelector(".tag-card");
+        if (first) {
+          event.preventDefault();
+          first.focus();
+        }
+        return;
+      }
       const all = [...this.list.querySelectorAll(".fl-row")];
       const index = all.indexOf(button);
       let next = null;

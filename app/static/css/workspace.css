@@ -733,6 +733,49 @@ button.card-image:focus-visible { outline-offset: 3px; }
 .backlinks[hidden] { display: none; }
 
 .tone-icon { display: inline-grid; color: var(--tone-ui); }
+
+/* A tag that names a card: the card's type icon, in its tone, as a button. */
+.tag-card {
+  width: 20px; height: 20px; flex: none; display: inline-grid; place-items: center;
+  margin: 0; padding: 0; border: 0; border-radius: 50%;
+  background: color-mix(in srgb, var(--tone, var(--accent-3)) 24%, transparent);
+  color: var(--tone-ui, var(--text));
+}
+.tag-card .icon { width: 12px; height: 12px; }
+.tag-card:hover { background: color-mix(in srgb, var(--tone, var(--accent-3)) 40%, transparent); color: var(--text); }
+.tag-card.is-ambiguous { color: var(--text-muted); background: var(--surface-soft); }
+.tag-card-mark { display: inline-grid; place-items: center; color: var(--tone-ui, var(--text-muted)); }
+.tag-card-mark .icon { width: 12px; height: 12px; }
+.chip.is-decorated { gap: 5px; }
+.chip-row .chip.is-decorated { padding-left: 3px; }
+
+/* Mentioned in: tags that name this card, and text that does. */
+.mentions h4 { margin: 12px 0 6px; color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
+.mt-switch { padding: 2px 6px; font-size: var(--text-sm); }
+.mt-note { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.mt-note[hidden] { display: none; }
+.mt-block[hidden] { display: none; }
+.mt-list { gap: 10px; }
+.mt-list .mt-row { display: grid; gap: 3px; }
+.mt-list .mt-row:has(> .ref) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.mt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.mt-mark { display: inline-grid; color: var(--tone-ui, var(--text-muted)); }
+.mt-count, .mt-where, .mt-note-inline { color: var(--text-muted); font-size: var(--text-sm); }
+.mt-where { font-weight: 600; }
+.mt-snippet { margin: 0 0 0 22px; color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+mark.mt-hit { background: none; color: var(--text); font-weight: 700; text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; }
+.mt-related { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: var(--text-sm); }
+.mt-link { padding: 1px 8px; }
+.mt-more { margin-top: 6px; }
+
+/* Search results and saved-filter rows list a card's tags. */
+.sp-tags, .fl-tags { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.sp-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: var(--text-sm); }
+.fl-item { display: grid; }
+.fl-tags { list-style: none; margin: -2px 0 4px 42px; padding: 0; }
+.fl-tag { padding: 1px 9px; font-size: var(--text-xs); background: none; box-shadow: inset 0 0 0 1px var(--accent-3); }
+.fl-tag.is-decorated { padding-left: 9px; }
+.tm-card { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: var(--text-sm); }
 .menu-item .tone-icon .icon { color: inherit; }
 .add-section { margin-left: -14px; }
 
@@ -1412,25 +1455,25 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 .lx-main-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px clamp(18px, 5cqi, 48px) 80px; }
 
 /* "Detect in writing": a switch (role="switch"). */
-.lx-switch {
+.lx-switch, .switch {
   display: inline-flex; align-items: center; gap: 9px;
   padding: 4px 8px; border: 0; border-radius: var(--radius-control);
   background: none; color: var(--text); font-size: var(--text-ui);
 }
-.lx-switch:hover { background: var(--hover-bg); }
-.lx-switch-track {
+.lx-switch:hover, .switch:hover { background: var(--hover-bg); }
+.lx-switch-track, .switch-track {
   position: relative; width: 32px; height: 18px; flex: none;
   border-radius: var(--radius-pill); background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--text-muted);
   transition: background 120ms;
 }
-.lx-switch-knob {
+.lx-switch-knob, .switch-knob {
   position: absolute; top: 4px; left: 4px; width: 10px; height: 10px;
   border-radius: 50%; background: var(--text-muted);
   transition: transform 120ms;
 }
-.lx-switch[aria-checked="true"] .lx-switch-track { background: var(--select); box-shadow: none; }
-.lx-switch[aria-checked="true"] .lx-switch-knob { transform: translateX(14px); background: var(--on-accent); }
+.lx-switch[aria-checked="true"] .lx-switch-track, .switch[aria-checked="true"] .switch-track { background: var(--select); box-shadow: none; }
+.lx-switch[aria-checked="true"] .lx-switch-knob, .switch[aria-checked="true"] .switch-knob { transform: translateX(14px); background: var(--on-accent); }
 
 .lx-empty { max-width: 460px; margin: 9vh auto 0; text-align: center; color: var(--text-muted); }
 .lx-empty h2 { margin: 14px 0 6px; font-size: var(--text-h2); font-family: var(--font-display); font-weight: var(--display-weight); text-transform: var(--display-case); letter-spacing: var(--display-track); color: var(--text); }

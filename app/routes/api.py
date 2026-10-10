@@ -10,7 +10,7 @@ from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFil
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from app import canvases, doc_kinds, documents, filters, relations, search, tags as tag_rules, timelines, world_calendar
+from app import canvases, doc_kinds, documents, filters, mentions, relations, search, tags as tag_rules, timelines, world_calendar
 from app.models import (Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World,
                         WorldSummary, check_color, check_style)
 from app.routes.images import read_upload
@@ -78,7 +78,7 @@ class CardCreate(BaseModel):
 
 
 # Keys a PATCH may change; anything else is rejected rather than silently ignored.
-PATCHABLE = {"folder_id", "title", "type", "sections", "aliases", "tags", "visible", "fields", "properties", "custom_properties"}
+PATCHABLE = {"folder_id", "title", "type", "sections", "aliases", "tags", "visible", "track_mentions", "fields", "properties", "custom_properties"}
 
 MAX_RELATION = 60
 
@@ -488,7 +488,8 @@ def _filter_results(world_id: str, spec: filters.FilterSpec, sort: str = "") -> 
             raise HTTPException(422, {"errors": {"sort": "Unknown sort."}})
         spec = spec.model_copy(update={"sort": sort})
     world = world_store.get_world(world_id)
-    return filters.result_rows(world_id, filters.run(world, snapshot.cards(world_id), spec))
+    referenced = mentions.index_for(world_id).referenced() if spec.references != "any" else None
+    return filters.result_rows(world_id, filters.run(world, snapshot.cards(world_id), spec, referenced=referenced))
 
 
 @router.get("/worlds/{world_id}/documents/{doc_id}/results")
@@ -553,6 +554,17 @@ def get_card(world_id: str, card_id: str):
     """A plain `def` (run in the threadpool, as is the document list), so a
     cold read of a large world never holds up other requests."""
     return JSONResponse(documents.card_payload(world_id, card_id))
+
+
+@router.get("/worlds/{world_id}/cards/{card_id}/mentions")
+def card_mentions(world_id: str, card_id: str):
+    """Where other text names this card, and which tags refer to it (app/mentions.py):
+    {card_id, tagged: [rows], text: [groups of rows by source], counts {text, tag,
+    text_sources}}. Kept out of the card payload so opening a card never waits for it."""
+    card = card_store.get_card(world_id, card_id)
+    result = mentions.index_for(world_id).for_card(card_id)
+    result["track_mentions"] = card.track_mentions
+    return JSONResponse(result)
 
 
 @router.patch("/worlds/{world_id}/cards/{card_id}", response_model=Card)

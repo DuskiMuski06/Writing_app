@@ -1665,7 +1665,7 @@ workspace.css and app.css read only these.
 
 Tags and saved filters, global search, mentions and backlinks, and a better graph. Requested 2026-10-10 with a written brief (F1–F6), built one phase at a time with the user's go-ahead between phases. Branch `finding` from `master` after `styles` was merged; one commit per phase.
 
-> **Status (2026-10-10):** F1–F3 done (F3 in two commits: search, then the read path), waiting for the go-ahead for F4.
+> **Status (2026-10-10):** F1–F4 done, waiting for the go-ahead for F5 (which is to be proposed before any code).
 
 ### Confirmed decisions (from the brief)
 - **Display only.** Nothing here changes, suggests, generates or rewrites the user's text. Search and mentions read it and never write to it.
@@ -1683,7 +1683,7 @@ Tags and saved filters, global search, mentions and backlinks, and a better grap
 | F1. Tags: rules, autocomplete, sidebar tag filter, tag manager | fee157c | done |
 | F2. Saved filters and the shared filter engine | 6ef6ab3 | done |
 | F3. Global search (Ctrl+K) | 9c4184d (search), d9ab614 (read path) | done |
-| F4. Mentions and backlinks | | |
+| F4. Mentions and backlinks, tags that name cards | (this commit) | done |
 | F5. Inline mention marks (optional; propose first) | | |
 | F6. Graph: hubs, isolated cards, groups, mentions layer, scope | | |
 
@@ -1985,3 +1985,99 @@ The user's conditions for F3 (2026-10-10): search lands in its own commit. Switc
   - `tests/test_read_cache.py` builds the synthetic world itself, in a temporary folder.
   - `tests/perf_reads.py` needs a server started fresh just before.
   - A shared `httpx.Client` must not be used across threads in timing probes.
+
+### F4 as built (mentions and backlinks, with tags that name cards)
+The user changed F4's spec on 2026-10-10:
+- **Tags name cards.** This replaces "not scanned: tags". Titles, aliases and tags are still never scanned for words inside them.
+- **One resolution rule, everywhere:** a tag refers to a card when, compared as F1 compares tags (trimmed, case and accents ignored), it equals the card's title or one of its aliases, as a whole string.
+- **Title beats alias.** Several equal matches make the tag ambiguous: it counts for all of them, and opening asks which.
+- **A card's own tags never name itself, and cards with `track_mentions` off are never named.**
+- **No minimum length for tags.**
+- **Tags stay plain strings:** a tag whose card is renamed or deleted just becomes a plain tag again.
+- **The rule lives in `app/mentions.py`,** with a pure JS twin checked by one shared case table.
+- **What the user sees:** card buttons on tag chips; card suggestions in tag autocomplete; "Tagged with this card"; the card in the tag manager; a toast after a rename that offers to update tags (through the F1 rename machinery); tag references counted in mention counts, F6's layer and the F2 condition, renamed "isn't referenced anywhere", with the tag count kept separate.
+
+- **`app/mentions.py`:**
+  - **Tags:** `name_key`, which collapses whitespace using JavaScript's `\s` class, spelled out the same in both languages (Python's `str.split()` also splits on a few control characters), then applies `tags.fold`. `TagResolver(cards).resolve(tag, source_id)`: the source is excluded first, then a title match wins over alias matches, and the result is sorted by id. Cards with `track_mentions` off aren't indexed.
+  - **Text:**
+    - **The matcher:** `Matcher(cards)` builds one regular expression shaped like a trie from every tracked title and alias of at least `MIN_LENGTH` (3) characters, NFC and lower case. Where a name is also the start of a longer one, the rest is optional (greedy), so the longest valid match wins and a failed boundary falls back to the shorter name.
+    - **Boundaries** are lookarounds for a letter or number (`[^\W_]`) or a combining mark (a listed set of ranges, since Python's `re` has no `\p{M}`). Matching ignores case, as `detect.js` does.
+    - **Sources and places:** card sections (heading and body), text and long-text fields, and custom property values; word definitions, examples and sections; timeline entry notes. Each place is NFC-normalised once, and snippets come from that text.
+  - **The index:** `WorldMentions`, per world, refreshed from the same key as search (write generation, `snapshot.version`, `words_version`, the documents folder's and `world.json`'s stamps). It's rescanned in full only when the set of names or the field labels change; otherwise only sources whose object changed are rescanned. The derived maps (`text_refs`, `tag_refs`, the related pairs from `relations.graph`) are rebuilt on each refresh. Each world has a build lock; the index takes no card locks.
+  - **Answers:** `for_card(id)` returns `{tagged: [rows], text: [groups], counts {text, tag, text_sources}}`.
+    - A row is `{via, source_kind, source_id, source_title, where, snippet, ranges, related}`. Tag rows add `tag`, `ambiguous` and `where: "Tag"`, with the tag itself as the snippet.
+    - Text groups carry `count`, up to 20 rows, and `doc_id` or `language_id`.
+    - `referenced()` returns cards named in text or by a tag. `pair_counts()` returns `{(source card, target card): {text, tag}}` for F6.
+- **`Card.track_mentions`** (default on; older files read it as on). It's PATCHABLE, validated as a boolean, and included in card summaries.
+- **API:** `GET /cards/{id}/mentions` (a plain `def`, run in the threadpool) adds `track_mentions` to `for_card`. `FilterSpec.references` (`any / has / none`) is passed `referenced` by `_filter_results`.
+- **Client:**
+  - **`js/tagrefs.js`:** pure, run under Node by the tests. `nameKey`, `TagResolver`, and `resolverFor(store)`, cached on the new `store.docStamp`, which bumps on every `documents` event.
+  - **`js/tagcards.js`:**
+    - `tagCardButton`: one card gives a toned type-icon button, "Open card <title>" (Ctrl+click opens beside); several give a menu of the candidates;
+    - `tagCardMark`: the same identification, decorative, for search options;
+    - `cardSuggestions`: cards whose title or alias matches, added exactly as titled.
+  - **`chips.js`:** `decorate(value)` (rebuilt only when its key changes), suggestion `icon`, and `exact` picks.
+  - **Card view:**
+    - tag chips carry the card button and live updates (`update` re-decorates on every `documents` event);
+    - the tag suggestions are the world's tags, with card icons where they name one, then matching cards;
+    - **`MentionsSection`** sits after "Referenced by". It has the **Find mentions of this card** switch (the dictionary's switch look), **Tagged with this card (n)**, and **Named in text (n in m places)**. Up to 3 snippets show per source, with "and n more there". The first 10 sources show, then **Show all n** (focus moves to the first added row). Sources open, Ctrl opens beside (a word through `showWordIn`, an event on its timeline). **Link…** (`linkDialog`) is the relation picker with both ends fixed, saved through the source card's add-link endpoint; it says "Already linked" when nothing is stored. It's fetched after the card renders, and 500 ms after `card`, `cards`, `card-removed`, `documents-refreshed`, `word`, `word-removed`, `lexicon`, `document` and `world` events.
+    - **The rename prompt:** after this view edits the title or aliases and the save settles (1.2 s with the status `saved`), the tags on other cards that named this card under the old names and no longer do are grouped by name, and a toast offers **Update**. Update confirms with the count and goes through `/tags/apply`, with Undo. Only the view where the edit was made asks.
+  - **Tag manager:** "names [icon] <title>", or "names n cards: …".
+  - **Search:** card hits carry `tags`, shown with `tagCardMark`.
+  - **Saved filters:** rows show their tags as chips. Card buttons are out of the Tab order; → from the row reaches them, ← or Escape goes back. A **Referenced** select.
+  - **Store:** summaries now carry `track_mentions`, kept current by `updateCard`.
+- **CSS:** `.tag-card`, `.tag-card-mark`, `.mt-*`, `.sp-tags`, `.fl-tags` and `.tm-card`, with existing tokens only.
+- **Checklist:** section **23** (17 steps); 21.6 mentions Referenced.
+
+**Defaults applied in F4:**
+1. **Tags have no minimum length** (as the user said). A one-letter tag names a card with that one-letter title or alias.
+2. **A title match beats an alias match,** applied after the tag's own card is excluded. So a card tagged with its own title can name another card that has that title as an alias.
+3. **Ambiguous tags** count for every card they name and are marked "also names another card" in Tagged with this card. Their button opens a menu, and Ctrl+click from the menu isn't offered.
+4. **Text mentions are accent-sensitive** (as `detect.js` is): "Aela" in text isn't "Aëla", though the same letters decomposed (NFD) are. Tags, by the user's rule, ignore accents.
+5. **"Isn't referenced anywhere"** counts text mentions and tags, not relations (the Relations condition covers those). It's stored as `references: any / has / none`.
+6. **What text is scanned for cards:** section headings and bodies, text and long-text fields, and custom property values only. Select values, numbers and card references aren't scanned.
+7. **Snippets:** up to 20 per source come back from the server and 3 show, plus "and n more there". "Show all" lists sources, not snippets.
+8. **Link…** has no "also save as a relation type" box. Typed unknown relations are saved as one-off relations, as the footer form does without the box.
+9. **The rename prompt** waits 1.2 s after the save. One toast is offered per lost name (spellings that differ only by case go together). Update renames those spellings everywhere through `/tags/apply` (it can't skip the edited card's own tag of that name, if it has one).
+10. **Search results and saved-filter rows:** in search results the identification is an icon only, because options of a listbox can't hold buttons; to open the card, search for it. In saved-filter rows the buttons are reached with → and ←, so the result list stays one Tab stop.
+11. **Mentions refresh** 500 ms after any card, word, timeline or world change. While someone types in a card, each save is followed by one refetch.
+12. **No version bump:** the only new key is the optional `track_mentions`, which the brief named. Files without it read as on.
+
+**Verified:**
+- **pytest** (`tests/test_mentions.py`, 15 new):
+  - **the shared rule:** the 28-case table (`tests/tag_cases.json`) through Python, and the same table through `tagrefs.js` under Node, giving identical results that equal the expected answers. It covers exact title, alias, case, accents (precomposed and NFD), Unicode spaces, title over alias, ambiguity (and its shrinking when the source is one of the cards), self-exclusion, `track_mentions` off, partial strings never matching, no minimum, an empty or blank tag, a stored "#";
+  - **tag rows through the API** (`via: tag`, where "Tag", the tag as snippet, ranges);
+  - **ambiguity, self and tracking;**
+  - **renames and deletes:** a title edit, an alias, a tag edit, a new card taking the name by title, its deletion handing it back; stored tags unchanged throughout;
+  - **a hand-edited file** (tag and text) seen on the next request;
+  - **text matching:** whole words, case, longest first ("Varn City" vs "Varn", "Varnish", "xVarn", "varn's"); accents and NFD; aliases, shared strings, short strings, self-exclusion; every scanned place (card fields, custom properties, word definitions, examples and sections, event notes); related rows (either direction) and deleted cards;
+  - **`track_mentions`** off, the 422, and the summary;
+  - **stale cache** after text and title edits;
+  - **the filter condition;**
+  - **pair counts** keeping tags separate.
+- **Edge `tests/browser/f4_mentions.py` (usage: `<screenshot dir> <synthetic world id>`), 37 of 37:**
+  - **chip buttons:** the icon and title; none on a plain tag; the ambiguous menu; names and contrast; focus ring; Tab order (button, then chip text); Enter opens; Ctrl+click beside; the ambiguous menu by keyboard; the chip text still filtering;
+  - **autocomplete:** a card suggestion with its icon and spoken name, added with the exact title, the new chip naming it;
+  - **Mentioned in:** 16 sources (13 tagged, 3 in text); first 10, then Show all by keyboard; "Named in text (4 in 3 places)"; emphasis; names and contrast; a word source opening in its language (keyboard); Link… by keyboard with both ends fixed and the preview, saved on the source and shown as related;
+  - **the switch:** off by Space, saved, and chips elsewhere losing their button live;
+  - **the rename toast:** after a title edit, Update and its confirmation by keyboard (Cancel focused), the tags renamed on 13 cards, Undo offered; adding an alias shows no toast;
+  - **elsewhere:** the tag manager's card, a saved-filter row's card button by → and ←, search results' tag marks;
+  - **speed:** on the 2,000-card world, a warm `/mentions` request takes 20–25 ms median, 26–30 ms worst;
+  - no page or console errors.
+- **`tests/perf_mentions.py`** (in-process, synthetic world: 2,600 sources, 49,576 text mentions, 501 tag references):
+  - **cold build 515–541 ms;**
+  - **warm request:** median 5.6–8.5 ms, worst 12–14 ms;
+  - **a refresh after one card's text changes** (what happens while writing): median 74–79 ms, worst 85–112 ms;
+  - **one exception:** a first-ever run took 23 s, the Windows Defender first-read effect noted in §11; it didn't repeat.
+
+**Bugs found by the checks and fixed:**
+- the Mentioned-in lists were passed to `replaceChildren` as arrays, so they showed as "[object HTMLUListElement]";
+- `store.updateCard` didn't copy `track_mentions` into the summary, so switching it off didn't reach other cards' chips until a reload.
+- **Regressions:**
+  - pytest: 167 with the slow ones;
+  - Edge, on the copy holding the synthetic world: `f1_tags` 55 of 55, `f2_filters` 41 of 41, `f3_search` 30 of 30, `f4_mentions` 37 of 37 (again after the switch class change);
+  - Edge, on a fresh copy of the user's data: `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `keyboard` 23, `d3` 72, `d5` 54 and `d2regress`, all passing;
+  - `d6` first failed because its `.lx-switch` locator found the new mentions switch too. The mentions switch now has its own classes (`.switch`, with shared styles), and `d6` passes 31 of 31;
+  - `d4` timed out once, waiting in the dictionary's link picker (code F4 doesn't touch). It passed 50 of 50 twice on its own. With the F3 run, that makes 2 timeouts in about 6 long sequential runs: an intermittent check, noted for the final report;
+  - World styles (empty server on 8766): `styles_check` 16, `styles_colour` 17, `styles_extremes` 12, all passing.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.

@@ -9,8 +9,9 @@
 // line (not a corner toast, which a modal makes unreachable) offers Undo.
 import { api, urls } from "./api.js";
 import { confirmDialog, dialogShell, formDialog } from "./dialogs.js";
-import { announce, fold, h, icon, uid } from "./dom.js";
+import { announce, fold, h, icon, toneStyle, typeIcon, uid } from "./dom.js";
 import { cleanTag, MAX_TAG, tagGroups, tagKey } from "./tags.js";
+import { resolverFor } from "./tagrefs.js";
 
 const cards = (n) => `${n} ${n === 1 ? "card" : "cards"}`;
 
@@ -74,10 +75,21 @@ export function openTagManager(ctx, { sidebar, opener } = {}) {
       button.addEventListener("click", run);
       return button;
     };
+    // The card this tag names (as other cards see it), beside the count.
+    const named = resolverFor(store).resolve(group.tag).map((id) => store.getDoc("card", id)).filter(Boolean);
+    let names = null;
+    if (named.length === 1) {
+      const type = store.cardType(named[0].type);
+      names = h("span", { class: "tm-card" }, "names ",
+        h("span", { class: "tone-icon", style: toneStyle(type), "aria-hidden": "true" }, typeIcon(type, "icon small")), named[0].title);
+    } else if (named.length > 1) {
+      names = h("span", { class: "tm-card" }, `names ${named.length} cards: ${named.map((d) => d.title).join(", ")}`);
+    }
     return h("li", { class: "tm-row", dataset: { key: group.key } },
       h("div", { class: "tm-main" },
         h("span", { class: "tm-tag" }, `#${group.tag}`),
         h("span", { class: "tm-count" }, cards(group.count)),
+        names,
         variants.length
           ? h("span", { class: "tm-variants" }, `Also spelled ${variants.map((s) => `${s.tag} (${s.count})`).join(", ")}`)
           : null),

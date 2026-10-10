@@ -38,7 +38,7 @@ def test_fold_and_find_map_back_to_the_original():
     text = "The Mágic of Varn"
     assert textmatch.find(text, "magic") == (4, 9)
     assert textmatch.find("plain ascii here", "ascii") == (6, 11)
-    assert textmatch.find("Café au lait", "cafe") == (0, 5)  # the combining accent belongs to the match
+    assert textmatch.find("Cafe\u0301 au lait", "cafe") == (0, 5)  # the combining accent belongs to the match
 
 
 def test_snippet_ranges_are_utf16_offsets():

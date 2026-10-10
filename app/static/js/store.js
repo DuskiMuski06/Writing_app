@@ -39,6 +39,8 @@ export class Store extends EventTarget {
   }
 
   emit(type, detail = {}) {
+    // Counts changes to the summaries, so derived lookups (tagrefs.js) know when to rebuild.
+    if (type === "documents") this.docStamp = (this.docStamp || 0) + 1;
     this.dispatchEvent(new CustomEvent(type, { detail }));
   }
 
@@ -293,6 +295,7 @@ export class Store extends EventTarget {
       tags: card.tags || [],
       folder_id: card.folder_id || "",
       visible: card.visible !== false,
+      track_mentions: card.track_mentions !== false,
       updated_at: card.updated_at,
     }, { quiet: true });
     return true;

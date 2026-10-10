@@ -11,6 +11,7 @@ A spec (FilterSpec, also a saved filter's `data`) combines, all ANDed:
   visibility      all / visible / hidden
   relations       any / has / none (links and card-reference fields, either end)
   image           any / has / none (a card picture)
+  references      any / has / none: named in other text or by a tag (app/mentions.py)
   updated_within  saved in the last N days
   conditions      up to 6 tests on the fields of the one chosen type
 
@@ -95,6 +96,7 @@ class FilterSpec(BaseModel):
     visibility: Literal["all", "visible", "hidden"] = "all"
     relations: Literal["any", "has", "none"] = "any"
     image: Literal["any", "has", "none"] = "any"
+    references: Literal["any", "has", "none"] = "any"
     updated_within: int | None = Field(default=None, ge=1, le=36500)
     conditions: list[Condition] = Field(default_factory=list, max_length=MAX_CONDITIONS)
     sort: Literal["title", "updated", "type", "created"] = "title"
@@ -290,8 +292,11 @@ def problems_and_rules(world: World, cards: list[Card], spec: FilterSpec) -> tup
     return problems, rules
 
 
-def run(world: World, cards: list[Card], spec: FilterSpec, now: datetime | None = None) -> dict[str, Any]:
-    """{"matches": [(card, text match or None)], "problems": [...]}, sorted by spec.sort."""
+def run(world: World, cards: list[Card], spec: FilterSpec, now: datetime | None = None,
+        referenced: set[str] | None = None) -> dict[str, Any]:
+    """{"matches": [(card, text match or None)], "problems": [...]}, sorted by spec.sort.
+    `referenced` (the cards named in other text or by a tag) is needed when
+    spec.references isn't "any"."""
     problems, rules = problems_and_rules(world, cards, spec)
     needle = fold(spec.query.strip())
     labels_key = _labels_key(world) if needle else None
@@ -327,6 +332,8 @@ def run(world: World, cards: list[Card], spec: FilterSpec, now: datetime | None 
         if related is not None and ((card.id in related) != (spec.relations == "has")):
             continue
         if spec.image != "any" and ((card.hero is not None) != (spec.image == "has")):
+            continue
+        if spec.references != "any" and referenced is not None and ((card.id in referenced) != (spec.references == "has")):
             continue
         if since is not None:
             stamp = _updated_at(card)

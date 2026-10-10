@@ -30,7 +30,7 @@ def test_clean_and_fold():
     assert tags.clean_tag("##two") == "#two"  # only one leading # goes
     assert tags.fold("Mágic") == tags.fold("MAGIC") == "magic"
     assert tags.fold("Ærø") == "ærø"  # no decomposition: letters stay
-    assert tags.clean_tag("Café") == "Café"  # stored NFC
+    assert tags.clean_tag("Cafe\u0301") == "Café"  # stored NFC
 
 
 def test_groups_put_variants_together_most_used_first():

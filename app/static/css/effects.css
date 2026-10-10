@@ -109,7 +109,7 @@
 
 /* Glow on primary-accent elements: primary buttons, the current world, timeline
    dots and switches that are on. */
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.button.primary, .rail-world.is-current, .lx-switch[aria-checked="true"] .lx-switch-track) {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.button.primary, .rail-world.is-current, .lx-switch[aria-checked="true"] .lx-switch-track, .switch[aria-checked="true"] .switch-track) {
   box-shadow: var(--accent-glow);
 }
 :where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .tla-dot { box-shadow: 0 0 0 3px var(--bg), var(--accent-glow); }

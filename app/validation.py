@@ -236,6 +236,12 @@ def validate_card_patch(
         else:
             errors["visible"] = "Visible must be true or false."
 
+    if "track_mentions" in patch:
+        if isinstance(patch["track_mentions"], bool):
+            changes["track_mentions"] = patch["track_mentions"]
+        else:
+            errors["track_mentions"] = "Finding mentions must be on or off."
+
     if "fields" in patch:
         raw = patch["fields"]
         if not isinstance(raw, dict):

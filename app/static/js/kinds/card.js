@@ -7,8 +7,10 @@
 import { api, urls } from "../api.js";
 import { chipEditor } from "../chips.js";
 import { adoptTag, cleanTag, MAX_TAG, suggestTags, tagKey } from "../tags.js";
-import { confirmDialog } from "../dialogs.js";
-import { announce, h, icon, iconButton, setTone, typeIcon, toneStyle, uid } from "../dom.js";
+import { cardSuggestions, tagCardButton } from "../tagcards.js";
+import { resolverFor, TagResolver } from "../tagrefs.js";
+import { confirmDialog, dialogShell } from "../dialogs.js";
+import { announce, emphasised, h, icon, iconButton, setTone, typeIcon, toneStyle, uid } from "../dom.js";
 import { focusEnd, focusStart, makeEditable, selectAll, setText } from "../editable.js";
 import { openMenu } from "../menu.js";
 import { moveToFolderMenu } from "../folders.js";
@@ -23,6 +25,7 @@ import { showRelations } from "./relations.js";
 const newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 10);
 
 const IMAGE_TYPES = "image/png,image/jpeg,image/webp,image/gif";
+const RENAME_SETTLE = 1200;  // ms after a saved title or alias change before offering to update tags
 
 function cardRef(ctx, cardId) {
   const doc = ctx.store.getDoc("card", cardId);
@@ -329,6 +332,226 @@ class LinksFooter {
   }
 }
 
+// --- where this card is mentioned: tags that name it, and text that does ---
+
+const FIRST_SOURCES = 10;    // sources listed before "Show all"
+const SNIPPETS_SHOWN = 3;    // snippets per source; the rest are counted
+const MENTIONS_DELAY = 500;  // ms after a change anywhere before asking again
+const MENTION_EVENTS = ["card", "cards", "card-removed", "documents-refreshed", "word", "word-removed", "lexicon", "document", "world"];
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// Fetched after the card is on screen (GET /cards/{id}/mentions), so opening a
+// card never waits for it, and again a moment after anything that could change
+// it. Read-only: it never touches anyone's text.
+class MentionsSection {
+  constructor(view) {
+    this.view = view;
+    this.data = null;
+    this.seq = 0;
+    this.timer = null;
+    this.showAll = { tagged: false, text: false };
+    const headId = `${view.uid}-mentions`;
+    this.heading = h("h3", { id: headId }, "Mentioned in");
+    this.toggle = h("button", { type: "button", role: "switch", class: "switch mt-switch", "aria-checked": "true" },
+      h("span", { class: "switch-track", "aria-hidden": "true" }, h("span", { class: "switch-knob" })),
+      h("span", {}, "Find mentions of this card"));
+    this.toggle.addEventListener("click", () => {
+      const on = this.view.card.track_mentions === false;
+      this.view.session.edit("track_mentions", on, this.view, { immediate: true });
+      announce(on ? "Mentions of this card will be found." : "Mentions of this card won't be looked for.");
+      this.schedule(900);  // after the save
+    });
+    this.status = h("p", { class: "mt-note" });
+    this.tagged = h("section", { class: "mt-block", hidden: true });
+    this.text = h("section", { class: "mt-block", hidden: true });
+    this.root = h("section", { class: "backlinks mentions", "aria-labelledby": headId },
+      h("div", { class: "links-head" }, this.heading, this.toggle), this.status, this.tagged, this.text);
+    this.onNews = () => this.schedule();
+    for (const type of MENTION_EVENTS) view.ctx.store.addEventListener(type, this.onNews);
+  }
+
+  get ctx() {
+    return this.view.ctx;
+  }
+
+  schedule(delay = MENTIONS_DELAY) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.fetch(), delay);
+  }
+
+  async fetch() {
+    const seq = ++this.seq;
+    try {
+      const data = await api.get(`${urls.card(this.ctx.store.worldId, this.view.id)}/mentions`);
+      if (seq !== this.seq || !this.view.alive) return;
+      this.data = data;
+      this.render();
+    } catch (error) {
+      if (seq !== this.seq || !this.view.alive) return;
+      if (error.status !== 404) this.status.textContent = `Couldn't look for mentions. ${error.message}`;
+    }
+  }
+
+  render() {
+    const data = this.data;
+    const on = this.view.card?.track_mentions !== false;
+    this.toggle.setAttribute("aria-checked", String(on));
+    const sources = data.tagged.length + data.text.length;
+    this.heading.textContent = `Mentioned in (${sources})`;
+    if (!on) {
+      this.status.textContent = "Mentions of this card aren't looked for: its tags and names in other text aren't counted.";
+    } else if (!sources) {
+      this.status.textContent = "No other text names this card yet.";
+    } else {
+      this.status.textContent = "";
+    }
+    this.status.hidden = !this.status.textContent;
+    const hadFocus = this.root.contains(document.activeElement) ? document.activeElement.dataset.fk : null;
+
+    this.tagged.hidden = !on || !data.tagged.length;
+    this.tagged.replaceChildren(
+      h("h4", {}, `Tagged with this card (${data.tagged.length})`),
+      ...this.list(data.tagged, "tagged", (row) => this.taggedRow(row)));
+    this.text.hidden = !on || !data.text.length;
+    this.text.replaceChildren(
+      h("h4", {}, `Named in text (${data.counts.text} in ${plural(data.text.length, "place")})`),
+      ...this.list(data.text, "text", (group) => this.textGroup(group)));
+    if (hadFocus) this.root.querySelector(`[data-fk="${CSS.escape(hadFocus)}"]`)?.focus({ preventScroll: true });
+  }
+
+  list(items, key, row) {
+    const shown = this.showAll[key] ? items : items.slice(0, FIRST_SOURCES);
+    const out = [h("ul", { class: "link-list mt-list" }, shown.map((item) => h("li", { class: "mt-row" }, row(item))))];
+    if (shown.length < items.length) {
+      const more = h("button", { type: "button", class: "link-button mt-more", dataset: { fk: `more:${key}` } }, `Show all ${items.length}`);
+      more.addEventListener("click", () => {
+        this.showAll[key] = true;
+        this.render();
+        this.root.querySelectorAll(`.mt-block`)[key === "tagged" ? 0 : 1]?.querySelectorAll(".mt-row")[FIRST_SOURCES]?.querySelector("button")?.focus();
+      });
+      out.push(more);
+    }
+    return out;
+  }
+
+  sourceButton(item) {
+    const { ctx } = this;
+    const store = ctx.store;
+    let mark;
+    let title = item.source_title;
+    if (item.source_kind === "card") {
+      const doc = store.getDoc("card", item.source_id);
+      const type = store.cardType(doc?.type);
+      mark = h("span", { class: "mt-mark", style: toneStyle(type) }, typeIcon(type, "icon small"));
+      title = doc?.title || title;
+    } else {
+      mark = h("span", { class: "mt-mark" }, icon(item.source_kind === "word" ? "language" : "timeline", "icon small"));
+    }
+    const what = { card: "card", word: "dictionary word", event: "timeline entry" }[item.source_kind];
+    const button = h("button", { type: "button", class: "ref", title: `Open the ${what} (Ctrl-click to open beside)`,
+      dataset: { fk: `open:${item.via}:${item.source_kind}:${item.source_id}` } }, mark, title);
+    button.addEventListener("click", (event) => this.openSource(item, event.ctrlKey || event.metaKey));
+    return button;
+  }
+
+  openSource(item, beside) {
+    const { ctx } = this;
+    if (item.source_kind === "card") ctx.open("card", item.source_id, { beside, focus: true });
+    else if (item.source_kind === "event") ctx.open("timeline", item.doc_id, { beside, focus: { entry: item.source_id } });
+    else import("./language.js").then((m) => m.showWordIn(ctx, item.language_id, item.source_id, { beside }));
+  }
+
+  relatedOrLink(item) {
+    if (item.source_kind !== "card") return null;
+    if (item.related) return h("span", { class: "mt-related" }, icon("link", "icon small"), "related");
+    const link = h("button", { type: "button", class: "button ghost small mt-link",
+      "aria-label": `Link ${item.source_title} to this card…`, dataset: { fk: `link:${item.via}:${item.source_id}` } }, "Link…");
+    link.addEventListener("click", () => linkDialog(this.view, item.source_id, () => this.schedule(0)));
+    return link;
+  }
+
+  taggedRow(row) {
+    return [this.sourceButton(row),
+      h("span", { class: "mt-where" }, "tag ", h("mark", { class: "mt-hit" }, `#${row.tag}`),
+        row.ambiguous ? h("span", { class: "mt-note-inline" }, " (also names another card)") : null),
+      this.relatedOrLink(row)];
+  }
+
+  textGroup(group) {
+    const snippets = group.rows.slice(0, SNIPPETS_SHOWN).map((row) =>
+      h("p", { class: "mt-snippet" }, h("span", { class: "mt-where" }, `${row.where}: `), emphasised(row.snippet, row.ranges, "mt-hit")));
+    const more = group.count - snippets.length;
+    return [
+      h("div", { class: "mt-head" }, this.sourceButton(group),
+        h("span", { class: "mt-count" }, plural(group.count, "mention")), this.relatedOrLink(group)),
+      ...snippets,
+      more > 0 ? h("p", { class: "mt-note" }, `and ${more} more there`) : null,
+    ];
+  }
+
+  destroy() {
+    clearTimeout(this.timer);
+    for (const type of MENTION_EVENTS) this.ctx.store.removeEventListener(type, this.onNews);
+  }
+}
+
+// "Link…" on a mention: the add-relation picker with both ends fixed, from the
+// mentioning card to this one, saved through that card's add-link endpoint.
+function linkDialog(view, sourceId, done) {
+  const { ctx } = view;
+  const { store } = ctx;
+  const types = store.world?.relation_types || [];
+  const sourceTitle = store.getDoc("card", sourceId)?.title || "That card";
+  const targetTitle = view.card?.title || "this card";
+  const id = uid("lk-");
+  const dialog = dialogShell(`Link “${sourceTitle}” to “${targetTitle}”`, `${id}-preview`);
+  const input = h("input", { type: "text", id: `${id}-rel`, class: "link-input", list: `${id}-choices`, maxlength: 60,
+    placeholder: "related to", autocomplete: "off" });
+  const choices = h("datalist", { id: `${id}-choices` }, readingChoices(types).map((choice) => h("option", { value: choice.text })));
+  const preview = h("p", { class: "link-preview", id: `${id}-preview`, "aria-live": "polite" });
+  const error = h("p", { class: "form-error", role: "alert" });
+  const save = h("button", { type: "submit", class: "button primary" }, "Add link");
+  const cancel = h("button", { type: "button", class: "button ghost" }, "Cancel");
+  const text = () => {
+    const typed = input.value.trim() || DEFAULT_RELATION;
+    const join = resolve(types, typed).type.symmetric ? " — " : " → ";
+    return `${sourceTitle}${join}${reading(types, typed, "holder").text}${join}${targetTitle}`;
+  };
+  const render = () => { preview.textContent = text(); };
+  const form = h("form", { class: "dialog-body" },
+    h("div", { class: "form-field" }, h("label", { for: `${id}-rel` }, "Relation"), input, choices),
+    preview, error, h("div", { class: "dialog-foot" }, h("div", { class: "dialog-extras" }), cancel, save));
+  input.addEventListener("input", render);
+  cancel.addEventListener("click", () => dialog.close());
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    const summary = text();
+    try {
+      const before = store.cachedCard(sourceId)?.links.length;
+      const card = await api.post(`${urls.card(store.worldId, sourceId)}/links`, { target_card_id: view.id, relation: input.value.trim() });
+      store.setCard(card, "server");
+      if (before !== undefined && card.links.length === before) {
+        error.textContent = `Already linked: ${summary}.`;
+        save.disabled = false;
+        return;
+      }
+      dialog.close();
+      announce(`Link added: ${summary}.`);
+      if (store.cards.has(view.id)) store.refreshCard(view.id);  // "Referenced by"
+      done?.();
+    } catch (failure) {
+      error.textContent = `Couldn't add the link. ${firstError(failure)}`;
+      save.disabled = false;
+    }
+  });
+  dialog.append(form);
+  document.body.append(dialog);
+  render();
+  dialog.showModal();
+  input.focus();
+}
+
 // --- the view ---
 
 class CardView {
@@ -346,7 +569,10 @@ class CardView {
     container.append(this.root);
 
     this.onChange = (event) => this.update(event.detail.origin);
-    this.onStatus = () => renderStatus(ctx.pane?.status, this.session);
+    this.onStatus = () => {
+      renderStatus(ctx.pane?.status, this.session);
+      if (this.namesEdited && this.session.status === "saved") this.checkRenamedTags();
+    };
     // Other cards' titles show up in references and pickers.
     this.onDocuments = () => { if (this.title) this.renderParts(false); };
     ctx.store.addEventListener("documents", this.onDocuments);
@@ -392,7 +618,10 @@ class CardView {
     this.title = makeEditable(h("span", { class: "card-title-text" }), {
       label: "Card title",
       placeholder: "Untitled",
-      onChange: (text) => this.session.edit("title", text, this),
+      onChange: (text) => {
+        this.noteNamesEdited();
+        this.session.edit("title", text, this);
+      },
       onEnter: () => this.focusFirstSection(),
     });
 
@@ -405,7 +634,10 @@ class CardView {
       announce(visible ? "Card is visible." : "Card is hidden.");
     });
 
-    this.aliases = chipEditor({ label: "Aliases", singular: "alias", iconName: "tag", className: "aliases", onChange: edit("aliases") });
+    this.aliases = chipEditor({ label: "Aliases", singular: "alias", iconName: "tag", className: "aliases", onChange: (value) => {
+      this.noteNamesEdited();
+      edit("aliases")(value);
+    } });
     const { store } = this.ctx;
     this.tags = chipEditor({
       label: "Tags", singular: "tag", iconName: "hash", className: "tags", onChange: edit("tags"),
@@ -416,7 +648,18 @@ class CardView {
         return { value: tag && adoptTag(store, tag) };  // the world's spelling, if it has the tag
       },
       same: (a, b) => tagKey(a) === tagKey(b),
-      suggest: (text, values) => suggestTags(store, text, values),
+      // The world's tags, then cards whose title or alias matches (added as their exact title).
+      suggest: (text, values) => {
+        const tags = suggestTags(store, text, values).map((option) => {
+          const named = tagCardButton(this.ctx, option.value, this.id);
+          return named ? { ...option, icon: named.node.cloneNode(true) } : option;
+        });
+        for (const option of tags) option.icon?.setAttribute("aria-hidden", "true");
+        const seen = new Set(tags.map((o) => tagKey(o.value)));
+        const cards = cardSuggestions(store, text, values, this.id).filter((o) => !seen.has(tagKey(o.value)));
+        return [...tags, ...cards].slice(0, 10);
+      },
+      decorate: (tag) => tagCardButton(this.ctx, tag, this.id),
       onChipClick: (tag, event) => this.ctx.filterByTag?.(tag, { add: event.ctrlKey || event.metaKey }),
       chipLabel: (tag) => `Show cards tagged ${tag}`,
       chipTitle: "Show cards with this tag in the sidebar. Ctrl+click adds it to the filter.",
@@ -424,6 +667,8 @@ class CardView {
     this.properties = new PropertiesEditor(this);
     this.image = new HeroImage(this);
     this.links = new LinksFooter(this);
+    this.mentions = new MentionsSection(this);
+    this.links.back.after(this.mentions.root);
     this.sectionsEl = h("div", { class: "sections" });
     this.addSection = h("button", { type: "button", class: "button ghost add-section" }, icon("plus", "icon small"), "Add section");
     this.addSection.addEventListener("click", () => this.insertSection(this.card.sections.length));
@@ -445,6 +690,83 @@ class CardView {
     );
     this.update("server");
     if (this.pendingFocus) this.focus(this.pendingFocus);
+    this.settled = this.names();
+    this.mentions.schedule(0);  // after the card is on screen
+  }
+
+  // --- renaming: tags that named this card and no longer do ---
+
+  names() {
+    return { title: this.card.title, aliases: [...(this.card.aliases || [])] };
+  }
+
+  // When a saved title or alias change means tags on other cards no longer name
+  // this card, offer (once the edit has settled) to update those tags.
+  noteNamesEdited() {
+    this.namesEdited = true;
+  }
+
+  checkRenamedTags() {
+    clearTimeout(this.renameTimer);
+    this.renameTimer = setTimeout(() => this.offerTagUpdate(), RENAME_SETTLE);
+  }
+
+  offerTagUpdate() {
+    if (!this.alive || !this.namesEdited || this.session.status !== "saved") return;
+    const before = this.settled;
+    const after = this.names();
+    this.namesEdited = false;
+    this.settled = after;
+    if (before.title === after.title && JSON.stringify(before.aliases) === JSON.stringify(after.aliases)) return;
+    const { store } = this.ctx;
+    const cards = [...store.documents.values()].filter((doc) => doc.kind === "card");
+    const was = new TagResolver(cards.map((doc) => (doc.id === this.id ? { ...doc, ...before } : doc)));
+    const now = resolverFor(store);
+    const lost = new Map();  // name key -> { spellings, cards }
+    for (const doc of cards) {
+      if (doc.id === this.id) continue;
+      for (const tag of doc.tags || []) {
+        if (!was.resolve(tag, doc.id).includes(this.id) || now.resolve(tag, doc.id).includes(this.id)) continue;
+        const key = tagKey(tag);
+        const entry = lost.get(key) || { spellings: new Set(), cards: new Set(), shown: tag };
+        entry.spellings.add(tag);
+        entry.cards.add(doc.id);
+        lost.set(key, entry);
+      }
+    }
+    for (const entry of lost.values()) {
+      const n = entry.cards.size;
+      this.ctx.notify(`${n === 1 ? "1 card is" : `${n} cards are`} tagged “${entry.shown}”. Update ${n === 1 ? "it" : "them"} to “${after.title}”?`, {
+        action: "Update", icon: "hash", run: () => this.retag([...entry.spellings], after.title, n),
+      });
+    }
+  }
+
+  // The F1 tag manager's rename: card by card under each card's lock, failures
+  // skipped and reported, with Undo.
+  async retag(spellings, title, count) {
+    const { store } = this.ctx;
+    const sure = await confirmDialog({
+      title: "Update tags?", danger: false, confirmLabel: "Update",
+      message: `Change the tag “${spellings[0]}” to “${title}” on ${plural(count, "card")}?`,
+    });
+    if (!sure) return;
+    try {
+      const changes = Object.fromEntries(spellings.filter((s) => s !== title).map((s) => [s, title]));
+      if (!Object.keys(changes).length) return;
+      const result = await api.post(`${urls.world(store.worldId)}/tags/apply`, { changes });
+      store.setCards(result.changed, "server");
+      const skipped = result.skipped.length ? ` ${plural(result.skipped.length, "card")} couldn't be changed; try again to finish.` : "";
+      this.ctx.notify(`Updated the tag on ${plural(result.changed.length, "card")}.${skipped}`, {
+        action: "Undo",
+        run: async () => {
+          const undone = await api.post(`${urls.world(store.worldId)}/tags/undo`, { undo: result.undo });
+          store.setCards(undone.changed, "server");
+        },
+      });
+    } catch (error) {
+      this.ctx.notify(`Couldn't update the tags. ${error.message}`);
+    }
   }
 
   // Bring the DOM up to date with session.card. `origin` decides whether text in
@@ -669,6 +991,8 @@ class CardView {
     this.ctx.store.removeEventListener("documents", this.onDocuments);
     this.ctx.store.removeEventListener("world", this.onWorld);
     this.ctx.store.removeEventListener("document", this.onDocument);
+    this.mentions?.destroy();
+    clearTimeout(this.renameTimer);
     if (this.session) {
       this.session.removeEventListener("change", this.onChange);
       this.session.removeEventListener("status", this.onStatus);

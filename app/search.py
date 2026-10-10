@@ -315,7 +315,7 @@ def _hit(index: WorldIndex, world: World, entry: Entry, tier: int, where: int, t
         parts = [card_type.name if card_type else entry.type]
         if entry.folder in folders:
             parts.append(folders[entry.folder])
-        hit.update(subtitle=" · ".join(parts), type=entry.type)
+        hit.update(subtitle=" · ".join(parts), type=entry.type, tags=list(entry.source.tags))
     elif entry.kind == "word":
         parts = [index.languages.get(entry.language, "")]
         if entry.extra.get("part_of_speech"):

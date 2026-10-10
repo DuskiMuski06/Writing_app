@@ -142,6 +142,9 @@ class Card(BaseModel):
     sections: list[Section] = Field(default_factory=list)
     aliases: list[str] = Field(default_factory=list)
     visible: bool = True
+    # Find mentions of this card (its title and aliases in other text, tags naming
+    # it). Off for cards named with common words. Older files lack the key: on.
+    track_mentions: bool = True
     # Values for the type's fields, by key. Values of fields since removed from the
     # type are kept (see validation.validate_fields).
     fields: dict[str, Any] = Field(default_factory=dict)

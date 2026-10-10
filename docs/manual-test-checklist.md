@@ -418,7 +418,7 @@ Use a throwaway world (step 1.4) with a few cards of two types, some tags, one h
 - [ ] **21.3** Type in **Text**: the results narrow as you type, ignoring case and accents. Words found in a title are emphasised in it; words found elsewhere show a line saying where ("Notes: …the matched words…") with the match emphasised. A screen reader hears "n cards match".
 - [ ] **21.4** Toggle card types: only those types show. With exactly one type chosen, **Properties of <Type>** appears: **Add condition**, pick a property, a test (contains, is, is any of, =, <, >, is a card of type, is empty, has a value, depending on the property) and a value. Conditions narrow the results together; at most 6.
 - [ ] **21.5** Choose a second type: the conditions are kept but a note says they apply only with exactly one type.
-- [ ] **21.6** Tags work like a card's tag row (suggestions, Enter), with **Any**/**All**. **Folder**, **Shown to readers**, **Relations** (has / none), **Picture** (has / none) and **Saved in the last n days** each narrow the results.
+- [ ] **21.6** Tags work like a card's tag row (suggestions, Enter), with **Any**/**All**. **Folder**, **Shown to readers**, **Relations** (has / none), **Picture** (has / none), **Referenced** (somewhere / isn't referenced anywhere, see 23.16) and **Saved in the last n days** each narrow the results.
 - [ ] **21.7** **Sort**: Title, Recently updated, Type, Recently created. Close the tab and reopen the filter from the sidebar: everything you set is still there.
 
 **Results**
@@ -449,3 +449,29 @@ Use a throwaway world (step 1.4) with a few cards of two types, some tags, one h
 - [ ] **22.8** Open a dictionary word from search: its language opens on that word. Open a timeline event: its timeline opens with that entry selected.
 - [ ] **22.9** Change something (rename a card, add a word, add a timeline entry), then search for it at once: the change is already found. Edit a card's file by hand in the data folder, then search again: the hand edit is found too.
 - [ ] **22.10** The sidebar's **Search documents** box works as before (titles, aliases, tags, type names).
+
+
+## 23. Tags that name cards, and "Mentioned in"
+
+Use a throwaway world (step 1.4): a place card "Varn", another "Varn City", two cards both titled "Keep", and a card "Holder" whose section says "We left Varn for Varn City." Mentions are only ever shown; nothing here changes your text.
+
+**Tags that name a card**
+- [ ] **23.1** On Holder, add the tag "varn". The chip gains Varn's type icon in its colour, as a small button. Hover it: "Varn · Place". Click it: Varn opens. Ctrl+click: Varn opens beside.
+- [ ] **23.2** Click the chip's text instead: the sidebar filters to the tag, as before (Ctrl+click adds it).
+- [ ] **23.3** A tag "Varn Cit" or "Var" names nothing (whole names only). A tag "VARN", "  varn " or "Várn" names Varn (case, spaces and accents don't matter). A tag of one or two letters names a card with that exact title (tags have no minimum length).
+- [ ] **23.4** Give another card the alias "Varn": the tag still names the card *titled* Varn (a title beats an alias). Tag "Keep": its button opens a menu listing both Keep cards with their types; pick one.
+- [ ] **23.5** A card's own tags never name itself. Turn off **Find mentions of this card** on Varn (below): Holder's "varn" chip loses its button at once; turn it back on and the button returns.
+- [ ] **23.6** In the tag box, type "varn c": among the suggestions, "Varn City" appears with its type icon. Choose it: the tag is added spelled exactly "Varn City".
+- [ ] **23.7** In **Manage tags…**, "#varn" shows "names [icon] Varn" beside its count. Search (Ctrl+K) results for Holder list its tags with the same icons. In a saved filter's results, a row's tags show the icon buttons too (⌨ → from the row reaches them, ← goes back).
+- [ ] **23.8** Rename Varn to "Varn Harbour" and wait a moment: a message says "1 card is tagged “varn”. Update it to “Varn Harbour”?". **Update** asks to confirm with the count, then renames the tag on those cards (with **Undo**). Ignore it and nothing changes. Adding or removing an alias while the title still names the tag shows no message.
+
+**Mentioned in** (in the card's footer, below "Referenced by")
+- [ ] **23.9** Varn's footer shows **Mentioned in (n)**: first **Tagged with this card (n)** (the cards whose tags name it, with the tag), then **Named in text** (each card, dictionary word or timeline entry that names it in its text, with how many times and the words around each, the name underlined). Text in titles, aliases and tags isn't counted here; Varn's own text never counts.
+- [ ] **23.10** "Varn City" in Holder's text counts for Varn City, not for Varn (the longest name wins). "Varnish" doesn't count for Varn.
+- [ ] **23.11** Each source opens on click (Ctrl+click beside): a card, a dictionary word in its language, a timeline entry on its timeline.
+- [ ] **23.12** For a card that isn't related to Varn yet, **Link…** opens the link picker with both ends fixed ("Holder — ally of — Varn"). Save: the link is stored on Holder, and the row now says "related".
+- [ ] **23.13** With more than 10 sources, **Show all n** lists the rest.
+- [ ] **23.14** Change some text that names Varn (here or in another window): Mentioned in follows within a second, without reloading. Edit a card file by hand: it's noticed too.
+- [ ] **23.15** Turn off **Find mentions of this card** (for a card named with a common word): Mentioned in says mentions aren't looked for, and its tags stop naming it.
+- [ ] **23.16** In a saved filter, **Referenced: Isn't referenced anywhere** shows the cards no other text or tag names; **Referenced somewhere** shows the rest.
+- [ ] **23.17** ⌨ All of it works from the keyboard: the chip's card button (Enter; the ambiguous menu with ↑ ↓ Enter), the suggestions, the switch (Space), each source, Link… (the picker focuses the relation), Show all, and the rename message's Update (Tab to it, Enter; the confirmation focuses Cancel).

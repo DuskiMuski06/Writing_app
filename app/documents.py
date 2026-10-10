@@ -45,6 +45,7 @@ def card_summary(world_id: str, card: Card) -> dict[str, Any]:
         "tags": card.tags,
         "folder_id": card.folder_id,
         "visible": card.visible,
+        "track_mentions": card.track_mentions,
         "thumb": (
             f"/worlds/{world_id}/cards/{card.id}/images/{hero.id}?thumb=1" if hero else ""
         ),
