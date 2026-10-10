@@ -12,14 +12,15 @@ import unicodedata
 from collections import Counter
 from typing import Any, Callable, Iterable
 
+from app import textmatch
+
 MAX_TAG = 40
 MAX_TAGS = 100
 
 
 def fold(text: str) -> str:
     """Case- and accent-insensitive key: NFD, combining marks dropped, lower case."""
-    decomposed = unicodedata.normalize("NFD", str(text or ""))
-    return "".join(c for c in decomposed if not unicodedata.category(c).startswith("M")).lower()
+    return textmatch.fold(text)
 
 
 def clean_tag(raw: Any) -> str:

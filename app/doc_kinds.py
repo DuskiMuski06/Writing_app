@@ -11,6 +11,7 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError
 
 from app import lexicon
+from app.filters import FilterSpec
 
 
 class ViewBox(BaseModel):
@@ -161,6 +162,8 @@ KINDS: dict[str, type[BaseModel]] = {
     "timeline": TimelineData,
     "canvas": CanvasData,
     "language": LanguageData,
+    # A saved filter: the spec itself (app/filters.py), run live when it's opened.
+    "filter": FilterSpec,
 }
 
 # Data keys that only their own endpoints may change (a whole-list PATCH would let

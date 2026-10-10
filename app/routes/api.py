@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field, field_validator
 
-from app import canvases, doc_kinds, documents, relations, tags as tag_rules, timelines, world_calendar
+from app import canvases, doc_kinds, documents, filters, relations, tags as tag_rules, timelines, world_calendar
 from app.models import (Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World,
                         WorldSummary, check_color, check_style)
 from app.routes.images import read_upload
@@ -17,6 +17,7 @@ from app.storage import cards as card_store
 from app.storage import docs as doc_store
 from app.storage import folders as folder_store
 from app.storage import images as image_store
+from app.storage import snapshot
 from app.storage import types as type_store
 from app.storage import worlds as world_store
 from app.storage.worlds import NotFound
@@ -477,6 +478,35 @@ async def remove_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any
     ids = _batch_or_422(payload, "ids")
     doc, removed = doc_store.edit_data(world_id, doc_id, lambda data: canvases.remove_items(data, ids))
     return {"document": doc.model_dump(mode="json"), "removed": removed}
+
+
+def _filter_results(world_id: str, spec: filters.FilterSpec, sort: str = "") -> dict[str, Any]:
+    if sort:
+        if sort not in filters.SORTS:
+            raise HTTPException(422, {"errors": {"sort": "Unknown sort."}})
+        spec = spec.model_copy(update={"sort": sort})
+    world = world_store.get_world(world_id)
+    return filters.result_rows(world_id, filters.run(world, snapshot.cards(world_id), spec))
+
+
+@router.get("/worlds/{world_id}/documents/{doc_id}/results")
+async def saved_filter_results(world_id: str, doc_id: str, sort: str = Query("")):
+    """The cards a saved filter matches: {total, rows, problems}."""
+    doc = doc_store.get_doc(world_id, doc_id)
+    if doc.kind != "filter":
+        raise HTTPException(404, "not a saved filter")
+    return _filter_results(world_id, filters.FilterSpec.model_validate(doc.data), sort)
+
+
+@router.post("/worlds/{world_id}/filter")
+async def run_filter(world_id: str, payload: dict[str, Any] = Body(...)):
+    """Run a filter that isn't saved (the filter pane's live preview). Same
+    predicate as a saved filter's results."""
+    try:
+        spec = doc_kinds.clean_data("filter", payload.get("spec") or {})
+    except doc_kinds.InvalidDocumentData as exc:
+        raise HTTPException(422, {"errors": {key.replace("data.", "spec.", 1): msg for key, msg in exc.errors.items()}})
+    return _filter_results(world_id, filters.FilterSpec.model_validate(spec), str(payload.get("sort") or ""))
 
 
 @router.post("/worlds/{world_id}/documents/{doc_id}/duplicate", response_model=Document, status_code=201)

@@ -10,6 +10,8 @@ def data_dir(tmp_path, monkeypatch):
     worlds = tmp_path / "data" / "worlds"
     worlds.mkdir(parents=True)
     monkeypatch.setattr(paths, "DATA_DIR", worlds)
+    from app.storage import snapshot
+    snapshot.reset()
     return worlds
 
 

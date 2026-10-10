@@ -155,6 +155,11 @@ export class Sidebar extends EventTarget {
     return this.visibility !== "all" || this.types.length > 0 || this.tags.length > 0;
   }
 
+  // The current filter and search text as a saved filter's spec (app/filters.py).
+  spec() {
+    return { query: this.query.trim(), types: [...this.types], tags: [...this.tags], tag_mode: this.tagMode, visibility: this.visibility };
+  }
+
   clearFilters() {
     this.visibility = "all";
     this.types = [];
@@ -283,6 +288,7 @@ export class Sidebar extends EventTarget {
       ...this.tagMenuItems(set),
       { label: "Manage tags…", icon: "hash", onSelect: () => openTagManager(this.workspace.ctx, { sidebar: this, opener: this.filterButton }) },
       { separator: true },
+      { label: "Save as filter…", icon: "filter", onSelect: () => getKind("filter")?.saveAs(this.workspace.ctx, this.spec()) },
       { label: "Clear filters", icon: "x", disabled: !this.filtered, onSelect: set(() => this.clearFilters()) },
     ];
     openMenu(this.filterButton, build(), { label: "Filter and sort", rebuild: build });

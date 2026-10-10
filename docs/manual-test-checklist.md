@@ -404,3 +404,32 @@ Use a throwaway world (step 1.4) with three or four cards, or a copy of your dat
 - [ ] **20.17** **Tidy variants…** gives every tag with several spellings its most-used one, listing a few examples ("magic → Magic") and the card count first.
 - [ ] **20.18** After any of these, the line under the list says what happened, with **Undo**. Undo puts the old tags back on cards nobody has changed since; any that were changed are named and left as they are.
 - [ ] **20.19** ⌨ The whole manager works from the keyboard: Find, Tidy and each row's Rename / Merge into / Delete are Tab stops with a visible ring; Escape closes it and returns focus to the filter/sort button.
+
+
+## 21. Saved filters
+
+Use a throwaway world (step 1.4) with a few cards of two types, some tags, one hidden card and one link between two cards.
+
+**Making one**
+- [ ] **21.1** The quick-create row ends with **New saved filter** (the funnel icon). Name it and Save: it opens in a tab with the **Text** field focused, and the sidebar gets a **Saved filters** group listing it. The "+" tab's Create buttons offer it too.
+- [ ] **21.2** With nothing set, the results show every card, with a count ("4 cards") above them.
+
+**Editing in place** (no Edit button; changes save themselves after a moment)
+- [ ] **21.3** Type in **Text**: the results narrow as you type, ignoring case and accents. Words found in a title are emphasised in it; words found elsewhere show a line saying where ("Notes: …the matched words…") with the match emphasised. A screen reader hears "n cards match".
+- [ ] **21.4** Toggle card types: only those types show. With exactly one type chosen, **Properties of <Type>** appears: **Add condition**, pick a property, a test (contains, is, is any of, =, <, >, is a card of type, is empty, has a value, depending on the property) and a value. Conditions narrow the results together; at most 6.
+- [ ] **21.5** Choose a second type: the conditions are kept but a note says they apply only with exactly one type.
+- [ ] **21.6** Tags work like a card's tag row (suggestions, Enter), with **Any**/**All**. **Folder**, **Shown to readers**, **Relations** (has / none), **Picture** (has / none) and **Saved in the last n days** each narrow the results.
+- [ ] **21.7** **Sort**: Title, Recently updated, Type, Recently created. Close the tab and reopen the filter from the sidebar: everything you set is still there.
+
+**Results**
+- [ ] **21.8** Click a result: the card opens. Ctrl+click (or middle-click) opens it beside.
+- [ ] **21.9** ⌨ Tab reaches the results as one stop; ↑ ↓ Home End move through them; Enter opens; Ctrl+Enter opens beside.
+- [ ] **21.10** Open a canvas beside the filter and drag a result onto it: the card is placed there.
+- [ ] **21.11** With the filter open, change a card elsewhere (add a matching tag, rename it, create or delete a card): the results follow within a second.
+
+**Kept, not dropped**
+- [ ] **21.12** Delete a card type, folder or tag that a filter uses: the filter still opens. Under the count, an **Ignored:** line names what no longer exists, and the rest of the filter still works. A deleted type shows as a "Deleted type" chip with ×; removing it saves.
+
+**From the sidebar**
+- [ ] **21.13** Set a sidebar filter (a tag, a type, Visible only) and type a search. In the filter/sort menu choose **Save as filter…**: the suggested name comes from the tags (or the search), and the new filter shows the same cards.
+- [ ] **21.14** Open the same saved filter in two windows; change it in one: the other follows. ⋯ offers Rename, Duplicate, Move to folder and Delete; deleting it never touches cards.

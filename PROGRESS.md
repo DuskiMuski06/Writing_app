@@ -1665,7 +1665,7 @@ workspace.css and app.css read only these.
 
 Tags and saved filters, global search, mentions and backlinks, and a better graph. Requested 2026-10-10 with a written brief (F1–F6), built one phase at a time with the user's go-ahead between phases. Branch `finding` from `master` after `styles` was merged; one commit per phase.
 
-> **Status (2026-10-10):** F1 done, waiting for the go-ahead for F2.
+> **Status (2026-10-10):** F1 and F2 done, waiting for the go-ahead for F3.
 
 ### Confirmed decisions (from the brief)
 - **Display only.** Nothing here changes, suggests, generates or rewrites the user's text. Search and mentions read it and never write to it.
@@ -1681,7 +1681,7 @@ Tags and saved filters, global search, mentions and backlinks, and a better grap
 | Step | Commit | Status |
 |---|---|---|
 | F1. Tags: rules, autocomplete, sidebar tag filter, tag manager | fee157c | done |
-| F2. Saved filters and the shared filter engine | | |
+| F2. Saved filters and the shared filter engine | (this commit) | done |
 | F3. Global search (Ctrl+K) | | |
 | F4. Mentions and backlinks | | |
 | F5. Inline mention marks (optional; propose first) | | |
@@ -1770,3 +1770,81 @@ It takes about 30 s to write (on the scratchpad drive).
 - Windows' console can't print "⌨"; keep check names ASCII-safe.
 
 **Found, not changed (outside F1):** on the 2,000-card world, `GET /cards/{id}` takes about 700 ms, and `GET /documents` about 700 ms, because each reads every card file (backlinks, summaries). Opening a card in a large world waits on that. F3's per-world cache (invalidated on writes) could serve these too; to be raised with the user before F3.
+
+### F2 as built
+- **`app/textmatch.py`** (shared by tags, filters, and next by search and mentions):
+  - `fold` (with a C-speed path: lower case for ASCII, otherwise NFD plus `str.translate` with a table of every combining mark, built on first use);
+  - `find(text, folded needle)` returns positions in the original text, keeping trailing accents with their letter;
+  - `snippet` gives about 120 characters on one line, cut at word boundaries with "…", and its highlight ranges in UTF-16 offsets (what the browser counts).
+  - `tags.fold` now uses it.
+- **`app/storage/snapshot.py`:** a read-only, cached list of a world's parsed cards.
+  - A file is re-read only when its modified time or size changes; `cards.save_card` and `delete_card` update the cache directly (`note`, `forget`). A folder edited by hand is still noticed.
+  - `version(world)` changes whenever any card does; F3 and F4 key their indexes on it.
+  - The cards it hands out are shared and must not be changed.
+  - Only the filter endpoints use it so far. On 2,000 cards: 575 ms the first time, 5 ms after.
+- **`app/filters.py`**, the only server-side filter logic:
+  - `FilterSpec`: `query, types, tags, tag_mode, folder ("" / "none" / id), visibility, relations, image, updated_within, conditions (≤ 6), sort`. Every key has a default.
+  - `run(world, cards, spec)` returns `{matches: [(card, text match)], problems}`; `result_rows` turns it into the pane's JSON.
+  - **Text query** (folded, the whole query as one substring, like the sidebar) looks in the title, aliases, tags, section headings and bodies, text-like field values and custom properties. A match gives the title's ranges and/or a snippet from the first other place it occurs, labelled with where (the section heading, the field label, "Alias", "Tag"). Each card's folded text is cached while the snapshot hands out the same card object.
+  - **Relations** are links and card-reference fields, from `relations.graph`, at either end.
+  - **Conditions** apply only when exactly one known type is chosen, and are ANDed. Tests by kind: text and long text (contains, is exactly); select and multiselect (is, is any of, is not); boolean (is); number (=, <, >); card reference (is, is a card of type); dates and world dates (empty and has a value only, as for every kind). Unfinished conditions are skipped quietly.
+  - **Unknown ids** (a type, a tag no card has, a folder, a field, or a test that doesn't fit the field) are left out of the matching and listed in `problems`. They stay in the saved data.
+- **`doc_kinds.KINDS["filter"] = FilterSpec`:** the generic document routes create, patch (data merges key by key), duplicate, delete and file filters, and the sidebar lists them.
+- **Endpoints** (both through `_filter_results`, the same predicate): `GET …/documents/{id}/results?sort=` (404 for other kinds) and `POST /api/worlds/{w}/filter {spec, sort?}` (422 keyed `spec.*`). Both return `{total, rows: [{id, title, type, tags, visible, updated_at, created_at, thumb, title_ranges, snippet}], problems}`.
+- **`kinds/filter.js` (`FilterView`)**, registered after languages (so the group and quick-create button come last):
+  - **The editor:**
+    - Text; Card types (tone-tinted toggles, plus a "Deleted type" chip with × for unknown ids); Tags (the F1 tag editor) with Any/All;
+    - a grid of Folder (with "Deleted folder" when the saved one is gone), Shown to readers, Relations, Picture and "Saved in the last n days";
+    - Properties of <Type> when exactly one type is chosen (rows of property, test and value; the value control depends on the property's kind; Add condition, up to 6; remove). Otherwise a note says the conditions are kept.
+    - Typing never rebuilds the editor. Structural changes rebuild it, and focus returns to the control with the same key.
+  - **Saving:** a PATCH 600 ms after the last change, last write wins, a Retry toast on failure, and a `store.flushers` entry so leaving the page or closing the pane saves. Another window's change applies when this one has nothing pending.
+  - **Results:** fetched by POST from the spec on screen 250 ms after an edit (out-of-order answers dropped) and 500 ms after card events (`card`, `cards`, `card-removed`, `documents-refreshed`, `world`; not plain `documents`, which fires on every save). Shown as:
+    - a count heading ("n cards", announced after edits), Sort, and the Ignored list;
+    - rows with picture or type icon, title (matches emphasised from the server's ranges, using `<mark>` elements built with `h()`), type and tags, and the snippet line;
+    - the first 200 rows, then "Show all n";
+    - one Tab stop (↑ ↓ Home End); Enter or click opens; Ctrl, or middle-click, opens beside;
+    - rows drag onto a canvas with the sidebar's `DRAG_TYPE`.
+  - Quick-create and the "+" tab offer **New saved filter**. The ⋯ menu offers Rename, Duplicate, Move to folder and Delete.
+- **Sidebar:** **Save as filter…** in the filter menu (`sidebar.spec()` copies the search text, types, tags, Any/All and visibility). The name is suggested from the tags or the search text.
+- **CSS:** the `.fl-*` rules, with existing tokens only.
+- **Checklist:** section **21. Saved filters** (14 steps).
+
+**Defaults applied in F2:**
+1. **Text matching** works like the sidebar: the whole query as one substring, ignoring case and accents. F3's search will match word by word.
+2. **What text the filter reads:** card references (stored as ids) and world dates are not searched as text. The old `card_store._matches` searched their raw ids; it's still there for `GET /cards?q=`.
+3. **The sidebar also matches card type names**; the filter's text doesn't (the brief named `_matches`' fields). The parity check covers what both search.
+4. **"Folder: none"** also counts cards filed in a folder that no longer exists, as the sidebar shows them loose.
+5. **Relations** count either end (a card that only receives a link has relations).
+6. **"Has a picture"** means a card picture (`hero_image`); other attached images don't count.
+7. **Conditions:** unfinished ones are skipped without a message. A condition on a deleted property, or a test that doesn't fit the property, is listed as ignored. Picking another property resets the test and the value.
+8. **Unknown tags** are flagged in the Ignored list under the count, not on their chips (the tag editor has no per-chip flag). Unknown types and folders are flagged in place as well.
+9. **Results:** the first 200 rows show, then "Show all n". Clicking a result opens it in the same pane, as in the sidebar (the filter stays in its tab).
+10. **Sort** is saved with the filter.
+11. **Kind placement:** "Saved filters" is the last sidebar group and the last quick-create button. Its icon is the funnel, the same as the sidebar's filter button.
+12. **No version bump:** filter documents are new files; nothing existing changes.
+
+**Verified:**
+- **pytest:** 139 (13 new in `tests/test_filters.py`):
+  - fold and find map back to the original, with accents kept;
+  - UTF-16 snippet ranges past an emoji;
+  - each predicate: types, tags any/all, visibility, folder and no folder, relations (either end), picture;
+  - updated within;
+  - text in every place, with title ranges and labelled snippets;
+  - card references not searched as text;
+  - conditions for text, select, card reference (is and type), empty and has a value, ANDed, unfinished skipped, two types ignored;
+  - number, boolean, multiselect and date conditions, and a test that doesn't fit;
+  - unknown ids ignored, reported and kept;
+  - a saved filter's results equal the preview, and both sorts;
+  - document data cleaning and 422s;
+  - the snapshot following writes, a hand edit and a delete, and reusing parsed cards.
+- **Edge `tests/browser/f2_filters.py` (usage: `<screenshot dir> <synthetic world id>`), 41 of 41:**
+  - **creating and editing:** quick-create, the tab with Text focused, the sidebar group, all cards; live typing (case and accents ignored) with the announced count; emphasis in the title and a labelled snippet, built from ranges with no server markup; autosave; type toggles with focus kept; conditions appearing, filtering, "is empty" with no value, removal; tags adopting the world's spelling; visibility; the empty message; sort, saved;
+  - **unknown ids:** a type and a tag set from outside are flagged in a second window and removable, and the first window follows; names and contrast with flags;
+  - **results:** reload restores the tab; rows are one Tab stop with arrows and a ring; Ctrl+Enter opens beside; results refresh after a card gains a tag in another pane; a row drags onto a canvas;
+  - **Save as filter** from the sidebar (the suggested name, the copied spec, the same cards);
+  - a Tab sweep with a ring at every stop, names and contrast;
+  - **parity:** text in a small world (titles, aliases, tags), then 40 random filters (types, tags any/all in mixed case, visibility) on the 2,000-card world. The sidebar and the server agree every time;
+  - **speed on 2,000 cards:** a filter request 14–88 ms including HTTP (warm); opening a filter that matches everything about 1 s to the first 200 rows; keystroke to results on screen 442 ms, 250 ms of it the deliberate pause;
+  - no page or console errors.
+- **Regressions:** `f1_tags.py` 55 of 55; on a copy of the user's data only: `cards_regress` 18 of 18, `cards_fields` 7 of 7, `draft_echo` 3 of 3, `keyboard` 23 of 23, `d4` 50 of 50.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.

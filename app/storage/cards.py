@@ -7,7 +7,7 @@ from typing import Any, Iterable
 from app import relations
 from app import tags as tag_rules
 from app.models import Card, FieldKind, Link, Section, World, new_id, utcnow
-from app.storage import docs, paths, worlds
+from app.storage import docs, paths, snapshot, worlds
 from app.storage.atomic import read_json, write_json
 from app.storage.worlds import NotFound
 
@@ -40,6 +40,7 @@ def save_card(world_id: str, card: Card, bump: bool = True) -> Card:
         card.revision += 1
         card.updated_at = utcnow()
     write_json(paths.card_file(world_id, card.id), card.model_dump(mode="json"))
+    snapshot.note(world_id, card)
     return card
 
 
@@ -286,6 +287,7 @@ def delete_card(world_id: str, card_id: str) -> None:
     if not path.is_file():
         raise NotFound(f"card {card_id!r} not found")
     path.unlink()
+    snapshot.forget(world_id, card_id)
     shutil.rmtree(paths.card_images_dir(world_id, card_id), ignore_errors=True)
     _sweep_references(world_id, card_id)
     docs.sweep_card(world_id, card_id)
