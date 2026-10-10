@@ -319,6 +319,10 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 - **Further testing:** Firefox and Safari, and a real screen reader (see §6, "Not verified").
 - **The attached-images gallery and captions** (decision 4). The data is kept, but there's no UI beyond the hero image.
 
+**Known follow-ups from World styles (§12), not blockers.** Each needs an approved colour value changed, so they were left as found:
+- **Placeholder text** (`--text-faint`) is under 4.5:1 in all three new styles: Ember Tide 3.6 (inputs on panes) / 4.6 (dialogs), Mirage Dusk 3.7 / 4.7, Weathered Folio 4.4 / 3.8.
+- **Input and node borders** (`--hairline-strong`) are under 3:1 in Ember Tide (1.9) and Mirage Dusk (2.2), as in Classic (2.0). The control's fill and focus ring also mark it.
+
 ---
 
 ## 6. Running notes for the final report
@@ -1511,7 +1515,7 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
 
 Built from `docs/styles-spec.md`; the visual reference is `docs/style-previews/theme-lab.html` (skins `embertide`, `miragedusk` and `folio` only). Requested and planned 2026-10-09, built 2026-10-09/10. Two changes: every world picks one of four styles (Classic, Ember Tide, Mirage Dusk, Weathered Folio), and a card type can carry any custom colour.
 
-> **Status (2026-10-10):** steps 1–8 are done on `styles`. Not merged into `master`. The final report and the spec's acceptance checklist are at the end of this section.
+> **Status (2026-10-10):** steps 1–8 are done, the user signed off checkpoint 3, and `styles` was merged into `master` (fast-forward to `751f951`) the same day. The final report and the spec's acceptance checklist are at the end of this section. The contrast shortfalls it lists are known follow-ups in §5.
 
 ### Confirmed decisions
 
@@ -1653,4 +1657,4 @@ workspace.css and app.css read only these.
 **For the user:**
 - Restart `python run.py`, then press Ctrl+F5. The migration runs once and backs up first.
 - Existing worlds stay Classic until you pick a style in World settings.
-- `styles` isn't merged into `master` yet.
+- `styles` is merged into `master` (2026-10-10).
