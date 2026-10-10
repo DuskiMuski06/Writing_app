@@ -1684,7 +1684,7 @@ Tags and saved filters, global search, mentions and backlinks, and a better grap
 | F2. Saved filters and the shared filter engine | 6ef6ab3 | done |
 | F3. Global search (Ctrl+K) | 9c4184d (search), d9ab614 (read path) | done |
 | F4. Mentions and backlinks, tags that name cards | 36367d3 | done |
-| F5. Card names marked in writing (proposed, confirmed) | (this commit) | done |
+| F5. Card names marked in writing (proposed, confirmed) | 1b1f511 | done |
 | F6. Graph: hubs, isolated cards, groups, mentions layer, scope | | |
 
 ### The synthetic large world
