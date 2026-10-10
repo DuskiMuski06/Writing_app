@@ -410,7 +410,7 @@ class TimelineView {
       this.doc = await api.get(this.url);
       await this.loadCardDates();
       this.message.hidden = true;
-      if (this.focusWhenReady) this.focus();
+      if (this.focusWhenReady) this.focus(this.focusWhenReady === true ? undefined : this.focusWhenReady);
     } catch (error) {
       this.message.textContent = `Couldn't open this timeline. ${error.message}`;
     }
@@ -812,9 +812,15 @@ class TimelineView {
     }
   }
 
-  focus() {
+  // `target.entry` (from search) focuses that entry; otherwise the first one.
+  focus(target) {
     if (!this.doc) {
-      this.focusWhenReady = true;
+      this.focusWhenReady = target || true;
+      return;
+    }
+    if (target?.entry) {
+      // Drawn after the data arrives; wait a frame so the axis has its items.
+      requestAnimationFrame(() => this.focusOn(target.entry));
       return;
     }
     if (this.doc.data.layout === "axis" && this.axis.items.length) this.axis.focus();

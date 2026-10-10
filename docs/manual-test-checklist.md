@@ -433,3 +433,19 @@ Use a throwaway world (step 1.4) with a few cards of two types, some tags, one h
 **From the sidebar**
 - [ ] **21.13** Set a sidebar filter (a tag, a type, Visible only) and type a search. In the filter/sort menu choose **Save as filter…**: the suggested name comes from the tags (or the search), and the new filter shows the same cards.
 - [ ] **21.14** Open the same saved filter in two windows; change it in one: the other follows. ⋯ offers Rename, Duplicate, Move to folder and Delete; deleting it never touches cards.
+
+
+## 22. Search everything (Ctrl+K)
+
+**New keyboard shortcut: Ctrl+K** (⌘K on a Mac) opens search from anywhere in a world, even while typing in a card. It takes over the browser's own Ctrl+K (search the web from the address bar). Nothing else in the app uses it; the app's other shortcuts are F2, Shift+F10 / Menu, Ctrl+Enter, Ctrl+. and the arrow keys in lists.
+
+- [ ] **22.1** ⌨ Press **Ctrl+K** while typing in a section. The Search box opens with the cursor in it, and nothing is typed into your text. The magnifier button next to the world name opens it too.
+- [ ] **22.2** Before typing, it lists up to 8 documents you opened most recently, newest first. Reload the page: the list is still there.
+- [ ] **22.3** Type part of a name. Results appear as you type: cards, dictionary words, timeline events and other documents (trees, timelines, canvases, languages, saved filters), with the matching letters underlined. An exact title comes first, then titles starting with what you typed, then aliases, tags, section headings and the rest of the text; among equals, the most recently changed first.
+- [ ] **22.4** Accents and case don't matter ("aela" finds "Aëla"). Several words must all appear, in any order. A word found in a card's text shows a line saying where ("Notes: …") with the words underlined.
+- [ ] **22.5** Each result says what it is: a card's type (and folder), a word's language, an event's timeline, a document's kind.
+- [ ] **22.6** The **Cards / Words / Events / Documents** buttons turn each kind on or off. **Filter** shows a card type and a tag to narrow to; "Cards only · …" appears with **Clear**. Typing `#tag` does the same for a tag.
+- [ ] **22.7** ⌨ ↑ ↓ move through the results (the highlighted one is read out by a screen reader). **Enter** opens it; if it's already open, its tab comes forward instead. **Ctrl+Enter** opens it beside. **Esc** closes search and puts you back where you were.
+- [ ] **22.8** Open a dictionary word from search: its language opens on that word. Open a timeline event: its timeline opens with that entry selected.
+- [ ] **22.9** Change something (rename a card, add a word, add a timeline entry), then search for it at once: the change is already found. Edit a card's file by hand in the data folder, then search again: the hand edit is found too.
+- [ ] **22.10** The sidebar's **Search documents** box works as before (titles, aliases, tags, type names).

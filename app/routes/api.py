@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field, field_validator
 
-from app import canvases, doc_kinds, documents, filters, relations, tags as tag_rules, timelines, world_calendar
+from app import canvases, doc_kinds, documents, filters, relations, search, tags as tag_rules, timelines, world_calendar
 from app.models import (Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World,
                         WorldSummary, check_color, check_style)
 from app.routes.images import read_upload
@@ -612,6 +612,27 @@ async def update_card(world_id: str, card_id: str, payload: dict[str, Any] = Bod
             "message": "This card was saved somewhere else since you started editing.",
             "card": exc.current.model_dump(mode="json"),
         })
+
+
+@router.get("/worlds/{world_id}/search")
+def search_world(
+    world_id: str,
+    q: str = Query("", max_length=300),
+    kinds: str = Query(""),
+    type_id: str = Query("", alias="type"),
+    tag: str = Query(""),
+    folder: str = Query(""),
+    limit: int = Query(search.DEFAULT_LIMIT, ge=1, le=search.MAX_LIMIT),
+):
+    """Global search: {hits, total}. `kinds` is a comma list of card, word, event,
+    doc. A plain `def`, so FastAPI runs it in its threadpool: building a cold index
+    never holds up other requests."""
+    world_store.get_world(world_id)
+    wanted = [k for k in kinds.split(",") if k]
+    unknown = [k for k in wanted if k not in search.KINDS]
+    if unknown:
+        raise HTTPException(422, {"errors": {"kinds": f"Unknown kind: {', '.join(unknown)}."}})
+    return search.search(world_id, q, wanted or None, type_id, tag, folder, limit)
 
 
 @router.get("/worlds/{world_id}/tags")

@@ -1665,7 +1665,7 @@ workspace.css and app.css read only these.
 
 Tags and saved filters, global search, mentions and backlinks, and a better graph. Requested 2026-10-10 with a written brief (F1–F6), built one phase at a time with the user's go-ahead between phases. Branch `finding` from `master` after `styles` was merged; one commit per phase.
 
-> **Status (2026-10-10):** F1 and F2 done, waiting for the go-ahead for F3.
+> **Status (2026-10-10):** F1 and F2 done; F3 search done (commit A), the read-path change (commit B) next.
 
 ### Confirmed decisions (from the brief)
 - **Display only.** Nothing here changes, suggests, generates or rewrites the user's text. Search and mentions read it and never write to it.
@@ -1682,7 +1682,7 @@ Tags and saved filters, global search, mentions and backlinks, and a better grap
 |---|---|---|
 | F1. Tags: rules, autocomplete, sidebar tag filter, tag manager | fee157c | done |
 | F2. Saved filters and the shared filter engine | 6ef6ab3 | done |
-| F3. Global search (Ctrl+K) | | |
+| F3. Global search (Ctrl+K) | (this commit) | search done |
 | F4. Mentions and backlinks | | |
 | F5. Inline mention marks (optional; propose first) | | |
 | F6. Graph: hubs, isolated cards, groups, mentions layer, scope | | |
@@ -1847,4 +1847,85 @@ It takes about 30 s to write (on the scratchpad drive).
   - **speed on 2,000 cards:** a filter request 14–88 ms including HTTP (warm); opening a filter that matches everything about 1 s to the first 200 rows; keystroke to results on screen 442 ms, 250 ms of it the deliberate pause;
   - no page or console errors.
 - **Regressions:** `f1_tags.py` 55 of 55; on a copy of the user's data only: `cards_regress` 18 of 18, `cards_fields` 7 of 7, `draft_echo` 3 of 3, `keyboard` 23 of 23, `d4` 50 of 50.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+### F3 as built (search; commit A)
+The user's conditions for F3 (2026-10-10): search lands in its own commit. Switching `GET /cards/{id}` and `GET /documents` to the card snapshot is a separate commit (B, below), so either can stand or be reverted alone. In B:
+- writes never read from the cache;
+- the answers stay identical before and after every kind of write;
+- files edited outside the app are noticed (stat sweeps, with the cost measured);
+- cold builds run off the event loop, one at a time;
+- timings are reported before and after.
+
+- **`app/storage/changes.py`:** how indexes learn a world changed.
+  - `generation(world)` counts the app's own writes: `atomic.write_json` and `write_bytes` call `changes.bump(path)`.
+  - `stamp(path)` and `folder_stamp(folder)` are stat sweeps for changes made outside the app.
+- **`lexicon.words_version(world)`:** changes whenever a word is re-read, written or removed.
+- **`storage/snapshot.py`, reworked:**
+  - **Locks:** a build lock per world (concurrent callers wait for one sweep) and a short data lock. `note` and `forget` never wait for a sweep, and a sweep that began before a save never puts back what the save replaced.
+  - **Caching:** the sorted list is cached per version.
+  - **New calls:** `get(world, id)`, and `version()` without building the list.
+  - **Cost:** the sweep of 2,000 cards takes about 4 ms.
+- **`app/search.py`:**
+  - **The index:** one `WorldIndex` per world, built on first use. `refresh()` compares a key of the write generation, `snapshot.version`, `words_version`, the documents folder's stamps and `world.json`'s stamp, and rebuilds only what changed. Card and word entries are reused while the snapshot and the dictionary index hand out the same objects. All card entries are rebuilt when field labels change. Documents and timeline entries are rebuilt when the documents folder changes. `index_for` holds a per-world build lock.
+  - **What's indexed:**
+    - cards: title, aliases, tags, section headings and bodies, text-like fields, custom properties, plus the type name (looked up at query time, so a type rename is found at once);
+    - words: spelling, pronunciation, definitions and examples, sections, plus the language name;
+    - events: title and note;
+    - documents: titles.
+  - **Matching:** every term must occur somewhere in the item (folded); `#word` filters by tag, cards only.
+  - **Tiers:** exact title, title prefix, every term a word prefix in the title, alias, title substring, tag, section heading, everything else; newest first within a tier. For a body match, the field shown is chosen only for hits that are returned (the most terms, the first such).
+  - **Hits:** `{kind, id, title, title_ranges, subtitle, field, snippet {text, ranges}, score, tier}`, plus `type`, `language_id`, `doc_id` / `card_id` or `doc_kind` by kind.
+- **API:** `GET /api/worlds/{w}/search?q=&kinds=&type=&tag=&folder=&limit=` (default 40, at most 100; an unknown kind is a 422) returns `{hits, total}`. It's a plain `def`, so FastAPI runs it in its threadpool.
+- **Client:**
+  - **`js/searchpalette.js`** (`openSearch`, `isShortcut`, `SEARCH_SHORTCUT`):
+    - a modal `dialog` holding a combobox input, a listbox of options and `aria-activedescendant`, with its own `role=status` live region (a modal hides the page's announcer);
+    - Kind chips (Cards, Words, Events, Documents; at least one stays on);
+    - **Filter** shows card type and tag selects in the dialog (a popup menu would sit outside the modal, unreachable), with a "Cards only · …" line and Clear;
+    - typing waits 120 ms, and stale answers are dropped by a sequence number;
+    - ↑ ↓, Ctrl+Home and Ctrl+End move; Enter opens; Ctrl+Enter opens beside; Esc closes and returns focus to where it was;
+    - an empty query shows the 8 most recently opened documents.
+  - **Opening:** cards and documents use `ctx.open` (an open tab comes forward); a word uses `showWordIn`; an event opens its timeline with `focus: {entry}`, and `TimelineView.focus(target)` now waits for its data, then focuses that entry.
+  - **`Workspace.recent`:** up to 12 document keys, noted when a pane becomes active. It's saved with the layout (`recent`); `restore` keeps the saved order.
+  - **Top bar:** a magnifier button (`#open-search`, `aria-haspopup="dialog"`, `aria-keyshortcuts="Control+K"`) beside the world name.
+  - **`dom.emphasised`:** shared by filters and search.
+  - **CSS:** `.sp-*`, with existing tokens only.
+- **Checklist:** section **22. Search everything (Ctrl+K)**, which lists the new shortcut.
+
+**Shortcut check:** nothing in the app used Ctrl+K. Edge and Chrome let a page take it from the address bar; Firefox does too. Inside editors only Ctrl+B/I/U are blocked (`editable.js`), and Ctrl+. is detection's.
+
+**Defaults applied in F3:**
+1. **Ranking within the body tier:** a hit whose terms are split across fields is ranked "text". Its snippet comes from the field holding the most terms.
+2. **Card type and language names are searchable:** a card's type name and a word's language name count as matches, so "place" finds places and "Testlang" finds its words. A match only there shows no snippet.
+3. **Events** carry their timeline's last-saved time for recency. An event without a title is listed as "Untitled".
+4. **Filters are cards-only:** a `#tag`, a tag or a card type narrows to cards only. A folder filter applies to cards and documents.
+5. **Kind chips:** at least one stays on, and the chips and filters are remembered until the page is reloaded.
+6. **Recents** count a document as "opened" whenever its pane becomes active. Views that aren't documents (the live relations view) and temporary tabs don't count.
+7. **Results:** at most 40; the status line says "n results; the best 40 are shown".
+8. **The search button** sits beside the world name in the top bar.
+
+**Verified (commit A):**
+- **pytest:** 147 (8 new in `tests/test_search.py`):
+  - the eight tiers in order, with recency reversed against them;
+  - recency ties; every term must match, in any order;
+  - accents and case; terms across fields with snippet and title ranges;
+  - type names, `#tag`, and the type and tag parameters;
+  - words, events and documents with their subtitles; kinds; folder subtitle and filter; limits;
+  - a write through every route visible to the very next query: card create, title, aliases, tags, sections, fields, duplicate, delete; the tag manager; a type rename; a folder rename; a document create, rename and delete; timeline entry add, change and delete; word create, change, import and delete; a language rename;
+  - a card file edited by hand visible to the next query;
+  - unchanged entries reused.
+- **`tests/perf_search.py`** (in-process, synthetic world: 2,605 entries; three runs):
+  - **cold build plus the first query: 226–272 ms** (target 1.5 s);
+  - **warm queries: median 10.5 ms, p95 11.7–11.9 ms, max 17–22 ms** over 200 varied queries (target p95 50 ms);
+  - the stat sweep is 4 ms of that.
+  - The first version missed the target (p95 47.7–50.4 ms): it ranked every match and rebuilt the card list on each change check. It now ranks lazily and sweeps without building the list.
+  - Synthetic text uses 30 syllables, so these queries match about 2,100 of 2,605 entries. Real text should match far fewer.
+- **Edge `tests/browser/f3_search.py` (usage: `<screenshot dir> <synthetic world id>`), 30 of 30:**
+  - **opening:** Ctrl+K from inside a section (nothing typed into the text) and from the top-bar button; the combobox and listbox; recents newest first, announced in the dialog; Escape returning focus;
+  - **results:** ranking tiers; all four kinds; announced counts; emphasis from ranges; a labelled snippet; subtitles; names and contrast;
+  - **narrowing:** kind chips; Filter's type select with Clear; `#tag` alone and with words; a slow, older answer never replacing a newer one;
+  - **keyboard:** ArrowDown with `aria-activedescendant`; Enter opening and focusing the card; an open card brought forward, not reopened; Ctrl+Enter opening a word in its language, beside; an event opening its timeline with that entry focused; recents surviving a reload; Tab through chips, Filter and Close with rings;
+  - **on the 2,000-card world:** a search request takes 14–46 ms including HTTP; keystroke to results on screen 176–205 ms, 120 ms of it the deliberate pause;
+  - no page or console errors.
+- **Regressions:** `f1_tags` 55 of 55 and `f2_filters` 41 of 41. On a copy of the user's data only: `cards_regress` 18 of 18, `cards_fields` 7 of 7, `draft_echo` 3 of 3, `keyboard` 23 of 23, `d3` 72 of 72, `d4` 50 of 50, `d5` 54 of 54, `d6` 31 of 31. In one run `d4` timed out waiting (30 s) and left a word behind, which then failed its homograph check; on a fresh copy it passed 50 of 50, and it didn't happen again.
 - **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.

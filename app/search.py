@@ -1,0 +1,331 @@
+"""Global search (Ctrl+K): one in-memory index per world, built lazily.
+
+What's indexed:
+- cards: title, aliases, tags, section headings and bodies, text-like field
+  values, custom properties, and the type's name;
+- dictionary words: spelling, pronunciation, definitions and examples (senses
+  and sub-senses), sections, and the language's name;
+- timeline entries ("events"): title and note;
+- other documents (relation trees, timelines, canvases, languages, saved
+  filters): their titles.
+
+Matching folds case and accents (textmatch.fold). Every whitespace-separated
+term must occur somewhere in the item, as a word prefix or a substring; there is
+no fuzzy matching. A `#word` term is a tag filter (cards only). Ranking tiers,
+best first: exact title, title prefix, every term a word prefix in the title,
+alias, title substring, tag, section heading, anything else (body). Within a
+tier the most recently updated comes first.
+
+Freshness: the index is keyed on the world's change signals (storage/changes.py
+generation plus stat sweeps, snapshot.version for cards, lexicon.words_version
+for words, the documents folder and world.json). Any change rebuilds what it
+touched before the next query is answered: card and word entries are reused
+while the snapshot and the dictionary index hand out the same objects.
+"""
+
+import re
+import threading
+from dataclasses import dataclass, field as dc_field
+from typing import Any
+
+from app import textmatch
+from app.models import Card, Document, FieldKind, Word, World
+from app.storage import changes, docs as doc_store, lexicon as lexicon_store, paths, snapshot, worlds
+
+DEFAULT_LIMIT = 40
+MAX_LIMIT = 100
+KINDS = ("card", "word", "event", "doc")
+DOC_LABELS = {"tree": "Relation tree", "timeline": "Timeline", "canvas": "Canvas", "language": "Language", "filter": "Saved filter"}
+
+# Ranking tiers (lower is better).
+EXACT, PREFIX, WORD_PREFIX, ALIAS, TITLE_SUB, TAG, HEADING, BODY = range(8)
+TIER_NAMES = ["exact title", "title prefix", "title word", "alias", "title", "tag", "heading", "text"]
+
+_WORD_SPLIT = re.compile(r"[^\w]+")
+
+
+@dataclass(slots=True)
+class Entry:
+    kind: str                 # card, word, event, doc
+    id: str
+    title: str
+    ftitle: str
+    title_words: list[str]
+    fields: list[tuple[int, str, str, str]]  # (tier, label, text, folded)
+    all_f: str                # folded title and fields, for a quick "is every term here?"
+    updated: str
+    source: Any = None        # the Card or Word it was built from (reused while unchanged)
+    type: str = ""            # card type
+    folder: str = ""
+    tags_f: frozenset = frozenset()
+    ranked: tuple = ()        # (tier, field index) of alias, tag and heading fields
+    language: str = ""        # word's language id
+    doc_id: str = ""          # event's timeline
+    doc_kind: str = ""        # doc's kind
+    extra: dict = dc_field(default_factory=dict)
+
+
+def _entry(kind: str, id: str, title: str, fields: list[tuple[int, str, str]], updated: str, **rest) -> Entry:
+    ftitle = textmatch.fold(title)
+    folded = [(tier, label, text, textmatch.fold(text)) for tier, label, text in fields if text]
+    ranked = tuple(sorted((tier, i) for i, (tier, *_rest) in enumerate(folded) if tier != BODY))
+    return Entry(kind=kind, id=id, title=title, ftitle=ftitle, title_words=[w for w in _WORD_SPLIT.split(ftitle) if w],
+                 fields=folded, all_f="\n".join([ftitle] + [f for *_, f in folded]), updated=updated, ranked=ranked, **rest)
+
+
+def _card_entry(card: Card, world: World) -> Entry:
+    fields: list[tuple[int, str, str]] = [(ALIAS, "Alias", a) for a in card.aliases]
+    fields += [(TAG, "Tag", t) for t in card.tags]
+    for section in card.sections:
+        if section.heading:
+            fields.append((HEADING, section.heading, section.heading))
+        fields.append((BODY, section.heading or "Section", section.body))
+    card_type = world.card_type(card.type)
+    for key, value in card.fields.items():
+        definition = card_type.field(key) if card_type else None
+        if definition is not None and definition.kind in (FieldKind.CARD_REF, FieldKind.WORLD_DATE):
+            continue
+        if isinstance(value, bool) or value is None or isinstance(value, dict):
+            continue
+        text = ", ".join(str(v) for v in value) if isinstance(value, list) else str(value)
+        fields.append((BODY, definition.label if definition else key, text))
+    for prop in card.custom_properties:
+        fields.append((BODY, prop.label or "Property", f"{prop.label} {prop.value}".strip()))
+    return _entry("card", card.id, card.title, fields, card.updated_at, source=card, type=card.type,
+                  folder=card.folder_id, tags_f=frozenset(textmatch.fold(t) for t in card.tags))
+
+
+def _word_entry(word: Word) -> Entry:
+    fields: list[tuple[int, str, str]] = [(BODY, "Pronunciation", word.pronunciation)]
+    for n, sense in enumerate(word.senses, 1):
+        fields += [(BODY, f"Definition {n}", sense.definition), (BODY, f"Example {n}", sense.example)]
+        for sub in sense.subsenses:
+            fields += [(BODY, f"Definition {n}", sub.definition), (BODY, f"Example {n}", sub.example)]
+    for section in word.sections:
+        if section.heading:
+            fields.append((HEADING, section.heading, section.heading))
+        fields.append((BODY, section.heading or "Section", section.body))
+    return _entry("word", word.id, word.spelling, fields, word.updated_at, source=word, language=word.language_id,
+                  extra={"part_of_speech": word.part_of_speech})
+
+
+def _doc_entries(doc: Document) -> list[Entry]:
+    out = [_entry("doc", doc.id, doc.title, [], doc.updated_at, folder=doc.folder_id, doc_kind=doc.kind)]
+    if doc.kind == "timeline":
+        for item in doc.data.get("entries", []):
+            out.append(_entry("event", item["id"], item.get("title") or "Untitled", [(BODY, "Note", item.get("note") or "")],
+                              doc.updated_at, doc_id=doc.id, extra={"card_id": item.get("card_id") or ""}))
+    return out
+
+
+class WorldIndex:
+    def __init__(self, world_id: str):
+        self.world_id = world_id
+        self.key: Any = None
+        self.world: World | None = None
+        self.cards: dict[str, Entry] = {}
+        self.words: dict[str, Entry] = {}
+        self.docs: list[Entry] = []
+        self.docs_key: Any = None
+        self.languages: dict[str, str] = {}   # language id -> name
+        self.doc_titles: dict[str, str] = {}
+
+    def current_key(self) -> tuple:
+        w = self.world_id
+        return (
+            changes.generation(w),
+            snapshot.version(w),
+            lexicon_store.words_version(w),
+            changes.folder_stamp(paths.documents_dir(w)),
+            changes.stamp(paths.world_file(w)),
+        )
+
+    def refresh(self) -> None:
+        key = self.current_key()
+        if key == self.key:
+            return
+        world = worlds.get_world(self.world_id)
+        labels_changed = self.world is None or _labels(world) != _labels(self.world)
+        self.world = world
+
+        cards = snapshot.cards(self.world_id)
+        fresh: dict[str, Entry] = {}
+        for card in cards:
+            old = self.cards.get(card.id)
+            fresh[card.id] = old if old is not None and old.source is card and not labels_changed else _card_entry(card, world)
+        self.cards = fresh
+
+        words = lexicon_store.all_words(self.world_id)
+        fresh_words: dict[str, Entry] = {}
+        for word in words:
+            old = self.words.get(word.id)
+            fresh_words[word.id] = old if old is not None and old.source is word else _word_entry(word)
+        self.words = fresh_words
+
+        docs_key = key[3]
+        if docs_key != self.docs_key:
+            documents = doc_store.all_docs(self.world_id)
+            self.docs = [entry for doc in documents for entry in _doc_entries(doc)]
+            self.languages = {d.id: d.title for d in documents if d.kind == "language"}
+            self.doc_titles = {d.id: d.title for d in documents}
+            self.docs_key = docs_key
+        self.key = key
+
+    def entries(self):
+        yield from self.cards.values()
+        yield from self.words.values()
+        yield from self.docs
+
+
+def _labels(world: World) -> Any:
+    return tuple((t.id, tuple((f.key, f.label, f.kind) for f in t.fields)) for t in world.card_types)
+
+
+_indexes: dict[str, WorldIndex] = {}
+_build_locks: dict[str, threading.Lock] = {}
+_guard = threading.Lock()
+
+
+def index_for(world_id: str) -> WorldIndex:
+    """The world's index, brought up to date. Concurrent callers wait for one
+    refresh rather than each doing their own."""
+    with _guard:
+        index = _indexes.setdefault(world_id, WorldIndex(world_id))
+        lock = _build_locks.setdefault(world_id, threading.Lock())
+    with lock:
+        index.refresh()
+    return index
+
+
+def reset() -> None:
+    with _guard:
+        _indexes.clear()
+        _build_locks.clear()
+
+
+# --- querying ---
+
+def parse(query: str) -> tuple[list[str], list[str]]:
+    """(folded terms, folded #tags)."""
+    terms, tags = [], []
+    for raw in query.split():
+        if raw.startswith("#") and len(raw) > 1:
+            tags.append(textmatch.fold(raw[1:]))
+        elif raw != "#":
+            terms.append(textmatch.fold(raw))
+    return terms, tags
+
+
+def _tier(entry: Entry, terms: list[str], phrase: str) -> tuple[int, int | None]:
+    """(tier, index of the field that earned it: -1 for the title, None for a
+    body match, whose field is chosen only if the hit is shown)."""
+    ftitle = entry.ftitle
+    if ftitle == phrase:
+        return EXACT, -1
+    if ftitle.startswith(phrase):
+        return PREFIX, -1
+    if all(any(word.startswith(t) for word in entry.title_words) for t in terms):
+        return WORD_PREFIX, -1
+    title_sub = all(t in ftitle for t in terms)
+    for tier, i in entry.ranked:  # aliases, then tags, then headings
+        if tier > ALIAS and title_sub:
+            return TITLE_SUB, -1
+        folded = entry.fields[i][3]
+        if all(term in folded for term in terms):
+            return tier, i
+    if title_sub:
+        return TITLE_SUB, -1
+    return BODY, None
+
+
+def _body_field(entry: Entry, terms: list[str]) -> int:
+    """The field holding the most terms (the first such), or -1."""
+    best, most = -1, 0
+    for i, (*_rest, folded) in enumerate(entry.fields):
+        count = sum(term in folded for term in terms)
+        if count > most:
+            best, most = i, count
+    return best
+
+
+def search(world_id: str, query: str, kinds: list[str] | None = None, type_id: str = "", tag: str = "",
+           folder: str = "", limit: int = DEFAULT_LIMIT) -> dict[str, Any]:
+    index = index_for(world_id)
+    world = index.world
+    terms, tags = parse(query)
+    if tag:
+        tags.append(textmatch.fold(tag))
+    if not terms and not tags:
+        return {"hits": [], "total": 0}
+    wanted = set(kinds or KINDS)
+    cards_only = bool(tags or type_id)
+    type_names = {t.id: textmatch.fold(t.name) for t in world.card_types}
+    language_names = {k: textmatch.fold(v) for k, v in index.languages.items()}
+    phrase = " ".join(terms)
+
+    found: list[tuple[int, str, Entry, int]] = []
+    for entry in index.entries():
+        if entry.kind not in wanted or (cards_only and entry.kind != "card"):
+            continue
+        if type_id and entry.type != type_id:
+            continue
+        if folder and entry.kind not in ("card", "doc"):
+            continue
+        if folder and entry.folder != folder:
+            continue
+        if tags and not all(t in entry.tags_f for t in tags):
+            continue
+        extra = type_names.get(entry.type, "") if entry.kind == "card" else language_names.get(entry.language, "") if entry.kind == "word" else ""
+        if not all(t in entry.all_f or t in extra for t in terms):
+            continue
+        tier, where = _tier(entry, terms, phrase) if terms else (BODY, -1)
+        if not terms:
+            tier = TAG  # a tag filter alone
+        found.append((tier, entry.updated, entry, where))
+
+    found.sort(key=lambda item: item[1], reverse=True)  # recency breaks ties
+    found.sort(key=lambda item: item[0])
+    limit = max(1, min(int(limit or DEFAULT_LIMIT), MAX_LIMIT))
+    return {"hits": [_hit(index, world, entry, tier, where, terms) for tier, _, entry, where in found[:limit]],
+            "total": len(found)}
+
+
+def _hit(index: WorldIndex, world: World, entry: Entry, tier: int, where: int, terms: list[str]) -> dict[str, Any]:
+    if where is None:
+        where = _body_field(entry, terms)
+    hit: dict[str, Any] = {
+        "kind": entry.kind, "id": entry.id, "title": entry.title,
+        "title_ranges": textmatch.all_ranges(entry.title, terms),
+        "score": round(100 - tier * 10, 1), "tier": TIER_NAMES[tier],
+        "field": "Title" if where < 0 else entry.fields[where][1],
+        "snippet": None,
+    }
+    if where >= 0:
+        _, label, text, _ = entry.fields[where]
+        first = min((span for span in (textmatch.find(text, t) for t in terms) if span), default=None)
+        if first:
+            piece = textmatch.snippet(text, *first)
+            piece["ranges"] = textmatch.all_ranges(piece["text"], terms)
+            hit["snippet"] = piece
+        elif text:
+            hit["snippet"] = {"text": text[:textmatch.SNIPPET], "ranges": []}
+    folders = {f.id: f.name for f in world.folders}
+    if entry.kind == "card":
+        card_type = world.card_type(entry.type)
+        parts = [card_type.name if card_type else entry.type]
+        if entry.folder in folders:
+            parts.append(folders[entry.folder])
+        hit.update(subtitle=" · ".join(parts), type=entry.type)
+    elif entry.kind == "word":
+        parts = [index.languages.get(entry.language, "")]
+        if entry.extra.get("part_of_speech"):
+            parts.append(entry.extra["part_of_speech"])
+        hit.update(subtitle=" · ".join(p for p in parts if p), language_id=entry.language)
+    elif entry.kind == "event":
+        hit.update(subtitle=index.doc_titles.get(entry.doc_id, "Timeline"), doc_id=entry.doc_id, card_id=entry.extra.get("card_id", ""))
+    else:
+        parts = [DOC_LABELS.get(entry.doc_kind, entry.doc_kind)]
+        if entry.folder in folders:
+            parts.append(folders[entry.folder])
+        hit.update(subtitle=" · ".join(parts), doc_kind=entry.doc_kind)
+    return hit

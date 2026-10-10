@@ -39,6 +39,10 @@
         <span class="world-menu-name">{{ world.name if world else "No world" }}</span>
         <svg class="icon small" aria-hidden="true"><use href="#i-chevron-down"/></svg>
       </button>
+      <button class="icon-button" type="button" id="open-search" aria-label="Search everything" title="Search everything (Ctrl+K)"
+              aria-haspopup="dialog" aria-keyshortcuts="Control+K" {% if not world %}disabled{% endif %}>
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+      </button>
     </div>
     <div class="tabstrip">
       <div class="tabs" role="tablist" aria-label="Open documents" id="tabs"></div>

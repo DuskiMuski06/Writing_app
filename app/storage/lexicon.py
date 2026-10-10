@@ -68,6 +68,18 @@ def word_lock(world_id: str, word_id: str):
 # Words it hands out; every change re-reads the file under the word's lock.
 _index: dict[str, dict[str, tuple[tuple[int, int], Word]]] = {}
 _index_guard = threading.Lock()
+# world id -> a number that changes whenever any word does (for search's index).
+_versions: dict[str, int] = {}
+
+
+def _bump(world_id: str) -> None:
+    _versions[world_id] = _versions.get(world_id, 0) + 1
+
+
+def words_version(world_id: str) -> int:
+    """Changes whenever a word is added, changed or removed, by the app or by hand."""
+    all_words(world_id)
+    return _versions.get(world_id, 0)
 
 
 def _remember(world_id: str, path: Path, word: Word | None) -> None:
@@ -75,6 +87,7 @@ def _remember(world_id: str, path: Path, word: Word | None) -> None:
     # resolution, so two quick same-size saves would otherwise look unchanged.
     with _index_guard:
         known = _index.setdefault(world_id, {})
+        _bump(world_id)
         if word is None:
             known.pop(str(path), None)
         else:
@@ -112,10 +125,12 @@ def all_words(world_id: str) -> list[Word]:
                         continue
                     word = Word.model_validate(data)
                     known[entry.path] = (key, word)
+                    _bump(world_id)
                 seen.add(entry.path)
                 words.append(word)
         for gone in set(known) - seen:
             del known[gone]
+            _bump(world_id)
     return words
 
 

@@ -15,7 +15,7 @@
 import { api, urls } from "../api.js";
 import { chipEditor } from "../chips.js";
 import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
-import { announce, h, icon, toneStyle, typeIcon, uid } from "../dom.js";
+import { announce, emphasised, h, icon, toneStyle, typeIcon, uid } from "../dom.js";
 import { DRAG_TYPE } from "../sidebar.js";
 import { adoptTag, cleanTag, MAX_TAG, suggestTags, tagKey } from "../tags.js";
 import { registerKind } from "./index.js";
@@ -48,20 +48,6 @@ const SORTS = { title: "Title", updated: "Recently updated", type: "Type", creat
 const titleOf = (ctx, id) => ctx.store.getDoc("filter", id)?.title || "this filter";
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const copy = (spec) => JSON.parse(JSON.stringify(spec));
-
-// Text with the server's highlight ranges (UTF-16 offsets) emphasised.
-function emphasised(text, ranges = []) {
-  const out = [];
-  let at = 0;
-  for (const [start, end] of [...ranges].sort((a, b) => a[0] - b[0])) {
-    if (start < at || end <= start) continue;
-    if (start > at) out.push(text.slice(at, start));
-    out.push(h("mark", { class: "fl-hit" }, text.slice(start, end)));
-    at = end;
-  }
-  if (at < text.length) out.push(text.slice(at));
-  return out;
-}
 
 class FilterView {
   constructor(container, id, ctx) {

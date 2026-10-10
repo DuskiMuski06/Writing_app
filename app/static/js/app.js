@@ -18,6 +18,7 @@ import { loadWorkspace, startPersistence } from "./persist.js";
 import { Sidebar } from "./sidebar.js";
 import { Store } from "./store.js";
 import { applyStyle, stylePicker } from "./styles.js";
+import { isShortcut, openSearch } from "./searchpalette.js";
 import { startSync } from "./sync.js";
 import { Workspace } from "./workspace.js";
 
@@ -197,6 +198,16 @@ if (!store.world) {
     store.flushAll();
     event.preventDefault();
     event.returnValue = "";
+  });
+
+  // Global search: Ctrl+K anywhere (the browser's own Ctrl+K is taken over), or
+  // the search button in the top bar.
+  const searchButton = document.getElementById("open-search");
+  searchButton.addEventListener("click", () => openSearch(workspace.ctx, { opener: searchButton }));
+  document.addEventListener("keydown", (event) => {
+    if (!isShortcut(event)) return;
+    event.preventDefault();
+    openSearch(workspace.ctx);
   });
 
   window.worldbuilder = { store, workspace, sidebar };  // handy from the devtools console

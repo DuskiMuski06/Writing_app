@@ -64,6 +64,39 @@ def find(text: str, needle: str) -> tuple[int, int] | None:
     return origin[at], end
 
 
+def all_ranges(text: str, needles: list[str]) -> list[list[int]]:
+    """Every occurrence of any folded needle in `text`, merged, as UTF-16 ranges."""
+    needles = [n for n in needles if n]
+    if not needles or not text:
+        return []
+    if text.isascii():
+        folded, origin = text.lower(), None
+    else:
+        folded, origin = fold_map(text)
+    spans = []
+    for needle in needles:
+        at = folded.find(needle)
+        while at >= 0:
+            if origin is None:
+                spans.append((at, at + len(needle)))
+            else:
+                end = origin[at + len(needle) - 1] + 1
+                while end < len(text) and unicodedata.category(text[end]).startswith("M"):
+                    end += 1
+                spans.append((origin[at], end))
+            at = folded.find(needle, at + len(needle))
+    spans.sort()
+    merged: list[list[int]] = []
+    for start, end in spans:
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    if text.isascii():
+        return merged
+    return [[utf16(text, s), utf16(text, e)] for s, e in merged]
+
+
 def utf16(text: str, index: int) -> int:
     """`index` (code points into text) in UTF-16 code units."""
     return len(text[:index].encode("utf-16-le")) // 2

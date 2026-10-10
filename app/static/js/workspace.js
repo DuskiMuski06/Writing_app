@@ -15,6 +15,7 @@ import { docKey } from "./store.js";
 
 const tabDomId = (key) => `tab-${key.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
 const KEY_STEP = 32;  // px a focused gutter moves per arrow press
+const RECENT = 12;    // documents remembered for search's empty state (it shows 8)
 
 export class Workspace extends EventTarget {
   constructor({ store, tabsEl, panesEl, newTabButton, notify }) {
@@ -26,6 +27,7 @@ export class Workspace extends EventTarget {
     this.panes = [];     // see addPane()
     this.activePane = null;
     this.maximized = null;
+    this.recent = [];    // keys of documents most recently shown, newest first (search's empty state)
     this.ctx = {
       store,
       workspace: this,
@@ -226,6 +228,13 @@ export class Workspace extends EventTarget {
     this.changed();
   }
 
+  // Documents (not views or temporary tabs) most recently shown, newest first.
+  noteRecent(tab) {
+    const kind = getKind(tab.kind);
+    if (!kind || this.isTransient(tab) || kind.documents === false || tab.kind === "newtab") return;
+    this.recent = [tab.key, ...this.recent.filter((key) => key !== tab.key)].slice(0, RECENT);
+  }
+
   activateTab(key) {
     const pane = this.paneShowing(key);
     if (pane) {
@@ -324,6 +333,7 @@ export class Workspace extends EventTarget {
   setActive(pane, { force = false } = {}) {
     if (this.activePane === pane && !force) return;
     this.activePane = pane;
+    if (pane?.tabKey && this.tab(pane.tabKey)) this.noteRecent(this.tab(pane.tabKey));
     for (const other of this.panes) other.el.classList.toggle("is-active", other === pane);
     this.renderTabs();
     this.changed();
@@ -418,6 +428,7 @@ export class Workspace extends EventTarget {
     return {
       tabs: this.tabs.filter((tab) => !this.isTransient(tab))
         .map(({ kind, id, state }) => (state ? { kind, id, state } : { kind, id })),
+      recent: this.recent.map((key) => { const i = key.indexOf(":"); return { kind: key.slice(0, i), id: key.slice(i + 1) }; }),
       panes: this.panes.map((pane) => ({ key: pane.tabKey, weight: Math.round(pane.weight * 1000) / 1000 })),
       active: this.panes.indexOf(this.activePane),
       maximized: this.panes.indexOf(this.maximized),
@@ -427,6 +438,9 @@ export class Workspace extends EventTarget {
   // Rebuild tabs and panes from a saved layout, keeping only documents that still
   // exist (`exists(kind, id)`). Returns false if nothing could be restored.
   restore(state, exists) {
+    const recent = (Array.isArray(state?.recent) ? state.recent : [])
+      .filter((doc) => doc && getKind(doc.kind)?.mount && exists(doc.kind, doc.id))
+      .map((doc) => docKey(doc.kind, doc.id)).slice(0, RECENT);
     const tabs = (state?.tabs || [])
       .filter((tab) => getKind(tab.kind)?.mount && exists(tab.kind, tab.id))
       .map((tab) => ({ key: docKey(tab.kind, tab.id), kind: tab.kind, id: tab.id,
@@ -445,6 +459,8 @@ export class Workspace extends EventTarget {
     this.layout();
     this.setActive(created[state.active] || created[0], { force: true });
     if (created[state.maximized]) this.setMaximized(created[state.maximized]);
+    // Showing the restored panes noted them as recent; keep the saved order instead.
+    if (recent.length) this.recent = recent;
     this.renderTabs();
     this.changed();
     return true;

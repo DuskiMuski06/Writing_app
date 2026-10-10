@@ -22,6 +22,13 @@ def write_json(path: Path, data: Any) -> None:
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(tmp, path)
+    _changed(path)
+
+
+def _changed(path: Path) -> None:
+    # Tell in-memory indexes (search, the card snapshot) that the world changed.
+    from app.storage import changes  # imported here: changes needs paths, not the other way round
+    changes.bump(path)
 
 
 def write_bytes(path: Path, data: bytes) -> None:
@@ -33,3 +40,4 @@ def write_bytes(path: Path, data: bytes) -> None:
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(tmp, path)
+    _changed(path)

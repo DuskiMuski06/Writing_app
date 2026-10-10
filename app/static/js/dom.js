@@ -70,6 +70,22 @@ export function typeIcon(cardType, className = "icon") {
 }
 
 
+// Text with highlight ranges (UTF-16 offsets, as the server sends them for
+// search and filter snippets) wrapped in <mark>, built as nodes: the text itself
+// is never parsed.
+export function emphasised(text, ranges = [], className = "fl-hit") {
+  const out = [];
+  let at = 0;
+  for (const [start, end] of [...ranges].sort((a, b) => a[0] - b[0])) {
+    if (start < at || end <= start) continue;
+    if (start > at) out.push(text.slice(at, start));
+    out.push(h("mark", { class: className }, text.slice(start, end)));
+    at = end;
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+
 export function clear(el) {
   el.replaceChildren();
   return el;

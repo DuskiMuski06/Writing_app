@@ -848,6 +848,42 @@ mark.fl-hit { background: none; color: var(--text); font-weight: 700; text-decor
 .fl-empty { padding: 10px 8px; color: var(--text-muted); }
 .fl-more { margin-top: 8px; }
 
+/* ---------- global search (Ctrl+K) ---------- */
+
+.dialog.search-palette { width: min(680px, calc(100vw - 32px)); margin-top: 10vh; }
+.sp-body { gap: 10px; }
+.sp-bar {
+  display: flex; align-items: center; gap: 10px; padding: 0 12px; height: 44px;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius-control); background: var(--field-bg);
+}
+.sp-bar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.sp-icon { color: var(--text-muted); }
+.sp-input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font-size: 16px; }
+.sp-input:focus-visible { outline: none; }
+.sp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sp-kinds { display: flex; flex-wrap: wrap; gap: 5px; }
+.sp-kind { display: inline-flex; align-items: center; gap: 5px; }
+.sp-filter.has-filter { color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+.sp-narrowed { color: var(--text-muted); font-size: var(--text-sm); }
+.sp-filters { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); align-items: center; gap: 6px 10px; font-size: var(--text-sm); color: var(--text-muted); }
+.sp-status { margin: 2px 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+.sp-list { list-style: none; margin: 0; padding: 0; max-height: min(52vh, 520px); overflow-y: auto; }
+.sp-option { display: flex; align-items: flex-start; gap: 10px; padding: 7px 8px; border-radius: var(--radius-sm); cursor: pointer; }
+.sp-option[aria-selected="true"] { background: var(--hover-bg); box-shadow: inset 2px 0 0 var(--accent); }
+.sp-mark {
+  flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 5px;
+  background: color-mix(in srgb, var(--tone, var(--accent-3)) 22%, transparent);
+  color: var(--tone-ui, color-mix(in srgb, var(--accent-3) 75%, var(--text)));
+}
+.sp-text { display: grid; gap: 1px; min-width: 0; }
+.sp-title { font-family: var(--font-serif); font-size: 16px; overflow-wrap: anywhere; }
+.sp-sub, .sp-snippet { color: var(--text-muted); font-size: var(--text-sm); }
+.sp-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-snippet { overflow-wrap: anywhere; }
+.sp-where { font-weight: 600; }
+mark.sp-hit { background: none; color: var(--text); font-weight: 700; text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 2px; }
+.sp-hint { margin: 0; color: var(--text-muted); font-size: var(--text-xs); }
+
 /* ---------- the tag manager ---------- */
 
 .dialog.tag-manager { width: min(640px, calc(100vw - 32px)); }
