@@ -5,6 +5,7 @@
 import { fold, h, icon, toneStyle, typeIcon } from "./dom.js";
 import { openMenu } from "./menu.js";
 import { resolverFor } from "./tagrefs.js";
+import { cardNames } from "./mentionmarks.js";
 
 function cardsFor(store, tag, sourceId) {
   return resolverFor(store).resolve(tag, sourceId)
@@ -28,11 +29,13 @@ export function tagCardButton(ctx, tag, sourceId, { tabindex = null } = {}) {
   const key = cards.map((doc) => `${doc.id}:${doc.title}:${doc.type}`).join("|");
   if (cards.length === 1) {
     const [doc] = cards;
+    // Hovering (or focusing) it shows the card's preview, the one card names in
+    // writing show (mentionmarks.js), in place of a plain title tooltip.
     const button = h("button", {
       type: "button", class: "tag-card", style: toneStyle(store.cardType(doc.type)), tabindex,
-      "aria-label": `Open card ${doc.title}`, title: `${doc.title} · ${typeName(store, doc)}\nCtrl+click opens it beside`,
-      dataset: { cardId: doc.id },
+      "aria-label": `Open card ${doc.title}`, dataset: { cardId: doc.id },
     }, typeIcon(store.cardType(doc.type), "icon small"));
+    cardNames.attach(button, [doc.id]);
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       ctx.open("card", doc.id, { beside: event.ctrlKey || event.metaKey, focus: true });
@@ -41,8 +44,9 @@ export function tagCardButton(ctx, tag, sourceId, { tabindex = null } = {}) {
   }
   const button = h("button", {
     type: "button", class: "tag-card is-ambiguous", tabindex, "aria-haspopup": "menu", "aria-expanded": "false",
-    "aria-label": `Open a card named ${tag} (${cards.length} cards)`, title: `${cards.length} cards are named “${tag}”`,
+    "aria-label": `Open a card named ${tag} (${cards.length} cards)`,
   }, icon("card", "icon small"));
+  cardNames.attach(button, cards.map((doc) => doc.id));
   button.addEventListener("click", (event) => {
     event.stopPropagation();
     const choose = cardsFor(store, tag, sourceId);  // fresh, in case something changed

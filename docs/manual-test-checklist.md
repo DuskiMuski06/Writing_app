@@ -475,3 +475,24 @@ Use a throwaway world (step 1.4): a place card "Varn", another "Varn City", two 
 - [ ] **23.15** Turn off **Find mentions of this card** (for a card named with a common word): Mentioned in says mentions aren't looked for, and its tags stop naming it.
 - [ ] **23.16** In a saved filter, **Referenced: Isn't referenced anywhere** shows the cards no other text or tag names; **Referenced somewhere** shows the rest.
 - [ ] **23.17** ⌨ All of it works from the keyboard: the chip's card button (Enter; the ambiguous menu with ↑ ↓ Enter), the suggestions, the switch (Space), each source, Link… (the picker focuses the relation), Show all, and the rename message's Update (Tab to it, Enter; the confirmation focuses Cancel).
+
+
+## 24. Card names marked in writing
+
+Use the world from section 23, with a language whose **Detect in writing** is on (section 18). The marks are only shown; nothing changes your text.
+
+**New keyboard shortcut: Ctrl+Enter** (Cmd+Enter on a Mac) with the cursor inside a marked card name opens that card beside. Anywhere else, Enter and Ctrl+Enter do what they did before. **Ctrl+.** (section 18) also works on card names.
+
+- [ ] **24.1** In a card's section, type another card's title or alias: it gets a thin **solid** underline at once (any case, whole words only: "Varn" yes, "Varnish" no). Dictionary words keep their **dotted** underline. A card's own name isn't marked in its own text, and names shorter than 3 letters aren't marked.
+- [ ] **24.2** Rest the pointer on a marked name: after a moment a preview shows the card's type, title, aliases, the first lines of its first section and its picture. The name brightens while hovered. The preview never gets in the pointer's way.
+- [ ] **24.3** Edit the card in another pane (without waiting for it to save), then hover its name elsewhere: the preview already shows what you typed.
+- [ ] **24.4** ⌨ Put the cursor inside a name and press **Ctrl+.**: the preview shows and a screen reader reads it. **Ctrl+Enter**: the card opens beside ("Opened Varn beside" is announced). A name two cards share opens a small menu first; Escape puts the cursor back where it was.
+- [ ] **24.5** Ctrl+click (Cmd+click) a name: the card opens beside.
+- [ ] **24.6** Where a card name and a dictionary word cover the same words, the card name is marked; its preview adds "Also in <language>: …" with the word. Where one is inside the other ("Zub River" around "zub"), the longer, outer one is marked. Where they only partly overlap, the longer one is marked (the card name if they're the same length).
+- [ ] **24.7** Rename a card or add an alias: its marks follow at once, without reloading. Turn off **Find mentions of this card** on it: its name stops being marked.
+- [ ] **24.8** A hidden card's name is marked too; its preview says "Hidden from readers".
+- [ ] **24.9** Hover a tag chip's card button (section 23): the same preview shows.
+- [ ] **24.10** World menu → **Mark card names in writing** turns the marks off (dictionary words stay). Reload: still off for this world. Turn it back on.
+- [ ] **24.11** Open and close a pane beside a card with marks: the marks (card names and dictionary words) stay.
+- [ ] **24.12** In each style, card-name and dictionary underlines are easy to tell apart. In Weathered Folio the underline doesn't touch the ruled lines.
+- [ ] **24.13** In a very long section full of names and words, typing stays smooth; while you type in it, both kinds of marks pause and come back a moment after you stop.

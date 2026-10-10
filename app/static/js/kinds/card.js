@@ -861,7 +861,7 @@ class CardView {
       placeholder: "Write here…",
       onChange: (text) => this.editSection(section.id, { body: text }),
     });
-    detectWords(body);  // dictionary words with detection on are marked
+    detectWords(body, { card: this.id });  // dictionary words, and other cards' names, are marked
     const up = iconButton("arrow-up", "Move section up", { class: "icon-button section-tool" });
     const down = iconButton("arrow-down", "Move section down", { class: "icon-button section-tool" });
     const remove = iconButton("trash", "Delete section", { class: "icon-button section-tool" });

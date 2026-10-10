@@ -11,6 +11,8 @@ import "./kinds/newtab.js";
 import { api, urls } from "./api.js";
 import { getKind } from "./kinds/index.js";
 import { startDetection } from "./detect.js";
+import { cardNames } from "./mentionmarks.js";
+import { engine as marks } from "./marks.js";
 import { confirmDialog, formDialog } from "./dialogs.js";
 import { announce, h, icon } from "./dom.js";
 import { menuButton } from "./menu.js";
@@ -172,6 +174,15 @@ if (!store.world) {
     { label: "Card types…", icon: "shapes", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/types`; } },
     { label: "Relation types…", icon: "link", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/relation-types`; } },
     { label: "Calendar…", icon: "timeline", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/calendar`; } },
+    { separator: true },
+    {
+      label: "Mark card names in writing", checkbox: true, checked: cardNames.enabled,
+      onSelect: () => {
+        cardNames.setEnabled(!cardNames.enabled);
+        workspace.changed();  // saved with the layout
+        announce(cardNames.enabled ? "Card names are marked in writing." : "Card names are no longer marked.");
+      },
+    },
   ], { label: "World" });
 
   // Bring back this world's last layout; a card link (?open= or /cards/<id>) then
@@ -184,9 +195,12 @@ if (!store.world) {
   const restored = workspace.restore(saved, exists);
   if (data.open && store.getDoc("card", data.open)) workspace.open("card", data.open);
   else if (!restored) workspace.newTab();
-  startPersistence({ worldId: store.worldId, workspace, sidebar });
+  // Card names in writing (F5): on unless this world's saved layout says off.
+  cardNames.setEnabled(saved?.prefs?.cardNames !== false);
+  startPersistence({ worldId: store.worldId, workspace, sidebar, prefs: () => ({ cardNames: cardNames.enabled }) });
   startSync(store);
-  startDetection(store);  // marks dictionary words in what the user writes
+  startDetection(store, workspace.ctx);  // marks dictionary words and card names in what the user writes
+  workspace.addEventListener("layout", () => marks.refresh());  // panes moved: keep the marks
 
   // Save what's pending when the tab is hidden or closed, and warn before leaving
   // with edits that haven't reached the server yet.

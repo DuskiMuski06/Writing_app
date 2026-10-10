@@ -1665,7 +1665,7 @@ workspace.css and app.css read only these.
 
 Tags and saved filters, global search, mentions and backlinks, and a better graph. Requested 2026-10-10 with a written brief (F1–F6), built one phase at a time with the user's go-ahead between phases. Branch `finding` from `master` after `styles` was merged; one commit per phase.
 
-> **Status (2026-10-10):** F1–F4 done, waiting for the go-ahead for F5 (which is to be proposed before any code).
+> **Status (2026-10-10):** F1–F5 done, waiting for the go-ahead for F6 (and a decision on F5's typing cost).
 
 ### Confirmed decisions (from the brief)
 - **Display only.** Nothing here changes, suggests, generates or rewrites the user's text. Search and mentions read it and never write to it.
@@ -1684,7 +1684,7 @@ Tags and saved filters, global search, mentions and backlinks, and a better grap
 | F2. Saved filters and the shared filter engine | 6ef6ab3 | done |
 | F3. Global search (Ctrl+K) | 9c4184d (search), d9ab614 (read path) | done |
 | F4. Mentions and backlinks, tags that name cards | 36367d3 | done |
-| F5. Inline mention marks (optional; propose first) | | |
+| F5. Card names marked in writing (proposed, confirmed) | (this commit) | done |
 | F6. Graph: hubs, isolated cards, groups, mentions layer, scope | | |
 
 ### The synthetic large world
@@ -2080,4 +2080,86 @@ The user changed F4's spec on 2026-10-10:
   - `d6` first failed because its `.lx-switch` locator found the new mentions switch too. The mentions switch now has its own classes (`.switch`, with shared styles), and `d6` passes 31 of 31;
   - `d4` timed out once, waiting in the dictionary's link picker (code F4 doesn't touch). It passed 50 of 50 twice on its own. With the F3 run, that makes 2 timeouts in about 6 long sequential runs: an intermittent check, noted for the final report;
   - World styles (empty server on 8766): `styles_check` 16, `styles_colour` 17, `styles_extremes` 12, all passing.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+### F5 as built (card names marked in writing)
+**Proposed and confirmed on 2026-10-10:** a shared engine, Ctrl+Enter, a solid thinner underline, the world-menu switch, and the card name winning the overlap. **The user's changes:**
+- the dictionary's behaviour stays exactly as it is, `d6` runs unmodified, and the exports are kept;
+- **the overlap rule:** the same span, the card name; one inside another, the outer; partly overlapping, the longer, then the card name on a tie. The dictionary line appears in a preview only when the card name hides that word;
+- Cmd+Enter as well as Ctrl+Enter, `preventDefault` only inside a mark, and "Opened <title> beside" announced;
+- the underline uses the dictionary's own role variable, with both underlines checked in all four styles and Weathered Folio's ruled lines checked;
+- the preview uses the store's cache and session (never older than the card pane), fetches only unloaded cards, never takes the pointer, and treats hidden cards as F4 does;
+- **speed:** the worst case measured before and after (65,000 characters dense with both kinds), the long-text pause covering both layers together, and any regression told to the user before tuning;
+- the switch defaults to on and is saved per world in this browser.
+
+- **`js/marks.js`, the shared engine** (ported from D6's `detect.js`, with the same logic and comments):
+  - `MarkEngine` (`engine`) owns the editors (one observer each), the rescan around an edit, the visible-window registration, the long-text pause (now per editor, taking every source's marks off together), hover, the keyboard and the tooltip box (`.lx-tip`, `pointer-events: none`). `TOOLTIP_SHORTCUT` and `OPEN_SHORTCUT` live here.
+  - **`MarkSource`** has a name (its highlights are `name` and `name-hover`), a kind (`word` or `name`), `editors` (element → `{ranges, shown, …}`), a pattern and `longest`, plus `start`, `editorState`, `scanContext`, `mark`, `render`, `spoken` and an optional `open`.
+  - **Overlaps:** each source scans independently, so the dictionary's scanning is unchanged. The overlap rule is applied in `show()` to the visible marks of each text node (`losers`), and in `markAt` for hover and the keyboard. `hiddenBy` gives a name's hidden words for its preview.
+  - **`refresh()`** runs on the workspace's `layout` event (wired in `app.js`). See the bug below.
+- **`js/overlap.js`** (pure, tested under Node): `beats(a, b)` and `hidden(names, words)`. A mark is hidden when it loses to any overlapping mark of the other kind.
+- **`js/detect.js`** is now the dictionary source on the engine.
+  - `detector` keeps the shapes `d6` reads: `entries`, `editors` with `ranges` (`{range, entries}`) and `shown`, and `lastScanMs` (now the engine's).
+  - Exports kept: `watch`, `startDetection(store, ctx)` (`ctx` is new and optional), `TOOLTIP_SHORTCUT` and `detector`; new `wordEntry` and `spokenEntry`.
+  - Every caller checked by grep: `app.js`, `card.js` and `properties.js` were updated to pass `{ card }`; the word editor's `{ skip }` calls are unchanged.
+- **`js/mentionmarks.js`, the card-name source (`cardNames`):**
+  - **Names** are built from the store's card summaries (titles and aliases of cards with `track_mentions` on, NFC and lower case, at least 3 characters). They're rebuilt 300 ms after a `documents` event, and the editors are rescanned only when the names actually changed.
+  - **Self:** a card's own names aren't marked in its own text (`watch(el, { card })`, passed by section bodies and long-text properties).
+  - **The preview:** the type (icon in its tone), title, aliases, the first non-empty section (its heading, then up to 220 characters, 4 lines) and the picture thumbnail, for each card with the name. A hidden card adds "Hidden from readers", and a hidden dictionary word adds "Also in <language>: …" (the word's own tooltip entry).
+    - Text comes from the card's editing session (unsaved edits included), then the store's cache, then a single `store.loadCard`. `card` events redraw an open preview.
+    - Ctrl+. reads the preview out and adds "Ctrl+Enter opens it beside".
+  - **Opening:** `open()` uses `ctx.open(card, beside)` and announces "Opened <title> beside". A name shared by several cards opens a menu at the name (on a temporary anchor); Escape puts the caret back.
+  - **`attach(button, ids)`** gives tag chips' card buttons (F4) the same preview on hover and on keyboard focus. Their plain `title` tooltip is gone.
+  - **`setEnabled`:** the switch.
+- **`app.js`:**
+  - the world menu has **Mark card names in writing** (a checkbox item);
+  - it's saved with the layout (`persist.js` gains `prefs`, stored as `{cardNames}`) and read back before marking starts;
+  - `startDetection(store, workspace.ctx)`; `workspace` `layout` events call `marks.refresh()`.
+- **CSS:**
+  - `::highlight(mention)`: `underline solid 1px var(--accent-3-text)`, offset 3px, the same role variable the dictionary marks read (each new style sets it to `--link`);
+  - `::highlight(mention-hover)`: `--accent-2`;
+  - `.mp-*` preview rules; `.mp-anchor`.
+- **Checklist:** section **24** (13 steps; lists the Ctrl+Enter shortcut).
+
+**A bug in the dictionary marks (from D6), found and fixed.** Opening or closing a pane beside a card made the workspace rebuild its panes, which moves them out of the page and back. The DOM collapses every live range inside a moved subtree, and the editor's own observer doesn't see it, so all the dictionary's marks in that card vanished until its text was next edited. It was confirmed on the pre-F5 code (`collapse_check.py` in the scratchpad: `['zub']`, then `['']` with a pane beside), and it mattered more now that Ctrl+Enter opens a card beside. `engine.refresh()` now rescans any editor whose marks collapsed. This is the one change to how dictionary marks behave.
+
+**Defaults applied in F5:**
+1. **The shared engine** keeps one observer per editor. Each source scans on its own, so the dictionary's scanning code path is the D6 one.
+2. **Overlap chains:** a mark hides if it loses to any overlapping mark of the other kind, so in a rare chain (word, name, word) more than one can hide.
+3. **Ctrl/Cmd+Enter and Ctrl/Cmd+click** act on card names only. Inside a dictionary word they do what they did before.
+4. **The look:** card names have a solid 1px underline at the dictionary's 3px offset and in its colour variable; hovered, `--accent-2`. Neither offset nor thickness needed changing for Weathered Folio: the ruled line falls at the bottom of each 1.8em line, well below the underline (close-ups in all four styles: `look-*.png` in the scratchpad).
+5. **Hidden cards:** F4 doesn't look at visibility (hidden cards are named in text and by tags like any other), so their names are marked too. The preview says "Hidden from readers".
+6. **The preview** shows the first section that has text, cut to 220 characters and 4 lines.
+7. **Tag chip buttons** show the preview on hover and on keyboard focus (`:focus-visible`), replacing their plain title tooltip.
+8. **The switch** sits in the world menu and is saved per world in this browser (`prefs.cardNames`, default on). Dictionary marks aren't affected by it.
+9. **Matching is on the text as typed:** like dictionary words, a name typed with separate accent marks (NFD) isn't marked, though "Mentioned in" (server, NFC) counts it.
+10. **The long-text pause** keeps the D6 threshold (8,000 characters) and now takes both layers off together and brings them back together.
+11. **No version bump:** nothing is stored. The only new saved setting is in the browser.
+
+**Verified:**
+- **pytest:** 171 with the slow ones; 4 new in `tests/test_marks.py`, `overlap.js` under Node: identical spans, contained (both ways, and sharing an end), partly overlapping (longer, then the card name on equal length), non-overlapping and touching, several at once.
+- **`d6`, unmodified (`git status` clean for it):** 31 of 31, twice. Typing in a 64,823-character section: median 22–23 ms, worst 27–28 ms, rescan 2.1–2.8 ms. Before F5 it was median 22 ms, worst 31 ms, rescan 1.5–1.8 ms; the second source adds about 0.6–1 ms of rescan.
+- **Edge `tests/browser/f5_marks.py` (usage: `<screenshot dir>`), 32 of 32:**
+  - **what's marked:** names and aliases (whole words, any case; "Kaludian" no); `track_mentions` off and short names not marked; the overlap rule on real text (identical, contained both ways, partly overlapping with the longer winning, equal length to the card name); no markup added; a card's own name not marked in its own text;
+  - **the preview:** hover shows type, title, aliases and first lines; brighter hover; no pointer events; no dictionary line unless a word is hidden, and "Also in Testlang" when one is; a hidden card's note; names and contrast; unsaved text typed in another pane shown;
+  - **the keyboard:** Ctrl+. shows it and reads it out; Ctrl+Enter opens beside, announced, with `preventDefault`; Cmd+Enter the same; a shared name's menu, with Escape restoring the caret; Ctrl+Enter outside a name not prevented; plain Enter inside a name still breaking the line (saved text checked);
+  - **the pointer:** Ctrl+click opens beside;
+  - **live changes:** a renamed card's old name unmarked, a new alias marked at once;
+  - **tag chips:** the same preview;
+  - **the switch:** on by default, off removing the marks (dictionary marks kept), off surviving a reload, on again;
+  - **the look:** screenshots in all four styles;
+  - no page or console errors.
+- **Speed, `tests/browser/f5_speed.py`** (2,000 detected words and 2,000 cards; keystroke-to-frame over 24 keystrokes, as in D6). The pre-F5 front end (stashed) and F5 were run alternately, three of each, so both met the same conditions:
+
+  | Section | Before F5 | After F5 |
+  |---|---|---|
+  | 72,023 characters, 2,400 words + 2,400 names (151 + 151 marks registered): **the worst case** | median 20.8–21.8 ms, p90 24–27, worst 26.5–31.2 | median 21.1–23.8 ms, p90 27–30, worst 32–43 |
+  | 74,423 characters, words only (no names) | median 21.1–21.9 ms, p90 26–27, worst 28–32 | median 21.5–24.7 ms, p90 28–30, worst 30–36 |
+  | 2,123 characters, 70 words + 70 names | median 14.1–15.5 ms, p90 19–22, worst 21–25 | median 18.2–21.3 ms, p90 26–27, worst 26–28 |
+
+  **Reading:** the worst case is about 1.5 ms slower at the median and up to 12 ms at its slowest keystroke. Text without names is about 1.7 ms slower at the median, which is within the runs' spread but consistently on the slow side. Short text with both layers is about 5 ms slower: the browser repaints twice the registered ranges in the node being typed in. **Not tuned yet, as the user asked**; options are listed in the F5 report to the user.
+- **Regressions:**
+  - Edge, on the copy holding the synthetic world: `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37 (its hover check now reads F5's preview instead of the removed title tooltip);
+  - Edge, on a fresh copy of the user's data: `d6` 31 (unmodified), `keyboard` 23, `d3` 72, `d4` 50, `d5` 54, `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `d2regress` (no errors);
+  - World styles: `styles_check` 16, `styles_colour` 17, `styles_extremes` 12.
 - **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.

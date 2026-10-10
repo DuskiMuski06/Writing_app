@@ -23,11 +23,12 @@ const signatureOf = (field, calendar) => {
 
 // --- one editor per field kind: { el, set(value), focus() } ---
 
-function textEditor(field, onValue, multiline) {
+function textEditor(field, onValue, multiline, cardId = "") {
   const el = makeEditable(h(multiline ? "div" : "span", { class: `prop-text${multiline ? " is-multiline" : ""}` }), {
     multiline, label: field.label, placeholder: "Empty", onChange: onValue,
   });
-  if (multiline) detectWords(el);  // long text: dictionary words with detection on are marked
+  // Long text: dictionary words with detection on, and other cards' names, are marked.
+  if (multiline) detectWords(el, { card: cardId });
   return { el, set: (value) => setText(el, value ?? ""), focus: () => el.focus() };
 }
 
@@ -147,7 +148,7 @@ function cardRefEditor(field, onValue, ctx, selfId) {
 
 function editorFor(field, handlers, ctx, selfId) {
   switch (field.kind) {
-    case "longtext": return textEditor(field, handlers.onValue, true);
+    case "longtext": return textEditor(field, handlers.onValue, true, selfId);
     case "number": return numberEditor(field, handlers.onValue, handlers.onInvalid);
     case "date": return dateEditor(field, handlers.onValue);
     case "boolean": return booleanEditor(field, handlers.onValue);

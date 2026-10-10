@@ -75,8 +75,12 @@ try:
         open_card(holder["id"])
         chip = lambda text: page.locator(f"{pane} .chip-row.tags .chip", has=page.locator(".chip-text").get_by_text(text, exact=True))  # noqa: E731
         varn_button = chip("Varn").locator(".tag-card")
-        check("a tag naming a card shows that card's icon as its own button",
-              varn_button.get_attribute("aria-label") == "Open card Varn" and "Varn · Place" in varn_button.get_attribute("title"))
+        varn_button.hover()
+        page.wait_for_selector(".lx-tip:not([hidden]) .mp-card", timeout=4000)
+        preview = page.locator(".lx-tip").inner_text()
+        check("a tag naming a card shows that card's icon as its own button; hovering it shows the card's title and type (F5's preview)",
+              varn_button.get_attribute("aria-label") == "Open card Varn" and "Varn" in preview and "Place" in preview, preview)
+        page.mouse.move(5, 5)
         check("a plain tag has no button", chip("plain").locator(".tag-card").count() == 0)
         check("an ambiguous tag's button opens a menu", chip("Keep").locator(".tag-card").get_attribute("aria-haspopup") == "menu")
         check("names and contrast in the tag row", not page.evaluate(UNNAMED, f"{pane} .chip-row.tags")
