@@ -7,6 +7,7 @@ be added later without extracting logic out of view code.
 from typing import Any
 
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app import canvases, doc_kinds, documents, filters, relations, search, tags as tag_rules, timelines, world_calendar
@@ -250,10 +251,11 @@ async def relation_graph(world_id: str):
 
 
 @router.get("/worlds/{world_id}/documents")
-async def list_documents(world_id: str):
-    """Every openable document in the world, as small summaries for the sidebar."""
+def list_documents(world_id: str):
+    """Every openable document in the world, as small summaries for the sidebar.
+    Already plain JSON values, so they skip FastAPI's encoder (2,000 summaries)."""
     world_store.get_world(world_id)
-    return documents.list_documents(world_id)
+    return JSONResponse(documents.list_documents(world_id))
 
 
 def _folder_or_422(world: World, folder_id: str) -> None:
@@ -490,7 +492,7 @@ def _filter_results(world_id: str, spec: filters.FilterSpec, sort: str = "") -> 
 
 
 @router.get("/worlds/{world_id}/documents/{doc_id}/results")
-async def saved_filter_results(world_id: str, doc_id: str, sort: str = Query("")):
+def saved_filter_results(world_id: str, doc_id: str, sort: str = Query("")):
     """The cards a saved filter matches: {total, rows, problems}."""
     doc = doc_store.get_doc(world_id, doc_id)
     if doc.kind != "filter":
@@ -499,7 +501,7 @@ async def saved_filter_results(world_id: str, doc_id: str, sort: str = Query("")
 
 
 @router.post("/worlds/{world_id}/filter")
-async def run_filter(world_id: str, payload: dict[str, Any] = Body(...)):
+def run_filter(world_id: str, payload: dict[str, Any] = Body(...)):
     """Run a filter that isn't saved (the filter pane's live preview). Same
     predicate as a saved filter's results."""
     try:
@@ -547,21 +549,10 @@ async def create_card(world_id: str, payload: CardCreate):
 
 
 @router.get("/worlds/{world_id}/cards/{card_id}")
-async def get_card(world_id: str, card_id: str):
-    card = card_store.get_card(world_id, card_id)
-    on_timelines = [
-        {"doc_id": doc.id, "doc_title": doc.title, "entry_id": entry["id"], "title": entry["title"]}
-        for doc in doc_store.all_docs(world_id) if doc.kind == "timeline"
-        for entry in doc.data.get("entries", []) if entry.get("card_id") == card_id
-    ]
-    return {
-        "card": card.model_dump(mode="json"),
-        "timelines": on_timelines,
-        "backlinks": [
-            {"card_id": other.id, "title": other.title, "relation": relation, "origin": origin}
-            for other, relation, origin in card_store.backlinks(world_id, card_id)
-        ],
-    }
+def get_card(world_id: str, card_id: str):
+    """A plain `def` (run in the threadpool, as is the document list), so a
+    cold read of a large world never holds up other requests."""
+    return JSONResponse(documents.card_payload(world_id, card_id))
 
 
 @router.patch("/worlds/{world_id}/cards/{card_id}", response_model=Card)

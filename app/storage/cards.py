@@ -62,7 +62,9 @@ def all_cards(world_id: str) -> list[Card]:
         data = read_json(path)
         if data is not None:
             cards.append(Card.model_validate(data))
-    cards.sort(key=lambda c: c.title.lower())
+    # Ties by id, which is the folder's own order on Windows (ids are [a-z0-9-]),
+    # so the result doesn't depend on the file system.
+    cards.sort(key=lambda c: (c.title.lower(), c.id))
     return cards
 
 
@@ -256,8 +258,11 @@ def remove_link(world_id: str, card_id: str, target_card_id: str, relation: str)
         return save_card(world_id, card)
 
 
-def backlinks(world_id: str, card_id: str) -> list[tuple[Card, str, str]]:
+def backlinks(world_id: str, card_id: str, cards: list[Card] | None = None) -> list[tuple[Card, str, str]]:
     """Cards pointing at this one: (card, relation, origin "link" or "field").
+
+    `cards` lets a read use the snapshot instead of reading every file; writes
+    never pass it.
 
     Links are stored only on the source card, so the reverse direction is derived
     here rather than duplicated on both ends where it could fall out of sync. For a
@@ -266,7 +271,7 @@ def backlinks(world_id: str, card_id: str) -> list[tuple[Card, str, str]]:
     world = worlds.get_world(world_id)
     found: list[tuple[Card, str, str]] = []
 
-    for card in all_cards(world_id):
+    for card in all_cards(world_id) if cards is None else cards:
         if card.id == card_id:
             continue
         for link in card.links:

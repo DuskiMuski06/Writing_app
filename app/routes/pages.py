@@ -26,8 +26,10 @@ def _workspace_response(request: Request, world: World | None, open_card: str = 
     return templates.TemplateResponse(request, "workspace.html", context)
 
 
+# Plain `def`s: building the page reads the world's documents (the card
+# snapshot), which FastAPI then does in its threadpool, off the event loop.
 @router.get("/", response_class=HTMLResponse)
-async def index(request: Request):
+def index(request: Request):
     worlds = world_store.list_worlds()  # most recently updated first
     if worlds:
         return RedirectResponse(f"/worlds/{worlds[0].id}", status_code=303)
@@ -35,12 +37,12 @@ async def index(request: Request):
 
 
 @router.get("/worlds/{world_id}", response_class=HTMLResponse)
-async def workspace(request: Request, world_id: str, open: str = Query("")):
+def workspace(request: Request, world_id: str, open: str = Query("")):
     return _workspace_response(request, world_store.get_world(world_id), open)
 
 
 @router.get("/worlds/{world_id}/cards/{card_id}", response_class=HTMLResponse)
-async def card_link(request: Request, world_id: str, card_id: str):
+def card_link(request: Request, world_id: str, card_id: str):
     """A shareable link to one card: the workspace with that card open."""
     world = world_store.get_world(world_id)
     card_store.get_card(world_id, card_id)  # 404 for a card that doesn't exist

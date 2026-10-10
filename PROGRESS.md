@@ -1665,7 +1665,7 @@ workspace.css and app.css read only these.
 
 Tags and saved filters, global search, mentions and backlinks, and a better graph. Requested 2026-10-10 with a written brief (F1–F6), built one phase at a time with the user's go-ahead between phases. Branch `finding` from `master` after `styles` was merged; one commit per phase.
 
-> **Status (2026-10-10):** F1 and F2 done; F3 search done (commit A), the read-path change (commit B) next.
+> **Status (2026-10-10):** F1–F3 done (F3 in two commits: search, then the read path), waiting for the go-ahead for F4.
 
 ### Confirmed decisions (from the brief)
 - **Display only.** Nothing here changes, suggests, generates or rewrites the user's text. Search and mentions read it and never write to it.
@@ -1682,7 +1682,7 @@ Tags and saved filters, global search, mentions and backlinks, and a better grap
 |---|---|---|
 | F1. Tags: rules, autocomplete, sidebar tag filter, tag manager | fee157c | done |
 | F2. Saved filters and the shared filter engine | 6ef6ab3 | done |
-| F3. Global search (Ctrl+K) | 9c4184d (search) | search done |
+| F3. Global search (Ctrl+K) | 9c4184d (search), (this commit) (read path) | done |
 | F4. Mentions and backlinks | | |
 | F5. Inline mention marks (optional; propose first) | | |
 | F6. Graph: hubs, isolated cards, groups, mentions layer, scope | | |
@@ -1929,3 +1929,59 @@ The user's conditions for F3 (2026-10-10): search lands in its own commit. Switc
   - no page or console errors.
 - **Regressions:** `f1_tags` 55 of 55 and `f2_filters` 41 of 41. On a copy of the user's data only: `cards_regress` 18 of 18, `cards_fields` 7 of 7, `draft_echo` 3 of 3, `keyboard` 23 of 23, `d3` 72 of 72, `d4` 50 of 50, `d5` 54 of 54, `d6` 31 of 31. In one run `d4` timed out waiting (30 s) and left a word behind, which then failed its homograph check; on a fresh copy it passed 50 of 50, and it didn't happen again.
 - **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+### F3 as built (the read path; commit B)
+`GET /cards/{id}` and `GET /documents`, and the workspace page that embeds the document list, now take their cards from `storage/snapshot.py` instead of reading every card file. These are the user's conditions (2026-10-10) and how each was met:
+
+1. **A separate commit,** after search was working and verified (commit A). Either can be reverted alone.
+2. **Writes never read from the cache:**
+   - only the two GETs (and filters, search and the page) call `snapshot.cards`;
+   - every read-modify-write still reads the file inside `card_lock` (`patch_card`, links, images, tags, sweeps on delete);
+   - `cards.backlinks(…, cards=None)` reads files unless a GET passes the snapshot;
+   - the card returned by `GET /cards/{id}` is read from its own file too; only the backlink scan uses the snapshot.
+   - The test `test_writes_never_read_from_the_cache` makes the snapshot raise and runs a card edit, a link, a create, an image upload, the tag manager and a delete.
+3. **Same answers:**
+   - `documents.list_documents(world, cached=False)` and `card_payload(world, id, cached=False)` keep the old path;
+   - `tests/test_read_cache.py` (marked `slow`, about 2.5 minutes, on the full synthetic world) compares the two as JSON for the list and the watched cards, before and after each write: a card edit, create, link add and remove, image upload, hero change, hero cleared and image deleted, a folder move, a card type edit, a timeline entry added and removed, a word added, a language renamed, the tag manager, and deleting a card that others link to (its backlinks swept).
+   - Ties in the title sort are now broken by id in both paths. That's the folder's own order on Windows (ids are `[a-z0-9-]`), so today's order is unchanged; it no longer depends on the file system.
+4. **Files changed outside the app:**
+   - every call sweeps the cards folder's modified times and sizes with `os.scandir` (which carries them, so there's no extra system call per file on Windows);
+   - a changed, added or removed file is re-read or dropped before the answer;
+   - the app's own writes also go straight in (`note` and `forget`), for writes within the same clock tick.
+   - **Measured cost of the sweep:** about 4 ms at 2,000 cards (`tests/perf_search.py`).
+   - `test_hand_edits_show_on_the_very_next_request`: a card file edited by hand shows in the card endpoint, the document list and search on the very next request; a file added by hand appears and one removed by hand disappears.
+   - A folder's own modified time wasn't used: it changes when files are added or removed, but not when one is edited in place.
+5. **Off the event loop:**
+   - the two GETs, the workspace pages, the filter endpoints and search are plain `def`s, which FastAPI runs in its threadpool;
+   - a cold build holds the world's build lock, so concurrent requests wait for one build. `test_a_cold_build_is_done_once_however_many_wait`: eight threads, one read per file;
+   - the build is read-only and takes no card locks;
+   - `test_a_save_during_a_sweep_is_not_undone`: a save that lands while a sweep is reading isn't overwritten by the sweep's older copy.
+   - Both payloads are already JSON values, so they go out as a `JSONResponse` and skip FastAPI's encoder.
+6. **Timings** (`tests/perf_reads.py` against a fresh server on the scratch copy holding the synthetic world; two runs each):
+
+   | | Before | After |
+   |---|---|---|
+   | Document list, first request after a start | 1,074–1,089 ms | 1,092–1,094 ms |
+   | Document list, warm (median of 20) | 721–740 ms | **38–49 ms** |
+   | Open a card, after the list | 473–686 ms | **13–35 ms** |
+   | Open a card, warm (median of 20) | 648–666 ms | **23–26 ms** |
+   | Open a card as the very first request after a start | (not measured before) | 779–1,012 ms, then 32 ms |
+   | A trivial request sent while a document list is answered | median 166–425 ms, worst 493–559 ms | **median 8 ms, worst 9 ms** |
+
+   **Not improved:** the very first read after a server start still reads and checks all 2,000 files (about 1 s). It now happens once, in the threadpool, without holding up other requests. Opening the workspace triggers it, so cards opened afterwards are fast.
+   **How "before" was measured:** the first probe shared one HTTP client across threads and reported 6–9 ms, which was wrong. With separate clients, the trivial request finished only when the slow one did (693–1,071 ms), which confirmed the event loop was blocked.
+
+**Not changed (could follow the same path):** `GET /relations` (the graph, F6), `GET /tags`, the card-dates and canvas endpoints, and the type and calendar pages still read every card file. F6 will move `/relations` onto the snapshot.
+
+**Verified (commit B):**
+- **pytest:** 152 with the slow ones (5 new in `tests/test_read_cache.py`); `-m "not slow"` runs 147 in about 20 s.
+- **Edge, on the scratch copy holding the synthetic world:**
+  - `f1_tags` 55 of 55; the 2,000-card timings improved (filter by a tag 22 ms, the menu 4 ms);
+  - `f2_filters` 41 of 41;
+  - `f3_search` 30 of 30.
+- **Edge, on a fresh copy of the user's data only:** `cards_regress` 18 of 18, `cards_fields` 7 of 7, `draft_echo` 3 of 3, `keyboard` 23 of 23, `d3` 72 of 72, `d4` 50 of 50, `d5` 54 of 54, `d6` 31 of 31, `d2regress` (no errors).
+- **Edge, World styles (an empty server on 8766):** `styles_check` 16 of 16, `styles_colour` 17 of 17, `styles_extremes` 12 of 12; `contrast_table` ran (it prints the table).
+- **Testing notes:**
+  - `tests/test_read_cache.py` builds the synthetic world itself, in a temporary folder.
+  - `tests/perf_reads.py` needs a server started fresh just before.
+  - A shared `httpx.Client` must not be used across threads in timing probes.

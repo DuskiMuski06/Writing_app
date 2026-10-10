@@ -99,7 +99,7 @@ def cards(world_id: str) -> list[Card]:
             return list(state.sorted[1])
         version = state.version
         result = [card for _, card in state.entries.values()]
-    result.sort(key=lambda c: c.title.lower())
+    result.sort(key=lambda c: (c.title.lower(), c.id))  # the same order as cards.all_cards
     with state.data:
         if state.version == version:
             state.sorted = (version, result)

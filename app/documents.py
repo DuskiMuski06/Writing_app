@@ -11,6 +11,7 @@ from app.models import Card, CardType, Document, World
 from app.storage import cards as card_store
 from app.storage import docs as doc_store
 from app.storage import lexicon as lexicon_store
+from app.storage import snapshot
 from app.templating import type_tone
 
 
@@ -66,8 +67,33 @@ def doc_summary(world_id: str, doc: Document) -> dict[str, Any]:
     return summary
 
 
-def list_documents(world_id: str) -> list[dict[str, Any]]:
-    # Cards first; other kinds after them, each in its own sidebar group.
-    return [card_summary(world_id, card) for card in card_store.all_cards(world_id)] + [
+def list_documents(world_id: str, cached: bool = True) -> list[dict[str, Any]]:
+    """Every document's summary: cards first, then other kinds, each in its own
+    sidebar group. Cards come from the snapshot (storage/snapshot.py), which
+    notices every change, the app's or by hand; `cached=False` reads every card
+    file instead (the tests compare the two)."""
+    cards = snapshot.cards(world_id) if cached else card_store.all_cards(world_id)
+    return [card_summary(world_id, card) for card in cards] + [
         doc_summary(world_id, doc) for doc in doc_store.all_docs(world_id)
     ]
+
+
+def card_payload(world_id: str, card_id: str, cached: bool = True) -> dict[str, Any]:
+    """GET /cards/{id}: the card, the timeline entries about it and its
+    backlinks. The card itself is read from its file; only the scan for
+    backlinks uses the snapshot (or every file, with `cached=False`)."""
+    card = card_store.get_card(world_id, card_id)
+    on_timelines = [
+        {"doc_id": doc.id, "doc_title": doc.title, "entry_id": entry["id"], "title": entry["title"]}
+        for doc in doc_store.all_docs(world_id) if doc.kind == "timeline"
+        for entry in doc.data.get("entries", []) if entry.get("card_id") == card_id
+    ]
+    others = snapshot.cards(world_id) if cached else None
+    return {
+        "card": card.model_dump(mode="json"),
+        "timelines": on_timelines,
+        "backlinks": [
+            {"card_id": other.id, "title": other.title, "relation": relation, "origin": origin}
+            for other, relation, origin in card_store.backlinks(world_id, card_id, others)
+        ],
+    }

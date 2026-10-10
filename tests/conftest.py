@@ -1,4 +1,9 @@
 import pytest
+
+
+def pytest_configure(config):
+    # `-m "not slow"` skips the checks that build the 2,000-card synthetic world.
+    config.addinivalue_line("markers", "slow: builds the synthetic large world (minutes)")
 from fastapi.testclient import TestClient
 
 from app.storage import paths
