@@ -1681,7 +1681,7 @@ Tags and saved filters, global search, mentions and backlinks, and a better grap
 | Step | Commit | Status |
 |---|---|---|
 | F1. Tags: rules, autocomplete, sidebar tag filter, tag manager | fee157c | done |
-| F2. Saved filters and the shared filter engine | (this commit) | done |
+| F2. Saved filters and the shared filter engine | 6ef6ab3 | done |
 | F3. Global search (Ctrl+K) | | |
 | F4. Mentions and backlinks | | |
 | F5. Inline mention marks (optional; propose first) | | |
