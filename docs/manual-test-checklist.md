@@ -345,3 +345,32 @@ Use a throwaway world (step 1.4), so the intro in 18.1 shows. Have a picture and
 **Keyboard**
 - [ ] **18.30** ⌨ The whole of 18.1–18.21 works from the keyboard: Tab shows an amber ring at every stop; the word list and the script cards are one Tab stop each (arrow keys inside); menus and pickers close with Escape and return to the button that opened them.
 
+
+## 19. World styles and custom card-type colours
+
+Your existing worlds stay **Classic** until you pick another style, so start with a throwaway world (step 1.4): new worlds open in **Ember Tide**. Use any colours you like in 19.13–19.18.
+
+**Styles**
+- [ ] **19.1** Your existing worlds look exactly as before: dark, slate panels, amber highlights.
+- [ ] **19.2** The new world opens in Ember Tide: the rail, the sidebar and the workspace are separate rounded glass panes over amber, teal and plum glows, with a gap around them. The selected document in the sidebar is teal with a teal bar.
+- [ ] **19.3** Open **World settings**. Under Description, **Style** shows four tiles, each drawn in its own style. Click one, or use the arrow keys ⌨: the whole page switches at once.
+- [ ] **19.4** With another style showing, press **Cancel**: the world's own style comes back. Again with **Escape**, and with the × button.
+- [ ] **19.5** Pick a style and **Save**. A screen reader hears "World settings saved." Reload (Ctrl+F5): it stays.
+- [ ] **19.6** Give two worlds different styles and switch between them in the rail: each opens in its own style, with no flash of another style while it loads.
+- [ ] **19.7** In each style, open **Card types…**, **Relation types…** and **Calendar…**: the page shows its content on a glass pane (Ember Tide, Mirage Dusk) or a sheet of paper (Weathered Folio) over the dark page. A link to a world that doesn't exist (e.g. /worlds/nothing) shows the error page in Classic.
+- [ ] **19.8** **Mirage Dusk**: titles and section headings in wide capitals; the sidebar and controls in a narrow sans-serif; squarer corners; the selected document is orange, with no bar.
+- [ ] **19.9** **Weathered Folio**: creased, mottled paper behind the sidebar and the workspace; a dark leather rail; card text sits on faint ruled lines, with a double red margin line on the left when the pane is wide enough; the graph and canvas show graph-paper lines instead of dots.
+- [ ] **19.10** In each style, open the world menu, a card's ⋯ menu, World settings and a timeline entry popover: every one is easy to read over whatever is behind it.
+- [ ] **19.11** Glass styles: collapse the sidebar (button at the top left). The world name joins the tab bar as one pane. Expand it again.
+- [ ] **19.12** ⌨ In each style, Tab through the rail, sidebar, tabs and a card: the focus ring is always visible, including on Folio's dark rail.
+- [ ] **19.13** Turn off Wi-Fi (or unplug the network) and reload in each style: the fonts still look the same (they're local files).
+- [ ] **19.14** With Windows **Settings → Accessibility → Visual effects → Animation effects** off, switching style in World settings changes the page instantly, with no fade.
+
+**Custom card-type colours** (Card types… → Edit a type, the **Tone** row)
+- [ ] **19.15** The row shows **Auto**, six circles in the current style's tones (hover for their names), and a seventh circle, **Custom**, drawn as a small wheel.
+- [ ] **19.16** Click **Custom**: a popover opens with a colour picker, a hex field and a preview chip (the type's icon and name) on the style's sidebar and pane colours. Change either the picker or the hex: the other follows, and so does the preview. Rename the type or change its icon: the preview chip follows.
+- [ ] **19.17** Type an invalid hex (e.g. `#12zz45`): a message appears under the field, and **Save type** won't save until it's fixed.
+- [ ] **19.18** Save with a valid colour. In the workspace, the type's icon in the sidebar, tabs, card chip, links, graph, canvas and timeline uses the colour. Reopen the type: **Custom** is selected and its circle shows the colour.
+- [ ] **19.19** Try a very light colour (`#f5f0e0`) and a very dark one (`#101010`), switching through all four styles: the type's icons, and in Ember Tide its chip text, stay readable everywhere.
+- [ ] **19.20** Pick one of the six circles (or **Auto**) and save: the custom colour is gone, and Custom shows its wheel again.
+- [ ] **19.21** ⌨ The Tone row is one Tab stop (arrow keys inside). Arrow onto **Custom**: the popover opens. **Escape** closes it and returns to the circle.

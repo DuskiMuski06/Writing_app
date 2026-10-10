@@ -92,12 +92,16 @@ function customColour(radio) {
   });
   hex.addEventListener("input", update);
   done.addEventListener("click", () => close({ focus: true }));
-  pop.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      close({ focus: true });
-    }
-  });
+  // Escape closes it from inside, or from the Custom circle itself (arrow keys
+  // open it while focus stays on the circle).
+  for (const el of [pop, radio]) {
+    el.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !pop.hidden) {
+        event.preventDefault();
+        close({ focus: true });
+      }
+    });
+  }
   nameInput.addEventListener("input", renderChips);
   iconInput.addEventListener("input", renderChips);
 

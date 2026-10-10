@@ -1504,3 +1504,153 @@ A per-world dictionary for invented languages. Requested 2026-10-08 with a writt
 **For the user:**
 - Run `pip install -r requirements.txt` once (it adds fonttools and brotli), then restart `python run.py`, and Ctrl+F5 once.
 - `dictionary` is merged into `master` (2026-10-09).
+
+---
+
+## 12. World styles and custom card-type colours (branch `styles`)
+
+Built from `docs/styles-spec.md`; the visual reference is `docs/style-previews/theme-lab.html` (skins `embertide`, `miragedusk` and `folio` only). Requested and planned 2026-10-09, built 2026-10-09/10. Two changes: every world picks one of four styles (Classic, Ember Tide, Mirage Dusk, Weathered Folio), and a card type can carry any custom colour.
+
+> **Status (2026-10-10):** steps 1–8 are done on `styles`. Not merged into `master`. The final report and the spec's acceptance checklist are at the end of this section.
+
+### Confirmed decisions
+
+From the plan (the user's answers, 2026-10-09):
+- **A. Type colours and Classic.** A readable variant is `color-mix(in srgb, <colour> W%, var(--text))`. W starts at the style's `--tone-mix-start` (75% in Classic, the mix it always used, so Classic is pixel-identical; 100% in the new styles) and steps down by 5% until the target is met. Classic stays identical above all; anything that fails there is listed, never changed.
+- **B. The type chip ("Faction ▾").** In Ember Tide it takes the type's own colour: 16% fill, 45% border, `--tone-text` label. In Mirage Dusk and Weathered Folio it's neutral (surface, text colour, strong border).
+- **C. Glass panes.** CSS only: the world header joins the sidebar pane and the tab strip joins the workspace pane. With the sidebar collapsed, the header joins the workspace pane.
+- **D. Pages outside a world.** "No worlds yet" and the error pages are Classic; the rail's world list follows the current world.
+- **E. Type-colour grounds.** Measured against the worse of the sidebar and the main pane.
+
+From checkpoint 1 (no objection, so built as proposed):
+- The rail's hover in the new styles is the rail ink at 24% (the spec doesn't define it).
+- Standalone pages (card types, calendar, relation types) show their content on a glass pane or a sheet of paper over the page colour, with the top bar in the preview's page ink. Folio's dark desk and dark ink would otherwise put text on black.
+
+How the user wanted this run: no stop after each step, only at three checkpoints (after steps 1, 5 and 8).
+
+### Steps
+| Step | Commit | Status |
+|---|---|---|
+| 1. theme.css: Classic + three overrides, role variables | 3da3ade | done |
+| 2. Local fonts | 0355840 | done |
+| 3. World.style (data, upgrade, API, data-style on `<html>`) | ee930c0 | done |
+| 4. Style picker in World settings | 44a789f | done |
+| 5. Glass and paper effects | 11f2b4e | done |
+| 6. CardType.color, the Custom picker, readable tone variants | 070981d | done |
+| 7. Contrast for every style, the theme.css table | 1642b42 | done |
+| 8. Tests, checklist, this record, acceptance run | 2b2310e + the docs commit | done |
+
+### As built
+
+**1. theme.css.** Classic is still `:root` (now also `[data-style-preview="classic"]`), unchanged, and first in the file (the favicon reads the first `--accent` and `--bg`). Each new style is `:root[data-style="…"], [data-style-preview="…"]`, with the spec values copied by script and checked against the preview (`--paper`, `--rule` and `--margin-line` byte for byte). New role variables, each defaulting to what Classic drew:
+- panes: `--page`, `--page-ink(-2)`, `--backdrop`, `--rail`, `--rail-ink`, `--rail-chip`, `--rail-hover-*`, `--rail-focus`, `--side`, `--main`, `--tabs`, `--tab-active`
+- states: `--hover-bg`, `--hover-ink`, `--select`, `--select-soft`, `--select-bar`, `--focus`
+- the rest: `--link`, `--link-line`, `--field-bg`, `--edge`, `--edge-dim`, `--edge-axis`, `--edge-label-bg`, `--era`, `--dot`, `--grid-image`, `--span-1/2`, `--text-faint`
+- type: `--font-display`, `--font-label`, `--display-*`, `--title-track`, `--label-*`, `--body-weight`, `--body-lh`
+- radii: `--radius-control` (the old 8px) and `--radius-lg` (14px); 7, 9, 11 and 12px are `calc()` from those, so Folio's 2px corners reach everything.
+
+workspace.css and app.css read only these.
+
+**2. Fonts.**
+- Latin-only woff2 from Google Fonts, in `app/static/fonts/styles/` with their licences (OFL; Syncopate is Apache 2.0, so its file is `LICENSE.txt`).
+- Crimson Pro and EB Garamond are variable fonts, cut to 400–600 with fontTools. 432 KB in all.
+- `css/fonts.css` loads wherever theme.css does. Classic never triggers a download.
+
+**3. World.style.**
+- `schema_upgrade.STYLES` lists the four ids. A missing key reads as `classic`, and the startup migration writes it once, after its usual backup.
+- New worlds get `NEW_WORLD_STYLE` (`ember-tide`).
+- The PATCH endpoint and the workspace payload carry it. `workspace.html` and `base.html` render `data-style` from the server.
+
+**4. Picker.**
+- `js/styles.js` holds `STYLES`, `applyStyle` and `stylePicker`. `formDialog` gained `{ control }` fields.
+- Native radios sit inside the tiles. Each sample is drawn in its own style through `[data-style-preview]`, so every style block sets each value a sample reads.
+- `applyStyle` fires `stylechange`.
+
+**5. Effects.** `css/effects.css`. Every rule's style part is inside `:where()`, so component states (focus, selected, approximate) still win.
+- Glass layout and blur:
+  - `body.workspace` gets `column-gap` and `padding`.
+  - The top bar's halves are painted as the tops of the panes below them, each pane piece with its own inset edge (`--pane-edge`).
+  - Blur on the panes, floating layers, nodes, tiles, pills and edge labels.
+  - Glow on primary buttons, the current world, timeline dots and switches that are on.
+- Folio:
+  - Paper on the sidebar, the panes, floating layers and the standalone sheet.
+  - Ruled card text.
+  - The margin line, only when the pane is at least 560px wide, so it never crosses the text.
+  - Ink bleed on body text, the card title and the language headword.
+- All new styles: nodes, tiles, pills and edge labels take the preview's strong outline.
+- Style switches fade plain colours unless reduced motion is on.
+
+**6. Colours.**
+- `CardType.color` is validated and stored lower case (`check_color` in models).
+- The schema-1 upgrade (a hex `color` and no `tone`) now runs only through `upgrade_world`. A type built in code with a colour and no explicit tone looked like schema 1 and lost its colour; the new tests found this.
+- The form posts `tone=custom` plus `color`. A bad hex re-renders with the typed value and an inline error (`typed_color`).
+- `card_types.TONE_NAMES` names each style's six tones.
+- `js/tones.js` is pure maths (testable in Node) plus `toneStyle(type)`.
+  - `toneStyle` adds the type to one generated stylesheet (`--type-<id>`, `-ui` and `-text` on `:root`) and returns `--tone`, `--tone-ui` and `--tone-text` for the element.
+  - The sheet is rewritten on `stylechange`.
+  - Every former `toneVar` call site uses it.
+- CSS icon colours read `var(--tone-ui, <the old 75% mix>)`, so Classic is identical even before the script runs.
+- Card type pages use `js/type_colours.js` for the row icons and the Custom popover.
+- Fills in the new styles are an 18% mix (`--tone-fill-mix`). Spans without a card use `--span-1`.
+
+**7. Contrast.** `tests/browser/contrast_table.py` renders each ground in Edge and composites each role over it. Glass grounds are the brightest point of each pane over its backdrop. Folio grounds are the darkest mottling, with the specks blurred out. Fixes the measurement led to:
+- **Folio wash:** each surface lays a wash of its own colour over the paper (`--paper-wash-*`: sidebar 55%, panes 63%, floating layers 50%). That's the least that brings text, muted text and the accent's text to 4.5:1. `--paper` itself is unchanged.
+- **Ember Tide lines:** `--edge` is .48, because the preview's .4 can't reach 3:1 over the amber glow at any pane opacity.
+- **Dimmed lines:** in the glass styles `--edge-dim` equals `--edge`.
+- **Folio rail focus:** the rail ink, because oxblood on the leather was 1.5:1.
+- **Tone grounds:** `--tone-grounds` holds the measured grounds for each style.
+
+**8. Tests and checks.**
+- `tests/test_styles.py`: 18 tests; the tone maths run under Node.
+- Edge checks in `tests/browser/`, which need the scratch servers (8765 with a data copy, 8766 empty):
+  - `styles_check.py`: picker, no flash, offline fonts, menus and dialogs on glass, Folio rules
+  - `styles_colour.py`: the Custom picker and saving
+  - `styles_extremes.py`: #f5f0e0 and #101010 in every style
+  - `contrast_table.py`
+- Classic was screenshot-compared, view by view, after every step: card, graph, tree, timeline, canvas, language, a menu, World settings, card types, card type form, calendar, relation types, error, "no worlds".
+
+### Styles: final report
+
+**Acceptance checklist (spec §10):**
+| Item | Result |
+|---|---|
+| Classic identical (card, graph, timeline, canvas, language, card type form, worlds list) | **Pass.** Every view is pixel-identical to master, apart from what the spec adds: the seventh (Custom) circle on the card type form and the Style field in World settings. Repeat runs vary by a few pixels (≤5/255) on the card view and the card type form even on master. |
+| Each new style matches its skin on card, graph, timeline, language | **Pass**, with the deliberate differences listed below (side-by-side sheets were checked view by view). |
+| Live preview; Save persists across reload; Cancel reverts | **Pass** (also Escape and ×). |
+| Two worlds in different styles, no flash | **Pass:** each page has its style before any script runs. |
+| New fonts load offline from local files | **Pass:** all 17 faces with every outside request blocked. |
+| Folio text on its ruled lines; texture never drops text below 4.5:1 | **Pass for body text, muted text and the accent's text,** after the wash. **Placeholders don't** (see below). |
+| Menus, dialogs and popovers readable on both glass styles | **Pass.** |
+| Custom colour: pick, type as hex, save, reload; a quick tone clears it | **Pass.** |
+| #f5f0e0 and #101010 readable as text in every style | **Pass:** icons ≥3:1 and chip text ≥4.5:1 on every ground. |
+| Tests added (style validation and upgrade, colour validation, API round trips, contrast-adjust) | **Pass:** 18 new, 114 in all. |
+| Checklist and PROGRESS updated | **Pass:** checklist §19 and this section. |
+
+**What doesn't meet the spec's targets** (left as found, because fixing it means changing approved colour values):
+- **Placeholder text** (`--text-faint`) is under 4.5:1 in the new styles: Ember Tide 3.6 (inputs on panes) / 4.6 (dialogs), Mirage Dusk 3.7 / 4.7, Folio 4.4 / 3.8.
+- **Input and node borders** (`--hairline-strong`) are under 3:1 in Ember Tide (1.9) and Mirage Dusk (2.2), as they already were in Classic (2.0). The control's fill and focus ring also mark it.
+- **Classic's dimmed relation lines** are 3.0:1 on the page but 2.6:1 over cards, unchanged from before.
+
+**Different from the preview or the spec, on purpose:**
+- Ember Tide's lines are 48% opaque, not 40% (contrast).
+- Folio's paper is visibly lighter than in the preview (the wash, for contrast). One variable per surface tunes it.
+- Glass dimmed lines equal normal lines (contrast). Lit lines still stand out.
+- Nodes, tiles, pills and edge labels are outlined, as in the preview.
+- Era names use the primary accent in the new styles, as in the preview (`--era`).
+- The type chip follows the type's own colour (decision B).
+- Standalone pages sit on a pane or a sheet.
+- The glass tab strip has 8px of left padding, so tabs clear the rounded corner.
+- Picking a quick tone clears a custom colour on save, not on click, so Cancel leaves the type as it was.
+
+**Not verified:**
+- Firefox and Safari (`color-mix`, `backdrop-filter` and `:has()` are in current versions).
+- A real screen reader (names and roles were checked in the DOM).
+- Touch.
+- Blur performance on a real GPU with large graphs (headless Edge renders in software).
+- The reduced-motion fade, by eye (checklist 19.14).
+- The user's real data: only scratch copies were used. The startup migration will back it up and add `"style": "classic"` to each world; on the copy, that was the only change it made.
+
+**For the user:**
+- Restart `python run.py`, then press Ctrl+F5. The migration runs once and backs up first.
+- Existing worlds stay Classic until you pick a style in World settings.
+- `styles` isn't merged into `master` yet.

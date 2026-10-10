@@ -60,6 +60,14 @@ with sync_playwright() as p:
     r = api.post(FORM, data=form)
     check("server rejects a bad hex with 422", r.status_code == 422 and "six hex digits" in r.text, r.status_code)
 
+    # Keyboard: arrows onto Custom open it; Escape there closes it and keeps focus.
+    page.focus('input[name="tone"][value="6"]')
+    page.keyboard.press("ArrowRight")
+    opened = page.locator("#custom-colour").is_visible()
+    page.keyboard.press("Escape")
+    check("arrow onto Custom opens it, Escape closes it", opened and page.locator("#custom-colour").is_hidden()
+          and page.evaluate("document.activeElement.id") == "tone-custom")
+
     page.check('input[name="tone"][value="2"]')
     check("picking a tone closes the popover", page.locator("#custom-colour").is_hidden())
     page.click("form.type-form button[type=submit]")
