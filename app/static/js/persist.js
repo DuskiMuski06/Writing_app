@@ -19,7 +19,7 @@ export function loadWorkspace(worldId) {
 }
 
 // `prefs()` returns other per-world display settings to keep (card names marked
-// in writing); they're saved under `prefs`.
+// in writing, and opened with a click); they're saved under `prefs`.
 export function startPersistence({ worldId, workspace, sidebar, prefs = null }) {
   let timer = null;
   const write = () => {

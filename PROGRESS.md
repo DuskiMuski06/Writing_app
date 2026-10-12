@@ -1670,7 +1670,7 @@ workspace.css and app.css read only these.
 
 Tags and saved filters, global search, mentions and backlinks, and a better graph. Requested 2026-10-10 with a written brief (F1–F6), built one phase at a time with the user's go-ahead between phases. Branch `finding` from `master` after `styles` was merged; one commit per phase.
 
-> **Status (2026-10-12):** F1–F6 built and accepted, with F6's tuning ((a) and a safety limit, as the user chose). The final report is at the end of this section. `finding` is not merged into `master`: that's the user's decision.
+> **Status (2026-10-12):** F1–F6 built and accepted, with F6's tuning ((a) and a safety limit, as the user chose); the final report for F1–F6 follows the tuning. F7 (a click on a card name opens it) was asked for afterwards and is built, waiting for the user's review. `finding` is not merged into `master`: that's the user's decision.
 
 ### Confirmed decisions (from the brief)
 - **Display only.** Nothing here changes, suggests, generates or rewrites the user's text. Search and mentions read it and never write to it.
@@ -1692,6 +1692,7 @@ Tags and saved filters, global search, mentions and backlinks, and a better grap
 | F5. Card names marked in writing (proposed, confirmed) | 1b1f511 | done |
 | F6. Graph: hubs, isolated cards, groups, mentions layer, scope | ce937ec | done |
 | F6 tuning: selecting without a new layout, the safety limit | f18a8e1 | done; two drawing checks fail, see below |
+| F7. A click on a card name opens it | (this commit) | built, waiting for review |
 
 ### The synthetic large world
 `python -m tests.synthetic_world <scratch data/worlds dir> [--seed N]` writes one world and prints its id. Everything is random syllables (no real prose):
@@ -2460,3 +2461,81 @@ The rest of a selection's 0.6 s is the browser restyling and repainting 500 card
 - **Ctrl+K** searches everything; **Ctrl/Cmd+Enter** on a card name opens it beside. Both are in the checklist (sections 20–25).
 - **Your decision on the graph:** turning on the mentions layer on a very large, densely written world still freezes the tab for several seconds while it draws, and panning stays slow. The triggers for the next steps are recorded above: (c) at about 300 real cards, (b) only if the mentions layer is slow on a real world.
 - **`finding` is not merged into `master`.** That's for you to decide.
+
+### F7: a click on a card name opens it
+**Asked on 2026-10-12** (a new phase after the final report, on `finding`, which hadn't been merged):
+- **What:** a plain click on a card name marked in writing (F5) opens that card, like a link. This works in every editor with marks: card section bodies, long-text properties, a word's examples and sections.
+- **Opening:** the same open as the sidebar's, so a card already open is brought forward. Ctrl/Cmd+click and Ctrl/Cmd+Enter still open beside, and a shared name still asks which card.
+- **What counts as a click:** only a real single click on the word itself (the engine's hover test). The pointer moves less than about 4 px, nothing is selected afterwards, and it isn't part of a double or triple click.
+- **The wait:** a click waits about 250 ms (the value left to me) for a second click.
+- **What must not open:** dragging to select. The press is never prevented. Alt+click places the cursor. Dictionary words, the keyboard and plain text behave as before.
+- **What the user is told and keeps:** "Opened <title>" is announced, and text typed just before the click is saved (with a test).
+- **Discoverability:** a hand pointer over names (from the existing throttled pointer handler, nothing per keystroke), and the hint "Click to open · Alt+click to place the cursor" in the preview.
+- **The switch:** "Open card names with a click" in the world menu, under "Mark card names in writing". On by default and saved per world in this browser. Off means F5's behaviour; it's disabled while names aren't marked.
+- **Not stored on the server:** none of this.
+
+**As built:**
+- **`marks.js` (the engine), source-agnostic:**
+  - A `pointerdown` listener (capture, passive, never prevented) notes where the primary button went down and cancels a click's open that's still waiting.
+  - **`onClick`** (the click listener, capture):
+    - **Ctrl/Cmd+click** opens beside, as in F5 (it was an inline listener).
+    - **A plain click opens** when every one of these holds:
+      - no Alt or Shift, and `event.detail === 1`;
+      - the pointer moved less than `CLICK_SLOP` (4 px) since the press;
+      - the selection is collapsed;
+      - `hitAt` (the hover test: the pointer on the word itself) finds a mark whose source has `open` and `clickOpens`.
+    - **The wait:** it then waits `OPEN_DELAY` (300 ms). It opens with `beside: false` if, by then, no new press or typed key has cancelled it, the text is still in the page, and the selection is still collapsed.
+  - **`setHand(el)`:** from `hoverAt` (the existing pointer-move handler, throttled to one per frame), it puts `is-on-link-mark` on the editor while the pointer is on such a mark, and takes it off when it isn't. CSS gives `.editable.is-on-link-mark` the hand pointer.
+  - **`onKey`:** a key other than a modifier, pressed while an open waits, cancels it. It's one comparison, made only while a click is waiting.
+- **`mentionmarks.js` (card names):**
+  - `clickOpens` (default on) and `setClickOpens(on)`.
+  - `open()` announces "Opened <title>." in place, or "Opened <title> beside." It opens through `ctx.open`, the sidebar's `workspace.open`, so an open card comes forward and focused, and the pane's old view is destroyed. A card view or word editor flushes its editing session when destroyed, as it always has, so nothing typed is lost.
+  - The preview of a name in the text ends with `.mp-hint`: "Click to open · Alt+click to place the cursor", or "Ctrl+click to open beside" when the switch is off. Tag chips' previews (F4) have no hint.
+- **`app.js`:** the world menu's **Open card names with a click** (a checkbox item under "Mark card names in writing", disabled while that's off). It's saved with the layout as `prefs.cardNameClicks` (localStorage, per world) and read back as on unless saved off.
+- **CSS:** `.mp-hint` (muted, a hairline above) and `.editable.is-on-link-mark { cursor: pointer }`. Existing tokens only.
+- **Checklist:** section **26** (12 steps).
+
+**Defaults applied in F7:**
+1. **The wait is 300 ms, not 250.** Windows' double-click window is 500 ms by default, and a second click that comes after the wait opens the card on the first. 300 ms catches more real double clicks and still feels immediate. 500 would make every click on a name feel slow.
+2. **What cancels a waiting open:** any new press (a second click, the start of a drag, a click elsewhere) or any typed key other than a lone modifier. Typing straight after a click means the user wanted the cursor there.
+3. **Shift+click** extends the selection as usual and never opens, like Alt+click.
+4. **Where focus goes:** the card opens in the pane that was clicked in (the active one), with focus in the card, as F5's beside-open does. An already-open card's pane comes forward and is focused (`workspace.open` with focus).
+5. **The hint** shows in the preview of a name in the text, whether it was opened by the pointer or by Ctrl+.. Ctrl+. also reads out "Ctrl+Enter opens it beside", as before. Tag chips' card buttons get no hint: they're buttons and always open on a click.
+6. **The hand pointer** is set only by pointer movement. Turning the switch off removes it at once; a mark that appears under a still pointer shows it on the next move.
+7. **No Mac-specific wording:** the hint says "Ctrl+click", as the app's other hints do ("Ctrl+Enter"). Cmd works too.
+
+**Verified:**
+- **Edge `tests/browser/f7_click.py <screenshot dir>`, 41 of 41, twice:**
+  - **the pointer and the hint:** a hand on a name, the text cursor off it and on a dictionary word; the hint line, with names and contrast;
+  - **a plain click:** nothing at 100 ms, then the card in the same pane, "Opened Kalud." announced, with focus in the card;
+  - **already open beside:** brought forward and focused, with no new tab or pane;
+  - **Ctrl+click** beside, announced; a shared name's menu, and Escape opening nothing;
+  - **nothing opens** on an Alt+click (which puts the cursor in the name), a double click (the word selected, checked after the wait), a triple click, a drag starting in a name (text selected), a drag across a name, a click after the last name on a line, a click on plain text (cursor placed) or a click on a dictionary word;
+  - **every kind of editor:** a long-text property and a word's example open the card too;
+  - **typing kept:** text typed in the example, and in a section, just before the click is saved;
+  - **the switch:** under "Mark card names in writing" and on by default. Off is announced; then the hint says Ctrl+click, the pointer stays the text cursor, a click places the cursor and opens nothing, and Ctrl+click still opens beside. It stays off after a reload, is disabled while names aren't marked, and on again a click opens;
+  - no page or console errors.
+- **Earlier checks, all unmodified:**
+  - `f5_marks` 32 of 32: **no assertion needed changing.** Its one plain click lands in a card whose own name isn't marked;
+  - `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f6_graph` 34, `f6_oldtree` identical, `f6_limit` 32 of 33 (the known pan-frame failure; the draw-freeze check passed this run);
+  - on a fresh copy of the user's data: `d6` 31, `d6_layout` 5, `keyboard` 23, `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `d3` 72, `d4` 50, `d5` 54, `d2regress` (no errors).
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+- **Typing speed** (`tests/browser/f5_speed.py`, unmodified; F5's worst case is "dense both": 72,023 characters with 151 dictionary words and 151 card names registered). The front end before F7 (its `app/` changes stashed) and F7 were run in turns on the same server:
+
+  | Runs | Dense both: median before F7 | Dense both: median F7 | Worst before / F7 |
+  |---|---|---|---|
+  | 3 pairs, before first | 21.0, 21.7, 22.9 ms | 24.2, 24.7, 24.4 ms | 30–36 / 28–41 ms |
+  | 3 pairs, F7 first | 21.1, 24.3, 22.9 ms | 23.1, 21.9, 26.0 ms | 30–32 / 35–41 ms |
+  | 3 pairs, later (the machine now drawing faster frames) | 13.9, 13.9, 13.9 ms | 13.9, 13.9, 13.9 ms | 21–22 / 14–21 ms |
+
+  The other three sections (dense words, plain, short) overlapped in every set.
+  - **The first set** put F7 about 2.5 ms slower, with F7 always measured second. Over the first six pairs the F7 median averages 1.7 ms higher, and the ranges overlap.
+  - **A probe** (a copy of the script typing only in dense both, in matched pairs) gave 24.0 vs 24.1 ms and 23.4 vs 23.6 ms, then 13.9 vs 13.9 ms in all four later pairs.
+  - **Late in the session,** the machine switched to a faster frame rate. In that state every section measured the same before and after (medians 13.8–13.9 ms), though the frame interval then bounds what it can show.
+  - **The code:** F7 adds no work per keystroke apart from one comparison while a click's open is waiting.
+  - **Reading:** no change that can be told apart from the run-to-run spread.
+
+**Not verified:**
+- A real mouse on a real screen. The checks drive Edge's own pointer and click events headlessly, so Windows' double-click speed setting doesn't apply there. Someone whose double clicks are slower than 300 ms will open the card on the first click.
+- Touch (a tap is a click, so it should open; not tested), Firefox and Safari, and a real screen reader (the announcement was checked in the live region only).
+- The hand pointer in every style (it's the system pointer; the hint's contrast was probed in the test world's style, Ember Tide).

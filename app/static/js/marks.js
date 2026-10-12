@@ -37,6 +37,13 @@
 // The tooltip shows on hover, or with TOOLTIP_SHORTCUT when the caret is inside a
 // mark; Escape closes it. A source that can open what it marks (card names) does
 // so with OPEN_SHORTCUT or Ctrl/Cmd+click, taking the key only inside its mark.
+// When it also sets `clickOpens` (F7), a plain click opens it too, like a link,
+// and the pointer is a hand over its marks. Only a real single click counts: the
+// pointer moved less than CLICK_SLOP between press and release, nothing is
+// selected afterwards, and no second click comes within OPEN_DELAY (a double
+// click selects the word and opens nothing). The press is never prevented, so
+// dragging to select from inside a mark works as before, and Alt+click just
+// places the caret.
 import { announce, h } from "./dom.js";
 import { beats, hidden as hiddenByOverlap } from "./overlap.js";
 
@@ -45,6 +52,8 @@ export const OPEN_SHORTCUT = { key: "Enter", label: "Ctrl+Enter" };  // Cmd+Ente
 const HOVER_DELAY = 350;    // ms the pointer rests on a mark before its tooltip shows
 const LONG_TEXT = 8000;     // characters; past this an editor's marks pause while it's typed in
 const TYPING_PAUSE = 600;   // ms after the last keystroke before they come back
+const OPEN_DELAY = 300;     // ms a plain click on a mark waits for a second click before it opens
+const CLICK_SLOP = 4;       // px the pointer may move between press and release and still click
 export const BOUNDARY = "[\\p{L}\\p{M}\\p{N}]";
 
 export const keyOf = (text) => String(text || "").normalize("NFC").toLowerCase();
@@ -86,7 +95,8 @@ export class MarkSource {
   mark(node, match, context) { return null; }  // { range, … } or null
   render(mark, extra) { return []; }   // the tooltip's contents
   spoken(mark, extra) { return ""; }   // what Ctrl+. reads out
-  // A source that can open what it marks defines open(mark, { beside, x, y, keyboard }).
+  // A source that can open what it marks defines open(mark, { beside, x, y, keyboard }),
+  // and sets `clickOpens` for a plain click to open it too.
 }
 
 class MarkEngine {
@@ -97,6 +107,9 @@ class MarkEngine {
     this.elements = new Map();
     this.lastScanMs = 0;        // recent rescan time, for the speed check
     this.hover = null;          // { source, mark } under the pointer
+    this.press = null;          // the last primary-button press: { x, y }
+    this.pending = 0;           // a plain click's open, waiting out OPEN_DELAY
+    this.handOver = null;       // the editor showing the hand pointer (over a mark that opens)
   }
 
   add(source) {
@@ -451,15 +464,13 @@ class MarkEngine {
       });
     }, { passive: true });
     document.addEventListener("keydown", (event) => this.onKey(event), true);
-    // Ctrl/Cmd+click on a mark that opens something (a card name) opens it beside.
-    document.addEventListener("click", (event) => {
-      if (!(event.ctrlKey || event.metaKey)) return;
-      const hit = this.hitAt(event.clientX, event.clientY);
-      if (!hit?.source.open) return;
-      event.preventDefault();
-      this.hide();
-      hit.source.open(hit.mark, { beside: true, x: event.clientX, y: event.clientY });
-    }, true);
+    // A new press (the second of a double click, or the start of a drag) cancels a
+    // plain click's open that's still waiting. Never prevented.
+    document.addEventListener("pointerdown", (event) => {
+      this.cancelOpen();
+      this.press = event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
+    }, { capture: true, passive: true });
+    document.addEventListener("click", (event) => this.onClick(event), true);
     // Typing hides a tooltip that would now be in the way.
     document.addEventListener("input", () => this.hide(), true);
     // Scrolling moves the visible window (and hides the tooltip).
@@ -489,8 +500,52 @@ class MarkEngine {
     return over ? hit : null;
   }
 
+  // Ctrl/Cmd+click on a mark that opens something (a card name) opens it beside.
+  // A plain single click opens it in place, once OPEN_DELAY has passed with no
+  // second click, when its source says so (clickOpens).
+  onClick(event) {
+    if (event.button !== 0) return;
+    const press = this.press;
+    this.press = null;
+    if (event.ctrlKey || event.metaKey) {
+      const hit = this.hitAt(event.clientX, event.clientY);
+      if (!hit?.source.open) return;
+      event.preventDefault();
+      this.hide();
+      hit.source.open(hit.mark, { beside: true, x: event.clientX, y: event.clientY });
+      return;
+    }
+    if (event.altKey || event.shiftKey || event.detail !== 1 || !press) return;
+    if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= CLICK_SLOP) return;  // a drag
+    if (!window.getSelection()?.isCollapsed) return;  // something was selected
+    const hit = this.hitAt(event.clientX, event.clientY);
+    if (!hit?.source.open || !hit.source.clickOpens) return;
+    const x = event.clientX;
+    const y = event.clientY;
+    this.pending = setTimeout(() => {
+      this.pending = 0;
+      if (!hit.mark.range.startContainer.isConnected || !window.getSelection()?.isCollapsed) return;
+      this.hide();
+      hit.source.open(hit.mark, { beside: false, x, y });
+    }, OPEN_DELAY);
+  }
+
+  cancelOpen() {
+    clearTimeout(this.pending);
+    this.pending = 0;
+  }
+
+  // The hand pointer over a mark that opens with a click; the text cursor elsewhere.
+  setHand(el) {
+    if (el === this.handOver) return;
+    this.handOver?.classList.remove("is-on-link-mark");
+    this.handOver = el;
+    el?.classList.add("is-on-link-mark");
+  }
+
   hoverAt(x, y) {
     const hit = this.hitAt(x, y);
+    this.setHand(hit?.source.open && hit.source.clickOpens ? hit.el : null);
     if (hit?.mark.range === this.hover?.mark.range) return;
     this.setHover(hit);
     clearTimeout(this.hoverTimer);
@@ -514,6 +569,8 @@ class MarkEngine {
   }
 
   onKey(event) {
+    // A key pressed while a click's open waits: the user is typing there instead.
+    if (this.pending && !["Control", "Meta", "Shift", "Alt"].includes(event.key)) this.cancelOpen();
     if (event.key === "Escape" && this.tip && !this.tip.hidden) {
       this.hide();  // the key still does whatever else it does
       return;

@@ -14,6 +14,10 @@
 // the pane; a card that isn't loaded is fetched once (store.loadCard). Ctrl/Cmd+Enter
 // inside a name, or Ctrl/Cmd+click on it, opens the card beside (a menu when the
 // name belongs to several). A switch in the world menu turns the marks off.
+//
+// F7: a plain click on a name opens the card in place, as the sidebar does (the
+// engine decides what counts as a click, marks.js). A second switch in the world
+// menu turns that off; then a click just places the caret, as before.
 import { announce, h, icon, toneStyle, typeIcon } from "./dom.js";
 import { engine, keyOf, MarkSource, wordPattern } from "./marks.js";
 import { openMenu } from "./menu.js";
@@ -23,6 +27,8 @@ const MIN_LENGTH = 3;        // as app/mentions.py
 const REBUILD_DELAY = 300;   // ms after the summaries change
 const PREVIEW_CHARS = 220;   // of the first section
 const CHIP_DELAY = 350;      // ms, as for marks
+const HINT_CLICK = "Click to open · Alt+click to place the cursor";
+const HINT_CTRL = "Ctrl+click to open beside";
 
 class CardNames extends MarkSource {
   constructor() {
@@ -30,6 +36,7 @@ class CardNames extends MarkSource {
     this.names = new Map();  // name key -> [card ids]
     this.signature = null;
     this.enabled = true;
+    this.clickOpens = true;  // a plain click opens the card (F7)
   }
 
   start(store) {
@@ -50,6 +57,11 @@ class CardNames extends MarkSource {
     this.enabled = on;
     this.signature = null;
     if (this.store) this.build();
+  }
+
+  setClickOpens(on) {
+    this.clickOpens = on;
+    engine.setHand(null);
   }
 
   build() {
@@ -96,10 +108,11 @@ class CardNames extends MarkSource {
 
   render(mark, hidden = []) {
     this.showing = { ids: mark.cards, hidden, mark };
-    return this.previewContents(mark.cards, hidden);
+    return this.previewContents(mark.cards, hidden, { hint: true });
   }
 
-  previewContents(ids, hidden = []) {
+  // `hint`: how the name opens, for a name in the text (not a tag chip's button).
+  previewContents(ids, hidden = [], { hint = false } = {}) {
     const out = ids.map((id) => this.cardPreview(id)).filter(Boolean);
     // Dictionary words this name hides (overlap.js): "Also in Testlang: …".
     for (const { mark } of hidden) {
@@ -108,6 +121,7 @@ class CardNames extends MarkSource {
           wordEntry(entry, this.store.worldId)));
       }
     }
+    if (hint && out.length) out.push(h("p", { class: "mp-hint" }, this.clickOpens ? HINT_CLICK : HINT_CTRL));
     return out;
   }
 
@@ -146,7 +160,7 @@ class CardNames extends MarkSource {
   refreshPreview() {
     const showing = this.showing;
     if (!showing || engine.tip?.hidden) return;
-    engine.tip.replaceChildren(...this.previewContents(showing.ids, showing.hidden));
+    engine.tip.replaceChildren(...this.previewContents(showing.ids, showing.hidden, { hint: Boolean(showing.mark) }));
   }
 
   spoken(mark, hidden = []) {
@@ -170,9 +184,11 @@ class CardNames extends MarkSource {
     const ctx = engine.ctx;
     if (!ctx) return;
     const ids = mark.cards.filter((id) => this.store.getDoc("card", id));
+    // The same open as the sidebar's (workspace.open): a card already open is
+    // brought forward, not opened twice.
     const go = (id) => {
       ctx.open("card", id, { beside, focus: true });
-      announce(`Opened ${this.store.getDoc("card", id)?.title || "the card"} beside.`);
+      announce(`Opened ${this.store.getDoc("card", id)?.title || "the card"}${beside ? " beside" : ""}.`);
     };
     if (ids.length === 1) {
       go(ids[0]);

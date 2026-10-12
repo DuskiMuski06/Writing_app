@@ -527,3 +527,20 @@ Use the world from sections 23–24: a few cards related by links, a couple with
 - [ ] **25.12** In Graph, click a few cards in turn: each lights up its relations, and **no card moves**.
 - [ ] **25.13** In a world where the graph would draw more than 400 cards (with the tray or the mentions layer on, for example), the graph says "This would draw N cards and may be slow. Narrow it with a filter, a group, or Show anyway". **Filter…** and **Group…** open the toolbar's menus; choosing a group draws only that group, and the summary says so.
 - [ ] **25.14** ⌨ **Show anyway**: a progress bar shows while the cards are laid out, the page stays responsive, and **Cancel** stops it with nothing changed. Let it finish: the graph is drawn. (A world this big is only needed to see it; small worlds never ask.)
+
+## 26. Opening a card name with a click
+
+Use the world from section 24: a card whose text names other cards, one name shared by two cards, a place card with a long-text property naming a card, and a dictionary word whose example names a card. Leave both world-menu switches on (they are by default).
+
+- [ ] **26.1** Point at a marked card name in a section: the pointer becomes a hand. Move off it (or onto a dictionary word): it's the text cursor again.
+- [ ] **26.2** Rest on the name: the preview ends with "Click to open · Alt+click to place the cursor".
+- [ ] **26.3** Click the name once: after a moment (about a third of a second) the card opens in the same pane, and a screen reader hears "Opened <title>".
+- [ ] **26.4** With that card already open in another pane, click its name again in the first card: the other pane comes forward; no second copy opens.
+- [ ] **26.5** Ctrl+click (Cmd+click on a Mac) and Ctrl+Enter inside a name still open the card beside.
+- [ ] **26.6** Click a name two cards share: a menu asks which one. Escape closes it and nothing opens.
+- [ ] **26.7** Double-click a name: the word is selected and nothing opens. Triple-click: the line is selected and nothing opens.
+- [ ] **26.8** Drag to select text, starting inside a name, and again across one: the text is selected and nothing opens.
+- [ ] **26.9** Alt+click inside a name: the cursor goes there and nothing opens. A click on plain text, on a dictionary word, or in the empty space after a line's last name only places the cursor.
+- [ ] **26.10** Type a few words, then click a name straight away: the card opens, and going back shows what you typed (it was saved).
+- [ ] **26.11** The same works in a long-text property and in a dictionary word's example or section.
+- [ ] **26.12** ⌨ World menu → **Open card names with a click** (under "Mark card names in writing"): turn it off. A click on a name now only places the cursor, the pointer stays the text cursor, the hint reads "Ctrl+click to open beside", and Ctrl+click still opens beside. Reload: it stays off. Turn "Mark card names in writing" off: the new switch is greyed out. Turn both back on.

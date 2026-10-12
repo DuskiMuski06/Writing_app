@@ -183,6 +183,16 @@ if (!store.world) {
         announce(cardNames.enabled ? "Card names are marked in writing." : "Card names are no longer marked.");
       },
     },
+    {
+      // F7: a plain click on a marked name opens the card. Nothing to click while
+      // names aren't marked.
+      label: "Open card names with a click", checkbox: true, checked: cardNames.clickOpens, disabled: !cardNames.enabled,
+      onSelect: () => {
+        cardNames.setClickOpens(!cardNames.clickOpens);
+        workspace.changed();  // saved with the layout
+        announce(cardNames.clickOpens ? "A click on a card name opens the card." : "A click on a card name places the cursor; Ctrl+click opens it beside.");
+      },
+    },
   ], { label: "World" });
 
   // Bring back this world's last layout; a card link (?open= or /cards/<id>) then
@@ -197,7 +207,9 @@ if (!store.world) {
   else if (!restored) workspace.newTab();
   // Card names in writing (F5): on unless this world's saved layout says off.
   cardNames.setEnabled(saved?.prefs?.cardNames !== false);
-  startPersistence({ worldId: store.worldId, workspace, sidebar, prefs: () => ({ cardNames: cardNames.enabled }) });
+  cardNames.setClickOpens(saved?.prefs?.cardNameClicks !== false);  // F7: on unless saved off
+  startPersistence({ worldId: store.worldId, workspace, sidebar,
+    prefs: () => ({ cardNames: cardNames.enabled, cardNameClicks: cardNames.clickOpens }) });
   startSync(store);
   startDetection(store, workspace.ctx);  // marks dictionary words and card names in what the user writes
   workspace.addEventListener("layout", () => marks.refresh());  // panes moved: keep the marks
