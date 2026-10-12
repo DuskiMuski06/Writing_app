@@ -522,3 +522,8 @@ Use the world from sections 23–24: a few cards related by links, a couple with
 
 **Saved trees**
 - [ ] **25.11** A relation tree saved before this update looks exactly as it did (no sizing, no tray, no mentions). New options chosen in a tree are saved with it and come back after a reload.
+
+**Selecting and big graphs** (F6 tuning)
+- [ ] **25.12** In Graph, click a few cards in turn: each lights up its relations, and **no card moves**.
+- [ ] **25.13** In a world where the graph would draw more than 400 cards (with the tray or the mentions layer on, for example), the graph says "This would draw N cards and may be slow. Narrow it with a filter, a group, or Show anyway". **Filter…** and **Group…** open the toolbar's menus; choosing a group draws only that group, and the summary says so.
+- [ ] **25.14** ⌨ **Show anyway**: a progress bar shows while the cards are laid out, the page stays responsive, and **Cancel** stops it with nothing changed. Let it finish: the graph is drawn. (A world this big is only needed to see it; small worlds never ask.)

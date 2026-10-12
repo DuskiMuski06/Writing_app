@@ -30,10 +30,19 @@ FRAMES = """async ([kind, count]) => {
 }"""
 
 
+# Over the graph's size limit (F6 tuning) it asks first: go ahead, and wait for the
+# drawing. The code before the limit draws straight away.
+ANYWAY = """() => { const b = [...document.querySelectorAll('.pane.is-active .rel-message:not([hidden]) button')].find((x) => x.textContent === 'Show anyway');
+  if (b) b.click(); return Boolean(b); }"""
+DRAWN = "!document.querySelector('.pane.is-active .rel-canvas').hidden && document.querySelectorAll('.pane.is-active .rel-node').length > 0"
+
+
 def opened(page, before=0):
     page.evaluate("window.__t0 = performance.now()")
     page.evaluate("worldbuilder.workspace.open('relations', 'world')")
-    page.wait_for_function(f"document.querySelectorAll('.pane.is-active .rel-node').length > {before}", timeout=120000)
+    page.wait_for_function(f"document.querySelectorAll('.pane.is-active .rel-node').length > {before} || document.querySelector('.pane.is-active .rel-message:not([hidden])')", timeout=120000)
+    if page.evaluate(ANYWAY):
+        page.wait_for_function(DRAWN, timeout=120000)
     page.wait_for_timeout(50)
     return page.evaluate("performance.now() - window.__t0"), page.evaluate("document.querySelectorAll('.pane.is-active .rel-node').length")
 
@@ -67,6 +76,10 @@ with sync_playwright() as p:
             ("mentions layer off", "await worldbuilder.workspace.activePane.view.toggleMentions()"),
         ):
             took = timed(page, script)
+            if page.evaluate(ANYWAY):  # asked first: time going ahead, to the drawing
+                page.evaluate("window.__t1 = performance.now()")
+                page.wait_for_function(DRAWN, timeout=600000)
+                took += page.evaluate("performance.now() - window.__t1")
             print(f"{name}: {took:.0f} ms ({page.evaluate('document.querySelectorAll(`.pane.is-active .rel-node`).length')} cards drawn)")
             if name == "mentions layer on":
                 pan = page.evaluate(FRAMES, ["pan", 40])

@@ -16,6 +16,8 @@
 // mentions (cards naming each other in their text or tags, app/mentions.py), drawn
 // as dashed arrows. What's shown can be narrowed to card types, tags or the cards
 // a saved filter matches. Everything the graph shows can be reached in the Outline.
+// A graph of more than DRAW_LIMIT cards asks before it's drawn, and is then laid
+// out in slices so the tab never freezes; selecting a card only re-lights it.
 //
 // Two ways in. The live view ("Show relations") keeps its settings (layout, centre
 // card, depth, filters, zoom) in its tab's `tab.state`, saved with the workspace.
@@ -43,6 +45,11 @@ const MOST_CONNECTED = 10;   // cards in the "Most connected" list
 const TRAY_CELL = { w: 230, h: 52 };  // the isolated-cards tray's grid
 const TRAY_GAP = 120;        // between the graph and the tray
 const OUTLINE_FIRST = 50;    // rows of a long Outline list before "Show all"
+const SLICE_WORK = 20000;    // force layout: pairs of cards between checks of the clock
+const SLICE_MS = 12;         // a sliced layout works this long, then lets the browser draw
+// Graph: more cards than this to draw asks first (see render). On the synthetic
+// world one unsliced layout of 350 cards takes 0.5–1.6 s; of 400, up to 2.1 s.
+const DRAW_LIMIT = 350;
 
 export { svg };  // the canvas imports it from here
 
@@ -209,7 +216,11 @@ function treeLayout(focus, edges, depth, typeOf, titleOf) {
 
 // Force layout (Fruchterman–Reingold) for the whole world. `previous` positions
 // are kept as the starting point, so a refresh only nudges cards that changed.
-function forceLayout(ids, edges, previous, widthOf) {
+// Written as a generator so a big graph can be laid out a slice at a time
+// (RelationsView.layOutInSlices): now and then it yields how far it has got (0–1),
+// and it returns the positions. In one go (forceLayout) or in slices, it does the
+// same sums in the same order, so the cards land in exactly the same places.
+export function* forceSteps(ids, edges, previous, widthOf) {
   const known = ids.filter((id) => previous.has(id));
   const settled = known.length > 0 && known.length >= ids.length * 0.6;
   const radius = (IDEAL * Math.sqrt(ids.length)) / 2;
@@ -237,6 +248,7 @@ function forceLayout(ids, edges, previous, widthOf) {
   const rounds = settled ? 80 : 320;
   let heat = settled ? IDEAL * 0.3 : IDEAL * 1.5;
   const cooling = heat / rounds;
+  let work = 0;  // pairs looked at since the last yield
   for (let round = 0; round < rounds; round++) {
     const push = pos.map(() => ({ x: 0, y: 0 }));
     for (let a = 0; a < pos.length; a++) {
@@ -248,6 +260,11 @@ function forceLayout(ids, edges, previous, widthOf) {
         const force = (IDEAL * IDEAL) / d;
         push[a].x += (dx / d) * force; push[a].y += (dy / d) * force;
         push[b].x -= (dx / d) * force; push[b].y -= (dy / d) * force;
+      }
+      work += pos.length - a;
+      if (work >= SLICE_WORK) {
+        work = 0;
+        yield ((round + a / pos.length) / rounds) * 0.9;
       }
     }
     for (const [a, b] of links) {
@@ -286,10 +303,24 @@ function forceLayout(ids, edges, previous, widthOf) {
           moved = true;
         }
       }
+      work += pos.length - a;
+      if (work >= SLICE_WORK) {
+        work = 0;
+        yield 0.9 + ((pass + a / pos.length) / 12) * 0.1;
+      }
     }
     if (!moved) break;
   }
   return new Map(ids.map((id, i) => [id, pos[i]]));
+}
+
+// The same layout in one go.
+export function forceLayout(ids, edges, previous, widthOf) {
+  const steps = forceSteps(ids, edges, previous, widthOf);
+  for (;;) {
+    const { done, value } = steps.next();
+    if (done) return value;
+  }
 }
 
 // Where a line from a box's centre towards (dx, dy) leaves the box.
@@ -333,6 +364,10 @@ export class RelationsView {
     this.trayIds = new Set();     // isolated cards drawn in the tray
     this.whole = true;            // showing the whole world (not a tree around one card)
     this.scopeIds = null;         // the cards a chosen saved filter matches
+    this.positionsKey = null;     // what this.positions was laid out from (cards, lines, widths)
+    this.allowBig = false;        // "Show anyway": draw a graph over DRAW_LIMIT cards
+    this.job = null;              // a layout running in slices
+    this.onlyGroup = null;        // over the limit with a group chosen: only it is drawn
 
     this.source = source;
     this.state = settings(source.state);
@@ -520,11 +555,12 @@ export class RelationsView {
   }
 
   // Whether a card is in view: it exists, its type isn't hidden, it has one of the
-  // chosen tags and the saved filter matches it. The centre card always is.
-  inScope(id) {
+  // chosen tags and the saved filter matches it. The centre card always is
+  // (unless `asFocus` is false: would it be, were it not the centre?).
+  inScope(id, { asFocus = true } = {}) {
     const doc = this.doc(id);
     if (!doc) return false;
-    if (id === this.state.focus) return true;
+    if (asFocus && id === this.state.focus) return true;
     if (this.state.hiddenTypes.includes(doc.type)) return false;
     if (this.state.tags.length) {
       const has = new Set((doc.tags || []).map(tagKey));
@@ -585,6 +621,8 @@ export class RelationsView {
 
   render() {
     if (!this.data) return;
+    this.stopJob();
+    this.onlyGroup = null;
     if (this.state.focus && !this.doc(this.state.focus)) this.state.focus = "";  // deleted meanwhile
     if (!this.state.focus && this.state.mode === "tree") this.state.mode = "graph";
 
@@ -648,20 +686,57 @@ export class RelationsView {
     this.canvas.hidden = false;
     this.zoomTools.hidden = false;
 
-    const layoutKey = JSON.stringify([mode, mode === "graph" ? "" : focus, depth, this.state.hiddenRelations, this.state.hiddenTypes, this.state.fields,
-      ...(this.state.tags.length || this.state.scopeFilter || this.state.mentions || this.state.sizeByDegree
-        ? [this.state.tags, this.state.scopeFilter, this.state.mentions, this.state.sizeByDegree] : [])]);
-    if (layoutKey !== this.layoutKey) this.moved.clear();
+    let drawTray = tray;
     if (mode === "graph") {
+      // A big graph (the mentions layer, the tray, or simply a big world) can take
+      // the browser a long time to lay out and draw. Over DRAW_LIMIT cards it asks
+      // first; "Show anyway" lays it out in slices (layOutInSlices). Over the limit
+      // with a group chosen, only that group is drawn.
+      const group = ids.length + tray.length > DRAW_LIMIT && this.state.group && this.stats.groups.find((g) => g.key === this.state.group);
+      if (group) {
+        const members = new Set(group.ids);
+        ids = ids.filter((id) => members.has(id));
+        shownEdges = shownEdges.filter((e) => members.has(e.source) && members.has(e.target));
+        drawTray = [];
+        this.onlyGroup = group;
+        this.trayIds = new Set();
+        this.renderSummary(ids, shownEdges);
+      }
+      const count = ids.length + drawTray.length;
+      if (count <= DRAW_LIMIT) this.allowBig = false;
+      else if (!this.allowBig) {
+        this.showLimit(count);
+        return;
+      }
+      this.limitShown = null;
+    }
+
+    const layoutKey = JSON.stringify([mode, mode === "graph" ? "" : focus, depth, this.state.hiddenRelations, this.state.hiddenTypes, this.state.fields,
+      ...(this.state.tags.length || this.state.scopeFilter || this.state.mentions || this.state.sizeByDegree || this.onlyGroup
+        ? [this.state.tags, this.state.scopeFilter, this.state.mentions, this.state.sizeByDegree, ...(this.onlyGroup ? [this.onlyGroup.key] : [])] : [])]);
+    if (mode === "graph") {
+      // The layout depends only on the cards, the lines and the cards' widths. When
+      // those are as last time (selecting a card, the tray, a group, a save that
+      // changed no relation) the cards stay exactly where they are.
       const scale = (id) => (this.state.sizeByDegree ? scaleFor(this.stats.degree.get(id)?.links || 0) : 1);
       const widthOf = (id) => (46 + Math.min(this.title(id).length, 26) * 7.4) * scale(id);
-      this.positions = forceLayout(ids.sort(), shownEdges, this.positions, widthOf);
+      ids.sort();
+      const positionsKey = JSON.stringify([ids, shownEdges.map((e) => [e.source, e.target]), ids.map(widthOf)]);
+      if (positionsKey !== this.positionsKey) {
+        if (ids.length > DRAW_LIMIT) {
+          this.layOutInSlices(ids, shownEdges, widthOf, positionsKey);
+          return;
+        }
+        this.positions = forceLayout(ids, shownEdges, this.positions, widthOf);
+        this.positionsKey = positionsKey;
+      }
       this.layout = new Map(this.positions);
-      this.placeTray(tray);
+      this.placeTray(drawTray);
     }
+    if (layoutKey !== this.layoutKey) this.moved.clear();
     for (const [id, at] of this.moved) if (this.layout.has(id)) this.layout.set(id, { ...this.layout.get(id), ...at });
 
-    this.drawNodes(mode === "graph" ? [...ids, ...tray] : ids);
+    this.drawNodes(mode === "graph" ? [...ids, ...drawTray] : ids);
     this.shownEdges = shownEdges;
     this.drawEdges();
     this.applyLit();
@@ -700,6 +775,100 @@ export class RelationsView {
     // (replaceChildren would write a null as the text "null"; h() skips it.)
     this.message.replaceChildren(...[h("p", {}, text), actions.length ? h("p", { class: "rel-message-actions" }, actions) : null].filter(Boolean));
     this.message.hidden = false;
+  }
+
+  // Over DRAW_LIMIT cards: say so, and offer to narrow it or to go ahead.
+  showLimit(count) {
+    const hadFocus = this.canvas.contains(document.activeElement) || this.message.contains(document.activeElement);
+    this.canvas.hidden = true;
+    this.outline.hidden = true;
+    this.zoomTools.hidden = true;
+    const button = (label, run, attrs = {}) => {
+      const b = h("button", { type: "button", class: "button ghost small", ...attrs }, label);
+      b.addEventListener("click", () => run(b));
+      return b;
+    };
+    // The menus are the toolbar's own (they stay put while this message is redrawn).
+    const actions = [
+      button("Filter…", () => this.filterButton.click(), { "aria-haspopup": "menu" }),
+      this.stats.groups.length ? button("Group…", () => this.groupsButton.click(), { "aria-haspopup": "menu" }) : null,
+      button("Show anyway", () => {
+        this.allowBig = true;
+        this.render();
+      }),
+    ].filter(Boolean);
+    const text = `This would draw ${count.toLocaleString()} cards and may be slow. Narrow it with a filter, a group, or Show anyway.`;
+    this.message.replaceChildren(h("p", {}, text), h("p", { class: "rel-message-actions" }, actions));
+    this.message.hidden = false;
+    if (hadFocus) actions[0].focus({ preventScroll: true });
+    if (this.limitShown !== count) announce(text);
+    this.limitShown = count;
+  }
+
+  // Lay a big graph out a slice at a time, so the tab never freezes: the same
+  // steps as forceLayout, so the same result. Each slice works about SLICE_MS and
+  // is its own task, so the browser can draw a frame and take input between
+  // slices. (Waiting for animation frames instead starves the work when nothing
+  // on screen changes: browsers then run them rarely.) Progress shows in place
+  // of the graph, with Cancel.
+  layOutInSlices(ids, edges, widthOf, key) {
+    this.canvas.hidden = true;
+    this.outline.hidden = true;
+    this.zoomTools.hidden = true;
+    this.limitShown = null;
+    // The widths as they are now: a card renamed meanwhile can't change them halfway.
+    const widths = new Map(ids.map((id) => [id, widthOf(id)]));
+    const steps = forceSteps(ids, edges, this.positions, (id) => widths.get(id));
+    const bar = h("div", { class: "rel-progress-bar" });
+    const meter = h("div", { class: "rel-progress", role: "progressbar", "aria-label": "Laying out the graph",
+      "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" }, bar);
+    const percent = h("span", {}, "0%");
+    const cancel = h("button", { type: "button", class: "button ghost small" }, "Cancel");
+    cancel.addEventListener("click", () => {
+      this.stopJob();
+      this.allowBig = false;
+      this.render();
+      this.message.querySelector("button")?.focus();
+      announce("Stopped laying out the graph.");
+    });
+    const hadFocus = this.root.contains(document.activeElement);
+    this.message.replaceChildren(h("p", {}, `Laying out ${ids.length.toLocaleString()} cards… `, percent), meter,
+      h("p", { class: "rel-message-actions" }, cancel));
+    this.message.hidden = false;
+    if (hadFocus) cancel.focus({ preventScroll: true });
+    announce(`Laying out ${ids.length.toLocaleString()} cards. Cancel stops it.`);
+    const job = { channel: new MessageChannel() };
+    const tick = () => {
+      if (this.job !== job || !this.alive) return;
+      const until = performance.now() + SLICE_MS;
+      let step;
+      do step = steps.next(); while (!step.done && performance.now() < until);
+      if (step.done) {
+        this.job = null;
+        this.positions = step.value;
+        this.positionsKey = key;
+        const focusHere = this.message.contains(document.activeElement);
+        this.render();
+        if (focusHere) this.focus();
+        announce(`Laid out ${ids.length.toLocaleString()} cards.`);
+        return;
+      }
+      const done = Math.floor(step.value * 100);
+      bar.style.width = `${done}%`;
+      meter.setAttribute("aria-valuenow", String(done));
+      percent.textContent = `${done}%`;
+      job.channel.port2.postMessage(null);
+    };
+    job.channel.port1.onmessage = tick;
+    this.job = job;
+    job.channel.port2.postMessage(null);
+  }
+
+  stopJob() {
+    if (!this.job) return;
+    this.job.channel.port1.onmessage = null;
+    this.job.channel.port1.close();
+    this.job = null;
   }
 
   // "N with no relations", "N groups", "Most connected": Graph and Outline.
@@ -770,7 +939,8 @@ export class RelationsView {
           ? `${plural(isolated, "card")} without relations ${mode === "graph" ? "in the tray" : "listed below"}`
           : `${plural(isolated, "card")} without relations not shown`);
       }
-      if (this.state.group) {
+      if (this.onlyGroup) parts.push(`only a group of ${this.onlyGroup.ids.length} is drawn: the whole graph is too big to draw at once`);
+      else if (this.state.group) {
         const group = this.stats.groups.find((g) => g.key === this.state.group);
         if (group) parts.push(`showing a group of ${group.ids.length}`);
       }
@@ -793,6 +963,7 @@ export class RelationsView {
       counts.set(edge.source, (counts.get(edge.source) || 0) + 1);
       counts.set(edge.target, (counts.get(edge.target) || 0) + 1);
     }
+    this.relationCounts = counts;
     if (!ids.includes(this.current)) this.current = ids.includes(this.state.focus) ? this.state.focus : ids[0];
 
     this.nodeEls = new Map();
@@ -801,21 +972,16 @@ export class RelationsView {
       const type = store.cardType(doc?.type);
       const at = this.layout.get(id);
       const isFocus = id === this.state.focus;
-      const n = counts.get(id) || 0;
       const isolated = this.trayIds.has(id);
       const d = this.stats?.degree.get(id);
       const scale = this.state.sizeByDegree && !isolated && d ? scaleFor(d.links) : 1;
-      const mentions = this.state.mentions && d ? ` ${mentionText(d.text, d.tag)}.` : "";
-      const name = `${doc?.title || "Missing card"}, ${type?.name || "card"}${isFocus ? ", centre" : ""}.`;
       const node = h("button", {
         type: "button",
         class: `rel-node${isFocus ? " is-focus" : ""}${doc?.visible === false ? " is-hidden-card" : ""}${isolated ? " is-isolated" : ""}${scale !== 1 ? " is-sized" : ""}`,
         tabindex: id === this.current ? "0" : "-1",
         dataset: { id },
         style: { ...toneStyle(type), left: `${at.x}px`, top: `${at.y}px`, ...(scale !== 1 ? { "--node-scale": scale.toFixed(3) } : {}) },
-        "aria-label": isolated
-          ? `${name} No relations${this.state.mentions ? " or mentions" : ""}.`
-          : `${name} ${plural(n, "relation")}.${mentions}`,
+        "aria-label": this.nodeLabel(id),
       },
         h("span", { class: "rel-node-icon" }, typeIcon(type, "icon small")),
         h("span", { class: "rel-node-title" }, doc?.title || "Missing card"),
@@ -825,6 +991,18 @@ export class RelationsView {
     }));
     if (hadFocus && this.nodeEls.has(hadFocus)) this.nodeEls.get(hadFocus).focus({ preventScroll: true });
     else if (hadFocus) this.nodeEls.get(this.current)?.focus({ preventScroll: true });
+  }
+
+  // A card's spoken name in the graph: title, type, "centre", its relations (and
+  // mentions), or that it has none (the tray).
+  nodeLabel(id) {
+    const doc = this.doc(id);
+    const type = this.ctx.store.cardType(doc?.type);
+    const d = this.stats?.degree.get(id);
+    const name = `${doc?.title || "Missing card"}, ${type?.name || "card"}${id === this.state.focus ? ", centre" : ""}.`;
+    if (this.trayIds.has(id)) return `${name} No relations${this.state.mentions ? " or mentions" : ""}.`;
+    const mentions = this.state.mentions && d ? ` ${mentionText(d.text, d.tag)}.` : "";
+    return `${name} ${plural(this.relationCounts?.get(id) || 0, "relation")}.${mentions}`;
   }
 
   // Lines between cards, with an arrowhead for one-way relations and a label
@@ -954,6 +1132,26 @@ export class RelationsView {
       g.classList.toggle("is-dimmed", out);
       label.classList.toggle("is-dimmed", out);
     }
+  }
+
+  // Selecting a card in the graph only changes what's lit: no new layout, nothing
+  // drawn again. Not when the old selection is drawn only because it was selected
+  // (a filter hides it once it isn't): then the caller draws everything.
+  relight(id) {
+    const old = this.state.focus;
+    if (this.state.mode !== "graph" || this.canvas.hidden || (id && !this.nodeEls.has(id))) return false;
+    if (old && !this.inScope(old, { asFocus: false })) return false;
+    this.state.focus = id;
+    for (const key of [old, id]) {
+      const el = this.nodeEls.get(key);
+      if (!el) continue;
+      el.classList.toggle("is-focus", key === id);
+      el.setAttribute("aria-label", this.nodeLabel(key));
+    }
+    if (id) this.setCurrent(id);
+    this.renderToolbar();
+    this.applyLit();
+    return true;
   }
 
   // Graph: the selected card (and the one under the pointer or keyboard) light up
@@ -1326,11 +1524,14 @@ export class RelationsView {
   // Centre the tree on a card, or select it in the graph. "" = the whole world.
   centreOn(id, { keepFocus = false } = {}) {
     if (id === this.state.focus) return;
-    this.state.focus = id;
-    if (!id && this.state.mode === "tree") this.state.mode = "graph";
-    if (id) this.current = id;
+    const relit = this.relight(id);
+    if (!relit) {
+      this.state.focus = id;
+      if (!id && this.state.mode === "tree") this.state.mode = "graph";
+      if (id) this.current = id;
+    }
     this.save();
-    this.render();
+    if (!relit) this.render();
     if (keepFocus && id) this.nodeEls.get(id)?.focus({ preventScroll: true });
     announce(id ? `${this.state.mode === "graph" ? "Selected" : "Centred on"} ${this.title(id)}.` : "Showing the whole world.");
   }
@@ -1339,6 +1540,7 @@ export class RelationsView {
 
   toggleIsolated() {
     this.state.showIsolated = !this.state.showIsolated;
+    if (this.state.showIsolated) this.allowBig = false;  // asks again if that makes the graph too big
     this.save();
     this.render();
     const n = this.stats.isolated.length;
@@ -1349,6 +1551,7 @@ export class RelationsView {
 
   async toggleMentions() {
     this.state.mentions = !this.state.mentions;
+    if (this.state.mentions) this.allowBig = false;  // asks again if that makes the graph too big
     this.save();
     await this.load();
     announce(this.state.mentions
@@ -1382,11 +1585,14 @@ export class RelationsView {
 
   // "Most connected": select the card in the graph.
   selectHub(id) {
-    if (this.state.mode !== "graph") this.state.mode = "graph";
-    this.state.focus = id;
-    this.current = id;
+    const relit = this.state.mode === "graph" && (id === this.state.focus ? Boolean(this.nodeEls.get(id)) && !this.canvas.hidden : this.relight(id));
+    if (!relit) {
+      this.state.mode = "graph";
+      this.state.focus = id;
+      this.current = id;
+    }
     this.save();
-    this.render();
+    if (!relit) this.render();
     this.scrollIntoView(id);
     this.nodeEls.get(id)?.focus({ preventScroll: true });
     announce(`Selected ${this.title(id)}: ${this.degreeText(id)}.`);
@@ -1532,6 +1738,7 @@ export class RelationsView {
 
   destroy() {
     this.alive = false;
+    this.stopJob();
     clearTimeout(this.loadTimer);
     clearTimeout(this.viewTimer);
     this.resizeObserver.disconnect();

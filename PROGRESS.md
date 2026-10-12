@@ -323,6 +323,11 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 - **Placeholder text** (`--text-faint`) is under 4.5:1 in all three new styles: Ember Tide 3.6 (inputs on panes) / 4.6 (dialogs), Mirage Dusk 3.7 / 4.7, Weathered Folio 4.4 / 3.8.
 - **Input and node borders** (`--hairline-strong`) are under 3:1 in Ember Tide (1.9) and Mirage Dusk (2.2), as in Classic (2.0). The control's fill and focus ring also mark it.
 
+**Deferred graph speed-ups from Finding F6 (§13), with the user's triggers:**
+- **(c) Cheaper drawing for big graphs:** when a real world passes about 300 cards and the graph feels slow on the real screen.
+- **(b) A faster layout:** only if the mentions layer is slow on a real world, and only with a check that saved trees keep their look or an explicit decision from the user.
+- **(d) Limits on the mentions layer:** no trigger set.
+
 ---
 
 ## 6. Running notes for the final report
@@ -1665,7 +1670,7 @@ workspace.css and app.css read only these.
 
 Tags and saved filters, global search, mentions and backlinks, and a better graph. Requested 2026-10-10 with a written brief (F1–F6), built one phase at a time with the user's go-ahead between phases. Branch `finding` from `master` after `styles` was merged; one commit per phase.
 
-> **Status (2026-10-10):** F1–F6 built. F6 works but isn't tuned: its speed is reported, with the decision on tuning left to the user. `finding` is not to be merged until the user decides after the final report.
+> **Status (2026-10-12):** F1–F6 built and accepted, with F6's tuning ((a) and a safety limit, as the user chose). The final report is at the end of this section. `finding` is not merged into `master`: that's the user's decision.
 
 ### Confirmed decisions (from the brief)
 - **Display only.** Nothing here changes, suggests, generates or rewrites the user's text. Search and mentions read it and never write to it.
@@ -1685,7 +1690,8 @@ Tags and saved filters, global search, mentions and backlinks, and a better grap
 | F3. Global search (Ctrl+K) | 9c4184d (search), d9ab614 (read path) | done |
 | F4. Mentions and backlinks, tags that name cards | 36367d3 | done |
 | F5. Card names marked in writing (proposed, confirmed) | 1b1f511 | done |
-| F6. Graph: hubs, isolated cards, groups, mentions layer, scope | ce937ec | built, speed not tuned |
+| F6. Graph: hubs, isolated cards, groups, mentions layer, scope | ce937ec | done |
+| F6 tuning: selecting without a new layout, the safety limit | (this commit) | done; two drawing checks fail, see below |
 
 ### The synthetic large world
 `python -m tests.synthetic_world <scratch data/worlds dir> [--seed N]` writes one world and prints its id. Everything is random syllables (no real prose):
@@ -2266,3 +2272,191 @@ The user changed F4's spec on 2026-10-10:
 - **The mentions layer:** the synthetic text names other cards very densely (it repeats titles at random), so almost every card joins the graph. The layout's cost grows with the square of the card count.
 
 **Targets:** "the layout must settle and pan/zoom must stay smooth" isn't met, before F6 or after: pan and zoom take 47–186 ms a frame where smooth is about 16 ms. **The decision is the user's** (options in the F6 report to the user).
+
+### F6 tuning: selecting without a new layout, and a safety limit
+**The user's decision (2026-10-12):** F6 is accepted. Do (a) and a safety limit, nothing else; (b), (c) and (d) are skipped for now.
+- **(a) Selecting:** selecting a card must not lay the graph out again, only re-light it. Layout results stay identical (`f6_oldtree.py` and the F6 checks), and the new select time at 500 cards is reported.
+- **The safety limit:** no single action may block the tab for more than about 2 seconds.
+  - **Asking first:** over a size threshold (600 cards to draw to start with, then chosen from measurements and reported), turning on the mentions layer or the tray shows "This would draw N cards and may be slow. Narrow it with a filter, a group, or Show anyway", with those choices.
+  - **Show anyway** lays the graph out in time slices of about 12 ms, with the same algorithm and the same number of rounds, so the result is identical. It shows progress and has Cancel.
+  - **The test:** on the 2,000-card world, the mentions layer must never freeze the tab for more than about 2 s, and a sliced run must put every card where an unsliced run does.
+
+**Why so little:** the user's real worlds have 5 and 2 cards. Every slow number comes from the synthetic 2,000-card world, whose text names other cards far more densely than real writing does.
+
+**When to take up the deferred options:**
+- **(c) Cheaper drawing for big graphs** (no blur or shadow over a size, labels only when zoomed in): when a real world passes about 300 cards and the graph feels slow on the real screen.
+- **(b) A faster layout** (approximating the push between distant cards, or laying out in a worker):
+  - only if the mentions layer is slow on a real world;
+  - and only with a check that saved trees keep their look, or an explicit decision from the user, because it changes where cards land.
+- **(d) Limits on the mentions layer** (a minimum count, only the selection's or group's links, a capped tray): the user set no trigger.
+
+**As built** (`kinds/relations.js`):
+- **The layout as steps:** `forceSteps` is the force layout written as a generator. It yields its progress every 20,000 pairs of cards and returns the positions. `forceLayout` runs it in one go. The sums and their order are unchanged, so the result is too: the generator and the F6 function agree to the last bit at 300, 500, 600, 800, 1,000 and 2,000 cards.
+- **(a) No layout unless its inputs change:**
+  - `render()` keeps `positionsKey`: the sorted cards, the lines (source and target, in order) and every card's width.
+  - When the key is the same as last time, the cards stay exactly where they are. That covers selecting, the tray, a group, a save that changed no relation, and a data reload.
+  - Before, every one of these re-ran 80 rounds from the current positions. On the 500-card graph, each click moved every card (median 77 px, up to 992 px).
+- **(a) Selecting only re-lights:**
+  - In Graph, `relight(id)` changes the two cards' `is-focus` class and spoken names (`nodeLabel`, shared with `drawNodes`), the tab stop, the toolbar and the lit lines. Nothing is drawn again.
+  - `centreOn` and `selectHub` use it. They fall back to a full draw when the old selection was on screen only because it was selected (a type, tag or saved filter hides it once it isn't), or outside Graph.
+  - `inScope(id, { asFocus })` answers that question.
+- **The limit (`DRAW_LIMIT` = 350 cards to draw):**
+  - **Asking:** in Graph, when the cards to draw (related cards, plus the tray when it's on) exceed 350, `showLimit` replaces the graph with the message and **Filter…**, **Group…** (when there are groups) and **Show anyway**. Filter… and Group… open the toolbar's own menus. The message is announced, and focus moves to Filter… if it was in the graph.
+  - **Narrowing with a group:** over the limit, a chosen group is drawn alone, and the summary says "only a group of N is drawn: the whole graph is too big to draw at once". Under the limit, a group dims the rest as in F6.
+  - **Asking again:** Show anyway holds while the count stays over the limit. Turning the tray or the mentions layer on asks again, and so does dropping under the limit and coming back.
+- **Show anyway:** `layOutInSlices` runs `forceSteps` in slices of about 12 ms.
+  - Each slice is its own task (a `MessageChannel`), so the browser draws and takes input between them. Waiting for animation frames instead starved the work: headless Edge runs frames rarely while nothing on screen changes, and the first try took 10 minutes for what an unsliced run did in 46 s.
+  - The widths are fixed when the run starts.
+  - The message shows "Laying out N cards… n%", a named progress bar (`role=progressbar`, `aria-valuenow`) and **Cancel**. The start, the end and a cancel are announced.
+  - Cancel stops it with nothing changed and asks again. Any new `render()` (a filter, a mode, new data) stops a run first.
+  - A layout whose inputs changed while over the limit (new data, say) runs in slices again without asking.
+- **CSS:** `.rel-progress` and `.rel-progress-bar` (`--border`, `--surface-soft`, `--accent`). Existing tokens only.
+- **Checklist:** 25.12–25.14.
+
+**Why 350, not 600** (one unsliced layout, cold, on subsets of the synthetic graph, three runs each):
+
+| Cards | Relations only | Relations and mentions |
+|---|---|---|
+| 300 | 0.37 s | 1.1 s |
+| 350 | 0.50–0.53 s | 1.5–1.6 s |
+| 400 | 0.95–2.0 s | 1.9–2.1 s |
+| 500 | 3.0 s | 3.0–3.4 s |
+| 600 | | 4.5 s |
+
+At 600 a layout alone would freeze the tab for about 4.5 s. At 350 it stays under 1.6 s, and drawing that many cards adds about 0.2 s.
+
+**Verified:**
+- **Edge `tests/browser/f6_limit.py <synthetic world id>`, 31 of 33 (two runs):**
+  - **opening** the whole-world graph (500 cards) asks first, with the three buttons, announced, names and contrast; the longest frame was 152–154 ms. Filter… and Group… open their menus;
+  - **Show anyway (500 cards):** progress and Cancel, announced; the longest frame 170–187 ms; **every card where an unsliced run puts it (0 of 500 elsewhere)**;
+  - **selecting:** 7 cards in turn, **no card moved**; median 566–660 ms, worst 689–755 ms to the next frame;
+  - **the tray (2,000 cards):** asks; drawn with the longest frame at 696–843 ms; the graph's cards didn't move;
+  - **the mentions layer (1,998 cards, 32,537 lines):**
+    - asks (longest frame 462–554 ms);
+    - the progress bar's fill against its track is 9.0:1, with names and contrast checked while it lays out;
+    - **Cancel** halfway changes nothing, asks again and announces it, with focus on Filter…;
+    - the full run's progress goes up steadily, and **it took 69 s with the longest frame at 37–71 ms**;
+    - **every card lands where an unsliced run puts it (0 of 1,998 elsewhere; that unsliced run froze the tab for 43–46 s)**;
+  - **narrowing** (a throwaway world of 365 cards): 361 to draw asks; choosing a group of 11 draws only those 11 and says so; All groups asks again; hiding a card type brings it to 350, drawn without asking;
+  - no page or console errors.
+  - **Fails, not fixed:**
+    - drawing the finished mentions graph freezes the tab once, for **5.8–6.0 s**;
+    - panning it takes **2.8–2.9 s a frame (worst 5.0–6.6 s)**.
+    - Both are the browser building and painting 1,998 cards and 32,537 lines. Building the cards takes 2.6 s of script, the lines 1.0 s plus 2–3 s to paint, and each pan frame repaints for 1.9 s (Classic) to 3.8 s (Ember Tide). Only (c) or (d) would change this, and both are skipped. See "For the user".
+- **Old saved trees:** `f6_oldtree.py` captured with F6 (`ce937ec`) and again now: **identical** (positions, sizes, classes, spoken names, lines, labels, summary, zoom, Outline).
+- **The 500-card graph on opening:** all 500 positions identical to F6's (`ce937ec`). With F6 every card moved on selecting; now none does.
+- **`f6_graph.py`** 34 of 34. **`d2regress`** (the relations view and canvas lines, no errors) and **`keyboard`** 23 of 23, on a fresh copy of the user's data. **pytest** 170 (no Python changed).
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+**Speed after tuning** (`f6_speed.py`, two runs; it now presses Show anyway when asked and counts until the graph is drawn):
+
+| | F6 (`ce937ec`) | Tuned |
+|---|---|---|
+| Open the whole-world graph (500 cards) | 1.6–3.5 s, the tab frozen throughout | 1.4 s to a drawn graph, asking first; the longest frame 0.15–0.19 s |
+| **Select a card (500 cards)** | **3.0 s** | **0.57–0.71 s**, and no card moves |
+| Pan, per frame | median 47–136 ms, worst 190–219 | median 91–102 ms, worst 195–197 |
+| Zoom, per frame | median 179–186 ms, worst 291–977 | median 168–177 ms, worst 260–290 |
+| Turn on the tray (2,000 cards) | 4.2–4.4 s frozen | asks first; then 1.1–1.3 s, the longest frame 0.7–0.8 s |
+| Turn on the mentions layer (1,998 cards) | 66–72 s frozen | asks first; then 66 s laid out in slices (the tab stays responsive) plus about 6 s frozen drawing |
+| Pan with the mentions layer on, per frame | median 2.4–2.5 s, worst 3.6–3.9 | median 2.3–2.9 s, worst 3.4–6.6 (unchanged: painting) |
+
+The rest of a selection's 0.6 s is the browser restyling and repainting 500 cards and 1,500 lines when the lit state changes, not script.
+
+### Finding and connecting: final report (F1–F6)
+
+**Built:**
+- **F1, tags:**
+  - one tidy rule for tags (trimmed, `#` dropped, case and accents ignored when comparing, the world's most-used spelling adopted);
+  - autocomplete in the card's tag row;
+  - tag chips that filter the sidebar;
+  - a Tags section in the sidebar filter (any or all);
+  - a tag manager (rename, merge, delete, Tidy variants, with counts, confirmation and Undo).
+- **F2, saved filters:**
+  - one server-side filter engine (`app/filters.py`): text, card types, tags, folder, visibility, relations, picture, recency, references, and up to 6 property conditions for one card type;
+  - saved filters as sidebar documents with live results;
+  - Save as filter from the sidebar.
+- **F3, search everything (Ctrl+K):**
+  - cards, words, timeline events and documents, ranked in eight tiers;
+  - snippets with emphasis built on the client, kind chips, type and tag filters;
+  - recent documents, all by keyboard.
+  - Card and document reads now come from a per-world card cache: opening a card on 2,000 cards went from about 650 ms to 25 ms.
+- **F4, mentions and backlinks:**
+  - a card's **Mentioned in** lists where its title and aliases appear in other cards, words and timeline notes, plus the cards **tagged** with its name;
+  - each card can turn this off;
+  - a tag that equals a card's title or alias names that card (a button on the chip, card suggestions, "names" in the tag manager);
+  - after a rename, an offer to update those tags.
+- **F5, card names marked in writing:**
+  - a thin underline on card names in sections and long-text properties, with a preview on hover or Ctrl+.;
+  - Ctrl/Cmd+Enter or Ctrl+click opens the card beside;
+  - one engine shared with the dictionary's marks, with a rule for where the two overlap;
+  - a switch in the world menu.
+- **F6, the graph:**
+  - cards sized by their connections, and Most connected;
+  - the cards with no relations, in a tray;
+  - the separate groups;
+  - a mentions layer (dashed arrows, text and tag counts kept apart);
+  - limiting it to tags or a saved filter;
+  - all of it in the Outline too.
+  - Then the tuning: selecting no longer lays the graph out again, and a graph over 350 cards asks first and lays out in slices.
+
+**Verified:**
+- **pytest:** 175, the slow ones included (`test_read_cache.py` compares cached and uncached answers around every kind of write on the 2,000-card world).
+- **Edge checks, every one passing at its last run unless noted:**
+  - the new ones: `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `d6_layout` 5, `f6_oldtree` (old saved trees draw identically), and `f6_limit` **31 of 33** (the two failures are below);
+  - the earlier suites, on a fresh copy of the user's data: `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `keyboard` 23, `d3` 72, `d4` 50, `d5` 54, `d6` 31 (unmodified), `d2regress`;
+  - World styles: `styles_check` 16, `styles_colour` 17, `styles_extremes` 12.
+- **Speed, on the synthetic 2,000-card world:**
+  - the tag filter 22 ms;
+  - a saved-filter request 14–88 ms;
+  - search: a keystroke to results in about 180–205 ms, 120 ms of it a deliberate pause;
+  - a warm mentions request 20–25 ms;
+  - typing with both kinds of marks: median about 22 ms per keystroke;
+  - the graph as in the tuning table above.
+- **Data:**
+  - Old data loads unchanged: every new field has a default, there is no migration and no `schema_upgrade` version bump. The only new stored keys are the optional ones the brief named (`track_mentions` on cards, and the graph settings on relation trees), plus browser-side preferences.
+  - Every write goes through `atomic.write_json`, and every card read-modify-write is inside `card_lock`; writes never read the cache (tested by making it fail during writes).
+  - The user's data was never used for testing, only scratch copies and the synthetic world.
+- **Colours:** no hex, `rgb()` or `hsl()` outside `theme.css` in any phase.
+
+**Not verified:**
+- **The graph's drawing at 2,000 cards** (two `f6_limit` checks fail):
+  - drawing the mentions layer's 1,998 cards and 32,537 lines freezes the tab once for about 6 s;
+  - panning it takes 2.3–2.9 s a frame.
+  - It's the browser painting, which only the skipped options (c) or (d) would change. The layout itself no longer freezes. This happens only after the user presses Show anyway on a graph that size.
+- **Pan and zoom smoothness:** the brief's "pan and zoom stay smooth" isn't met at 500 cards either: 90–200 ms a frame where smooth is 16 ms. This is the same paint cost, and (c) is its fix, deferred until a real world passes about 300 cards.
+- **A real screen:** every speed figure is from headless Edge, which renders in software. A real GPU should paint much faster, so the graph and typing figures are probably pessimistic.
+- **Browsers:** Firefox and Safari. The card-name marks need the CSS Custom Highlight API, as the dictionary's do; without it they simply don't show.
+- **Assistive tech and touch:** a real screen reader (roles, names and announcements were checked in the DOM only) and touch.
+- **Contrast in every style:** the new controls were probed in the style the test worlds use (Ember Tide). F5's underline was checked by eye in all four styles. The other styles use the same tokens but weren't probed control by control.
+- **A large real world:** the user's worlds have 5 and 2 cards.
+- **`d4`:** its dictionary link-picker check times out about 1 run in 3 and passes on rerun. That's code these phases didn't touch.
+
+**Contrast exceptions:**
+- **No new colours:** none were added; everything uses existing tokens.
+- **Card names in writing** use the dictionary marks' own role variable (`--accent-3-text`), so they carry the same contrast as those marks.
+- **Quieter cards** (the tray, and cards outside a chosen group) use the panel colour and muted text, which still meet AA.
+- **The graph's progress bar:** its fill is 9.0:1 against its track.
+- **Known shortfalls from World styles** (§5) still apply where these features use those tokens. Placeholder text in the three new styles is under 4.5:1, and input and node borders in Ember Tide and Mirage Dusk are under 3:1.
+
+**Different from the brief:**
+- **Tags name cards** (F4): the user's change on 2026-10-10. It replaced "tags are not scanned".
+- **The card read path** (F3 B): `GET /cards/{id}` and `GET /documents` read from the cache. The user asked for this as a separate commit with its own conditions.
+- **A dictionary fix** (F5): its marks used to vanish when a pane opened beside the card (a D6 bug). They're now restored, and `d6_layout.py` guards it.
+- **Filter-menu checkboxes stay open** (F1, F6) while several are ticked.
+- **Matching:**
+  - F2 filters match text the way the sidebar does (the whole query as one piece); F3 search matches word by word.
+  - Text mentions are accent-sensitive, like the dictionary's detection; tags ignore accents.
+- **The graph** (F6):
+  - "Size by connections" is on for the live view and new trees, and off for trees saved before F6, so they look as they did.
+  - The tray is in Graph only (in the Outline it's a list).
+  - The safety limit is **350 cards, not 600**, because 600 freezes about 4.5 s.
+  - The limit asks before **any** graph over 350, not only after turning on mentions or the tray. Opening the synthetic world's 500-card graph asks too.
+  - Over the limit, a chosen group is drawn **alone** instead of dimming the rest.
+  - **Selecting a card no longer nudges the others** (before, every click moved all of them a little).
+- **Not added, as the brief said:** drag-to-connect, links or cards made from mentions, fuzzy or AI search, tag colours, tags on other documents, export. Nothing here edits or suggests the user's text.
+
+**For the user:**
+- No new dependencies. Restart `python run.py` and press Ctrl+F5 once. There's no migration.
+- **Ctrl+K** searches everything; **Ctrl/Cmd+Enter** on a card name opens it beside. Both are in the checklist (sections 20–25).
+- **Your decision on the graph:** turning on the mentions layer on a very large, densely written world still freezes the tab for several seconds while it draws, and panning stays slow. The triggers for the next steps are recorded above: (c) at about 300 real cards, (b) only if the mentions layer is slow on a real world.
+- **`finding` is not merged into `master`.** That's for you to decide.
