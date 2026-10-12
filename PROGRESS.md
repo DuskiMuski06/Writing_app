@@ -1692,7 +1692,7 @@ Tags and saved filters, global search, mentions and backlinks, and a better grap
 | F5. Card names marked in writing (proposed, confirmed) | 1b1f511 | done |
 | F6. Graph: hubs, isolated cards, groups, mentions layer, scope | ce937ec | done |
 | F6 tuning: selecting without a new layout, the safety limit | f18a8e1 | done; two drawing checks fail, see below |
-| F7. A click on a card name opens it | (this commit) | built, waiting for review |
+| F7. A click on a card name opens it | 693a37e | built, waiting for review |
 
 ### The synthetic large world
 `python -m tests.synthetic_world <scratch data/worlds dir> [--seed N]` writes one world and prints its id. Everything is random syllables (no real prose):
