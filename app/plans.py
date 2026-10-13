@@ -239,6 +239,27 @@ def scene_cards(scene: dict[str, Any]) -> Iterator[tuple[str, str]]:
             yield "cards", card_id
 
 
+def chapter_label(chapter: dict[str, Any], index: int) -> str:
+    """"Chapter 3: The road" or "Chapter 3" (index is 0-based), as the planner shows it."""
+    return f"Chapter {index + 1}: {chapter['title']}" if chapter.get("title") else f"Chapter {index + 1}"
+
+
+def scene_label(scene: dict[str, Any], chapter_index: int, scene_index: int) -> str:
+    """"3.2 Arrival" or "3.2 Untitled scene"."""
+    return f"{chapter_index + 1}.{scene_index + 1} {scene.get('title') or 'Untitled scene'}"
+
+
+def writing(data: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Every chapter and scene with its prose, in telling order, for search and
+    mentions: {target: "chapter" | "scene", id, title, label, number, note}."""
+    for c, chapter in enumerate(data.get("chapters", [])):
+        yield {"target": "chapter", "id": chapter.get("id", ""), "title": chapter_label(chapter, c),
+               "label": chapter_label(chapter, c), "number": str(c + 1), "note": chapter.get("note") or ""}
+        for s, scene in enumerate(chapter.get("scenes", [])):
+            yield {"target": "scene", "id": scene.get("id", ""), "title": scene.get("title") or "Untitled scene",
+                   "label": scene_label(scene, c, s), "number": f"{c + 1}.{s + 1}", "note": scene.get("note") or ""}
+
+
 def unknown_refs(data: dict[str, Any], card_ids: set[str]) -> list[dict[str, str]]:
     """Card ids a plan names that don't exist: [{chapter_id, scene_id, role, card_id}]."""
     return [

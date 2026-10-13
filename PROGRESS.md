@@ -2546,7 +2546,7 @@ The rest of a selection's 0.6 s is the browser restyling and repainting 500 card
 
 A chapter and scene planner, an appearance tracker on every card, and timeline overlays (age, location, checks). Requested 2026-10-13 with a written brief (S1–S5), built one phase at a time with the user's go-ahead between phases. Branch `story` from `master` after `finding` was merged (`c497f09`); one commit per phase.
 
-> **Status (2026-10-13):** S1 built, waiting for the user's go-ahead.
+> **Status (2026-10-13):** S1 accepted; S2 built, waiting for the user's decision on the speed options and go-ahead.
 
 ### Confirmed decisions (from the brief)
 - **Structure and display only.** Nothing suggests, generates or rewrites story content: no suggested scenes, characters, plot or wording, and no "AI" anything. The app stores what the user enters and shows facts about it.
@@ -2558,8 +2558,8 @@ A chapter and scene planner, an appearance tracker on every card, and timeline o
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
-| S1. The plan document (server, plus the kind's sidebar group and a read-only pane) | 3bd0440 | built, waiting for the user's go-ahead |
-| S2. The planner pane: board and outline | | |
+| S1. The plan document (server, plus the kind's sidebar group and a read-only pane) | 3bd0440 | done |
+| S2. The planner pane: board, outline, details panel; scenes in search and mentions | (this commit) | built; speed options waiting for the user |
 | S3. Appearance tracker, the plan's Matrix view, filter conditions | | |
 | S4. Timeline: entry places and a scenes lane | | |
 | S5. Timeline overlays: age, location, date cursor, checks | | |
@@ -2655,3 +2655,95 @@ A chapter and scene planner, an appearance tracker on every card, and timeline o
 **Where an edit's time goes** (measured in-process on the same file): about 20 ms reading `world.json` (just rewritten by the previous request), 20 ms reading the plan (Windows Defender scans a file the first time it's opened after a write; a second read takes 2–4 ms), 2 ms checking it, 15 ms writing it with fsync, 20 ms for `worlds.touch` rewriting `world.json`, 13 ms for FastAPI's encoder on the 537 KB answer, and 2 ms listing the cards folder. Timeline and canvas edits pay the same per-file costs; plans are just bigger. Options if the planner feels slow (S2 measures dragging with these round trips): skip the second read of the plan per request, send the answer as a `JSONResponse` (about 13 ms), or answer with only the changed chapter.
 
 **Found, not changed:** `prof` (a 13 KB Python profiler dump) was committed in F3 (`9c4184d`) at the repository root. It's stray; removing it is the user's call.
+
+### S2 as built (the planner)
+- **Server:**
+  - `PlanData` gains the planner's settings, changed through the ordinary document PATCH: `view` (`board` | `outline`), `order` (`telling` | `story`, the outline's) and `hidden_statuses` (the board's status filter; `""` stands for statuses not in the list). Plans saved in S1 lack them; the client reads them with these defaults.
+  - **Search (F3):** a new kind, `scene`, for plans' chapters and scenes: title and note, `subtitle` "<plan> · 1.2" (a chapter: "<plan>"), `doc_id` and `target` (`scene` | `chapter`). Built from `plans.writing()`, which `search.py` and `mentions.py` share, with the planner's own labels.
+  - **Mentions (F4):** chapter and scene notes are sources (`source_kind: "scene"`, `doc_id`, `target`, title "<plan> · 1.2 <title>"), rescanned when the documents folder changes, like timeline notes. They count for F2's "referenced" condition.
+- **Client modules:**
+
+  | Module | Role |
+  |---|---|
+  | `js/cardpicker.js` | `matchCards` (titles and aliases, ignoring case and accents, word starts first, by title), `cardCombobox` (the ARIA 1.2 combobox, 8 matches, picture or type icon and type name), `cardField` (a labelled set of chips, each removable, with the combobox; `single` replaces). Same pattern as the timeline popover's "Link a card", which keeps its own copy. |
+  | `js/plan/model.js` | Pure: `chapterLabel`, `sceneNumber`, `indexPlan`, `statusKey`, `storyOrder`, `whenText`, `sceneSpoken` (what a scene reads out as). |
+  | `js/plan/parts.js` | A scene's chips (status, POV, place), present marks ("+n" past 4), dates, and the signature that decides whether a card needs redrawing. |
+  | `js/plan/board.js` | `Board`: columns and cards kept by id and redrawn only when their signature changes; `content-visibility: auto` on columns; one Tab stop over a grid (heading, scenes, Add scene per column); Alt+arrows; the pointer drag (ghost, drop marker, edge scrolling, Escape cancels). |
+  | `js/plan/outline.js` | `Outline`: one list, telling order (headings, scenes, Add scene) or story time (dated, then "Undated"); one Tab stop. |
+  | `js/plan/inspector.js` | `Inspector`, the details panel: title and note (`makeEditable`, the note `watch()`ed for card names and dictionary words), status, POV, place, cards present (`cardField`), start and end (`worldDateInput`); Duplicate, Move to…, Delete. |
+  | `js/plan/statuses.js` | The Statuses dialog: rename, reorder, add, remove; scene counts per row; renames sent as `renames`. |
+  | `kinds/plan.js` | `PlanView`: toolbar (New chapter, New scene, Board/Outline, Telling order/Story time, Status filter, Statuses…), summary, the request queue, optimistic moves, menus, selection, `focus({scene} or {chapter})`. |
+
+- **Requests** go one at a time, in order (a promise queue), so quick Alt+arrow presses reach the server in the order pressed. Moves and settings show at once. When the last waiting request is answered, its plan goes through `store.setDocument` (other panes and windows). News from elsewhere waits while this view has requests out. A failure shows a toast and fetches the plan again.
+- **The details panel** saves like a card: text after 600 ms, choices at once, each as a PATCH of the keys that changed. A field being edited, or with an unsent change, isn't overwritten by news. A refused value stays with its message under the field. The flusher sends unsent text when the pane or page closes.
+- **Search palette:** a **Scenes** chip; a scene or chapter hit opens its plan with it selected (`focus: {scene}` / `{chapter}`). **Mentioned in** on a card lists scene and chapter sources and opens them the same way.
+- **CSS:** `.pl-*`, `.cf-*`, `.cp-*`, existing tokens only. Status is an outlined pill (a dashed one with "· other" for a removed status); POV is a "POV" label then the card; place is a pin then the card; selection is the select colour's inset ring.
+- **Checklist:** section **28** (19 steps); 27.7 updated.
+
+**Defaults applied in S2:**
+1. **Editing in place, not in a dialog:** a details panel beside the board or outline (under it in a pane narrower than 760 px). Notes need the card-name and dictionary marks, their previews and F7's click-to-open, which a modal dialog would cover.
+2. **The card picker** is a new shared module on the timeline popover's pattern. The card footer's "link picker" is a plain `<select>` with no autocomplete, so it couldn't be reused as it is. It matches aliases too.
+3. **Keyboard beyond the brief:** Alt+↑ ↓ carry a scene past a chapter's end into the next chapter; Alt+← → move it to the neighbouring chapter at the same height; Alt+← → on a heading (Alt+↑ ↓ in the outline) move the chapter. Enter edits (focus to the title), Space selects, Escape in the panel goes back to the item.
+4. **Move to…** lists the chapters; the scene goes to the end of the one chosen.
+5. **The status filter is the board's** (the button is hidden in the outline) and is saved with the plan. A scene opened from search or a card while its status is hidden is shown anyway until the filter changes, with an announcement.
+6. **Story time** sorts by start date, telling order breaking ties; a span counts from its start; undated scenes come last in telling order. Scenes can't be moved there (Alt+arrows say so).
+7. **The selection** belongs to the tab (restored on reload), not to the plan.
+8. **Two windows editing the same field** of one scene: the last save wins, as for tree and canvas settings. Different fields and different scenes merge.
+9. **Deleting** asks first (Cancel focused) and has no Undo, as the brief says.
+10. **Search:** scenes and chapters are their own kind with their own chip; titles and notes are searched. **Mentions:** notes only, not titles, as for timeline entries.
+11. **Unknown cards** (from a hand edit) show as "Unknown card" chips with an alert icon and can be removed in the panel; the summary counts them.
+
+**Bug found while testing:** a refused end date stayed on screen after it was fixed. The answer to the corrected save redraws the panel before the save's own success handler ran, so the old refusal was drawn again. Sent keys' refusals are now dropped when they're sent.
+
+**Verified:**
+- **pytest:** 184 fast (189 with the slow ones); 2 new in `tests/test_plans.py`: scenes and chapters in search (fields, subtitles, `target`, numbers following a move, edits and deletes seen by the next query, the kind left out unless asked for, an unknown kind refused), and as mention sources (titles, `target`, counts, F2's "referenced", edits and deletes).
+- **Edge `tests/browser/s2_planner.py <screenshot dir>`, 58 of 58,** four runs in a row:
+  - **the board:** the empty state; New chapter (selected, title focused, announced) and its title saving; Add scene (title focused, first status);
+  - **the details panel:** the status; the pickers (case ignored, type shown, Enter picks; a chip's remove, announced); an end before the start refused under the field with nothing saved, then saved when fixed; the note saving, with card names and dictionary words marked; F7's click opening the card, whose Mentioned in lists the scene and opens the plan at it;
+  - **the card itself:** its chips and dates, and the whole scene read out ("1.1 Gate. Drafted. POV Ada. At Varn. With Kalud. 12 FA to 14 FA.");
+  - **reload:** the selected scene kept;
+  - **keys:** one Tab stop with a ring; ↓; Alt+↓ (announced, focus kept), past a chapter's end, Alt+←, →, Home, Alt+← on a heading; Shift+F10 and Move to…;
+  - **the pointer:** drags across and within chapters, with the drop marker;
+  - **the status filter:** the summary count, the menu staying open, saved, Show all;
+  - **duplicate and delete:** the copy after it, and a delete asking with Cancel focused, focus to the neighbour;
+  - **Statuses:** rename and remove, "other" on the board; names and contrast in the dialog;
+  - **the outline:** telling order, saved view, Alt+↑, story time with its groups and order, Alt+arrows explained there; names and contrast;
+  - **search:** a note found under its plan and number, Enter selecting it;
+  - **two windows:** an edit and a move each way;
+  - **the board's accessibility:** names and contrast, and every Tab stop showing focus with the board as one stop;
+  - **a 900 px window:** the panel under the board, with no sideways page scroll;
+  - **deleting a chapter:** its scene count named;
+  - no page or console errors apart from the deliberate 422.
+- **`s1_plans.py`** 22 of 22, now reading the board instead of the S1 list.
+- **Regressions** on the scratch copy with the synthetic world: `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f7_click` 41, `d6` 31, `d6_layout` 5, `keyboard` 23.
+  - **One check updated:** `f3_search`'s Tab sweep listed exactly four kind chips. It now expects five ("Scenes" after "Events") and presses Tab six times.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+**Speed** (`tests/browser/s2_speed.py <synthetic world id>`, the 1,000-scene plan in 100 chapters, headless Edge; it puts the plan back as it was). **Nothing is tuned yet, as the brief asks:**
+
+| | Measured |
+|---|---|
+| Open the board (1,000 cards, about 29,600 elements in the pane) | 314 ms; the longest task 85 ms |
+| Scroll the board sideways, 240 px a step (two frames each) | median 18 ms, p90 20, worst 49 |
+| Scroll a column, 60 px a step | median 14 ms, p90 16, worst 23 |
+| Drag a scene across three chapters (frame intervals) | median 7 ms, p90 14, worst 76 |
+| Drop: the scene in its new place | the next frame (52 ms) |
+| Alt+↓ to on screen (before the server answers) | median 84 ms, worst 101 |
+| A change from another window, redrawn | median 614 ms, worst 720 |
+| Select a scene (the details panel shows it) | median 623 ms, worst 692 |
+| Switch to the outline (1,000 rows) | 1,373 ms |
+| Scroll the outline, 300 px a step | median 61 ms, p90 86, worst 2,050 |
+| Switch to story time / back to the board | 1,291 ms / 617 ms |
+
+**Where the time goes** (in-page timings, the same plan; scratchpad `profile_s2.py`):
+- **The board's own drawing is cheap:** a full `render()` takes 5 ms of script (7 ms to screen), and redrawing the board after a change 4 ms (12 ms to screen). Only cards whose look changed are rebuilt.
+- **Selecting a scene** saves the selection in the tab (`workspace.tabChanged`), and every workspace `change` re-renders the whole sidebar (`app.js`). On 2,000 cards that's about 37 ms of script and 160 ms to screen.
+- **Any save of the plan** goes through `store.setDocument`, which updates the plan's summary and fires `documents`; the sidebar re-renders on that too (about 190 ms to screen). Every document kind pays this already (timelines too). It is large only because the synthetic world has 2,000 cards.
+- **The outline** rebuilds all 1,000 rows on every change: 337 ms of script, about 400 ms to screen, and the first scroll through rows not yet painted is slow. While the outline is showing, every autosave from the details panel costs that again.
+
+**Options** (the user's decision):
+- **(a) The outline kept by id,** like the board: rows reused and redrawn only when they change, plus `content-visibility` on chapters so rows off screen aren't laid out.
+- **(b) Saving the selection without a workspace `change`:** persisted, but no sidebar re-render. This touches `workspace.js`, so it would apply to the other views' tab state too.
+- **(c) The sidebar not re-rendering for a non-card document's save** (only its `updated_at` changed). This is shared code too, and it would speed up timelines and canvases in large worlds as well.
+
+The user's real worlds have 5 and 2 cards, where the sidebar costs are negligible. The outline's rebuild doesn't depend on the number of cards.

@@ -547,7 +547,7 @@ Use the world from section 24: a card whose text names other cards, one name sha
 
 ## 27. Story plans: the document (S1)
 
-Use a world with at least three cards. The planner itself (board, outline, editing) comes in S2; this section checks the document kind.
+Use a world with at least three cards. This section checks the document kind; section 28 the planner.
 
 - [ ] **27.1** The sidebar has a **Plans** group ("No plans yet." when empty), and the quick-create row ends with a **New story plan** button (a board icon of three columns).
 - [ ] **27.2** ⌨ New story plan: a name dialog opens with the name field focused. Save: the plan opens in a tab, says "No chapters yet.", and is listed under Plans.
@@ -555,4 +555,33 @@ Use a world with at least three cards. The planner itself (board, outline, editi
 - [ ] **27.4** Reload: the plan's tab comes back.
 - [ ] **27.5** Pane ⋯ menu: **Rename…** (also F2 in the sidebar), **Duplicate story plan** (opens "Copy of …" beside), **Move to folder…** (it then shows in that folder under Plans), **Delete story plan…** (asks first and says the cards it names stay). With a second window open on the same world, its sidebar and tabs follow each of these.
 - [ ] **27.6** ⌨ Ctrl+K and type the plan's name: it's found and labelled "Story plan". Enter opens it.
-- [ ] **27.7** Delete a card that a plan's scene names (once scenes can be added in S2): the scene no longer shows it, and nothing else in the plan changes.
+- [ ] **27.7** Delete a card that a plan's scene names (as point of view, place or present): the scene no longer shows it, and nothing else in the plan changes.
+
+## 28. Story plans: the planner (S2)
+
+Use a world with a few cards (a character or two, a place), a dictionary word with "Detect in writing" on, and a calendar with at least one era.
+
+**Board**
+- [ ] **28.1** Open a new story plan: it says "No chapters yet." and **New scene** is greyed out. **New chapter** adds "Chapter 1", selects it, and puts the cursor in its title in the details panel on the right. Type a title: the column heading follows ("Chapter 1: …").
+- [ ] **28.2** Click **Add scene** at the bottom of the column: scene 1.1 appears with the cursor in its title. Its status is the plan's first one (Idea).
+- [ ] **28.3** In the details panel set the **Status**. For **Point of view** and **Place**, type part of a card's name (any case, accents ignored, aliases too): a list offers matching cards with their type; ↓ and Enter pick one. **Cards present** takes several; each chosen card is a chip with a remove ×.
+- [ ] **28.4** Give the scene a **Start** and an **End** before it: "The end comes before the start." shows under End and nothing is saved. Fix it: the dates save and show on the card.
+- [ ] **28.5** Type a note naming a card and a dictionary word: both are marked as in a card's text, the preview shows on hover, and a click on the card's name opens it (F7).
+- [ ] **28.6** The scene's card shows its number and title, the status as an outlined pill, "POV" then the card, a pin then the place, up to four small marks for cards present (then "+n"), and its dates. Nothing is told apart by colour alone.
+- [ ] **28.7** Drag a scene to another place in its chapter, and to another chapter: a line shows where it will land, and it moves there. Near the board's edge the board scrolls. Escape during a drag cancels it.
+- [ ] **28.8** ⌨ The board is one Tab stop. ↑ ↓ move within a chapter (heading, scenes, Add scene), ← → to the next chapter at the same height, Home and End to a chapter's ends. **Alt+↑ / Alt+↓** move the focused scene (past a chapter's end into the next one), **Alt+← / Alt+→** move it to the neighbouring chapter, and on a heading move the chapter. Each move is announced and focus stays on what moved.
+- [ ] **28.9** ⌨ **Shift+F10** (or the Menu key, or the ⋯ button) opens a scene's actions: Edit details, Move up, Move down, **Move to…** (a chapter; the scene goes to its end), Duplicate scene, Delete scene…. On a heading: Edit details, Add scene, Move chapter earlier or later, Delete chapter….
+- [ ] **28.10** **Duplicate scene** puts a copy just after it, selected. **Delete** (the key or the menu) asks first, with Cancel focused; deleting a chapter says how many scenes go with it. The cards they name stay.
+- [ ] **28.11** **Status** (the filter button): untick a status, and its scenes leave the board; the summary says how many are hidden, and the menu stays open for more. "Other statuses" covers statuses no longer in the list. **Show all** brings them back. The filter is remembered with the plan.
+- [ ] **28.12** **Statuses…**: rename one, remove one, reorder, add one, and Save. Scenes with the renamed status show the new name. Scenes with the removed one keep it, shown "· other" in a dashed pill, until you choose another.
+
+**Outline**
+- [ ] **28.13** **Outline** lists every chapter and scene in telling order, with the same chips. It's one Tab stop: ↑ ↓ Home End move, Enter edits, Alt+↑ ↓ move a scene, Alt+↑ ↓ on a chapter moves the chapter, Delete deletes.
+- [ ] **28.14** **Story time** lists dated scenes by date (telling order breaks ties), then "Undated". Alt+arrows there say to switch back to Telling order. The view and the order are remembered with the plan.
+
+**Elsewhere**
+- [ ] **28.15** ⌨ Ctrl+K and type a word from a scene's note: the scene is found ("Scenes" chip), labelled with the plan and its number. Enter opens the plan with the scene selected. The same works for a chapter's note.
+- [ ] **28.16** Open a card named in a scene's note: its **Mentioned in** lists "<plan> · 1.1 <title>", and a click opens the plan at that scene.
+- [ ] **28.17** With the plan open in a second window, edit a scene's title and move a scene: the other window follows.
+- [ ] **28.18** Reload: the plan reopens in the same view with the same scene selected.
+- [ ] **28.19** Make the pane narrow (under about 760 px): the details panel moves under the board, and the page doesn't scroll sideways.

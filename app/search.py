@@ -6,6 +6,7 @@ What's indexed:
 - dictionary words: spelling, pronunciation, definitions and examples (senses
   and sub-senses), sections, and the language's name;
 - timeline entries ("events"): title and note;
+- story plans' chapters and scenes ("scene"): title and note;
 - other documents (relation trees, timelines, canvases, languages, saved
   filters, story plans): their titles.
 
@@ -28,13 +29,13 @@ import threading
 from dataclasses import dataclass, field as dc_field
 from typing import Any
 
-from app import textmatch
+from app import plans, textmatch
 from app.models import Card, Document, FieldKind, Word, World
 from app.storage import changes, docs as doc_store, lexicon as lexicon_store, paths, snapshot, worlds
 
 DEFAULT_LIMIT = 40
 MAX_LIMIT = 100
-KINDS = ("card", "word", "event", "doc")
+KINDS = ("card", "word", "event", "scene", "doc")
 DOC_LABELS = {"tree": "Relation tree", "timeline": "Timeline", "canvas": "Canvas", "language": "Language", "filter": "Saved filter", "plan": "Story plan"}
 
 # Ranking tiers (lower is better).
@@ -46,7 +47,7 @@ _WORD_SPLIT = re.compile(r"[^\w]+")
 
 @dataclass(slots=True)
 class Entry:
-    kind: str                 # card, word, event, doc
+    kind: str                 # card, word, event, scene, doc
     id: str
     title: str
     ftitle: str
@@ -60,7 +61,7 @@ class Entry:
     tags_f: frozenset = frozenset()
     ranked: tuple = ()        # (tier, field index) of alias, tag and heading fields
     language: str = ""        # word's language id
-    doc_id: str = ""          # event's timeline
+    doc_id: str = ""          # event's timeline, scene's plan
     doc_kind: str = ""        # doc's kind
     extra: dict = dc_field(default_factory=dict)
 
@@ -115,6 +116,10 @@ def _doc_entries(doc: Document) -> list[Entry]:
         for item in doc.data.get("entries", []):
             out.append(_entry("event", item["id"], item.get("title") or "Untitled", [(BODY, "Note", item.get("note") or "")],
                               doc.updated_at, doc_id=doc.id, extra={"card_id": item.get("card_id") or ""}))
+    elif doc.kind == "plan":
+        for item in plans.writing(doc.data):
+            out.append(_entry("scene", item["id"], item["title"], [(BODY, "Note", item["note"])], doc.updated_at,
+                              doc_id=doc.id, extra={"target": item["target"], "number": item["number"]}))
     return out
 
 
@@ -323,6 +328,10 @@ def _hit(index: WorldIndex, world: World, entry: Entry, tier: int, where: int, t
         hit.update(subtitle=" · ".join(p for p in parts if p), language_id=entry.language)
     elif entry.kind == "event":
         hit.update(subtitle=index.doc_titles.get(entry.doc_id, "Timeline"), doc_id=entry.doc_id, card_id=entry.extra.get("card_id", ""))
+    elif entry.kind == "scene":
+        plan = index.doc_titles.get(entry.doc_id, "Story plan")
+        where = plan if entry.extra["target"] == "chapter" else f"{plan} · {entry.extra['number']}"
+        hit.update(subtitle=where, doc_id=entry.doc_id, target=entry.extra["target"])
     else:
         parts = [DOC_LABELS.get(entry.doc_kind, entry.doc_kind)]
         if entry.folder in folders:

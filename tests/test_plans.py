@@ -40,7 +40,12 @@ def layout(doc):
 def test_a_plan_starts_empty_with_the_default_statuses(client, world):
     plan, url, _ = setup(client, world)
     assert plan["kind"] == "plan"
-    assert plan["data"] == {"statuses": ["Idea", "Outlined", "Drafted", "Revised", "Done"], "chapters": []}
+    assert plan["data"] == {"statuses": ["Idea", "Outlined", "Drafted", "Revised", "Done"], "chapters": [],
+                            "view": "board", "order": "telling", "hidden_statuses": []}
+    # The planner's settings change through the ordinary PATCH.
+    changed = client.patch(url, json={"data": {"view": "outline", "order": "story", "hidden_statuses": ["Done", ""]}})
+    assert changed.status_code == 200 and changed.json()["data"]["order"] == "story"
+    assert client.patch(url, json={"data": {"view": "spreadsheet"}}).status_code == 422
     # Chapters and statuses change only through their endpoints.
     assert client.patch(url, json={"data": {"chapters": []}}).status_code == 422
     assert client.patch(url, json={"data": {"statuses": ["A"]}}).status_code == 422
@@ -321,3 +326,51 @@ def test_a_world_without_plans_is_unaffected(client, world, data_dir):
     assert entry["card_id"] == "" and entry["title"] == "Ada"  # the timeline sweep as before
     assert client.get(api(world, f"/documents/{canvas['id']}")).json()["revision"] == canvas["revision"]
     assert client.get(api(world, f"/documents/{tree['id']}")).json()["revision"] == tree["revision"]
+
+
+def test_scene_and_chapter_notes_are_searched(client, world):
+    plan, url, (ada, _, _) = setup(client, world)
+    c = chapter(client, url, title="Arrival", note="the quarry at dusk")
+    s = scene(client, url, c, title="Gate", note="A slow plokwind crossing.")
+    untitled = scene(client, url, c, note="Plokwind again")
+
+    def hits(q, kinds="scene"):
+        return client.get(api(world, "/search"), params={"q": q, "kinds": kinds}).json()["hits"]
+
+    found = hits("plokwind")
+    assert [(h["kind"], h["id"], h["title"], h["subtitle"], h["target"], h["doc_id"]) for h in found] == [
+        ("scene", s, "Gate", "Book one · 1.1", "scene", plan["id"]),  # same tier and time: plan order
+        ("scene", untitled, "Untitled scene", "Book one · 1.2", "scene", plan["id"])]
+    assert found[0]["field"] == "Note" and found[0]["snippet"]["text"] == "A slow plokwind crossing."
+    assert [(h["title"], h["subtitle"], h["target"]) for h in hits("quarry")] == [("Chapter 1: Arrival", "Book one", "chapter")]
+    assert [h["id"] for h in hits("gate")] == [s]  # titles too
+    # Every edit is seen by the next query, numbers included.
+    client.post(url + f"/scenes/{untitled}/move", json={"index": 0})
+    assert [h["subtitle"] for h in hits("plokwind")][:2] == ["Book one · 1.1", "Book one · 1.2"]
+    client.patch(url + f"/scenes/{s}", json={"note": "nothing here"})
+    assert [h["id"] for h in hits("plokwind")] == [untitled]
+    client.delete(url + f"/scenes/{untitled}")
+    assert hits("plokwind") == []
+    # Scenes are their own kind: left out unless asked for.
+    assert all(h["kind"] != "scene" for h in hits("gate", "card,doc"))
+    assert client.get(api(world, "/search"), params={"q": "gate", "kinds": "scene,nope"}).status_code == 422
+
+
+def test_scene_and_chapter_notes_are_mention_sources(client, world):
+    plan, url, (ada, varn, _) = setup(client, world)
+    c = chapter(client, url, title="Arrival", note="Ada waits.")
+    s = scene(client, url, c, title="Gate", note="Ada meets someone at Varn. Ada leaves.")
+    groups = client.get(api(world, f"/cards/{ada}/mentions")).json()["text"]
+    assert [(g["source_kind"], g["source_id"], g["source_title"], g["target"], g["doc_id"], g["count"]) for g in groups] == [
+        ("scene", s, "Book one · 1.1 Gate", "scene", plan["id"], 2),
+        ("scene", c, "Book one · Chapter 1: Arrival", "chapter", plan["id"], 1)]
+    assert groups[0]["rows"][0]["where"] == "Note" and groups[0]["related"] is False
+    varn_groups = client.get(api(world, f"/cards/{varn}/mentions")).json()
+    assert [g["source_id"] for g in varn_groups["text"]] == [s] and varn_groups["counts"]["text"] == 1
+    # The F2 condition counts it: Varn is "referenced".
+    referenced = client.post(api(world, "/filter"), json={"spec": {"references": "has"}}).json()
+    assert {row["id"] for row in referenced["rows"]} == {ada, varn}
+    client.patch(url + f"/scenes/{s}", json={"note": ""})
+    assert [g["source_id"] for g in client.get(api(world, f"/cards/{ada}/mentions")).json()["text"]] == [c]
+    client.delete(url + f"/chapters/{c}")
+    assert client.get(api(world, f"/cards/{ada}/mentions")).json()["text"] == []

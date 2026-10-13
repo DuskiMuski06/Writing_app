@@ -144,6 +144,10 @@ class PlanData(BaseModel):
 
     statuses: list[str] = Field(default_factory=_default_statuses)
     chapters: list[PlanChapter] = Field(default_factory=list, max_length=500)
+    # How the planner shows it (changed through the ordinary document PATCH).
+    view: Literal["board", "outline"] = "board"
+    order: Literal["telling", "story"] = "telling"   # the outline's order: as told, or by date
+    hidden_statuses: list[str] = Field(default_factory=list)  # the board's status filter; "" = statuses not in the list
 
 
 class GlyphRow(BaseModel):

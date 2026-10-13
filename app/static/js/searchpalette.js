@@ -22,8 +22,8 @@ import { tagCardMark } from "./tagcards.js";
 export const SEARCH_SHORTCUT = { key: "k", label: "Ctrl+K" };
 const SEARCH_DELAY = 120;  // ms
 const RECENT_SHOWN = 8;
-const KIND_CHIPS = [["card", "Cards"], ["word", "Words"], ["event", "Events"], ["doc", "Documents"]];
-const KIND_ICONS = { word: "language", event: "timeline" };
+const KIND_CHIPS = [["card", "Cards"], ["word", "Words"], ["event", "Events"], ["scene", "Scenes"], ["doc", "Documents"]];
+const KIND_ICONS = { word: "language", event: "timeline", scene: "plan" };
 
 // Remembered while the page is open, so reopening keeps the chosen narrowing.
 const memory = { kinds: new Set(KIND_CHIPS.map(([k]) => k)), type: "", tag: "" };
@@ -47,7 +47,7 @@ export function openSearch(ctx, { opener = document.activeElement } = {}) {
   const input = h("input", {
     type: "text", class: "sp-input", role: "combobox", autocomplete: "off", spellcheck: "false",
     "aria-autocomplete": "list", "aria-expanded": "true", "aria-controls": `${id}-list`,
-    "aria-label": "Search cards, words, events and documents", "aria-describedby": `${id}-hint`,
+    "aria-label": "Search cards, words, events, scenes and documents", "aria-describedby": `${id}-hint`,
     placeholder: "Search everything…  #tag narrows to a tag",
   });
   const list = h("ul", { class: "sp-list", id: `${id}-list`, role: "listbox", "aria-label": "Results" });
@@ -232,6 +232,8 @@ export function openSearch(ctx, { opener = document.activeElement } = {}) {
       showWordIn(ctx, item.language_id, item.id, { beside });
     } else if (item.kind === "event") {
       ctx.open("timeline", item.doc_id, { beside, focus: { entry: item.id } });
+    } else if (item.kind === "scene") {
+      ctx.open("plan", item.doc_id, { beside, focus: { [item.target]: item.id } });
     } else {
       ctx.open(item.kind === "card" ? "card" : item.doc_kind, item.id, { beside, focus: true });
     }

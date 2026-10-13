@@ -445,9 +445,9 @@ class MentionsSection {
       mark = h("span", { class: "mt-mark", style: toneStyle(type) }, typeIcon(type, "icon small"));
       title = doc?.title || title;
     } else {
-      mark = h("span", { class: "mt-mark" }, icon(item.source_kind === "word" ? "language" : "timeline", "icon small"));
+      mark = h("span", { class: "mt-mark" }, icon({ word: "language", scene: "plan" }[item.source_kind] || "timeline", "icon small"));
     }
-    const what = { card: "card", word: "dictionary word", event: "timeline entry" }[item.source_kind];
+    const what = { card: "card", word: "dictionary word", event: "timeline entry", scene: item.target === "chapter" ? "chapter" : "scene" }[item.source_kind];
     const button = h("button", { type: "button", class: "ref", title: `Open the ${what} (Ctrl-click to open beside)`,
       dataset: { fk: `open:${item.via}:${item.source_kind}:${item.source_id}` } }, mark, title);
     button.addEventListener("click", (event) => this.openSource(item, event.ctrlKey || event.metaKey));
@@ -458,6 +458,7 @@ class MentionsSection {
     const { ctx } = this;
     if (item.source_kind === "card") ctx.open("card", item.source_id, { beside, focus: true });
     else if (item.source_kind === "event") ctx.open("timeline", item.doc_id, { beside, focus: { entry: item.source_id } });
+    else if (item.source_kind === "scene") ctx.open("plan", item.doc_id, { beside, focus: { [item.target || "scene"]: item.source_id } });
     else import("./language.js").then((m) => m.showWordIn(ctx, item.language_id, item.source_id, { beside }));
   }
 

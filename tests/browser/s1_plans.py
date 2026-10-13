@@ -32,6 +32,11 @@ ada, varn, ilan = card("Ada"), card("Varn", "place"), card("Ilan")
 PANE = ".pane.is-active"
 
 
+# What the board shows: chapter titles and each scene card as it reads aloud (S2).
+BOARD = f"""() => [...document.querySelectorAll('{PANE} .pl-col-title, {PANE} .pl-card')]
+  .map((el) => el.getAttribute('aria-label') || el.textContent).join('\\n')"""
+
+
 def plans():
     return [d for d in api.get(f"{W}/documents").json() if d["kind"] == "plan"]
 
@@ -63,7 +68,7 @@ try:
         dialog.locator("input").fill("Book one")
         dialog.locator("button[type=submit]").click()
         page.wait_for_selector(f"{PANE} .pl-view")
-        page.wait_for_function(f"document.querySelector('{PANE} .pl-outline')?.textContent.includes('No chapters yet.')")
+        page.wait_for_function(f"document.querySelector('{PANE} .pl-empty-state:not([hidden])')?.textContent.includes('No chapters yet.')")
         check("it opens in a tab with an empty plan", page.locator("[role=tab][aria-selected=true]", has_text="Book one").count() == 1)
         check("the sidebar lists it under Plans", group.locator(".doc-item", has_text="Book one").count() == 1)
         plan_id = plans()[0]["id"]
@@ -77,26 +82,26 @@ try:
         api.post(f"{url}/scenes", json={"chapter_id": one, "title": ""})
         api.post(f"{url}/scenes", json={"chapter_id": two, "title": "Road", "status": "Done"})
         page.reload()
-        page.wait_for_function(f"document.querySelector('{PANE} .pl-chapter')")
-        text = page.locator(f"{PANE} .pl-outline").inner_text()
+        page.wait_for_function(f"document.querySelector('{PANE} .pl-card')")
+        text = page.evaluate(BOARD)
         check("reload restores the tab", page.locator("[role=tab][aria-selected=true]", has_text="Book one").count() == 1)
         check("chapters are numbered from their order, titled or not", "Chapter 1: Arrival" in text and "Chapter 2\n" in text, text)
         check("scenes are numbered n.m with their status, POV, place and date",
-              "1.1 Gate · Idea · POV Ada · at Varn · Year 12" in text and "1.2 Untitled scene" in text and "2.1 Road · Done" in text, text)
+              "1.1 Gate. Idea. POV Ada. At Varn. Year 12." in text and "1.2 Untitled scene. Idea." in text and "2.1 Road. Done." in text, text)
 
         # --- two windows ---
         other = context.new_page()
         other.on("pageerror", lambda e: errors.append(f"other pageerror: {e}"))
         other.goto(f"{BASE}/worlds/{world}")
-        other.wait_for_function(f"document.querySelector('{PANE} .pl-chapter')")
+        other.wait_for_function(f"document.querySelector('{PANE} .pl-card')")
         # A change made in one window (as the planner will make them) reaches the other.
         page.evaluate("""async ([url, chapter]) => {
           const r = await fetch(url + '/scenes', {method: 'POST', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({chapter_id: chapter, title: 'Ferry'})});
           worldbuilder.store.setDocument((await r.json()).document);
         }""", [url, two])
-        other.wait_for_function(f"document.querySelector('{PANE} .pl-outline').textContent.includes('Ferry')", timeout=5000)
-        check("a change in one window shows in the other", "2.2 Ferry" in other.locator(f"{PANE} .pl-outline").inner_text())
+        other.wait_for_function(f"({BOARD})().includes('Ferry')", timeout=5000)
+        check("a change in one window shows in the other", "2.2 Ferry" in other.evaluate(BOARD))
 
         # --- the ⋯ menu: rename, duplicate, move to folder, delete ---
         def pane_menu(item):
@@ -146,8 +151,8 @@ try:
         # --- a deleted card leaves the scenes ---
         api.delete(f"{W}/cards/{ada}")
         page.evaluate("worldbuilder.store.refreshDocuments()")
-        page.wait_for_function(f"!document.querySelector('{PANE} .pl-outline').textContent.includes('POV')", timeout=5000)
-        check("deleting a card takes it out of the open plan", "1.1 Gate · Idea · at Varn" in page.locator(f"{PANE} .pl-outline").inner_text())
+        page.wait_for_function(f"!({BOARD})().includes('POV')", timeout=5000)
+        check("deleting a card takes it out of the open plan", "1.1 Gate. Idea. At Varn. Year 12." in page.evaluate(BOARD))
 
         # --- accessibility ---
         unnamed = page.evaluate(UNNAMED, None)
