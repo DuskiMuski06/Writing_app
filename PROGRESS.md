@@ -1670,7 +1670,7 @@ workspace.css and app.css read only these.
 
 Tags and saved filters, global search, mentions and backlinks, and a better graph. Requested 2026-10-10 with a written brief (F1–F6), built one phase at a time with the user's go-ahead between phases. Branch `finding` from `master` after `styles` was merged; one commit per phase.
 
-> **Status (2026-10-12):** F1–F6 built and accepted, with F6's tuning ((a) and a safety limit, as the user chose); the final report for F1–F6 follows the tuning. F7 (a click on a card name opens it) was asked for afterwards and is built, waiting for the user's review. `finding` is not merged into `master`: that's the user's decision.
+> **Status (2026-10-12):** F1–F6 built and accepted, with F6's tuning ((a) and a safety limit, as the user chose); the final report for F1–F6 follows the tuning. F7 (a click on a card name opens it) was asked for afterwards; the user accepted it on 2026-10-13 and `finding` was merged into `master` (fast-forward to `4bd2e9d`) the same day, at the user's request.
 
 ### Confirmed decisions (from the brief)
 - **Display only.** Nothing here changes, suggests, generates or rewrites the user's text. Search and mentions read it and never write to it.
@@ -1692,7 +1692,7 @@ Tags and saved filters, global search, mentions and backlinks, and a better grap
 | F5. Card names marked in writing (proposed, confirmed) | 1b1f511 | done |
 | F6. Graph: hubs, isolated cards, groups, mentions layer, scope | ce937ec | done |
 | F6 tuning: selecting without a new layout, the safety limit | f18a8e1 | done; two drawing checks fail, see below |
-| F7. A click on a card name opens it | 693a37e | built, waiting for review |
+| F7. A click on a card name opens it | 693a37e | done |
 
 ### The synthetic large world
 `python -m tests.synthetic_world <scratch data/worlds dir> [--seed N]` writes one world and prints its id. Everything is random syllables (no real prose):
@@ -2460,7 +2460,7 @@ The rest of a selection's 0.6 s is the browser restyling and repainting 500 card
 - No new dependencies. Restart `python run.py` and press Ctrl+F5 once. There's no migration.
 - **Ctrl+K** searches everything; **Ctrl/Cmd+Enter** on a card name opens it beside. Both are in the checklist (sections 20–25).
 - **Your decision on the graph:** turning on the mentions layer on a very large, densely written world still freezes the tab for several seconds while it draws, and panning stays slow. The triggers for the next steps are recorded above: (c) at about 300 real cards, (b) only if the mentions layer is slow on a real world.
-- **`finding` is not merged into `master`.** That's for you to decide.
+- `finding` is merged into `master` (2026-10-13).
 
 ### F7: a click on a card name opens it
 **Asked on 2026-10-12** (a new phase after the final report, on `finding`, which hadn't been merged):
