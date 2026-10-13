@@ -544,3 +544,15 @@ Use the world from section 24: a card whose text names other cards, one name sha
 - [ ] **26.10** Type a few words, then click a name straight away: the card opens, and going back shows what you typed (it was saved).
 - [ ] **26.11** The same works in a long-text property and in a dictionary word's example or section.
 - [ ] **26.12** ⌨ World menu → **Open card names with a click** (under "Mark card names in writing"): turn it off. A click on a name now only places the cursor, the pointer stays the text cursor, the hint reads "Ctrl+click to open beside", and Ctrl+click still opens beside. Reload: it stays off. Turn "Mark card names in writing" off: the new switch is greyed out. Turn both back on.
+
+## 27. Story plans: the document (S1)
+
+Use a world with at least three cards. The planner itself (board, outline, editing) comes in S2; this section checks the document kind.
+
+- [ ] **27.1** The sidebar has a **Plans** group ("No plans yet." when empty), and the quick-create row ends with a **New story plan** button (a board icon of three columns).
+- [ ] **27.2** ⌨ New story plan: a name dialog opens with the name field focused. Save: the plan opens in a tab, says "No chapters yet.", and is listed under Plans.
+- [ ] **27.3** Make a second plan: several plans per world are fine.
+- [ ] **27.4** Reload: the plan's tab comes back.
+- [ ] **27.5** Pane ⋯ menu: **Rename…** (also F2 in the sidebar), **Duplicate story plan** (opens "Copy of …" beside), **Move to folder…** (it then shows in that folder under Plans), **Delete story plan…** (asks first and says the cards it names stay). With a second window open on the same world, its sidebar and tabs follow each of these.
+- [ ] **27.6** ⌨ Ctrl+K and type the plan's name: it's found and labelled "Story plan". Enter opens it.
+- [ ] **27.7** Delete a card that a plan's scene names (once scenes can be added in S2): the scene no longer shows it, and nothing else in the plan changes.

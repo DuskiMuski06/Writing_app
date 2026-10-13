@@ -1824,3 +1824,13 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 .lx-tip-glosses { margin: 4px 0 0; padding-left: 1.3em; font-family: var(--font-serif); font-size: 15px; }
 .lx-tip-none { margin: 4px 0 0; color: var(--text-muted); }
 .lx-tip-language { margin: 4px 0 0; color: var(--text-muted); font-size: var(--text-sm); }
+
+/* --- story plans (kinds/plan.js) --- */
+.pl-outline { max-width: 900px; }
+.pl-chapter { margin: 0 0 18px; }
+.pl-chapter-title { font-family: var(--font-display, var(--font-serif)); font-size: 20px; font-weight: 600; margin: 0 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--hairline); }
+.pl-scenes { list-style: none; margin: 0; padding: 0; }
+.pl-scene { padding: 3px 0; }
+.pl-number { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.pl-scene-title { font-family: var(--font-serif); }
+.pl-scene-meta, .pl-empty { color: var(--text-muted); font-size: var(--text-sm); }

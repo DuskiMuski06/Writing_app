@@ -7,7 +7,7 @@ What's indexed:
   and sub-senses), sections, and the language's name;
 - timeline entries ("events"): title and note;
 - other documents (relation trees, timelines, canvases, languages, saved
-  filters): their titles.
+  filters, story plans): their titles.
 
 Matching folds case and accents (textmatch.fold). Every whitespace-separated
 term must occur somewhere in the item, as a word prefix or a substring; there is
@@ -35,7 +35,7 @@ from app.storage import changes, docs as doc_store, lexicon as lexicon_store, pa
 DEFAULT_LIMIT = 40
 MAX_LIMIT = 100
 KINDS = ("card", "word", "event", "doc")
-DOC_LABELS = {"tree": "Relation tree", "timeline": "Timeline", "canvas": "Canvas", "language": "Language", "filter": "Saved filter"}
+DOC_LABELS = {"tree": "Relation tree", "timeline": "Timeline", "canvas": "Canvas", "language": "Language", "filter": "Saved filter", "plan": "Story plan"}
 
 # Ranking tiers (lower is better).
 EXACT, PREFIX, WORD_PREFIX, ALIAS, TITLE_SUB, TAG, HEADING, BODY = range(8)

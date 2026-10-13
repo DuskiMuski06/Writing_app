@@ -1,13 +1,33 @@
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
+# Windows refuses to rename over a file another thread has open for reading (a
+# request served in the threadpool reading the document being saved), and briefly
+# refuses to open one that's being renamed over. Both clear within milliseconds.
+_RETRIES = 40
+_RETRY_WAIT = 0.005  # s; 40 tries is at most about 0.2 s
+
+
+def _retrying(action):
+    for attempt in range(_RETRIES):
+        try:
+            return action()
+        except PermissionError:
+            if attempt == _RETRIES - 1:
+                raise
+            time.sleep(_RETRY_WAIT)
+
 
 def read_json(path: Path) -> Any | None:
-    try:
+    def read():
         with open(path, "r", encoding="utf-8") as handle:
             return json.load(handle)
+
+    try:
+        return _retrying(read)
     except FileNotFoundError:
         return None
 
@@ -21,7 +41,7 @@ def write_json(path: Path, data: Any) -> None:
         json.dump(data, handle, indent=2, ensure_ascii=False)
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(tmp, path)
+    _retrying(lambda: os.replace(tmp, path))
     _changed(path)
 
 
@@ -39,5 +59,5 @@ def write_bytes(path: Path, data: bytes) -> None:
         handle.write(data)
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(tmp, path)
+    _retrying(lambda: os.replace(tmp, path))
     _changed(path)

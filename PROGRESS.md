@@ -2539,3 +2539,119 @@ The rest of a selection's 0.6 s is the browser restyling and repainting 500 card
 - A real mouse on a real screen. The checks drive Edge's own pointer and click events headlessly, so Windows' double-click speed setting doesn't apply there. Someone whose double clicks are slower than 300 ms will open the card on the first click.
 - Touch (a tap is a click, so it should open; not tested), Firefox and Safari, and a real screen reader (the announcement was checked in the live region only).
 - The hand pointer in every style (it's the system pointer; the hint's contrast was probed in the test world's style, Ember Tide).
+
+---
+
+## 14. Story planning (branch `story`)
+
+A chapter and scene planner, an appearance tracker on every card, and timeline overlays (age, location, checks). Requested 2026-10-13 with a written brief (S1–S5), built one phase at a time with the user's go-ahead between phases. Branch `story` from `master` after `finding` was merged (`c497f09`); one commit per phase.
+
+> **Status (2026-10-13):** S1 built, waiting for the user's go-ahead.
+
+### Confirmed decisions (from the brief)
+- **Structure and display only.** Nothing suggests, generates or rewrites story content: no suggested scenes, characters, plot or wording, and no "AI" anything. The app stores what the user enters and shows facts about it.
+- **The rules from §13 carry over:** no new hues (hex only in `theme.css`; places told apart by label, shape or texture); keyboard, roles, labels and announcements everywhere; plain ES modules, no build step, no new dependency without asking; `h()`/`textContent` only; atomic writes and `card_lock`; old data loads unchanged (new keys optional with defaults, no migration).
+- **Testing:** never on the real data. A scratch copy with `WORLDBUILDER_DATA` on port 8765, plus the synthetic world (now with plans and dated scenes). Speed is measured and reported before anything is tuned. pytest for server logic, Edge checks `tests/browser/s1_*.py` … `s5_*.py`.
+- **Not to add:** anything that suggests or generates content; word counts or goals; co-appearance graph layers; export; automatic scene creation from text; parallel timelines; any change to existing file formats beyond the optional keys the brief names.
+- **Final report after S5:** Built, Verified, Not verified, Contrast exceptions, Different from the brief, For the user. Nothing is merged.
+
+### Steps
+| Step | Commit | Status |
+|---|---|---|
+| S1. The plan document (server, plus the kind's sidebar group and a read-only pane) | (this commit) | built, waiting for the user's go-ahead |
+| S2. The planner pane: board and outline | | |
+| S3. Appearance tracker, the plan's Matrix view, filter conditions | | |
+| S4. Timeline: entry places and a scenes lane | | |
+| S5. Timeline overlays: age, location, date cursor, checks | | |
+
+### The synthetic world, extended
+`tests/synthetic_world.py` now ends with **two story plans**: 100 chapters of 10 scenes (1,000 scenes, a 537 KB file) and 20 chapters of 6. Scenes draw a point of view from 25 cards, a place from 40 and 0–6 cards present from a cast of 300. About 60% are dated (some spans, now and then a flashback), roughly following the telling order. They're added after everything else, so the rest of the world is unchanged for a given seed.
+
+### S1 as built
+- **`app/plans.py`** (pure, in the style of `app/timelines.py`):
+  - limits: `MAX_CHAPTERS` 500, `MAX_SCENES` 3,000 per plan, `MAX_PRESENT` 40, titles 200 and notes 20,000 characters, statuses 1–20 labels of up to 40 characters;
+  - `DEFAULT_STATUSES` = Idea, Outlined, Drafted, Revised, Done;
+  - `clean_chapter(raw, existing)` and `clean_scene(world, card_ids, statuses, raw, existing)` return `(item, errors)` like `clean_entry`; unknown keys are refused;
+  - `clean_statuses`, `clean_renames` and `apply_statuses`;
+  - readers: `scenes()` (telling order), `scene_count`, `find_chapter`, `find_scene`, `scene_cards` (role, id), `unknown_refs`;
+  - the sweep: `names_card` and `drop_card`; `check_plan` (the `doc_kinds.CHECKS` hook for the 3,000-scene limit).
+- **`timelines.clean_span`:** the start/end checks, moved out of `clean_entry` unchanged, so scenes accept exactly the dates timeline entries do.
+- **`doc_kinds`:** `PlanScene {id, title, note, status, pov, place, cards (≤ 40), start, end}`, `PlanChapter {id, title, note, scenes}`, `PlanData {statuses, chapters (≤ 500)}`. `KINDS["plan"]`; `MANAGED["plan"] = {"chapters", "statuses"}`, so the generic PATCH refuses both and creating a plan drops them. Numbers are never stored.
+- **`app/routes/plans.py`** (its own router, plain `def`s run in the threadpool). Every answer is `{document, problems, …}`, where `problems` lists card ids the plan names that don't exist:
+
+  | Endpoint | Body | Answer adds |
+  |---|---|---|
+  | `POST …/documents/{id}/chapters` | `{title?, note?, index?}` | `chapter_id` |
+  | `PATCH …/chapters/{cid}` | `{title?, note?}` | `chapter_id` |
+  | `DELETE …/chapters/{cid}` | | `removed` (the chapter with its scenes) |
+  | `POST …/chapters/{cid}/move` | `{index}` | `chapter_id` |
+  | `POST …/scenes` | `{chapter_id, index?, …scene fields}` | `scene_id` |
+  | `PATCH …/scenes/{sid}` | scene fields | `scene_id` |
+  | `DELETE …/scenes/{sid}` | | `removed`, `chapter_id`, `index` |
+  | `POST …/scenes/{sid}/move` | `{chapter_id?, index}` | `scene_id` |
+  | `POST …/scenes/{sid}/duplicate` | | `scene_id` (the copy) |
+  | `PUT …/statuses` | `{statuses, renames?: {old: new}}` | `renamed` (scene count) |
+
+  Each is one `docs.edit_data` call: a locked read-change-check-save, and a refused change leaves the file untouched. On other kinds of document they're 404.
+- **Card ids on writes** are checked against the cards folder's listing (one directory read): not the card cache (writes never read it, §13 F3) and not every card file.
+- **`storage/docs.sweep_card`** (run when a card is deleted) also takes the card out of every plan scene (`pov` and `place` become "", `cards` drops it). Plans that don't name it aren't rewritten. Timeline entries are unlinked as before, and the sweep also clears an entry's `place_id`, which takes effect once S4 adds that key.
+- **`storage/atomic`:** reads and renames retry for up to about 0.2 s on Windows' "access denied" (see the fix below).
+- **Search:** plans are documents, so their titles are found, labelled "Story plan" (`search.DOC_LABELS`).
+- **Client:**
+  - `kinds/plan.js` registers `plan`: group **Plans**, singular **Story plan**, quick-create **New story plan** (last in the row), ⋯ menu (Rename, Duplicate, Move to folder, Delete) and F2 rename through `docactions.js`. Folders, tabs, persistence and cross-window sync come with the registry.
+  - **The S1 pane** is a read-only list: "Chapter n: title", then "n.m Title · status · POV x · at y · date", with removed statuses shown as "(other)". It follows `document` events (other panes and windows) and re-fetches the plan when the document list no longer has a card it names. S2 replaces it with the planner. `chapterLabel`, `sceneNumber` and `namedCards` are exported for it.
+  - **Sprite:** `i-plan`, three columns of different heights, stroke in `currentColor` only.
+  - **CSS:** `.pl-*`, existing tokens only.
+- **Checklist:** section **27** (7 steps).
+
+**A fix found by the tests: Windows refuses to rename over an open file.** The plan routes run in the threadpool, so a request reading the plan (`get_doc`) can hold the file open while another request's `os.replace` swaps in the new version. Windows then answers "access denied" (`PermissionError`), and the save failed with a 500. The new concurrency test (12 threads adding scenes at once) reproduced it at once. Timeline and canvas routes are `async`, so they run one at a time on the event loop and never met it. The same race was already possible between search's threaded reads of the documents folder and any document save. `atomic.read_json`, `write_json` and `write_bytes` now retry the open or the rename every 5 ms, up to 40 times, on `PermissionError` only. Nothing else about writing changed: still a temp file, fsync, then an atomic rename.
+
+**Defaults applied in S1** (things the brief left open):
+1. **Names and placement:** the sidebar group is **Plans**, the singular **Story plan**, and the quick-create button **New story plan** comes last in the row (after Saved filters, as F2 did), so existing buttons keep their places. The icon is three columns of different heights.
+2. **Scene titles are optional,** like chapter titles. The S1 pane shows an untitled scene as "Untitled scene".
+3. **Limits not in the brief:** titles 200 characters (as timeline entries), notes 20,000 (chapter and scene), at most 20 statuses of up to 40 characters, no two the same ignoring case and accents, at least one.
+4. **A new scene's status** is the plan's first status. A scene's status must be one of the plan's, or its own current one, so a removed status stays on its scenes ("other") until changed, but can't be chosen anew.
+5. **Renaming a status:** `PUT …/statuses` takes an optional `renames` map, and scenes with the old name take the new one. A label simply left out of the list is a removal (scenes keep it).
+6. **Unknown card ids on disk** (from a hand edit) are kept as stored and listed in every plan answer's `problems`. Everything reading plans will ignore them (S3). A write may keep an id the scene already holds, but never add an unknown one.
+7. **Duplicate scene** is its own endpoint (`POST …/scenes/{id}/duplicate`), placing a copy with every field, title included, just after the original. It's for S2's quick add, done in one request.
+8. **Deletes** answer with what was removed (a chapter with its scenes, or a scene with its place), so an Undo can be added later. The brief asks for a confirmation, which S2 will use.
+9. **Moves:** a scene's `index` counts the target chapter's scenes without the one moving, and every index is clamped into range.
+10. **Timeline places:** `sweep_card` already clears an entry's `place_id`; it has effect once S4 adds the key (tested there).
+11. **The S1 pane** is a read-only numbered list, so the kind can be opened, synced and checked before the planner exists.
+12. **No version bump and no migration:** plans are a new kind of document file. Existing files are untouched.
+
+**Verified:**
+- **pytest:** 187 with the slow ones (12 new in `tests/test_plans.py`):
+  - a new plan starts empty with the default statuses; `chapters` and `statuses` refused by the generic PATCH and dropped at create; listing; search ("Story plan"); several plans per world; plan endpoints 404 on another kind;
+  - chapters: add (index), optional title, edit with newlines normalised, a refused edit saving nothing, unknown keys, move and clamping, delete with its scenes, 404s, the chapter limit;
+  - scenes: every field stored, duplicates and blanks dropped from `cards`, every refusal (unknown card in each role, wrong types, status, unknown keys, lengths, the timeline's date rules, the cards-present limit), a missing or unknown chapter, refusals saving nothing; edit and delete;
+  - moves within a chapter, across chapters, clamped at both ends, errors;
+  - duplicate: just after, same fields, a new id, an unshared cards list, the scene limit;
+  - statuses: renames reaching scenes, a removed status kept and editable but not choosable, every refusal;
+  - deleting a card: out of every role in every plan, and a plan that never named it not rewritten;
+  - unknown ids on disk: the plan still reads, `problems` lists them, kept ids allowed, new unknown ids refused, the sweep and other writes unaffected;
+  - duplicating a plan copies everything, independently;
+  - 12 windows adding scenes at once: nothing lost (this found the Windows rename race);
+  - a world without plans: reading changes no file, the timeline sweep as before, canvases and trees not rewritten.
+- **Edge `tests/browser/s1_plans.py <screenshot dir>`, 22 of 22** (twice): the Plans group and its empty message; New story plan; the sprite icon has no colour of its own; the name dialog focused; the tab and the sidebar entry; default statuses stored; reload restoring the tab; numbering ("Chapter 1: Arrival", "Chapter 2", "1.1 Gate · Idea · POV Ada · at Varn · Year 12", "1.2 Untitled scene"); a change in one window reaching another; rename (the other window's sidebar following), duplicate (opened beside), move to a new folder, delete (asks, says the cards stay; the tab closes in both windows); Ctrl+K finding it as "Story plan"; a deleted card leaving the open plan; no unnamed controls, no text below AA, no page or console errors.
+- **Regressions,** on the scratch copy holding the synthetic world (now with plans): `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f7_click` 41, `d6` 31, `d6_layout` 5, `keyboard` 23, all passing. On a copy of the user's data only: `cards_fields` 7, `draft_echo` 3, `d2regress` (no errors), `d3` 72, `d5` 54.
+- **Two checks fail, and fail the same way without S1:** `cards_regress` 16 of 18 ("split pane follows live", "the outside title appears on screen") and `d4` 49 of 50 ("the next word opens"). With S1 stashed, on `master` (`c497f09`) and a fresh copy of the data, they fail identically. They passed at F7 (2026-10-12). The user's data changed on 2026-10-13 between 21:39 and 21:44, before this session (new untitled cards and a relations document), and these suites open the most recently updated world, so they now run on different content. Not investigated further in S1.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+**Speed** (`tests/perf_plans.py`, over HTTP to the scratch server, the 1,000-scene plan; 20 calls each, two runs). **Nothing is tuned yet, as the brief asks:**
+
+| Request | Median | p95 / worst |
+|---|---|---|
+| GET the plan | 6.5–9.5 ms | 10–33 ms |
+| Edit a scene's title | 128–182 ms | 188–235 ms |
+| Edit a scene's cards | 154–157 ms | 201–244 ms |
+| Move a scene across chapters | 161–166 ms | 193–231 ms |
+| Add a scene | 168–170 ms | 214–223 ms |
+| Delete a scene | 146–158 ms | 202–226 ms |
+| Edit a chapter's title | 163–173 ms | 195–209 ms |
+
+(With 20 calls, the p95 is the worst call.)
+
+**Where an edit's time goes** (measured in-process on the same file): about 20 ms reading `world.json` (just rewritten by the previous request), 20 ms reading the plan (Windows Defender scans a file the first time it's opened after a write; a second read takes 2–4 ms), 2 ms checking it, 15 ms writing it with fsync, 20 ms for `worlds.touch` rewriting `world.json`, 13 ms for FastAPI's encoder on the 537 KB answer, and 2 ms listing the cards folder. Timeline and canvas edits pay the same per-file costs; plans are just bigger. Options if the planner feels slow (S2 measures dragging with these round trips): skip the second read of the plan per request, send the answer as a `JSONResponse` (about 13 ms), or answer with only the changed chapter.
+
+**Found, not changed:** `prof` (a 13 KB Python profiler dump) was committed in F3 (`9c4184d`) at the repository root. It's stray; removing it is the user's call.

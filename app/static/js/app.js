@@ -7,6 +7,7 @@ import "./kinds/timeline.js";
 import "./kinds/canvas.js";
 import "./kinds/language.js";
 import "./kinds/filter.js";
+import "./kinds/plan.js";
 import "./kinds/newtab.js";
 import { api, urls } from "./api.js";
 import { getKind } from "./kinds/index.js";

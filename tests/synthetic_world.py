@@ -12,6 +12,9 @@ What it holds (the sizes the finding-and-connecting brief asks for):
 - 500 of the cards related to each other by 1,500 links
 - 300 dictionary words in two languages, with definitions, examples and sections
 - 3 timelines with 100 entries each, some about cards, with notes
+- 2 story plans: 100 chapters of 10 scenes, and 20 chapters of 6. Scenes have a
+  point of view, a place and cards present drawn from a cast of 300 cards, and
+  about 60% are dated (some spans), roughly following the telling order
 
 Section text now and then repeats another card's title or alias, or a dictionary
 word, so mention and detection scans have something to find.
@@ -28,6 +31,9 @@ RELATIONS = 1500
 WORDS = 300
 TIMELINES = 3
 ENTRIES = 100
+PLANS = ((100, 10), (20, 6))  # (chapters, scenes per chapter)
+CAST = 300                    # cards that appear in plans
+STATUSES = ["Idea", "Outlined", "Drafted", "Revised", "Done"]
 PROSE_BYTES = 1_000_000
 
 SYLLABLES = ("ka", "ve", "ro", "li", "sen", "tor", "ma", "qu", "ith", "dal", "ne", "os", "ur", "bri", "an",
@@ -177,6 +183,38 @@ def build(data_dir: Path, seed: int = 7, cards: int = CARDS) -> str:
             } for n in range(ENTRIES)]
 
         doc_store.edit_data(w, doc.id, add)
+
+    # Story plans, added last so everything above is unchanged for a given seed.
+    cast = rng.sample(range(cards), CAST)
+    povs, places = cast[:25], cast[25:65]
+    for p, (chapter_count, per_chapter) in enumerate(PLANS):
+        doc = doc_store.create_doc(w, "plan", f"Book {_word(rng).capitalize()}", {})
+
+        def fill(data, p=p, chapter_count=chapter_count, per_chapter=per_chapter):
+            chapters = []
+            year = rng.randint(100, 400)
+            for c in range(chapter_count):
+                scenes = []
+                for s in range(per_chapter):
+                    year += rng.choice((0, 0, 1, 1, 2, 5))
+                    dated = rng.random() < 0.6
+                    when = year - rng.randint(20, 200) if rng.random() < 0.05 else year  # now and then a flashback
+                    scenes.append({
+                        "id": f"p{p}c{c}s{s}",
+                        "title": _name(rng, set()) if rng.random() < 0.8 else "",
+                        "note": _sentence(rng, mentionable, spellings) if rng.random() < 0.7 else "",
+                        "status": rng.choice(STATUSES),
+                        "pov": ids[rng.choice(povs)] if rng.random() < 0.7 else "",
+                        "place": ids[rng.choice(places)] if rng.random() < 0.75 else "",
+                        "cards": [ids[i] for i in rng.sample(cast, rng.randint(0, 6))],
+                        "start": {"era": "year", "year": max(1, when)} if dated else None,
+                        "end": {"era": "year", "year": max(1, when) + rng.randint(1, 3)} if dated and rng.random() < 0.15 else None,
+                    })
+                chapters.append({"id": f"p{p}c{c}", "title": _name(rng, set()) if rng.random() < 0.5 else "",
+                                 "note": _sentence(rng, mentionable, []) if rng.random() < 0.3 else "", "scenes": scenes})
+            data["chapters"] = chapters
+
+        doc_store.edit_data(w, doc.id, fill)
 
     worlds.touch(w)
     return w

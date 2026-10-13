@@ -108,6 +108,44 @@ class CanvasData(BaseModel):
     show_relations: bool = True  # draw relation lines between the cards on it
 
 
+class PlanScene(BaseModel):
+    """One scene of a story plan. Checked in full by plans.clean_scene."""
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    title: str = ""
+    note: str = ""
+    status: str = ""   # one of the plan's statuses, or a removed one it kept
+    pov: str = ""      # the point-of-view card, if any
+    place: str = ""    # the card where it happens, if any
+    cards: list[str] = Field(default_factory=list, max_length=40)  # cards present
+    start: dict[str, Any] | None = None  # world dates, as on timeline entries
+    end: dict[str, Any] | None = None
+
+
+class PlanChapter(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    title: str = ""  # optional: an untitled chapter reads "Chapter n"
+    note: str = ""
+    scenes: list[PlanScene] = Field(default_factory=list)
+
+
+def _default_statuses() -> list[str]:
+    from app.plans import DEFAULT_STATUSES  # plans imports timelines, which imports models
+    return list(DEFAULT_STATUSES)
+
+
+class PlanData(BaseModel):
+    """A story plan: chapters of scenes in telling order. Numbers ("3.2") come
+    from that order and are never stored."""
+    model_config = ConfigDict(extra="ignore")
+
+    statuses: list[str] = Field(default_factory=_default_statuses)
+    chapters: list[PlanChapter] = Field(default_factory=list, max_length=500)
+
+
 class GlyphRow(BaseModel):
     """Latin letters (1-4) drawn as one glyph slot of a built-in script."""
     model_config = ConfigDict(extra="ignore")
@@ -172,6 +210,7 @@ KINDS: dict[str, type[BaseModel]] = {
     "language": LanguageData,
     # A saved filter: the spec itself (app/filters.py), run live when it's opened.
     "filter": FilterSpec,
+    "plan": PlanData,
 }
 
 # Data keys that only their own endpoints may change (a whole-list PATCH would let
@@ -181,6 +220,8 @@ MANAGED: dict[str, set[str]] = {
     "timeline": {"entries"},
     "canvas": {"items"},
     "language": {"icon", "font"},
+    # Renaming a status renames it on scenes too, so the list has its own endpoint.
+    "plan": {"chapters", "statuses"},
 }
 
 
@@ -189,9 +230,15 @@ def _check_language(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str
     return check_language_data(data)
 
 
+def _check_plan(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    from app.plans import check_plan
+    return check_plan(data)
+
+
 # Rules beyond the model's types: (data) -> (cleaned data, {error key: message}).
 CHECKS: dict[str, Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, str]]]] = {
     "language": _check_language,
+    "plan": _check_plan,
 }
 
 

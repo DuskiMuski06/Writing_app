@@ -58,19 +58,7 @@ def clean_entry(
     elif len(entry["title"]) > MAX_TITLE:
         errors["title"] = f"Titles can be at most {MAX_TITLE} characters."
 
-    for key, label in (("start", "Start"), ("end", "End")):
-        if key in raw:
-            value, error = world_calendar.clean_date(world.calendar, raw[key], label)
-            if error:
-                errors[key] = error
-            entry[key] = value
-    if entry["end"] and not entry["start"]:
-        errors["end"] = "An end needs a start."
-    elif entry["end"] and "start" not in errors and "end" not in errors:
-        start = world_calendar.position(world.calendar, entry["start"])
-        end = world_calendar.position(world.calendar, entry["end"])
-        if start is not None and end is not None and end < start:
-            errors["end"] = "The end comes before the start."
+    clean_span(world, raw, entry, errors)
 
     if "note" in raw:
         entry["note"] = normalize_newlines(str(raw["note"] or "")).strip()
@@ -81,6 +69,25 @@ def clean_entry(
         if len(entry["lane"]) > MAX_LANE:
             errors["lane"] = f"Lane names can be at most {MAX_LANE} characters."
     return entry, errors
+
+
+def clean_span(world: World, raw: dict[str, Any], item: dict[str, Any], errors: dict[str, str]) -> None:
+    """Check `start` and `end` from `raw` into `item` (in place), adding to `errors`.
+    Shared by timeline entries and plan scenes (app/plans.py), so both accept the
+    same dates."""
+    for key, label in (("start", "Start"), ("end", "End")):
+        if key in raw:
+            value, error = world_calendar.clean_date(world.calendar, raw[key], label)
+            if error:
+                errors[key] = error
+            item[key] = value
+    if item["end"] and not item["start"]:
+        errors["end"] = "An end needs a start."
+    elif item["end"] and "start" not in errors and "end" not in errors:
+        start = world_calendar.position(world.calendar, item["start"])
+        end = world_calendar.position(world.calendar, item["end"])
+        if start is not None and end is not None and end < start:
+            errors["end"] = "The end comes before the start."
 
 
 def date_field_keys(world: World) -> dict[str, str]:

@@ -1,4 +1,5 @@
-"""Saved documents other than cards: relation trees, timelines, canvases, languages.
+"""Saved documents other than cards: relation trees, timelines, canvases, languages,
+saved filters and story plans.
 
 One JSON file per document in data/worlds/<world>/documents/. Writes follow the
 same rules as cards: atomic, one lock per document for read-modify-write, and a
@@ -128,14 +129,25 @@ def edit_data(world_id: str, doc_id: str, change: Callable[[dict[str, Any]], Any
 
 
 def sweep_card(world_id: str, card_id: str) -> None:
-    """A card was deleted: timeline entries about it keep their title but lose the
-    link, and canvases drop it."""
+    """A card was deleted: timeline entries about it (or placed at it) keep their
+    title but lose the link, canvases drop it, and plans take it out of every
+    scene."""
+    from app import plans  # plans builds on doc_kinds, as this module does
+
+    def names(entry):
+        return entry.get("card_id") == card_id or entry.get("place_id") == card_id
+
     for doc in all_docs(world_id):
-        if doc.kind == "timeline" and any(e.get("card_id") == card_id for e in doc.data.get("entries", [])):
+        if doc.kind == "timeline" and any(names(e) for e in doc.data.get("entries", [])):
             def unlink(data):
-                data["entries"] = [{**e, "card_id": ""} if e.get("card_id") == card_id else e for e in data["entries"]]
+                data["entries"] = [
+                    {**e, **{key: "" for key in ("card_id", "place_id") if e.get(key) == card_id}} if names(e) else e
+                    for e in data["entries"]
+                ]
 
             edit_data(world_id, doc.id, unlink)
+        elif doc.kind == "plan" and plans.names_card(doc.data, card_id):
+            edit_data(world_id, doc.id, lambda data: plans.drop_card(data, card_id))
         elif doc.kind == "canvas" and any(i.get("card_id") == card_id for i in doc.data.get("items", [])):
             def drop(data):
                 data["items"] = [i for i in data["items"] if i.get("card_id") != card_id]
