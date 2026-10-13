@@ -51,3 +51,27 @@ export function sceneSignature(store, data, entry) {
   return JSON.stringify([scene, c, s, isKnownStatus(data, scene.status), look(scene.pov), look(scene.place),
     scene.cards.slice(0, PRESENT_SHOWN + 1).map(look), scene.cards.length]);
 }
+
+// --- role marks: where a card appears (the card's "Appears in" strip, the Matrix) ---
+
+export const ROLE_ORDER = ["pov", "present", "place"];
+export const ROLE_WORDS = { pov: "POV", present: "present", place: "setting" };
+
+// The strongest role shapes the mark: POV (filled), present (outlined), setting
+// (hatched); none is "absent" (a hairline box). Shapes, never colours.
+export function strongestRole(roles) {
+  return ROLE_ORDER.find((role) => roles?.includes(role)) || "absent";
+}
+
+export function rolesText(roles) {
+  const words = ROLE_ORDER.filter((role) => roles.includes(role)).map((role) => ROLE_WORDS[role]);
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+}
+
+// A small key to the marks, for sighted readers (the cells say it in words).
+export function roleLegend({ gap = false } = {}) {
+  const item = (role, text) => h("span", { class: "ap-legend-item" }, h("span", { class: `ap-mark is-${role}`, "aria-hidden": "true" }), text);
+  return h("p", { class: "ap-legend", "aria-hidden": "true" },
+    item("pov", "POV"), item("present", "present"), item("place", "setting"), item("absent", "absent"),
+    gap ? item("absent is-gap", "gap") : null);
+}

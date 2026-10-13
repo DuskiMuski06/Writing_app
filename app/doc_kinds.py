@@ -145,9 +145,16 @@ class PlanData(BaseModel):
     statuses: list[str] = Field(default_factory=_default_statuses)
     chapters: list[PlanChapter] = Field(default_factory=list, max_length=500)
     # How the planner shows it (changed through the ordinary document PATCH).
-    view: Literal["board", "outline"] = "board"
+    view: Literal["board", "outline", "matrix"] = "board"
     order: Literal["telling", "story"] = "telling"   # the outline's order: as told, or by date
     hidden_statuses: list[str] = Field(default_factory=list)  # the board's status filter; "" = statuses not in the list
+    # The Matrix (cards by chapters): which cards (a type, a tag, a saved filter's
+    # cards; "" = any), their order, and whether gaps are marked.
+    matrix_type: str = Field(default="", max_length=80)
+    matrix_tag: str = Field(default="", max_length=40)
+    matrix_filter: str = Field(default="", max_length=80)
+    matrix_sort: Literal["first", "count", "title"] = "first"
+    matrix_gaps: bool = False
 
 
 class GlyphRow(BaseModel):

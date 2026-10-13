@@ -32,7 +32,7 @@ const CARD_EVENTS = ["card", "cards", "card-removed", "documents-refreshed", "wo
 // Mirrors app/filters.py FilterSpec defaults, OPS and KIND_OPS.
 export const DEFAULT_SPEC = {
   query: "", types: [], tags: [], tag_mode: "any", folder: "", visibility: "all",
-  relations: "any", image: "any", references: "any", updated_within: null, conditions: [], sort: "title",
+  relations: "any", image: "any", references: "any", plans: "any", plan_id: "", updated_within: null, conditions: [], sort: "title",
 };
 const OPS = {
   contains: "contains", equals: "is exactly", is: "is", is_any: "is any of", is_not: "is not",
@@ -265,6 +265,18 @@ class FilterView {
     const references = this.select("references", "Referenced", spec.references,
       [["any", "With or without"], ["has", "Referenced somewhere"], ["none", "Isn't referenced anywhere"]],
       (value) => { spec.references = value; this.changed(); });
+    // Where cards appear in story plans (app/appearances.py): one choice for both keys.
+    const planDocs = [...this.store.documents.values()].filter((d) => d.kind === "plan").sort((a, b) => a.title.localeCompare(b.title));
+    const planGone = spec.plans === "in" && spec.plan_id && !planDocs.some((d) => d.id === spec.plan_id);
+    const plans = this.select("plans", "Story plans", spec.plans === "in" ? `in:${spec.plan_id}` : spec.plans,
+      [["any", "In plans or not"], ["none", "Appears in no scene"],
+        ...planDocs.map((d) => [`in:${d.id}`, `Appears in ${d.title}`]),
+        ...(planGone ? [[`in:${spec.plan_id}`, "Appears in a deleted plan"]] : [])],
+      (value) => {
+        spec.plans = value.startsWith("in:") ? "in" : value;
+        spec.plan_id = value.startsWith("in:") ? value.slice(3) : "";
+        this.changed();
+      });
     const days = h("input", { type: "number", class: "fl-input fl-days", id: id("days"), min: 1, max: 36500, step: 1,
       value: spec.updated_within ?? "", placeholder: "any", dataset: { fk: "days" }, "aria-describedby": id("days-unit") });
     days.addEventListener("input", () => {
@@ -282,7 +294,7 @@ class FilterView {
       h("div", { class: "fl-field fl-wide fl-tag-field" },
         h("span", { class: "fl-label", "aria-hidden": "true" }, "Tags"), this.tags.root,
         h("div", { class: "fl-segs", role: "group", "aria-label": "Match tags" }, h("span", { class: "fl-seg-label", "aria-hidden": "true" }, "Match"), modeButtons)),
-      h("div", { class: "fl-grid" }, folder, visibility, relations, image, references,
+      h("div", { class: "fl-grid" }, folder, visibility, relations, image, references, plans,
         h("div", { class: "fl-field" }, h("label", { for: id("days") }, "Saved in the last"),
           h("span", { class: "fl-days-row" }, days, h("span", { id: id("days-unit"), class: "fl-unit" }, "days")))),
       this.conditionsBlock(),

@@ -12,6 +12,8 @@ A spec (FilterSpec, also a saved filter's `data`) combines, all ANDed:
   relations       any / has / none (links and card-reference fields, either end)
   image           any / has / none (a card picture)
   references      any / has / none: named in other text or by a tag (app/mentions.py)
+  plans, plan_id  any / none (appears in no scene of any plan) / in (appears in
+                  the plan plan_id), from app/appearances.py
   updated_within  saved in the last N days
   conditions      up to 6 tests on the fields of the one chosen type
 
@@ -97,6 +99,8 @@ class FilterSpec(BaseModel):
     relations: Literal["any", "has", "none"] = "any"
     image: Literal["any", "has", "none"] = "any"
     references: Literal["any", "has", "none"] = "any"
+    plans: Literal["any", "none", "in"] = "any"
+    plan_id: str = Field(default="", max_length=80)
     updated_within: int | None = Field(default=None, ge=1, le=36500)
     conditions: list[Condition] = Field(default_factory=list, max_length=MAX_CONDITIONS)
     sort: Literal["title", "updated", "type", "created"] = "title"
@@ -293,11 +297,22 @@ def problems_and_rules(world: World, cards: list[Card], spec: FilterSpec) -> tup
 
 
 def run(world: World, cards: list[Card], spec: FilterSpec, now: datetime | None = None,
-        referenced: set[str] | None = None) -> dict[str, Any]:
+        referenced: set[str] | None = None, appearing: dict[str, set[str]] | None = None) -> dict[str, Any]:
     """{"matches": [(card, text match or None)], "problems": [...]}, sorted by spec.sort.
     `referenced` (the cards named in other text or by a tag) is needed when
-    spec.references isn't "any"."""
+    spec.references isn't "any"; `appearing` ({"any": cards in any plan, "in":
+    cards in spec.plan_id, "plans": the plan ids}) when spec.plans isn't."""
     problems, rules = problems_and_rules(world, cards, spec)
+    plan_rule = None
+    if spec.plans == "none" and appearing is not None:
+        plan_rule = (appearing["any"], False)
+    elif spec.plans == "in" and appearing is not None:
+        if spec.plan_id in appearing["plans"]:
+            plan_rule = (appearing["in"], True)
+        else:
+            # A plan that no longer exists (or none chosen): left out, and said so.
+            problems.append({"key": "plan_id", "id": spec.plan_id,
+                             "message": "That story plan no longer exists." if spec.plan_id else "Choose a story plan."})
     needle = fold(spec.query.strip())
     labels_key = _labels_key(world) if needle else None
     cards_by_id = {card.id: card for card in cards}
@@ -334,6 +349,8 @@ def run(world: World, cards: list[Card], spec: FilterSpec, now: datetime | None 
         if spec.image != "any" and ((card.hero is not None) != (spec.image == "has")):
             continue
         if spec.references != "any" and referenced is not None and ((card.id in referenced) != (spec.references == "has")):
+            continue
+        if plan_rule is not None and ((card.id in plan_rule[0]) != plan_rule[1]):
             continue
         if since is not None:
             stamp = _updated_at(card)

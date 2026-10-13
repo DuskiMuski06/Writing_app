@@ -20,6 +20,7 @@ import { watch as detectWords } from "../detect.js";
 import { renderStatus } from "../status.js";
 import { registerKind } from "./index.js";
 import { showRelations } from "./relations.js";
+import { AppearsIn } from "../plan/appears.js";
 
 // Same shape the server generates: 10 lowercase hex characters.
 const newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 10);
@@ -670,6 +671,8 @@ class CardView {
     this.links = new LinksFooter(this);
     this.mentions = new MentionsSection(this);
     this.links.back.after(this.mentions.root);
+    this.appears = new AppearsIn(this);
+    this.links.timelines.before(this.appears.root);
     this.sectionsEl = h("div", { class: "sections" });
     this.addSection = h("button", { type: "button", class: "button ghost add-section" }, icon("plus", "icon small"), "Add section");
     this.addSection.addEventListener("click", () => this.insertSection(this.card.sections.length));
@@ -693,6 +696,7 @@ class CardView {
     if (this.pendingFocus) this.focus(this.pendingFocus);
     this.settled = this.names();
     this.mentions.schedule(0);  // after the card is on screen
+    this.appears.schedule(0);
   }
 
   // --- renaming: tags that named this card and no longer do ---
@@ -993,6 +997,7 @@ class CardView {
     this.ctx.store.removeEventListener("world", this.onWorld);
     this.ctx.store.removeEventListener("document", this.onDocument);
     this.mentions?.destroy();
+    this.appears?.destroy();
     clearTimeout(this.renameTimer);
     if (this.session) {
       this.session.removeEventListener("change", this.onChange);

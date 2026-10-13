@@ -585,3 +585,25 @@ Use a world with a few cards (a character or two, a place), a dictionary word wi
 - [ ] **28.17** With the plan open in a second window, edit a scene's title and move a scene: the other window follows.
 - [ ] **28.18** Reload: the plan reopens in the same view with the same scene selected.
 - [ ] **28.19** Make the pane narrow (under about 760 px): the details panel moves under the board, and the page doesn't scroll sideways.
+
+## 29. Where a card appears (S3)
+
+Use a plan with three or more chapters, where one card is the point of view in one scene, present in another and the place of a third, a second card that skips a chapter between two appearances, and a card that appears nowhere. Give some scenes dates.
+
+**On a card**
+- [ ] **29.1** Open the first card: below "Mentioned in", **Appears in** lists each plan it's in, with "n scenes in m of k chapters", **First** and **Last** (in telling order) and, when scenes are dated, the first and last in story time with their dates and how many of its scenes are undated.
+- [ ] **29.2** The strip has one cell per chapter: a filled square for POV, an outlined square for present, a hatched square for the setting, a faint box for absent. A key above says which is which. Hover a cell: it names the chapter, the roles and the scene count.
+- [ ] **29.3** ⌨ The strip is one Tab stop: ← → Home End move along it, Enter opens the plan at the card's first scene in that chapter (or at the chapter, if it isn't there).
+- [ ] **29.4** **Scenes (n)** lists them grouped by chapter, with their roles. A click opens the plan with that scene selected in the same pane; Ctrl+click opens it beside. Lists over 12 start folded.
+- [ ] **29.5** The card that appears nowhere has no "Appears in". Name it in a scene: the section appears without reloading.
+
+**The plan's Matrix**
+- [ ] **29.6** Switch the plan to **Matrix**: a row per card that appears, a column per chapter, the same marks. Rows are in order of first appearance; the count says how many cards appear.
+- [ ] **29.7** ⌨ The grid is one Tab stop: arrows move cell to cell (scrolling as needed), Home and End go to a row's ends (with Ctrl, to the corners), Page Up and Page Down go a screen at a time. Each cell is read as its chapter, roles and scene count.
+- [ ] **29.8** Enter (or a click) on a cell lists its scenes under the grid; a scene there selects it in the details panel. On an empty cell it says the card isn't there, and whether that's between its first and last chapters. Enter on a card's name opens the card beside.
+- [ ] **29.9** **Highlight gaps**: chapters a card misses between its first and last get a bar across their box, and say "a gap".
+- [ ] **29.10** Narrow the rows by **Card type**, **Tag** and **Saved filter**, and sort by **First appearance**, **Most scenes** or **Title**. The count says "n of m cards that appear". The choices are saved with the plan. Delete the saved filter chosen: it's ignored, and the count line says so.
+- [ ] **29.11** With a large plan (a few hundred cards, a hundred chapters), scrolling the grid both ways and moving with the arrow keys stays smooth.
+
+**Saved filters**
+- [ ] **29.12** In a saved filter, **Story plans**: "Appears in no scene" lists the cards in no plan; "Appears in <plan>" the cards in that plan. Deleting that plan flags the condition as ignored.

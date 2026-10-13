@@ -2546,7 +2546,7 @@ The rest of a selection's 0.6 s is the browser restyling and repainting 500 card
 
 A chapter and scene planner, an appearance tracker on every card, and timeline overlays (age, location, checks). Requested 2026-10-13 with a written brief (S1–S5), built one phase at a time with the user's go-ahead between phases. Branch `story` from `master` after `finding` was merged (`c497f09`); one commit per phase.
 
-> **Status (2026-10-13):** S1 and S2 accepted (S2 with tuning option (a)); S3 in progress.
+> **Status (2026-10-13):** S1 and S2 accepted (S2 with tuning option (a)); S3 built, waiting for the user's go-ahead.
 
 ### Confirmed decisions (from the brief)
 - **Structure and display only.** Nothing suggests, generates or rewrites story content: no suggested scenes, characters, plot or wording, and no "AI" anything. The app stores what the user enters and shows facts about it.
@@ -2559,8 +2559,8 @@ A chapter and scene planner, an appearance tracker on every card, and timeline o
 | Step | Commit | Status |
 |---|---|---|
 | S1. The plan document (server, plus the kind's sidebar group and a read-only pane) | 3bd0440 | done |
-| S2. The planner pane: board, outline, details panel; scenes in search and mentions | 94af0c7, tuning (a): (this commit) | done |
-| S3. Appearance tracker, the plan's Matrix view, filter conditions | | |
+| S2. The planner pane: board, outline, details panel; scenes in search and mentions | 94af0c7, tuning (a): 2c8b962 | done |
+| S3. Appearance tracker, the plan's Matrix view, filter conditions | (this commit) | built, waiting for the user's go-ahead |
 | S4. Timeline: entry places and a scenes lane | | |
 | S5. Timeline overlays: age, location, date cursor, checks | | |
 
@@ -2768,3 +2768,79 @@ The user's real worlds have 5 and 2 cards, where the sidebar costs are negligibl
 End to end (`s2_speed.py`, clicking the view and order buttons), the switches still take 0.6–2.7 s: each saves the setting, and the answer re-renders the 2,000-card sidebar (options (b) and (c), not taken). Scrolling the outline: median 48 ms a step, worst 541 ms (was 61 and 2,050), the worst being rows painted for the first time.
 
 **Verified:** `s2_planner.py` 58 of 58 (twice) and `s1_plans.py` 22 of 22.
+
+### S3 as built (where a card appears)
+- **`app/appearances.py`** (`WorldAppearances`, one per world, like `search.WorldIndex` and `mentions.WorldMentions`):
+  - **Reading the files:** plan and timeline files are re-read only when the documents folder's stamps change (`changes.folder_stamp`: the app's writes and hand edits alike), and then only the files whose stamp changed. Story-time positions are recomputed when `world.json` changes (its calendar).
+  - **Roles:** a card appears in a scene as `pov`, `present` (in `cards`) or `place`, and can hold several roles in one scene.
+  - **Unknown ids:** card ids a plan names that don't exist are never reported; a deleted card's own answer is a 404.
+  - **Locks:** the index is read-only and takes no locks.
+- **`GET /api/worlds/{w}/cards/{id}/appearances`** (a plain `def`, answered as a `JSONResponse`):
+  - **`plans`** (by title), each with `doc_id`, `title`, `chapter_count`, `scene_count`, `chapters [{id, label}]`, `count` (scenes), `chapters_with`;
+    - `scenes`, in telling order: `{scene_id, chapter_id, chapter, scene, number, title, chapter_label, roles, start, end}`;
+    - `presence`: one entry per chapter, `{roles, scenes}` or `null`;
+    - `first` and `last` in telling order;
+    - `first_story` and `last_story` (dated scenes by start, telling order breaking ties; `null` when none is dated) and `undated`.
+  - **`timelines`:** entries about the card (`about`) or placed at it (`place`, the `place_id` S4 adds) — `{doc_id, doc_title, entry_id, title, roles, start, end}`.
+- **Saved filters (F2):** `FilterSpec.plans` (`any` | `none` | `in`) and `plan_id`: "appears in no scene" (of any plan) and "appears in plan X". A plan that no longer exists is listed in `problems` ("That story plan no longer exists.") and the condition is left out. `_filter_results` passes `appearing` from the index only when the condition is used.
+- **`PlanData` gains** `view: "matrix"` and the Matrix's settings: `matrix_type`, `matrix_tag`, `matrix_filter` (a saved filter's id), `matrix_sort` (`first` | `count` | `title`) and `matrix_gaps` (default off).
+- **Client:**
+  - **`js/plan/appears.js` (`AppearsIn`)**, in the card view just before "On timelines":
+    - per plan: the title (opens the plan), "n scenes in m of k chapters", First and Last, the story-time line, the strip, and **Scenes (n)** grouped by chapter;
+    - the strip: one button per chapter with its roles in words, a single Tab stop with ← → Home End; Enter or a click opens the plan at the card's first scene in that chapter (or the chapter);
+    - opening: links open the plan with the scene selected in the same pane, and Ctrl+click opens it beside;
+    - the section is hidden when the card is in no plan; it fetches 500 ms after plan, timeline, card or world news.
+  - **`js/plan/parts.js`:**
+    - `strongestRole`, `rolesText` and `roleLegend`;
+    - the marks (CSS `.ap-mark` with `::before`): POV filled, present outlined, setting hatched, absent a faint box; a gap adds a bar across (`::after`).
+  - **`js/plan/matrix.js` (`Matrix`):**
+    - **the rows:** built on the client from the plan (cards that exist only), narrowed by type, tag (compared as tags compare) and a saved filter's results, then sorted;
+    - **controls:** a summary line with "Ignored: …" for a deleted type or saved filter, and the key;
+    - **drawing:** only the cells on screen exist, plus three rows and columns of overscan and the active cell; sticky heading row and name column; `role=grid` with `aria-rowcount`, `-colcount`, `-rowindex` and `-colindex`. What's drawn is replaced only when the model's signature changes;
+    - **keys:** one Tab stop; arrows, Home/End (with Ctrl, the corners), Page Up/Down; Enter or a click lists a cell's scenes under the grid (each selects its scene in the details panel); Enter on a name opens the card beside.
+  - **`kinds/filter.js`:** a **Story plans** choice ("In plans or not", "Appears in no scene", "Appears in <plan>", plus "Appears in a deleted plan" when it's gone).
+  - **Sprite:** `i-matrix` (a grid), stroke only.
+- **Checklist:** section **29** (12 steps).
+
+**Bugs found while testing (fixed):**
+- **The Matrix redrew every cell on every update.** When the answer to a settings change arrived just as a key was pressed, the key landed on a removed cell and did nothing. It now redraws only when what it shows changed, and keys act on the cell that received them.
+- **Dashed outlines for gaps were slow to paint.** Software rendering took about 55 ms a scroll step with gaps on. A bar across the box costs nothing extra.
+
+**Defaults applied in S3:**
+1. **A chapter's mark** shows the card's strongest role there (POV, then present, then setting); the label says every role and the scene count.
+2. **Opening from a card:** a plain click opens the plan in the same pane, Ctrl+click beside (as the brief says). From the Matrix, a card's name opens the card beside, as the timeline does with its cards.
+3. **A strip cell for a chapter without the card** opens the plan at that chapter.
+4. **The Matrix's rows** are always cards that appear in the plan. The type, tag and saved filter only narrow them.
+5. **Scene lists** on a card fold when longer than 12 scenes.
+6. **"Appears in no scene"** means in no scene of any plan.
+7. **Timeline entries in the answer** are reported (for the overlays to come), but the card view's "On timelines" still shows entries about the card from the card payload. Places join it in S4.
+8. **The key** (POV, present, setting, absent; and gap in the Matrix) is shown for sighted readers and hidden from screen readers, since every cell says its roles in words.
+
+**Speed** (`tests/browser/s3_speed.py <synthetic world id>`; the 1,000-scene plan, 300 cards appearing, 100 chapters; headless Edge):
+
+| | Measured |
+|---|---|
+| `GET /appearances`, warm (20 cards) | median 11–13 ms, worst 15–21 |
+| …right after a plan edit (the 537 KB plan re-read) | median 60–63 ms, worst 85–99 |
+| Open the plan in the Matrix | 273–281 ms; 1,073 of 30,000 cells drawn |
+| Scroll the Matrix down, 90 px a step (gaps on) | median 14 ms, p90 20, worst 27 |
+| Scroll it sideways, 90 px a step (gaps on) | median 21 ms, p90 22, worst 23 |
+| Arrow keys, 85 moves, to on screen | median 12–16 ms, worst 79–124 (a new screenful drawn) |
+| A full redraw (model and visible cells) | 122–140 ms |
+
+**A measuring note:** steps past the end of the grid change nothing on screen, and headless Edge then waits about 200 ms for the next frame. The first sideways measurement counted those, which made scrolling look slow; the check now scrolls only as far as the grid goes.
+
+**Verified:**
+- **pytest:** 189 fast (194 with the slow ones); `tests/test_appearances.py`, 5 new:
+  - **roles and order:** several roles in one scene, a card as a place, numbers and chapter labels, presence per chapter, first and last in telling order and in story time, undated scenes, no dated scene;
+  - **several plans** (sorted), a card in nothing, an unknown card's 404;
+  - **timeline entries** about the card, and `place_id` (written by hand until S4);
+  - **following every change:** a scene edit, a move, a hand-edited plan file with an unknown id, a calendar change and a later date, a deleted card, a deleted plan;
+  - **the filter conditions,** saved too, with a deleted plan flagged and a bad value refused.
+- **Edge `tests/browser/s3_appears.py <screenshot dir>`, 34 of 34,** five runs:
+  - **Appears in:** plans sorted with counts; first and last in both orders; the strip's labels and shapes, "absent"; one Tab stop with arrows; names and contrast; Enter opening the plan at the right scene in the same pane; scenes grouped by chapter; Ctrl+click beside; no section for a card in nothing, and the section appearing live;
+  - **the Matrix:** rows by first appearance; grid size; the view saved; cell labels; arrows with one Tab stop and a ring; Enter listing a cell's scenes (announced); a listed scene selected; an empty cell explained; gaps marked and read; type, tag and saved-filter narrowing; sort by count and by title; a deleted saved filter ignored and said; Enter on a name opening the card; names and contrast;
+  - **the saved filter's Story plans** (none, in a plan, saved);
+  - no page or console errors.
+- **Regressions** on the scratch copy with the synthetic world: `s2_planner` 58, `s1_plans` 22, `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f7_click` 41, `d6` 31, `d6_layout` 5, `keyboard` 23.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.

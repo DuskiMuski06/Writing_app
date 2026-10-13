@@ -10,7 +10,7 @@ from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFil
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from app import canvases, doc_kinds, documents, filters, mentions, relations, search, tags as tag_rules, timelines, world_calendar
+from app import appearances, canvases, doc_kinds, documents, filters, mentions, relations, search, tags as tag_rules, timelines, world_calendar
 from app.models import (Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World,
                         WorldSummary, check_color, check_style)
 from app.routes.images import read_upload
@@ -500,7 +500,12 @@ def _filter_results(world_id: str, spec: filters.FilterSpec, sort: str = "") -> 
         spec = spec.model_copy(update={"sort": sort})
     world = world_store.get_world(world_id)
     referenced = mentions.index_for(world_id).referenced() if spec.references != "any" else None
-    return filters.result_rows(world_id, filters.run(world, snapshot.cards(world_id), spec, referenced=referenced))
+    appearing = None
+    if spec.plans != "any":
+        index = appearances.index_for(world_id)
+        appearing = {"any": index.cards_in(), "plans": index.plan_ids(),
+                     "in": index.cards_in(spec.plan_id) if spec.plan_id else set()}
+    return filters.result_rows(world_id, filters.run(world, snapshot.cards(world_id), spec, referenced=referenced, appearing=appearing))
 
 
 @router.get("/worlds/{world_id}/documents/{doc_id}/results")
@@ -576,6 +581,18 @@ def card_mentions(world_id: str, card_id: str):
     result = mentions.index_for(world_id).for_card(card_id)
     result["track_mentions"] = card.track_mentions
     return JSONResponse(result)
+
+
+@router.get("/worlds/{world_id}/cards/{card_id}/appearances")
+def card_appearances(world_id: str, card_id: str):
+    """Where the card appears in story plans (scenes by role, per plan, in telling
+    order, with first and last in telling order and in story time) and the
+    timeline entries about it or placed at it (app/appearances.py)."""
+    world_store.get_world(world_id)
+    found = appearances.for_card(world_id, card_id)
+    if found is None:
+        raise HTTPException(404, "card not found")
+    return JSONResponse(found)
 
 
 @router.patch("/worlds/{world_id}/cards/{card_id}", response_model=Card)

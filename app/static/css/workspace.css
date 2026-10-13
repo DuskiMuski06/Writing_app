@@ -1980,3 +1980,67 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
   .pl-body { flex-direction: column; }
   .pl-inspector { width: auto; max-height: 55%; border-left: 0; border-top: 1px solid var(--hairline); }
 }
+
+/* Where a card appears (js/plan/appears.js, js/plan/matrix.js). Roles are told
+   apart by shape: POV filled, present outlined, setting hatched, absent a faint
+   box; a gap (absent between the first and last chapter) adds a bar across. */
+.ap-mark { position: relative; display: inline-block; width: 14px; height: 14px; color: var(--text); }
+.ap-mark::before { content: ""; position: absolute; inset: 0; border-radius: 2px; }
+.ap-mark.is-pov::before { background: currentColor; }
+.ap-mark.is-present::before { box-shadow: inset 0 0 0 2px currentColor; }
+.ap-mark.is-place::before {
+  box-shadow: inset 0 0 0 1px currentColor;
+  background: repeating-linear-gradient(45deg, currentColor 0 1.5px, transparent 1.5px 4.5px);
+}
+.ap-mark.is-absent::before { box-shadow: inset 0 0 0 1px var(--hairline-strong); }
+/* A gap: the absent box with a bar across it (plain fills: dashed lines cost
+   too much to paint across a scrolling grid). */
+.ap-mark.is-gap::after { content: ""; position: absolute; left: 22%; right: 22%; top: 50%; height: 2px; margin-top: -1px; background: var(--accent); }
+.mx-cell.is-gap::after { left: 9px; right: 9px; }
+.ap-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 8px; color: var(--text-muted); font-size: var(--text-xs); }
+.ap-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.ap-legend .ap-mark { width: 11px; height: 11px; }
+
+.appears .ap-plan { margin: 0 0 14px; }
+.ap-plan-head { margin: 4px 0 2px; font-size: var(--text-ui); }
+.ap-counts, .ap-ends { margin: 2px 0; font-size: var(--text-sm); }
+.ap-counts, .ap-label { color: var(--text-muted); }
+.ap-strip { display: flex; flex-wrap: wrap; gap: 2px; margin: 6px 0; }
+.ap-cell { width: 14px; height: 20px; padding: 0; border: 0; background: none; cursor: pointer; }
+.ap-cell::before { inset: 3px 1px; }
+.ap-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ap-scenes summary { cursor: pointer; color: var(--text-muted); font-size: var(--text-sm); }
+.ap-groups { list-style: none; margin: 4px 0 0; padding: 0; }
+.ap-groups > li { margin: 4px 0; }
+.ap-chapter { display: block; color: var(--text-muted); font-size: var(--text-sm); }
+
+/* The plan's Matrix: only the cells on screen exist (js/plan/matrix.js). */
+.pl-matrix { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 16px 12px; gap: 4px; }
+.mx-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.mx-controls select { font-size: var(--text-sm); max-width: 20ch; }
+.mx-count { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.mx-scroll { flex: 1; min-height: 120px; overflow: auto; position: relative; border-radius: var(--radius); background: var(--surface-soft); }
+.mx-scroll[hidden] { display: none; }
+.mx-sizer { position: relative; }
+.mx-headrow { position: sticky; top: 0; z-index: 2; height: 34px; width: 100%; background: var(--surface); box-shadow: 0 1px 0 var(--hairline); }
+.mx-corner { position: sticky; left: 0; z-index: 3; display: flex; align-items: center; width: 220px; height: 34px; padding: 0 10px;
+  background: var(--surface); color: var(--text-muted); font-size: var(--text-xs); }
+.mx-colhead { position: absolute; top: 0; width: 30px; height: 34px; display: grid; place-items: center;
+  color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.mx-row { position: absolute; left: 0; width: 100%; height: 30px; }
+.mx-rowhead {
+  position: sticky; left: 0; z-index: 1; display: flex; align-items: center; gap: 6px; width: 220px; height: 30px; padding: 0 8px 0 10px;
+  background: var(--surface); font-size: var(--text-sm); cursor: pointer; box-shadow: 1px 0 0 var(--hairline);
+}
+.mx-mark { display: inline-grid; place-items: center; width: 18px; color: var(--tone-ui, var(--text-muted)); }
+.mx-mark .card-mark { width: 18px; height: 18px; }
+.mx-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mx-n { color: var(--text-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.mx-cell { position: absolute; top: 0; width: 30px; height: 30px; cursor: pointer; }
+.mx-cell::before { inset: 8px; }
+.mx-cell:hover { background: var(--hover-bg); }
+.mx-cell:focus-visible, .mx-rowhead:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.mx-detail { padding: 8px 12px; border-radius: var(--radius); background: var(--surface-soft); max-height: 30%; overflow-y: auto; }
+.mx-detail[hidden] { display: none; }
+.mx-detail-head { display: flex; align-items: center; justify-content: space-between; }
+.mx-detail h4 { margin: 0; font-size: var(--text-ui); }

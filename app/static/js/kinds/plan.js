@@ -19,6 +19,7 @@ import { announce, h, icon, uid } from "../dom.js";
 import { closeMenu, isMenuOpenFor, openMenu } from "../menu.js";
 import { Board } from "../plan/board.js";
 import { Inspector } from "../plan/inspector.js";
+import { Matrix } from "../plan/matrix.js";
 import { chapterLabel, indexPlan, namedCards, sceneNumber, sceneTitle, statusKey } from "../plan/model.js";
 import { Outline } from "../plan/outline.js";
 import { editStatuses } from "../plan/statuses.js";
@@ -30,6 +31,7 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const HELP = {
   board: "Arrow keys move between chapters and scenes. Enter edits, Space selects. Alt+arrows move a scene; Alt+Left or Right moves a chapter. Delete deletes. Shift+F10 opens the actions.",
+  matrix: "Arrow keys move between cells; Home and End go to a row's ends, Control with them to the corners, Page Up and Down by a screen. Enter lists the cell's scenes; on a card's name, Enter opens the card beside.",
   outline: "Up and Down move through the list. Enter edits, Space selects. Alt+Up or Down moves a scene in telling order; on a chapter, Alt+Up or Down moves the chapter. Delete deletes. Shift+F10 opens the actions.",
 };
 
@@ -60,7 +62,8 @@ class PlanView {
       button.addEventListener("click", () => this.setting({ [key]: value }, `${label}.`));
       return button;
     };
-    this.viewButtons = [modeButton("view", "board", "Board", "plan"), modeButton("view", "outline", "Outline", "file")];
+    this.viewButtons = [modeButton("view", "board", "Board", "plan"), modeButton("view", "outline", "Outline", "file"),
+      modeButton("view", "matrix", "Matrix", "matrix")];
     this.orderButtons = [modeButton("order", "telling", "Telling order"), modeButton("order", "story", "Story time")];
     this.orderGroup = h("div", { class: "rel-modes", role: "group", "aria-label": "Order" }, this.orderButtons);
     this.filterButton = h("button", { type: "button", class: "button ghost small rel-filter", "aria-haspopup": "menu", "aria-expanded": "false" },
@@ -77,6 +80,7 @@ class PlanView {
 
     this.board = new Board(this);
     this.outline = new Outline(this);
+    this.matrix = new Matrix(this);
     this.inspector = new Inspector(this);
     this.main = h("div", { class: "pl-main" });
     this.empty = h("div", { class: "pl-empty-state", hidden: true }, h("p", {}, "No chapters yet."));
@@ -104,6 +108,7 @@ class PlanView {
     this.onWorld = () => {
       this.board.invalidate();
       this.outline.invalidate();
+      this.matrix.invalidate();
       this.schedule();
     };
     // Deleting a card takes it out of every scene on the server (docs.sweep_card):
@@ -133,7 +138,7 @@ class PlanView {
   }
 
   get layout() {
-    return this.doc?.data.view === "outline" ? this.outline : this.board;
+    return { outline: this.outline, matrix: this.matrix }[this.doc?.data.view] || this.board;
   }
 
   async load() {
@@ -153,7 +158,8 @@ class PlanView {
 
   setDoc(doc) {
     // A plan saved before a setting existed (or edited by hand) reads with its default.
-    const data = { statuses: [], chapters: [], view: "board", order: "telling", hidden_statuses: [], ...doc.data };
+    const data = { statuses: [], chapters: [], view: "board", order: "telling", hidden_statuses: [],
+      matrix_type: "", matrix_tag: "", matrix_filter: "", matrix_sort: "first", matrix_gaps: false, ...doc.data };
     data.chapters = data.chapters.map((chapter) => ({ title: "", note: "", ...chapter,
       scenes: (chapter.scenes || []).map((scene) => ({ title: "", note: "", status: "", pov: "", place: "", cards: [], start: null, end: null, ...scene })) }));
     doc = { ...doc, data };
@@ -182,10 +188,10 @@ class PlanView {
     this.renderAfterDrag = false;
     const { data } = this.doc;
     const layout = this.layout;
-    const other = layout === this.board ? this.outline : this.board;
     let refocus = false;
-    if (other.root.isConnected) {
-      refocus = other.root.contains(document.activeElement);
+    for (const other of [this.board, this.outline, this.matrix]) {
+      if (other === layout || !other.root.isConnected) continue;
+      refocus ||= other.root.contains(document.activeElement);
       other.root.remove();
     }
     if (!layout.root.isConnected) this.main.append(layout.root);
@@ -542,6 +548,7 @@ class PlanView {
     this.ctx.store.flushers.delete(this.flusher);
     this.board.destroy();
     this.outline.destroy();
+    this.matrix.destroy();
     const { store } = this.ctx;
     store.removeEventListener("document", this.onDocument);
     store.removeEventListener("documents", this.onCards);
