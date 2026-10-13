@@ -2558,7 +2558,7 @@ A chapter and scene planner, an appearance tracker on every card, and timeline o
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
-| S1. The plan document (server, plus the kind's sidebar group and a read-only pane) | (this commit) | built, waiting for the user's go-ahead |
+| S1. The plan document (server, plus the kind's sidebar group and a read-only pane) | 3bd0440 | built, waiting for the user's go-ahead |
 | S2. The planner pane: board and outline | | |
 | S3. Appearance tracker, the plan's Matrix view, filter conditions | | |
 | S4. Timeline: entry places and a scenes lane | | |
