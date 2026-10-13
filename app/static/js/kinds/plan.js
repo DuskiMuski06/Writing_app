@@ -103,6 +103,7 @@ class PlanView {
     this.onCards = () => this.schedule();
     this.onWorld = () => {
       this.board.invalidate();
+      this.outline.invalidate();
       this.schedule();
     };
     // Deleting a card takes it out of every scene on the server (docs.sweep_card):

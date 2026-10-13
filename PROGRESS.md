@@ -2546,7 +2546,7 @@ The rest of a selection's 0.6 s is the browser restyling and repainting 500 card
 
 A chapter and scene planner, an appearance tracker on every card, and timeline overlays (age, location, checks). Requested 2026-10-13 with a written brief (S1–S5), built one phase at a time with the user's go-ahead between phases. Branch `story` from `master` after `finding` was merged (`c497f09`); one commit per phase.
 
-> **Status (2026-10-13):** S1 accepted; S2 built, waiting for the user's decision on the speed options and go-ahead.
+> **Status (2026-10-13):** S1 and S2 accepted (S2 with tuning option (a)); S3 in progress.
 
 ### Confirmed decisions (from the brief)
 - **Structure and display only.** Nothing suggests, generates or rewrites story content: no suggested scenes, characters, plot or wording, and no "AI" anything. The app stores what the user enters and shows facts about it.
@@ -2559,7 +2559,7 @@ A chapter and scene planner, an appearance tracker on every card, and timeline o
 | Step | Commit | Status |
 |---|---|---|
 | S1. The plan document (server, plus the kind's sidebar group and a read-only pane) | 3bd0440 | done |
-| S2. The planner pane: board, outline, details panel; scenes in search and mentions | 94af0c7 | built; speed options waiting for the user |
+| S2. The planner pane: board, outline, details panel; scenes in search and mentions | 94af0c7, tuning (a): (this commit) | done |
 | S3. Appearance tracker, the plan's Matrix view, filter conditions | | |
 | S4. Timeline: entry places and a scenes lane | | |
 | S5. Timeline overlays: age, location, date cursor, checks | | |
@@ -2747,3 +2747,24 @@ A chapter and scene planner, an appearance tracker on every card, and timeline o
 - **(c) The sidebar not re-rendering for a non-card document's save** (only its `updated_at` changed). This is shared code too, and it would speed up timelines and canvases in large worlds as well.
 
 The user's real worlds have 5 and 2 cards, where the sidebar costs are negligible. The outline's rebuild doesn't depend on the number of cards.
+
+### S2 tuning: the outline kept by id
+**The user's decision (2026-10-13):** option (a) only; (b) and (c) are left as they are. Then go on to S3.
+
+**As built** (`js/plan/outline.js`):
+- **Kept by id:** rows and chapter blocks are kept by id, like the board's cards. A row is redrawn only when its signature changes (`sceneSignature`, plus whether it's story time). Rows move between the telling-order lists and the story-time lists without being rebuilt. `reorder()` (now exported from `board.js`) moves only what's out of place, so focus and scroll survive.
+- **Off screen:** chapter blocks and story-time rows have `content-visibility: auto`, keeping their last measured height.
+- **The world changing** (calendar, card types) redraws every row on the next update, as on the board.
+
+**Measured** (in-page, the 1,000-scene plan; script / to screen):
+
+| | Before | After |
+|---|---|---|
+| An update after one scene changed (every autosave while the outline shows) | 337 / about 400 ms | **8 / 14 ms** |
+| An update with nothing changed | 337 / 397 ms | 5 / 12 ms |
+| First build of the outline | 337 / 404 ms | 86 / 154 ms |
+| Switch to story time | (a full rebuild) | 109 / 136 ms |
+
+End to end (`s2_speed.py`, clicking the view and order buttons), the switches still take 0.6–2.7 s: each saves the setting, and the answer re-renders the 2,000-card sidebar (options (b) and (c), not taken). Scrolling the outline: median 48 ms a step, worst 541 ms (was 61 and 2,050), the worst being rows painted for the first time.
+
+**Verified:** `s2_planner.py` 58 of 58 (twice) and `s1_plans.py` 22 of 22.
