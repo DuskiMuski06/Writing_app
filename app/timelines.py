@@ -2,7 +2,8 @@
 
 A timeline document (doc_kinds.TimelineData) holds its own entries. An entry is a
 titled event with an optional start and end date in the world's calendar, an
-optional link back to a card, a note and a lane. Entries change one at a time
+optional link back to a card, a place (another card), a note and a lane.
+Entries change one at a time
 through their own endpoints, so two windows editing different entries never
 overwrite each other.
 
@@ -19,7 +20,7 @@ from app.schema_upgrade import new_section_id, normalize_newlines
 MAX_TITLE = 200
 MAX_NOTE = 5_000
 MAX_LANE = 60
-ENTRY_KEYS = {"title", "card_id", "start", "end", "note", "lane"}
+ENTRY_KEYS = {"title", "card_id", "start", "end", "note", "lane", "place_id"}
 
 
 def _line(value: Any) -> str:
@@ -42,13 +43,21 @@ def clean_entry(
     for key in unknown:
         errors[key] = f"{key!r} isn't part of a timeline entry."
     entry = dict(existing or {"id": new_section_id(), "title": "", "card_id": "", "start": None,
-                              "end": None, "note": "", "lane": ""})
+                              "end": None, "note": "", "lane": "", "place_id": ""})
 
     if "card_id" in raw:
         card_id = str(raw["card_id"] or "")
         if card_id and card_id not in card_titles:
             errors["card_id"] = "That card doesn't exist."
         entry["card_id"] = card_id
+    if "place_id" in raw:
+        place_id = raw["place_id"] if raw["place_id"] is not None else ""
+        if not isinstance(place_id, str):
+            errors["place_id"] = "The place must be a card id."
+            place_id = ""
+        elif place_id and place_id not in card_titles and place_id != (existing or {}).get("place_id"):
+            errors["place_id"] = "That card doesn't exist."
+        entry["place_id"] = place_id
     if "title" in raw:
         entry["title"] = _line(raw["title"])
     if not entry["title"] and entry["card_id"] in card_titles:

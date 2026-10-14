@@ -66,3 +66,66 @@ def test_card_dates_and_card_links(client, world):
     client.delete(api(world, f"/cards/{ada['id']}"))
     entry = client.get(url).json()["data"]["entries"][0]
     assert entry["card_id"] == "" and entry["title"] == "Ada crowned"  # kept, unlinked
+
+
+def test_entries_have_an_optional_place(client, world, data_dir):
+    import json
+    from app.storage import paths
+
+    timeline, url = setup(client, world)
+    varn = client.post(api(world, "/cards"), json={"type": "place", "title": "Varn"}).json()["id"]
+    ada = client.post(api(world, "/cards"), json={"type": "character", "title": "Ada"}).json()["id"]
+    added = client.post(url + "/entries", json={"title": "Founding", "card_id": ada, "place_id": varn, "start": {"era": "year", "year": 3}})
+    assert added.status_code == 201
+    entry = added.json()["document"]["data"]["entries"][0]
+    assert entry["place_id"] == varn and entry["card_id"] == ada
+    errors = client.post(url + "/entries", json={"title": "X", "place_id": "nope"}).json()["detail"]["errors"]
+    assert errors == {"place_id": "That card doesn't exist."}
+    assert client.post(url + "/entries", json={"title": "X", "place_id": 3}).json()["detail"]["errors"] == {"place_id": "The place must be a card id."}
+    plain = client.post(url + "/entries", json={"title": "Plain"}).json()["document"]["data"]["entries"][1]
+    assert plain["place_id"] == ""
+    cleared = client.patch(url + f"/entries/{entry['id']}", json={"place_id": None}).json()["document"]["data"]["entries"][0]
+    assert cleared["place_id"] == ""
+    client.patch(url + f"/entries/{entry['id']}", json={"place_id": varn})
+
+    # The card it's placed at lists it, told apart from entries about the card.
+    on = client.get(api(world, f"/cards/{varn}")).json()["timelines"]
+    assert [(t["title"], t["role"]) for t in on] == [("Founding", "place")]
+    assert [(t["title"], t["role"]) for t in client.get(api(world, f"/cards/{ada}")).json()["timelines"]] == [("Founding", "about")]
+
+    # Deleting the place: the entry stays, about the same card, with no place.
+    client.delete(api(world, f"/cards/{varn}"))
+    kept = client.get(url).json()["data"]["entries"][0]
+    assert (kept["title"], kept["card_id"], kept["place_id"]) == ("Founding", ada, "")
+
+    # An unknown place kept from a hand edit may stay; it can't be chosen anew.
+    path = paths.document_file(world["id"], timeline["id"])
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored["data"]["entries"][0]["place_id"] = "ghost"
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    assert client.patch(url + f"/entries/{kept['id']}", json={"title": "Founding 2", "place_id": "ghost"}).status_code == 200
+    assert client.patch(url + f"/entries/{plain['id']}", json={"place_id": "ghost"}).status_code == 422
+
+
+def test_old_timelines_load_unchanged_and_choose_scene_plans(client, world, data_dir):
+    import json
+    from app.storage import paths
+
+    old = {"mode": "dated", "entries": [{"id": "e1", "title": "Old", "card_id": "", "start": {"era": "year", "year": 4},
+                                         "end": None, "note": "n", "lane": "L"}],
+           "card_dates": [], "layout": "axis", "axis": {"x": 10, "k": 2}, "focus": "", "focus_depth": 1}
+    path = paths.document_file(world["id"], "old-timeline-01")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"id": "old-timeline-01", "kind": "timeline", "title": "Old", "folder_id": "", "data": old,
+                                "revision": 1, "schema_version": 1, "created_at": "2026-10-04T00:00:00+00:00",
+                                "updated_at": "2026-10-04T00:00:00+00:00"}), encoding="utf-8")
+    url = api(world, "/documents/old-timeline-01")
+    assert client.get(url).json()["data"] == old  # read as stored: nothing added, nothing rewritten
+    assert json.loads(path.read_text(encoding="utf-8"))["data"] == old
+    # The first save fills in the new keys with their defaults; everything else stays.
+    saved = client.patch(url, json={"data": {"layout": "list"}}).json()["data"]
+    assert saved["scene_plans"] == [] and saved["entries"][0]["place_id"] == ""
+    assert {k: v for k, v in saved["entries"][0].items() if k != "place_id"} == old["entries"][0]
+    chosen = client.patch(url, json={"data": {"scene_plans": ["book-one", "book-two"]}})
+    assert chosen.json()["data"]["scene_plans"] == ["book-one", "book-two"]
+    assert client.patch(url, json={"data": {"scene_plans": [f"p{i}" for i in range(21)]}}).status_code == 422

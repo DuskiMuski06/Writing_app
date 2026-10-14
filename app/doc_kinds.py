@@ -59,6 +59,7 @@ class TimelineEntry(BaseModel):
     end: dict[str, Any] | None = None    # with an end, the entry is a span
     note: str = ""
     lane: str = ""     # entries sharing a lane are drawn on the same row
+    place_id: str = ""  # the card where it happens, if any (added in S4; older entries read as "")
 
 
 class TimelineData(BaseModel):
@@ -76,6 +77,8 @@ class TimelineData(BaseModel):
     # steps of it ("" = everything).
     focus: str = ""
     focus_depth: int = Field(default=1, ge=0, le=2)
+    # Story plans whose dated scenes show as a read-only lane (S4); [] = none.
+    scene_plans: list[str] = Field(default_factory=list, max_length=20)
 
 
 MAX_COORD = 1_000_000  # canvas units (px at 100%); far beyond any real board

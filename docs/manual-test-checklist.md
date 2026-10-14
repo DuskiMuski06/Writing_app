@@ -607,3 +607,23 @@ Use a plan with three or more chapters, where one card is the point of view in o
 
 **Saved filters**
 - [ ] **29.12** In a saved filter, **Story plans**: "Appears in no scene" lists the cards in no plan; "Appears in <plan>" the cards in that plan. Deleting that plan flags the condition as ignored.
+
+## 30. Timelines: places and scenes (S4)
+
+Use a timeline with a few entries, a place card, and a story plan with some dated scenes (one a span), one approximate and one undated.
+
+**Places**
+- [ ] **30.1** A timeline made before this update looks exactly as it did (only the toolbar has a new **Scenes** button; in a narrow pane the toolbar may wrap one row sooner).
+- [ ] **30.2** ⌨ **Add entry**: the dialog has a **Place** field. Type part of a card's name, pick it with ↓ and Enter; save. Reopen the entry: the place shows as a chip with a remove ×; remove it and save.
+- [ ] **30.3** Give an entry a place: on the axis, its spoken name (and tooltip) says "at <place>"; in the List, the row reads "· at <place>" with the place as a link.
+- [ ] **30.4** Open the place's card: **On timelines** lists the entry with "happens here". Delete the place card: the entry stays, without a place.
+
+**Scenes**
+- [ ] **30.5** ⌨ **Scenes** (toolbar) lists the world's story plans; tick one. Under the entries, a lane named "Scenes · <plan>" shows its dated scenes as outlined pills with a dot ("3.2 Title"); a span is as wide as its dates; an approximate one is hatched. The choice is saved with the timeline.
+- [ ] **30.6** Scenes can't be dragged. A click (or Enter, when one has focus) opens the plan beside, with the scene selected; Ctrl+click opens it in this pane.
+- [ ] **30.7** ⌨ The arrow keys step through entries, card dates and scenes together, in time order. Each scene is read as "3.2 Title, <date>, a scene in <plan>".
+- [ ] **30.8** Scenes without a date are under **Undated scenes (n)** below the axis, folded; each opens the plan there. The summary counts the scenes shown and the undated ones.
+- [ ] **30.9** Change a scene's date in the planner: the timeline follows. Tick a second plan: it gets its own lane.
+- [ ] **30.10** **Focus** on a card: only scenes naming a card in reach stay. **Order only**: no scenes are drawn (the List says they show only on timelines ordered by date).
+- [ ] **30.11** **List**: scenes are rows among the entries by date, with "Scene in <plan>"; undated scenes are folded at the end.
+- [ ] **30.12** Delete a plan the timeline shows: its lane goes, and the **Scenes** menu offers "A deleted plan" (ticked) to untick.

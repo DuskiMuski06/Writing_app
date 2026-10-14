@@ -9,7 +9,12 @@
 // Entries change one at a time through their own endpoints, and each change
 // returns the whole timeline, which goes through store.setDocument so other
 // panes and windows showing it update too.
+//
+// A timeline can also show story plans' scenes (`scene_plans`): read-only, in a
+// lane of their own on the axis and as rows in the List, each opening its plan
+// at the scene. Scenes without a date are listed apart, folded.
 import { api } from "../api.js";
+import { cardField } from "../cardpicker.js";
 import { formatDate, position } from "../calendar.js";
 import { TimelineAxis } from "../timeline_axis.js";
 import { worldDateInput } from "../dateinput.js";
@@ -49,6 +54,8 @@ function entryDialog(ctx, { entry = null, initial = null, calendar, lanes, onSav
   const start = worldDateInput(calendar, "Start", { inputClass: "tl-input" });
   const end = worldDateInput(calendar, "End", { inputClass: "tl-input" });
   const lane = h("input", { type: "text", id: `${id}-l`, maxlength: 60, list: `${id}-lanes`, autocomplete: "off", placeholder: "optional" });
+  let placeId = "";
+  const place = cardField(ctx, { label: "Place", single: true, placeholder: "optional", onChange: (ids) => { placeId = ids[0] || ""; } });
   const note = h("textarea", { id: `${id}-n`, rows: 3, maxlength: 5000 });
 
   const fields = {
@@ -57,6 +64,7 @@ function entryDialog(ctx, { entry = null, initial = null, calendar, lanes, onSav
     start: field("start", h("span", { class: "tl-label" }, "Start"), start.el),
     end: field("end", h("span", { class: "tl-label" }, "End ", h("span", { class: "hint-inline" }, "for a span")), end.el),
     lane: field("lane", h("label", { for: lane.id }, "Lane"), lane),
+    place_id: field("place_id", null, place.el),
     note: field("note", h("label", { for: note.id }, "Note"), note),
   };
   const formError = h("p", { class: "form-error", role: "alert" });
@@ -75,7 +83,7 @@ function entryDialog(ctx, { entry = null, initial = null, calendar, lanes, onSav
   const form = h("form", { class: "dialog-body tl-form" },
     h("div", { class: "tl-form-row" }, fields.title.el, fields.card_id.el),
     fields.start.el, fields.end.el,
-    h("div", { class: "tl-form-row" }, fields.lane.el),
+    h("div", { class: "tl-form-row" }, fields.place_id.el, fields.lane.el),
     fields.note.el,
     h("datalist", { id: `${id}-lanes` }, lanes.map((name) => h("option", { value: name }))),
     formError,
@@ -88,6 +96,8 @@ function entryDialog(ctx, { entry = null, initial = null, calendar, lanes, onSav
   start.set(preset.start || null);
   end.set(preset.end || null);
   lane.value = preset.lane || "";
+  placeId = preset.place_id || "";
+  place.set(placeId ? [placeId] : []);
   note.value = preset.note || "";
 
   form.addEventListener("submit", async (event) => {
@@ -100,7 +110,7 @@ function entryDialog(ctx, { entry = null, initial = null, calendar, lanes, onSav
     }
     save.disabled = true;
     try {
-      await onSave({ title: title.value, card_id: card.value, start: start.value(), end: end.value(), lane: lane.value, note: note.value });
+      await onSave({ title: title.value, card_id: card.value, start: start.value(), end: end.value(), lane: lane.value, note: note.value, place_id: placeId });
       dialog.close("ok");
     } catch (error) {
       const errors = error.detail?.errors;
@@ -318,6 +328,14 @@ class TimelineView {
       if (isMenuOpenFor(this.datesButton)) closeMenu();
       else openMenu(this.datesButton, this.datesMenu(), { label: "Card dates" });
     });
+    // Story plans whose scenes show here (read-only).
+    this.plans = new Map();  // plan id -> plan document, fetched when chosen
+    this.scenesButton = h("button", { type: "button", class: "button ghost small", "aria-haspopup": "menu", "aria-expanded": "false" },
+      icon("plan", "icon small"), "Scenes");
+    this.scenesButton.addEventListener("click", () => {
+      if (isMenuOpenFor(this.scenesButton)) closeMenu();
+      else openMenu(this.scenesButton, this.scenesMenu(), { label: "Scenes", rebuild: () => this.scenesMenu() });
+    });
     const layoutButton = (layout, label, iconName) => {
       const button = h("button", { type: "button", class: "rel-mode", "aria-pressed": "false", dataset: { layout } },
         icon(iconName, "icon small"), label);
@@ -353,6 +371,7 @@ class TimelineView {
     this.axis = new TimelineAxis({
       onEdit: (entry) => this.edit(entry),
       onOpenCard: (cardId) => this.ctx.open("card", cardId, { beside: true }),
+      onOpenScene: (ref, event) => this.openScene(ref, event),
       onAdd: (start) => this.edit(null, { start }),
       onLineClick: (at) => this.quickAdd(at),
       onMove: (entry, changes) => this.moveEntry(entry, changes),
@@ -369,6 +388,7 @@ class TimelineView {
         h("div", { class: "rel-modes", role: "group", "aria-label": "Layout" }, this.layoutButtons),
         h("div", { class: "rel-modes", role: "group", "aria-label": "Order" }, this.modeButtons),
         this.datesButton,
+        this.scenesButton,
         h("span", { class: "tl-focus" }, h("span", { class: "rel-centre-label", "aria-hidden": "true" }, "Focus"), this.focusSelect, this.depthSelect),
         h("span", { class: "rel-spacer" }),
         this.zoomTools),
@@ -382,14 +402,24 @@ class TimelineView {
     ctx.store.flushers.add(this.flusher);
 
     this.onDocument = (event) => {
+      const changed = event.detail.doc;
+      if (changed.kind === "plan" && this.plans.has(changed.id)) {
+        this.plans.set(changed.id, changed);  // a scene shown here changed
+        this.render();
+        return;
+      }
       if (event.detail.doc.id !== this.id) return;
       const before = this.doc?.data;
       this.doc = event.detail.doc;
+      if (JSON.stringify(this.doc.data.scene_plans || []) !== JSON.stringify(before?.scene_plans || [])) this.loadPlans();
       if (JSON.stringify(this.doc.data.card_dates) !== JSON.stringify(before?.card_dates)) this.loadCardDates();
       else if (this.doc.data.focus && this.doc.data.focus !== before?.focus) this.loadRelations();
       else this.render();
     };
     this.onCards = () => this.scheduleCardDates();
+    // A plan shown here was deleted, or its cards changed: fetch the plans again.
+    this.onRefreshed = () => this.loadPlans();
+    ctx.store.addEventListener("documents-refreshed", this.onRefreshed);
     ctx.store.addEventListener("document", this.onDocument);
     ctx.store.addEventListener("card", this.onCards);
     ctx.store.addEventListener("documents", this.onCards);
@@ -408,6 +438,7 @@ class TimelineView {
   async load() {
     try {
       this.doc = await api.get(this.url);
+      await this.loadPlans({ render: false });
       await this.loadCardDates();
       this.message.hidden = true;
       if (this.focusWhenReady) this.focus(this.focusWhenReady === true ? undefined : this.focusWhenReady);
@@ -434,6 +465,57 @@ class TimelineView {
       this.relations = null;
     }
     if (render && this.alive) this.render();
+  }
+
+  // The plans this timeline shows scenes from (ids of plans that no longer exist
+  // are skipped; the Scenes menu offers to drop them).
+  async loadPlans({ render = true } = {}) {
+    const wanted = (this.doc?.data.scene_plans || []).filter((id) => this.ctx.store.getDoc("plan", id));
+    const plans = new Map();
+    await Promise.all(wanted.map(async (id) => {
+      try {
+        plans.set(id, await api.get(`/api/worlds/${encodeURIComponent(this.ctx.store.worldId)}/documents/${encodeURIComponent(id)}`));
+      } catch {
+        // Gone meanwhile: left out.
+      }
+    }));
+    this.plans = new Map(wanted.filter((id) => plans.has(id)).map((id) => [id, plans.get(id)]));
+    if (render && this.alive) this.render();
+  }
+
+  // The scenes shown, in the plans' order then telling order: [{plan, scene, number}].
+  // With a focus card, only scenes naming a card within reach.
+  sceneRefs(reach) {
+    const refs = [];
+    for (const doc of this.plans.values()) {
+      (doc.data.chapters || []).forEach((chapter, c) => (chapter.scenes || []).forEach((scene, s) => {
+        const named = [scene.pov, scene.place, ...(scene.cards || [])].filter(Boolean);
+        if (reach && !named.some((id) => reach.has(id))) return;
+        refs.push({ plan: { id: doc.id, title: this.ctx.store.getDoc("plan", doc.id)?.title || doc.title }, scene, number: `${c + 1}.${s + 1}` });
+      }));
+    }
+    return refs;
+  }
+
+  openScene(ref, event) {
+    this.ctx.open("plan", ref.plan.id, { beside: !(event?.ctrlKey || event?.metaKey), focus: { scene: ref.scene.id } });
+  }
+
+  scenesMenu() {
+    const chosen = this.doc?.data.scene_plans || [];
+    const plans = [...this.ctx.store.documents.values()].filter((d) => d.kind === "plan").sort((a, b) => a.title.localeCompare(b.title));
+    const toggle = (id, label) => ({
+      label, checkbox: true, checked: chosen.includes(id), keepOpen: true,
+      onSelect: () => this.setData({ scene_plans: chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id] },
+        `${chosen.includes(id) ? "Hiding" : "Showing"} scenes from ${label}.`),
+    });
+    const gone = chosen.filter((id) => !plans.some((d) => d.id === id));
+    if (!plans.length && !gone.length) return [{ label: "No story plans yet", disabled: true }];
+    return [
+      { heading: "Show scenes from" },
+      ...plans.map((d) => toggle(d.id, d.title)),
+      ...gone.map((id) => toggle(id, "A deleted plan")),
+    ];
   }
 
   scheduleCardDates() {
@@ -681,10 +763,23 @@ class TimelineView {
       h("div", { class: "tl-main" },
         title,
         link,
+        entry.place_id ? h("span", { class: "tl-linked tl-place" }, "· at ", this.cardRef(entry.place_id) || "a deleted card") : null,
         entry.lane ? h("span", { class: "chip tl-lane" }, entry.lane) : null,
         number && entry.start ? h("span", { class: "tl-sub" }, whenText(this.calendar, entry)) : null,
         entry.note ? h("p", { class: "tl-note" }, entry.note) : null),
       h("div", { class: "tl-tools" }, tools));
+  }
+
+  // A scene from a story plan: read-only; its number and title open the plan there.
+  sceneRow(ref) {
+    const { scene } = ref;
+    const open = h("button", { type: "button", class: "ref tl-scene", title: "Open the plan at this scene (Ctrl-click to open it here)" },
+      icon("plan", "icon small"), `${ref.number} ${scene.title || "Untitled scene"}`);
+    open.addEventListener("click", (event) => this.openScene(ref, event));
+    return h("li", { class: `tl-row is-scene${scene.end ? " is-span" : ""}` },
+      h("span", { class: "tl-when" }, scene.start ? whenText(this.calendar, scene) : "—"),
+      h("div", { class: "tl-main" }, open, h("span", { class: "tl-sub" }, `Scene in ${ref.plan.title}`)),
+      h("div", { class: "tl-tools" }));
   }
 
   cardDateRow(item) {
@@ -706,6 +801,9 @@ class TimelineView {
     press(this.layoutButtons, "layout", layout);
     this.datesButton.classList.toggle("has-filter", chosen.length > 0);
     this.datesButton.setAttribute("aria-label", chosen.length ? `Card dates (${chosen.length} shown)` : "Card dates");
+    const plansShown = this.doc.data.scene_plans || [];
+    this.scenesButton.classList.toggle("has-filter", plansShown.length > 0);
+    this.scenesButton.setAttribute("aria-label", plansShown.length ? `Scenes (from ${plural(plansShown.length, "plan")})` : "Scenes");
 
     const cards = [...this.ctx.store.documents.values()].filter((d) => d.kind === "card").sort((a, b) => a.title.localeCompare(b.title));
     if (document.activeElement !== this.focusSelect) {
@@ -733,6 +831,7 @@ class TimelineView {
     const shownDates = mode === "dated"
       ? this.cardDates.items.filter((i) => chosen.includes(i.field) && this.ctx.store.getDoc("card", i.card_id) && (!reach || reach.has(i.card_id)))
       : [];
+    const scenes = mode === "dated" ? this.sceneRefs(reach) : [];
 
     this.axis.root.hidden = layout !== "axis";
     this.list.hidden = layout === "axis";
@@ -740,7 +839,7 @@ class TimelineView {
       const { store } = this.ctx;
       this.axis.update({
         entries, mode, calendar: this.calendar, view: this.doc.data.axis, titleOf: (id) => this.titleOf(id),
-        cardDates: shownDates,
+        cardDates: shownDates, scenes,
         // A linked card's type icon and colour, for its label pill.
         look: (id) => {
           const doc = store.getDoc("card", id);
@@ -749,15 +848,19 @@ class TimelineView {
           return { icon: () => cardMark(doc, type), tone: toneStyle(type) };
         },
       });
-      this.renderSummary(entries, shownDates, reach);
+      this.renderSummary(entries, shownDates, reach, scenes);
       return;
     }
-    this.renderList(entries, shownDates, reach);
+    this.renderList(entries, shownDates, reach, scenes);
   }
 
-  renderSummary(entries, shownDates, reach) {
+  renderSummary(entries, shownDates, reach, scenes = []) {
     const parts = [plural(entries.length, "entry", "entries")];
     if (shownDates.length) parts.push(plural(shownDates.length, "card date"));
+    if (scenes.length) {
+      const undatedScenes = scenes.filter((r) => !r.scene.start || position(this.calendar, r.scene.start) == null).length;
+      parts.push(`${plural(scenes.length, "scene")} from ${plural(this.plans.size, "plan")}${undatedScenes ? ` (${undatedScenes} undated)` : ""}`);
+    }
     const undated = entries.filter((e) => !e.start).length;
     if (undated && this.doc.data.mode === "dated") parts.push(`${undated} undated`);
     if (reach) {
@@ -769,7 +872,7 @@ class TimelineView {
     this.summary.textContent = parts.join(" · ");
   }
 
-  renderList(entries, shownDates, reach) {
+  renderList(entries, shownDates, reach, scenes = []) {
     const { mode, card_dates: chosen } = this.doc.data;
     this.datesButton.classList.toggle("has-filter", chosen.length > 0);
     this.datesButton.setAttribute("aria-label", chosen.length ? `Card dates (${chosen.length} shown)` : "Card dates");
@@ -782,10 +885,13 @@ class TimelineView {
     if (mode === "sequence") {
       sections.push(h("ol", { class: "tl-items" }, entries.map((e, i) => this.entryRow(e, i + 1))));
       if (chosen.length) sections.push(h("p", { class: "tl-hint" }, "Cards' dates show only on timelines ordered by date."));
+      if (this.doc.data.scene_plans?.length) sections.push(h("p", { class: "tl-hint" }, "Scenes show only on timelines ordered by date."));
     } else {
       const placed = [
         ...entries.filter((e) => e.start).map((e) => ({ at: position(this.calendar, e.start), row: () => this.entryRow(e) })),
         ...shownDates.map((i) => ({ at: position(this.calendar, i.date), row: () => this.cardDateRow(i) })),
+        ...scenes.filter((r) => r.scene.start && position(this.calendar, r.scene.start) != null)
+          .map((r) => ({ at: position(this.calendar, r.scene.start), row: () => this.sceneRow(r) })),
       ];
       // Dates whose era left the calendar can't be placed: they go last, still shown.
       placed.sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
@@ -793,6 +899,14 @@ class TimelineView {
       if (placed.length) sections.push(h("ul", { class: "tl-items" }, placed.map((p) => p.row())));
       if (undated.length) {
         sections.push(h("h3", { class: "tl-group" }, "Undated"), h("ul", { class: "tl-items" }, undated.map((e) => this.entryRow(e))));
+      }
+      const undatedScenes = scenes.filter((r) => !r.scene.start || position(this.calendar, r.scene.start) == null);
+      if (undatedScenes.length) {
+        const open = this.list.querySelector("details.tl-undated-scenes")?.open || false;
+        const details = h("details", { class: "tl-undated-scenes" }, h("summary", { class: "tl-group" }, `Undated scenes (${undatedScenes.length})`),
+          h("ul", { class: "tl-items" }, undatedScenes.map((r) => this.sceneRow(r))));
+        details.open = open;
+        sections.push(details);
       }
     }
     if (!entries.length && !shownDates.length) {
@@ -838,6 +952,7 @@ class TimelineView {
     store.removeEventListener("card", this.onCards);
     store.removeEventListener("documents", this.onCards);
     store.removeEventListener("world", this.onCards);
+    store.removeEventListener("documents-refreshed", this.onRefreshed);
     this.root.remove();
   }
 }

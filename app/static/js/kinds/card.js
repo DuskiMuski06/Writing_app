@@ -327,7 +327,8 @@ class LinksFooter {
       const open = h("button", { type: "button", class: "ref", title: "Open the timeline" },
         icon("timeline", "icon small"), ctx.store.getDoc("timeline", item.doc_id)?.title || item.doc_title);
       open.addEventListener("click", (event) => ctx.open("timeline", item.doc_id, { beside: !(event.ctrlKey || event.metaKey) }));
-      return h("li", {}, open, h("span", { class: "relation" }, item.title));
+      // An entry placed at this card (S4) says so; one about it reads as before.
+      return h("li", {}, open, h("span", { class: "relation" }, item.role === "place" ? `${item.title} · happens here` : item.title));
     }));
     if (!this.form.hidden) this.renderPreview();
   }

@@ -7,6 +7,10 @@
 //                    named ticks
 //   below the line   spans (entries with an end date) as pill-shaped bars,
 //                    stacked by date so overlapping spans take separate rows
+//   scene lanes      under the spans, a read-only lane per story plan the
+//                    timeline shows: its dated scenes as outlined pills (a span
+//                    as wide as its dates), packed into rows by screen position;
+//                    a click opens the plan at the scene (onOpenScene)
 //
 // The stacking rules live in timeline_layout.js. Dates become x as
 // `x = view.x + position(calendar, date) * view.k` (calendar.js): view.k is px per
@@ -32,6 +36,9 @@ const PILL_H = 28;
 const TICK_ROW = 68;        // tick labels under the line (two lines at era starts)
 const BAR_H = 28;
 const BAR_GAP = 8;
+const LANE_HEAD = 30;       // a scene lane's name, above its rows
+const SCENE_H = 26;
+const SCENE_GAP = 6;
 const MIN_TICK_PX = 84;     // ticks at least this far apart
 const DRAG_SLOP = 4;
 const LINE_HIT = 10;        // px above and below the line that count as "on the line"
@@ -44,8 +51,8 @@ const NICE = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 500
 const pillWidth = (text, icon) => Math.min(280, 24 + (icon ? 20 : 0) + text.length * 7.2);
 
 export class TimelineAxis {
-  constructor({ onEdit, onOpenCard, onAdd, onLineClick, onMove, onReorder, onViewChange }) {
-    Object.assign(this, { onEdit, onOpenCard, onAdd, onLineClick, onMove, onReorder, onViewChange });
+  constructor({ onEdit, onOpenCard, onOpenScene, onAdd, onLineClick, onMove, onReorder, onViewChange }) {
+    Object.assign(this, { onEdit, onOpenCard, onOpenScene, onAdd, onLineClick, onMove, onReorder, onViewChange });
     // The hover marker on the line, and the dot of an entry being started there
     // (with its popover, filled in by the timeline view). Both outlive redraws.
     this.ghostLabel = h("span", { class: "tla-ghost-label" });
@@ -67,7 +74,7 @@ export class TimelineAxis {
     this.body = h("div", { class: "tla-body", role: "group", "aria-label": "Timeline", "aria-describedby": helpId },
       this.stage,
       h("p", { class: "visually-hidden", id: helpId },
-        "Arrow keys move between entries in time order. Enter edits the entry. Plus and minus zoom, 0 shows the whole timeline."));
+        "Arrow keys move between entries in time order. Enter edits the entry; on a scene from a story plan, Enter opens the plan at that scene. Plus and minus zoom, 0 shows the whole timeline."));
     // "← 2 earlier" / "5 later →": entries outside the view, one click away.
     this.earlier = h("button", { type: "button", class: "chip tla-edge is-left", hidden: true });
     this.later = h("button", { type: "button", class: "chip tla-edge is-right", hidden: true });
@@ -94,7 +101,9 @@ export class TimelineAxis {
   // entries: the timeline's entries (already filtered); cardDates: [{card_id, label,
   // date}]; mode: "dated" | "sequence"; view: saved {x, k} or null. look(cardId)
   // gives a card's { icon: () => Node, tone: toneStyle() } for its label, or null.
-  update({ entries, cardDates, mode, calendar, view, titleOf, look }) {
+  // scenes: [{plan: {id, title}, scene, number}] from the story plans shown (dated
+  // or not; only dated ones are drawn, and only on a timeline ordered by date).
+  update({ entries, cardDates, mode, calendar, view, titleOf, look, scenes = [] }) {
     // Positions mean dates in one mode and steps in the other: on a switch, refit
     // (and save that, so the old mode's saved view isn't applied again).
     const switched = Boolean(this.mode) && mode !== this.mode;
@@ -116,6 +125,7 @@ export class TimelineAxis {
         items.push({
           key: entry.id, entry, start, end: end != null && end > start ? end : null, label: entry.title, look: lookOf(entry.card_id),
           when: entry.end ? `${formatDate(calendar, entry.start)} to ${formatDate(calendar, entry.end)}` : formatDate(calendar, entry.start),
+          place: entry.place_id ? titleOf(entry.place_id) : "",
         });
       }
       for (const item of cardDates) {
@@ -126,9 +136,21 @@ export class TimelineAxis {
           label: `${titleOf(item.card_id)} · ${item.label}`, when: formatDate(calendar, item.date),
         });
       }
+      for (const ref of scenes) {
+        const { scene } = ref;
+        const start = scene.start ? position(calendar, scene.start) : null;
+        if (start == null) continue;
+        const end = scene.end ? position(calendar, scene.end) : null;
+        items.push({
+          key: `scene:${ref.plan.id}:${scene.id}`, sceneRef: ref, start, end: end != null && end > start ? end : null,
+          label: `${ref.number} ${scene.title || "Untitled scene"}`,
+          when: scene.end ? `${formatDate(calendar, scene.start)} to ${formatDate(calendar, scene.end)}` : formatDate(calendar, scene.start),
+        });
+      }
     }
     this.items = items.sort((a, b) => a.start - b.start || a.label.localeCompare(b.label));
     this.undatedEntries = mode === "sequence" ? [] : entries.filter((e) => !e.start || position(calendar, e.start) == null);
+    this.undatedScenes = mode === "sequence" ? [] : scenes.filter((r) => !r.scene.start || position(calendar, r.scene.start) == null);
     // The saved view is used once, when the axis first gets its data; after that
     // the axis keeps its own (changes go out through onViewChange).
     if (switched) this.fit();
@@ -301,14 +323,17 @@ export class TimelineAxis {
 
     // Lay out: labels above (by screen width, so they reflow with zoom), spans
     // below (by date, so their rows hold steady).
-    const points = stackLabels(this.items.filter((i) => i.end == null).map((item) => ({
+    const own = this.items.filter((i) => !i.sceneRef);
+    const points = stackLabels(own.filter((i) => i.end == null).map((item) => ({
       item, x: this.pxOf(item.start), width: pillWidth(item.label, item.look),
     })));
-    const spans = stackSpans(this.items.filter((i) => i.end != null).map((item) => ({ item, start: item.start, end: item.end })));
+    const spans = stackSpans(own.filter((i) => i.end != null).map((item) => ({ item, start: item.start, end: item.end })));
     const tiers = points.reduce((most, p) => Math.max(most, p.tier + 1), 0);
     const rows = spans.reduce((most, s) => Math.max(most, s.row + 1), 0);
+    const lanes = this.sceneLanes();
     const above = tiers ? STEM + PILL_H + (tiers - 1) * TIER_H + 16 : 40;
-    const below = TICK_ROW + (rows ? rows * (BAR_H + BAR_GAP) + 16 : 0);
+    const lanesHeight = lanes.reduce((sum, lane) => sum + LANE_HEAD + lane.rows * (SCENE_H + SCENE_GAP) + 10, 0);
+    const below = TICK_ROW + (rows ? rows * (BAR_H + BAR_GAP) + 16 : 0) + lanesHeight;
     // The line sits a little above the middle unless the labels need more room.
     const height = this.stage.clientHeight;
     const axisY = Math.max(above, Math.round(height * 0.42));
@@ -335,8 +360,8 @@ export class TimelineAxis {
         type: "button",
         tabindex: item.key === this.current ? "0" : "-1",
         dataset: { key: item.key },
-        title: `${item.label} · ${item.when}`,
-        "aria-label": `${item.label}, ${item.when}${item.entry?.lane ? `, lane ${item.entry.lane}` : ""}${item.card ? ", from the card" : ""}`,
+        title: `${item.label} · ${item.when}${item.place ? ` · at ${item.place}` : ""}`,
+        "aria-label": `${item.label}, ${item.when}${item.place ? `, at ${item.place}` : ""}${item.entry?.lane ? `, lane ${item.entry.lane}` : ""}${item.card ? ", from the card" : ""}${item.sceneRef ? `, a scene in ${item.sceneRef.plan.title}` : ""}`,
         ...props,
       }, children);
       this.itemEls.set(item.key, el);
@@ -379,7 +404,21 @@ export class TimelineAxis {
       ]));
     }
 
-    if (!this.items.length) {
+    // Scene lanes: each plan's name, then its scenes in rows.
+    let laneTop = axisY + TICK_ROW + (rows ? rows * (BAR_H + BAR_GAP) + 16 : 0);
+    for (const lane of lanes) {
+      nodes.push(h("div", { class: "tla-lane-head", style: { top: `${laneTop}px` }, "aria-hidden": "true" },
+        h("span", { class: "tla-lane-name" }, `Scenes · ${lane.plan.title}`)));
+      for (const { item, left, width, row } of lane.placed) {
+        nodes.push(button(item, {
+          class: `tla-item tla-scene${item.end != null ? " is-span" : ""}${item.sceneRef.scene.start?.approx ? " is-approx" : ""}`,
+          style: { left: `${left}px`, top: `${laneTop + LANE_HEAD + row * (SCENE_H + SCENE_GAP)}px`, width: `${width}px` },
+        }, [h("span", { class: "tla-scene-dot", "aria-hidden": "true" }), h("span", { class: "tla-scene-text" }, item.label)]));
+      }
+      laneTop += LANE_HEAD + lane.rows * (SCENE_H + SCENE_GAP) + 10;
+    }
+
+    if (!own.length) {
       nodes.push(h("p", { class: "tla-empty", style: { top: `${axisY + TICK_ROW}px` } },
         this.mode === "sequence" ? "No entries yet." : "Nothing dated to show yet. Click the line to add an entry at that date."));
     }
@@ -389,6 +428,33 @@ export class TimelineAxis {
     // Focus goes back to the same entry; that isn't the user moving to it, so the
     // view stays where it is (see reveal).
     if (hadFocus) this.restoreFocus(hadFocus);
+  }
+
+  // The scene lanes in view: per plan, its dated scenes packed into rows by
+  // screen position (a pill as wide as its label, or as its span when wider).
+  sceneLanes() {
+    const byPlan = new Map();
+    for (const item of this.items) {
+      if (!item.sceneRef) continue;
+      const { plan } = item.sceneRef;
+      if (!byPlan.has(plan.id)) byPlan.set(plan.id, { plan, items: [] });
+      byPlan.get(plan.id).items.push(item);
+    }
+    return [...byPlan.values()].map((lane) => {
+      const rowsEnd = [];
+      const placed = lane.items.map((item) => {
+        const left = this.pxOf(item.start);
+        const span = item.end != null ? this.pxOf(item.end) - left : 0;
+        return { item, left, width: Math.max(span, pillWidth(item.label, false) - 4) };
+      }).sort((a, b) => a.left - b.left);
+      for (const entry of placed) {
+        let row = rowsEnd.findIndex((end) => end + 6 <= entry.left);
+        if (row < 0) row = rowsEnd.push(-Infinity) - 1;
+        rowsEnd[row] = entry.left + entry.width;
+        entry.row = row;
+      }
+      return { plan: lane.plan, placed, rows: rowsEnd.length };
+    });
   }
 
   restoreFocus(key) {
@@ -430,12 +496,30 @@ export class TimelineAxis {
 
   drawUndated() {
     const list = this.undatedEntries || [];
-    this.undated.hidden = !list.length;
-    this.undated.replaceChildren(h("span", { class: "tla-undated-title" }, "Undated"), ...list.map((entry) => {
+    const scenes = this.undatedScenes || [];
+    this.undated.hidden = !list.length && !scenes.length;
+    // "Undated" heads the entries without a date (and, as before S4, stays in the
+    // tray while it's hidden); a timeline showing only undated scenes doesn't need it.
+    const parts = list.length || !scenes.length ? [h("span", { class: "tla-undated-title" }, "Undated"), ...list.map((entry) => {
       const button = h("button", { type: "button", class: "chip tla-undated-item" }, entry.title);
       button.addEventListener("click", () => this.onEdit(entry));
       return button;
-    }));
+    })] : [];
+    if (scenes.length) {
+      // Kept folded: a plan can hold many scenes without dates.
+      const open = this.undated.querySelector("details.tla-undated-scenes")?.open || false;
+      const details = h("details", { class: "tla-undated-scenes" },
+        h("summary", {}, `Undated scenes (${scenes.length})`),
+        h("span", { class: "tla-undated-list" }, scenes.map((ref) => {
+          const button = h("button", { type: "button", class: "chip tla-undated-item", title: `A scene in ${ref.plan.title}` },
+            `${ref.number} ${ref.scene.title || "Untitled scene"}`);
+          button.addEventListener("click", (event) => this.onOpenScene?.(ref, event));
+          return button;
+        })));
+      details.open = open;
+      parts.push(details);
+    }
+    this.undated.replaceChildren(...parts);
   }
 
   // --- clicking the line ---
@@ -567,7 +651,7 @@ export class TimelineAxis {
         }
         if (!item) {
           this.setView({ ...origin, x: origin.x + dx }, { quiet: true });
-        } else if (!item.card) {
+        } else if (item.entry) {
           this.preview(el, handle, dx);
         }
       };
@@ -585,7 +669,7 @@ export class TimelineAxis {
           return;
         }
         this.suppressClick = true;  // the click that ends a drag isn't a click on the entry
-        if (!item.card) this.commitDrag(item, handle, upEvent.clientX - startX);
+        if (item.entry) this.commitDrag(item, handle, upEvent.clientX - startX);
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", end);
@@ -599,7 +683,7 @@ export class TimelineAxis {
         this.suppressClick = false;
         return;
       }
-      this.activate(this.itemFor(el));
+      this.activate(this.itemFor(el), event);
     });
     body.addEventListener("pointermove", (event) => this.hover(event));
     body.addEventListener("pointerleave", () => {
@@ -640,9 +724,10 @@ export class TimelineAxis {
     });
   }
 
-  activate(item) {
+  activate(item, event) {
     if (!item) return;
     if (item.card) this.onOpenCard(item.card.card_id);
+    else if (item.sceneRef) this.onOpenScene?.(item.sceneRef, event);
     else this.onEdit(item.entry);
   }
 

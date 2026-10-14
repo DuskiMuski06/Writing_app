@@ -80,14 +80,15 @@ def list_documents(world_id: str, cached: bool = True) -> list[dict[str, Any]]:
 
 
 def card_payload(world_id: str, card_id: str, cached: bool = True) -> dict[str, Any]:
-    """GET /cards/{id}: the card, the timeline entries about it and its
-    backlinks. The card itself is read from its file; only the scan for
+    """GET /cards/{id}: the card, the timeline entries about it or placed at it,
+    and its backlinks. The card itself is read from its file; only the scan for
     backlinks uses the snapshot (or every file, with `cached=False`)."""
     card = card_store.get_card(world_id, card_id)
     on_timelines = [
-        {"doc_id": doc.id, "doc_title": doc.title, "entry_id": entry["id"], "title": entry["title"]}
+        {"doc_id": doc.id, "doc_title": doc.title, "entry_id": entry["id"], "title": entry["title"],
+         "role": "about" if entry.get("card_id") == card_id else "place"}
         for doc in doc_store.all_docs(world_id) if doc.kind == "timeline"
-        for entry in doc.data.get("entries", []) if entry.get("card_id") == card_id
+        for entry in doc.data.get("entries", []) if card_id in (entry.get("card_id"), entry.get("place_id"))
     ]
     others = snapshot.cards(world_id) if cached else None
     return {

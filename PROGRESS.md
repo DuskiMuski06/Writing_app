@@ -2546,7 +2546,7 @@ The rest of a selection's 0.6 s is the browser restyling and repainting 500 card
 
 A chapter and scene planner, an appearance tracker on every card, and timeline overlays (age, location, checks). Requested 2026-10-13 with a written brief (S1–S5), built one phase at a time with the user's go-ahead between phases. Branch `story` from `master` after `finding` was merged (`c497f09`); one commit per phase.
 
-> **Status (2026-10-13):** S1 and S2 accepted (S2 with tuning option (a)); S3 built, waiting for the user's go-ahead.
+> **Status (2026-10-14):** S1–S3 accepted (S2 with tuning option (a)); S4 built, waiting for the user's go-ahead.
 
 ### Confirmed decisions (from the brief)
 - **Structure and display only.** Nothing suggests, generates or rewrites story content: no suggested scenes, characters, plot or wording, and no "AI" anything. The app stores what the user enters and shows facts about it.
@@ -2560,8 +2560,8 @@ A chapter and scene planner, an appearance tracker on every card, and timeline o
 |---|---|---|
 | S1. The plan document (server, plus the kind's sidebar group and a read-only pane) | 3bd0440 | done |
 | S2. The planner pane: board, outline, details panel; scenes in search and mentions | 94af0c7, tuning (a): 2c8b962 | done |
-| S3. Appearance tracker, the plan's Matrix view, filter conditions | 4acb214 | built, waiting for the user's go-ahead |
-| S4. Timeline: entry places and a scenes lane | | |
+| S3. Appearance tracker, the plan's Matrix view, filter conditions | 4acb214 | done |
+| S4. Timeline: entry places and a scenes lane | (this commit) | built, waiting for the user's go-ahead |
 | S5. Timeline overlays: age, location, date cursor, checks | | |
 
 ### The synthetic world, extended
@@ -2844,3 +2844,70 @@ End to end (`s2_speed.py`, clicking the view and order buttons), the switches st
   - no page or console errors.
 - **Regressions** on the scratch copy with the synthetic world: `s2_planner` 58, `s1_plans` 22, `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f7_click` 41, `d6` 31, `d6_layout` 5, `keyboard` 23.
 - **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+### S4 as built (timeline places, and scenes on timelines)
+- **Data** (the only new keys are the two the brief names, both optional):
+  - `TimelineEntry.place_id` (a card, default `""`) is in `ENTRY_KEYS`. `clean_entry` refuses an unknown card ("That card doesn't exist.") or a non-string, keeps an unknown id already stored (a hand edit), and reads `null` as none.
+  - `TimelineData.scene_plans` (plan ids, at most 20, default `[]`) is changed through the ordinary PATCH.
+  - Files written before S4 are served exactly as stored; their first save fills in the two defaults and changes nothing else (tested).
+- **The card sweep** (`docs.sweep_card`, since S1) now clears `place_id` too. The entry stays, about the same card.
+- **`documents.card_payload`:** a card's `timelines` now include entries placed at it, each with `role` (`about` or `place`). The appearances answer (S3) already reported both.
+- **Client:**
+  - **The entry dialog:** a **Place** field (`cardField`, single, the S2 picker) beside Lane.
+  - **Showing the place:** the axis adds ", at <place>" to an entry's spoken name and tooltip (its look is unchanged); the List adds "· at <place>" as a link; the card's **On timelines** reads "<entry> · happens here" for a placed entry.
+  - **The Scenes menu** in the timeline toolbar lists the story plans to tick, and "A deleted plan" (ticked) for one that's gone, to untick. The view fetches the chosen plans, follows their `document` events (an edit in the planner shows at once), and fetches again after a document refresh.
+  - **The scene lane** (`timeline_axis.js`): under the span rows, a lane per plan headed "Scenes · <plan>". Each dated scene is an outlined pill with a dot ("3.2 Title"); a span is as wide as its dates; approximate is hatched as for entries. Pills are packed into rows by screen position.
+    - **Read-only:** the drag code now moves only entries, so scenes and card dates never move.
+    - **Opening:** a click or Enter opens the plan beside at the scene (Ctrl+click: in this pane), as card dates open their card.
+    - **Keyboard and edges:** scenes join the arrow-key time order and the "n earlier / later" counts.
+  - **Undated scenes** go in a folded "Undated scenes (n)" group in the axis's undated tray, and at the end of the List.
+  - **The List** interleaves dated scenes by date ("Scene in <plan>").
+  - **Focus filter:** a focus card keeps only scenes naming a card within reach.
+  - **Order only:** no scenes are drawn, and the List says so.
+  - **The summary** says "n scenes from m plans (k undated)".
+  - **CSS:** `.tla-lane-head`, `.tla-scene`, `.tla-undated-scenes`, `.tl-row.is-scene`, with existing tokens only.
+- **Checklist:** section **30** (12 steps).
+
+**Old timelines, `tests/browser/s4_oldtimeline.py`:**
+- **The test set:** four timelines written in the pre-S4 file format, drawn with the code before S4 (captured twice, identical) and again with S4:
+  - dated, with a saved zoom, card dates, a span, approximate dates, lanes, card links and an undated entry;
+  - focused on a card plus one step;
+  - order only;
+  - the List layout.
+- **Result:** every item (key, classes, position, size, spoken name, text), the ticks, the line's caps, the undated tray, the edge buttons, the summary and the List's rows are **identical**.
+- **The one difference:** on the focused timeline, the whole drawing sits 15 px higher (the line at 288 px instead of 303). The toolbar gained a **Scenes** button and, in that 1400 px window, wraps onto a second row. The stage is shorter, and the line sits at 42% of its height. The compare therefore measures heights from the line and reports the line's own position apart.
+- **One thing I first changed by mistake:** the hidden undated tray used to keep its "Undated" heading while hidden, and my first version emptied it. That's put back, so the tray is identical too.
+
+**Defaults applied in S4:**
+1. **Opening a scene from a timeline** opens the plan beside (Ctrl+click: in this pane), as the timeline's card dates open their card. The S3 card links do the opposite, as the brief says for them.
+2. **The place picker** takes any card, not only places.
+3. **Scenes are left out of order-only timelines.** Their dates mean nothing there.
+4. **The focus filter** applies to scenes: a scene stays when its point of view, place or any card present is within reach.
+5. **The lane's name** stays shown while the plan has dated scenes, even if none are in view.
+6. **Undated scenes** are folded, and stay open or closed across redraws.
+7. **An unknown place** kept from a hand edit may stay on its entry, but can't be chosen anew. Plans for `scene_plans` aren't checked on save: ids of deleted plans are skipped and flagged in the menu.
+
+**Verified:**
+- **pytest:** 191 fast, 196 with the slow ones (2 new in `tests/test_timelines.py`):
+  - **the place:** stored, refused when unknown or not a string, cleared with `null`; listed on the place's card with its role; cleared when that card is deleted, the entry kept; a kept unknown id allowed but not chosen anew;
+  - **an old timeline file:** read as stored and unchanged on disk; its first save adds only the defaults; `scene_plans` saved and limited.
+- **Edge `tests/browser/s4_timeline.py <screenshot dir>`, 30 of 30,** three runs:
+  - **places:** the picker; saved; read out on the axis; shown when editing; removed; shown in the List; "happens here" on the card; kept on deleting the place;
+  - **scenes:** the menu; the choice saved; the lane named; dated scenes drawn and read out; a span as wide as its dates; undated ones folded; the summary;
+  - **read-only and keyboard:** a drag changing nothing and opening nothing; arrows reaching scenes in time order; Enter opening the plan beside at the scene;
+  - **following changes:** a planner edit reaching the timeline; two lanes; approximate hatched;
+  - **filters and layouts:** focus filtering scenes; the List interleaving scenes by date, undated folded; names and contrast in the List and on the axis with lanes; order-only drawing none;
+  - **a deleted plan:** dropped and flagged, unticked and saved;
+  - no page or console errors.
+- **`s4_oldtimeline.py`:** identical, as above.
+- **Regressions** on the scratch copy with the synthetic world: `s3_appears` 34, `s2_planner` 58, `s1_plans` 22, `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f7_click` 41, `d6` 31, `d6_layout` 5, `keyboard` 23.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+**Speed** (`tests/browser/s4_speed.py <synthetic world id>`, the synthetic timeline of 100 entries; headless Edge). Not asked for in S4, measured for S5's overlays; nothing tuned:
+
+| | Open | Pan (wheel, two frames a step) |
+|---|---|---|
+| 100 entries, no scenes | 585 ms | median 14 ms, p90 32, worst 34 |
+| With the 1,000-scene plan (597 dated scenes drawn) | 328 ms | median 35 ms, p90 39, worst 59 |
+
+The axis redraws everything on each pan step, as it always has (T3), so its cost grows with what's drawn. S5's target (8 overlays on 2,000 entries, panning as smoothly as now) will need this measured again.

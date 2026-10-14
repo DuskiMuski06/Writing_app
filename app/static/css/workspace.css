@@ -2044,3 +2044,25 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 .mx-detail[hidden] { display: none; }
 .mx-detail-head { display: flex; align-items: center; justify-content: space-between; }
 .mx-detail h4 { margin: 0; font-size: var(--text-ui); }
+
+/* A timeline's scene lanes (S4): read-only scenes from story plans. Told apart
+   from entries by shape: an outlined pill with a leading dot, never filled. */
+.tla-lane-head { position: absolute; left: 0; right: 0; height: 30px; display: flex; align-items: flex-end; padding: 0 0 4px 16px;
+  border-top: 1px solid var(--hairline); pointer-events: none; }
+.tla-lane-name { color: var(--text-muted); font-family: var(--font-label); font-size: var(--label-size); font-weight: var(--label-weight);
+  letter-spacing: var(--label-track); text-transform: var(--label-case); }
+.tla-scene {
+  display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; overflow: hidden;
+  border-radius: var(--radius-pill); background: var(--surface); color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--text-muted); font-size: var(--text-sm); white-space: nowrap; cursor: pointer;
+}
+.tla-scene.is-approx { background-image: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--bg) 25%, transparent) 6px 8px); }
+.tla-scene:hover { background: var(--hover-bg); }
+.tla-scene:focus-visible { box-shadow: inset 0 0 0 1px var(--text-muted), 0 0 0 2px var(--accent); }
+.tla-scene-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--text); }
+.tla-scene-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tla-undated-scenes { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tla-undated-scenes summary { cursor: pointer; color: var(--text-muted); font-size: var(--text-sm); }
+.tla-undated-list { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; }
+.tl-undated-scenes summary { cursor: pointer; }
+.tl-row.is-scene .tl-when { color: var(--text-muted); }
