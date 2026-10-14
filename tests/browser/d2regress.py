@@ -1,11 +1,19 @@
 """After moving svg() into dom.js: the workspace, the relations view and a canvas
-still draw, with no page errors. Scratch server on 8765 (scratch data copy)."""
+still draw, with no page errors. Scratch server on 8765 (scratch data copy). Runs
+in the frozen fixture world (tests/fixtures/regress_world.json), built for the run
+and deleted at the end, so the link it adds lands nowhere else."""
+import sys
+from pathlib import Path
+
 import httpx
 from playwright.sync_api import sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fixture_world  # noqa: E402
+
 base = "http://127.0.0.1:8765"
 c = httpx.Client(base_url=base)
-world = c.get("/api/worlds").json()[0]["id"]
+world, _types = fixture_world.create(c)
 cards = [d for d in c.get(f"/api/worlds/{world}/documents").json() if d["kind"] == "card"]
 a = c.post(f"/api/worlds/{world}/cards", json={"type": cards and "character" or "character", "title": "Regress A"}).json() if len(cards) < 2 else None
 cards = [d for d in c.get(f"/api/worlds/{world}/documents").json() if d["kind"] == "card"]
@@ -26,4 +34,4 @@ with sync_playwright() as p:
     b.close()
 print("relations view lines:", rel_lines, "| canvas tiles:", cv_tiles, "canvas lines:", cv_lines)
 print("errors:", errors)
-c.delete(f"/api/worlds/{world}/documents/{canvas['id']}")
+fixture_world.delete(c, world)

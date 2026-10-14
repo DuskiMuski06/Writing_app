@@ -10,16 +10,22 @@ graph out again, and no action freezes the tab for more than about 2 seconds.
   script, style, layout and paint together, as the user feels it.
 
 Usage: f6_limit.py <synthetic world id>   (scratch server on port 8765)"""
+import re
 import statistics
 import sys
 from pathlib import Path
 
+import httpx
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
 from probes import CONTRAST, UNNAMED  # noqa: E402
 
 world = sys.argv[1]
+# How many cards the world has (2,000 from F6, 2,012 since the story plans' people
+# in S5): the tray draws them all. The mentions layer's count is read from its
+# question, then checked against what's drawn.
+TOTAL = sum(1 for d in httpx.get(f"http://127.0.0.1:8765/api/worlds/{world}/documents", timeout=60).json() if d["kind"] == "card")
 BASE = "http://127.0.0.1:8765"
 FREEZE_LIMIT = 2200  # ms: "about 2 seconds"
 results = []
@@ -160,12 +166,12 @@ with sync_playwright() as p:
     page.evaluate(WATCH)
     page.evaluate(f"{view}.toggleIsolated()")
     text = message.inner_text()
-    check("turning on the tray asks first (2,000 cards)", "This would draw 2,000 cards and may be slow." in text, text)
+    check(f"turning on the tray asks first ({TOTAL:,} cards)", f"This would draw {TOTAL:,} cards and may be slow." in text, text)
     page.evaluate(WATCH)
     message.locator("button", has_text="Show anyway").click()
     page.wait_for_function(drawn, timeout=60000)
     froze = page.evaluate(FROZE)
-    check(f"the tray drawn (2,000 cards), never freezing over {FREEZE_LIMIT} ms", froze < FREEZE_LIMIT and nodes() == 2000, f"longest frame {froze} ms, {nodes()} cards")
+    check(f"the tray drawn ({TOTAL:,} cards), never freezing over {FREEZE_LIMIT} ms", froze < FREEZE_LIMIT and nodes() == TOTAL, f"longest frame {froze} ms, {nodes()} cards")
     tray_positions = page.evaluate(POSITIONS)
     check("the tray didn't move the graph's cards", tray_positions == before)
     page.evaluate(f"{view}.toggleIsolated()")
@@ -176,7 +182,9 @@ with sync_playwright() as p:
     page.evaluate(f"{view}.toggleMentions()")
     page.wait_for_function(f"document.querySelector('{pane} .rel-message:not([hidden])')?.textContent.includes('This would draw')", timeout=60000)
     text = message.inner_text()
-    check("turning on mentions asks first (1,998 cards)", "This would draw 1,998 cards and may be slow." in text, text)
+    asked = re.search(r"This would draw ([\d,]+) cards and may be slow\.", text)
+    mentioned = int(asked.group(1).replace(",", "")) if asked else 0
+    check(f"turning on mentions asks first ({mentioned:,} cards, nearly all of {TOTAL:,})", TOTAL * 0.9 < mentioned <= TOTAL, text)
     froze = page.evaluate(FROZE)
     check(f"...without freezing over {FREEZE_LIMIT} ms", froze < FREEZE_LIMIT, f"{froze} ms")
     start = page.evaluate(POSITIONS)
@@ -188,7 +196,7 @@ with sync_playwright() as p:
     message.locator("button", has_text="Cancel").click()
     page.wait_for_timeout(300)
     check("Cancel stops it: it asks again, and no card has moved",
-          "This would draw 1,998 cards" in message.inner_text() and page.evaluate(POSITIONS) == start and page.evaluate(f"{view}.job") is None)
+          f"This would draw {mentioned:,} cards" in message.inner_text() and page.evaluate(POSITIONS) == start and page.evaluate(f"{view}.job") is None)
     check("...announced, with focus on the message's first button",
           "Stopped laying out" in announced() and page.evaluate("document.activeElement.textContent") == "Filter…",
           f"{announced()} / {page.evaluate('document.activeElement.textContent')}")
@@ -225,17 +233,16 @@ with sync_playwright() as p:
     check("the progress goes up as it works", len(seen) > 3 and seen == sorted(seen) and seen[-1] > 80, str(seen[:3] + ["…"] + seen[-3:]))
     check(f"the mentions layer laid out in slices, never freezing over {FREEZE_LIMIT} ms", slicing < FREEZE_LIMIT,
           f"longest frame {slicing} ms")
-    check(f"...then drawn (1,998 cards, {page.evaluate(f'{view}.edgeEls.length'):,} lines), never freezing over {FREEZE_LIMIT} ms",
+    check(f"...then drawn ({mentioned:,} cards, {page.evaluate(f'{view}.edgeEls.length'):,} lines), never freezing over {FREEZE_LIMIT} ms",
           froze < FREEZE_LIMIT, f"the drawing froze the tab {froze} ms")
-    check("...1,998 cards drawn", nodes() == 1998, str(nodes()))
+    check(f"...{mentioned:,} cards drawn", nodes() == mentioned, str(nodes()))
     pan = page.evaluate(FRAMES, ["pan", 10])
     check(f"panning with the mentions layer on never freezes over {FREEZE_LIMIT} ms", pan["worst"] < FREEZE_LIMIT,
           f"pan median {pan['median']:.0f} ms, worst {pan['worst']:.0f} ms a frame")
     ref = page.evaluate(REFERENCE, start)
-    check("every card lands where an unsliced run puts it (1,998 cards)", ref["off"] == 0, f"{ref['off']} of {ref['cards']} elsewhere; unsliced run froze the tab {ref['took']} ms")
+    check(f"every card lands where an unsliced run puts it ({mentioned:,} cards)", ref["off"] == 0, f"{ref['off']} of {ref['cards']} elsewhere; unsliced run froze the tab {ref['took']} ms")
 
     # --- narrowing: a throwaway world of 365 cards, 361 of them related, in many small groups ---
-    import httpx
     api = httpx.Client(base_url=BASE, timeout=60)
     small = api.post("/api/worlds", json={"name": "Limit check"}).json()["id"]
     W = f"/api/worlds/{small}"

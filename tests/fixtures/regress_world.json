@@ -1,0 +1,11 @@
+{
+  "about": "A frozen world for the browser checks that used to run on whichever world the server listed first (cards_regress.py, d4.py). Each run builds it through the API as a new world and deletes it at the end. Placeholder strings only.",
+  "world": {"name": "Regression fixture", "description": ""},
+  "card_types": [
+    {"name": "Fixture type", "icon": "", "fields": [{"label": "Note", "kind": "text"}]}
+  ],
+  "cards": [
+    {"type": "Fixture type", "title": "Placeholder one", "sections": [{"heading": "One", "body": "placeholder"}]},
+    {"type": "Fixture type", "title": "Placeholder two", "sections": [{"heading": "One", "body": "placeholder"}]}
+  ]
+}

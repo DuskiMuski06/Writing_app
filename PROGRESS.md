@@ -2546,7 +2546,20 @@ The rest of a selection's 0.6 s is the browser restyling and repainting 500 card
 
 A chapter and scene planner, an appearance tracker on every card, and timeline overlays (age, location, checks). Requested 2026-10-13 with a written brief (S1–S5), built one phase at a time with the user's go-ahead between phases. Branch `story` from `master` after `finding` was merged (`c497f09`); one commit per phase.
 
-> **Status (2026-10-14):** S1–S5 built; S1–S4 accepted. The final report is at the end of this section. S5's speed target isn't met; the options wait for the user. `story` is not merged.
+> **Status (2026-10-14):** S1–S5 built and accepted, apart from S5's speed. The follow-up is done: speed (a) and (b), the toolbar, the writer and housekeeping. With 8 cards overlaid, the pan target is still missed and further tuning waits for the user. (c) is deferred. The final report is at the end of this section. `story` is not merged.
+
+> **Paused 2026-10-14, before the follow-up's last checks (do these first next session, fix anything they find, then write the final report):**
+> - **Done:**
+>   - pytest, 234 passed with the slow ones;
+>   - the full Edge run, every check passing except `s3_appears` 34/35 (a 500 ms wait; 35/35 on both re-runs) and `f6_limit` (counts, since fixed; and its two known F6 failures).
+> - **After the dismissal and redraw changes** (the last edits to `kinds/timeline.js` and `timeline_axis.js`), re-run and passing: `s4_timeline` 30, `s5_overlays` 36, `s5_echo` 6, `s5_toolbar` (identical at every width), `s4_oldtimeline` (identical), `s3_appears` 35, `s2_planner` 59, `d2regress` (on the fixture, no errors).
+> - **Not yet run after those changes** (interrupted):
+>   - `cards_fields`, `styles_colour`, `cards_regress` and `d4` on the fixture;
+>   - `f6_limit` (expect 31 of 33: the two known F6 failures);
+>   - one speed round, now and with overlays;
+>   - a timing probe of saves on the restarted server (to rule out the new read lock in `s3_appears`'s one slow save);
+>   - a check that no "Regression fixture" world was left in the scratch data by the interrupted run.
+> - **Still to write:** the final report below, updated for the follow-up (Verified, Not verified, Different from the brief, and For the user, with the parts to look at by eye in Classic, Mirage Dusk and Weathered Folio).
 
 ### Confirmed decisions (from the brief)
 - **Structure and display only.** Nothing suggests, generates or rewrites story content: no suggested scenes, characters, plot or wording, and no "AI" anything. The app stores what the user enters and shows facts about it.
@@ -2562,7 +2575,8 @@ A chapter and scene planner, an appearance tracker on every card, and timeline o
 | S2. The planner pane: board, outline, details panel; scenes in search and mentions | 94af0c7, tuning (a): 2c8b962 | done |
 | S3. Appearance tracker, the plan's Matrix view, filter conditions | 4acb214 | done |
 | S4. Timeline: entry places and a scenes lane | 1ada149 | done |
-| S5. Timeline overlays: age, location, date cursor, checks | 8467098 | built; speed target not met, options waiting for the user |
+| S5. Timeline overlays: age, location, date cursor, checks | 8467098 | done |
+| S5 follow-up: speed (a) and (b), the toolbar, the atomic writer, housekeeping | (this commit) | done; the overlaid pan target still missed |
 
 ### The synthetic world, extended
 `tests/synthetic_world.py` now ends with **two story plans**: 100 chapters of 10 scenes (1,000 scenes, a 537 KB file) and 20 chapters of 6. Scenes draw a point of view from 25 cards, a place from 40 and 0–6 cards present from a cast of 300. About 60% are dated (some spans, now and then a flashback), roughly following the telling order. They're added after everything else, so the rest of the world is unchanged for a given seed.
@@ -2963,7 +2977,7 @@ The axis redraws everything on each pan step, as it always has (T3), so its cost
 7. **Flags in sequence timelines:** overlays, the cursor and the checks are off on order-only timelines, as scenes are.
 8. **Words:** "place unknown", "no place known", "age unknown", "Nothing to point out for the cards followed."
 
-**Old timelines:** `s4_oldtimeline.py`, captured again with S5 against the pre-S4 capture, is **identical** (positions measured from the line). The toolbar's extra **Overlays** button wraps it onto a second row in that window for three of the four timelines (one already wrapped in S4), so their lines sit 15 px higher. The files were not rewritten.
+**Old timelines:** `s4_oldtimeline.py`, captured again with S5 against the pre-S4 capture, is **identical** (positions measured from the line). The toolbar's extra **Overlays** button wraps it onto a second row in that window for three of the four timelines (one already wrapped in S4), so their lines sit 15 px higher. The files were not rewritten. (Fixed in the follow-up below: the toolbar no longer gains a row.)
 
 **Verified:**
 - **pytest:** 221 with the slow ones:
@@ -3005,6 +3019,111 @@ The axis redraws everything on each pan step, as it always has (T3), so its cost
 - **(a)** rebuild the checks panel only when its flags or dismissals change;
 - **(b)** don't redraw when the only change coming back is this view's own pan or zoom. This changes how every timeline handles its saved view;
 - **(c)** draw only the axis's entries that are in view, as the overlays already are. This would also make today's 2,000-entry pan faster.
+
+### S5 follow-up: speed, the toolbar, the writer, housekeeping (2026-10-14)
+The user accepted S5 apart from its speed and asked for (a) and (b), not (c), plus the four items below.
+
+**Speed (a): the checks panel is rebuilt only when it changes.**
+- `TimelineOverlays.renderChecks` compares a signature of the flags and dismissals (their keys, and the number of followed cards) with the last one drawn, and returns when it's unchanged.
+- The heading, list, hint and Dismissed fold are built once; rows are kept by flag key and moved into order, so focus stays on a row's button.
+- **Markers by id:** each marker on the axis carries its flag's key.
+  - **Not a conflict:** a change to the timeline that touches only the dismissals doesn't redraw the view. The panel updates its rows, the axis is given the model without that flag, and the marker is taken off by its key.
+  - **When the axis does redraw:** only if the panel's new height changes the axis's size (the line sits at 42% of its height), and then once.
+  - **Restore:** draws the axis once (not the view), since the marker needs its place again.
+  - **Panning** still draws the markers with the rest of the axis.
+- **Two redraws that were already there, also removed:**
+  - **After every save the timeline makes,** the store's "documents" news made it fetch the cards' dates again and redraw everything 400 ms later. Since before S5, that was a second full redraw after every move, edit or setting. Those dates depend only on the cards and on which date properties are chosen, and a change of choice is handled on its own, so the timeline's own saves no longer trigger it. It still runs for every change from elsewhere.
+  - **Repeat draws at one size:** the axis redrew whenever told of a resize, even when it had just drawn at that size. It now notes the size it drew at, and a resize at the same size draws nothing.
+- **Checks:** two new ones in `s5_overlays`, counting view renders and axis draws for each action: Not a conflict causes no view render, and an axis draw only if the panel resized the axis (then exactly one); Restore causes exactly one axis draw.
+
+**Speed (b): the echo of this view's own pan or zoom doesn't redraw.**
+- `flushAxis` notes the revision its own PATCH produced. `isOwnAxisEcho(doc, origin)` skips the redraw only when all three hold: the document came from this view, has that revision, and differs from what's on screen in nothing but `axis` (and the revision and time).
+- Anything else redraws: another window's change, our own answer when it carries someone else's edit (the server answers with the whole document), or a change that includes the axis and something else.
+- **Checks:** `tests/browser/s5_echo.py`, 6 of 6:
+  - our own pan is saved and its echo causes no redraw;
+  - a remote entry edit that lands right after our pan shows;
+  - a remote edit that also changes the axis shows;
+  - the decision table (axis only from us skips; anything else, another origin or another revision redraws);
+  - no page errors.
+
+**(c), deferred:** drawing only the entries in view. The trigger for doing it is a real timeline with a few hundred entries that feels slow on the real screen.
+
+**Speed, before and after** (`s5_speed.py`, "Timeline Large", 2,000 entries, headless Edge, 25 pan and 25 zoom steps a run; six interleaved rounds per build):
+
+| Build | Pan: median per run (ms) | Pan: slowest step | Zoom: median, slowest |
+|---|---|---|---|
+| S4 (before S5), no overlays | 165, 526, 548, 561, 596, 631 | 889 | 326, 777 |
+| S5 as committed, no overlays | 167, 168, 604, 605, 608, 609 | 913 | 289, 787 |
+| Now, no overlays | 159, 161, 176, 522, 593, 609 | 932 | 307, 744 |
+| S5 as committed, 8 cards overlaid | 200, 484, 529, 777, 1,029, 1,841 | 3,949 | 477, 814 |
+| Now, 8 cards overlaid | 195, 649, 718, 754, 809, 840 | 2,661 | 511, 885 |
+
+- **This machine runs in two states:** about 160 ms a pan step for every build, or about 520–630 ms. A run takes one or the other, so runs are compared in the same state and round.
+- **Overlays off: no regression.** In both states the build now is within the spread of the S4 build.
+- **8 cards overlaid: the target (within about 15% of no overlays) is missed.**
+  - In the slow state, pan medians are 649–840 ms against 522–609 ms without overlays: +25% to +35%.
+  - In the one fast round, 195 against 176 ms: +11%.
+  - p90 is about 1.8 s in both the S5 commit and now. The slowest step went from 3.9 s to 2.7 s.
+- **Where the rest goes:** counted in the page (scratchpad `profile_s5.py`), a pan step now causes no view redraw and one axis draw, and the checks panel costs about 2 ms. What remains is the axis drawing about 1,000–3,000 more elements (lifespans, bands, ticks and markers) on every step. The first steps after opening are the slowest (2–2.5 s, then 0.65–0.9 s).
+- **Not tuned further,** as the user asked: the options are reported in the final report.
+
+**The toolbar keeps its rows.**
+- **One button:** the Scenes button is gone. Its menu (S4) is now the first part of the **Overlays** menu ("Scenes and overlays").
+- **Shown only where it fits:** `TimelineView.fitToolbar()` shows the Overlays button only if it fits on the rows the toolbar had without it. It runs after each draw and when the pane's width changes.
+- **Elsewhere when hidden:** when the button is hidden, the pane's ⋯ menu has **Scenes and overlays…**, which opens the same menu.
+- **Marking:** the button is marked like an active filter when scenes or overlays are on, and its name says which.
+- **Checks:** `tests/browser/s5_toolbar.py <old timelines world> --reference 8768 --also 8766` captures every item's position and size in the window, the line, the stage's top, the toolbar's height, the ticks, the undated tray, the List rows and the summary. It does this at 1,000, 1,250, 1,400 and 1,700 px windows, with this build and with the build before S4. They are **identical at every width**.
+  - Against the S4 build they're identical except at 1,400 px, where S4's own Scenes button wrapped the toolbar.
+  - `s5_overlays` gained a check that a narrow pane hides the button and that ⋯ → Scenes and overlays… opens the menu.
+
+**The atomic writer (`app/storage/atomic.py`).**
+- **What S1 changed** (in 3bd0440: 1 file, 23 insertions, 3 deletions):
+  - a `_retrying(action)` helper that retried `PermissionError` only, 40 times 5 ms (at most about 0.2 s);
+  - it wrapped `os.replace(tmp, path)` in `write_json` and `write_bytes`, and the open-and-parse in `read_json`.
+  - Nothing else in the write path changed: same temp file, fsync, rename.
+- **The bug it fixed:**
+  - **The error:** `PermissionError: [WinError 5] Access is denied` from `os.replace` while another request had the same document open for reading. Windows won't replace a file that is open without delete sharing, which is how Python opens files. The reader's side, an `open` landing while the file is being replaced, fails the same way for a moment.
+  - **Why it didn't show before S1:** the timeline and canvas routes are `async`, so they run one at a time on the event loop and never overlapped. The plan routes are plain functions and run in the threadpool, side by side.
+  - **How it was found:** `tests/test_plans.py::test_two_windows_adding_at_once_lose_nothing` (12 threads adding scenes to one plan) failed with 500s.
+- **What this follow-up changed** (against S5: 98 insertions, 24 deletions):
+  - **A unique temp name per write** (`<name>.<12 hex>.tmp`). Before, every write used `<name>.tmp`, so two writers of one file could fill the same temp file at once.
+  - **Failures clean up:** if anything fails before the rename (a value that can't be written, a failed fsync, an interrupt), the temp file is removed and the error raised. Before, it was left behind.
+  - **A per-file lock in the process:**
+    - writers of one file take turns;
+    - reads of a file run side by side but wait for a writer;
+    - a waiting writer stops new reads, so it can't be starved.
+    - No read inside the app can hold a file open while it's replaced, so the retry is left for holders outside the app.
+  - **The bound:** about 1 s in all (waits of 5, 10, 20, then 50 ms), not 0.2 s, to give OneDrive or a virus scanner a little longer. After that the request fails with the error and the file is unchanged.
+- **`tests/test_atomic.py`, 13 tests:**
+  - **failed writes:** a value that can't be written (json.dump has already written part of the file), a failed fsync, and an interrupt each leave the original exactly as it was and no temp file; a failed first write leaves no file;
+  - **a replace that always fails** gives up in 0.8–1.3 s with the original intact; one refused five times then lands; other errors aren't retried;
+  - **a process killed mid-write** (a second Python process writing a large file, killed while its temp file is filled) leaves the original intact;
+  - **writers:** 12 threads writing one file 8 times each while 4 threads read it nonstop: no two writers were ever inside at once, every read parsed whole, the file ends as one of the payloads, and no temp file is left. Writers of different files do overlap;
+  - **held files (Windows):** a file held open by another handle for 0.15 s is saved once it's let go; held for 3 s, the save fails within the bound with the original intact; 200 reads racing writes all return a whole document.
+- **The same tests on the older writers:**
+  - S5's writer fails 7. The original was always intact, but temp files were left behind, eight writers were inside one temp file at once, and the bound was 0.2 s.
+  - The writer before S1 fails 10.
+- **What these tests can't prove:**
+  - **Power loss:** the file is fsynced before the rename, but Windows can't fsync a folder, so whether the rename itself survives a power cut is up to NTFS.
+  - **A killed process leaves its temp file** (nothing runs after a kill). Every folder listing reads `*.json` only, and `*.tmp` is in `.gitignore`.
+  - **Two app processes on the same data folder** aren't serialised by the in-process lock. Each write is still whole; the last one wins.
+  - **OneDrive itself wasn't used.** Its hold was simulated with an open handle shared the way Python shares it. A hold longer than about 1 s fails the save, with the file unchanged.
+- **Before this follow-up,** the server on 8765 ran the S5 writer. It was restarted on the new code before the final Edge run.
+
+**Housekeeping.**
+- **The `prof` file** (committed in F3, 9c4184d):
+  - **What it was:** a cProfile dump (12,987 bytes) of 0.8 s of search-index timing: 94 function records with call counts and times.
+  - **What was in it:** the only strings are function names and the source files' paths, which include the Windows user name and the project folder (`C:\Users\…\OneDrive\Desktop\Creations\Book Creations\Claude App\app\…`). No world content, card names or queries.
+  - **Removed,** and `prof`, `*.prof` and `*.pstats` added to `.gitignore`. It stays in the local history of `finding`, `master` and `story`. The repository has no remote, so it was never pushed.
+- **A frozen fixture for `cards_regress` and `d4`:**
+  - **Why they failed:** both used whichever world the server listed first. On the copy of the real data, that world's saved panes and other documents made 2 of 18 and 1 of 50 fail. The order of the list changes too.
+  - **The fixture:** `tests/fixtures/regress_world.json` is a world named "Regression fixture" with one card type ("Fixture type", one text property, Note) and two cards ("Placeholder one", "Placeholder two", one section each). Placeholder strings only.
+  - **How it's used:** `tests/browser/fixture_world.py` builds it through the API as a new world at the start of each run and deletes it at the end. The scripts make their own card and languages in it, as before.
+  - **Result:** 18 of 18 and 50 of 50, and no fixture world left behind.
+  - **Three more on the fixture:** `cards_fields`, `d2regress` and `styles_colour` also used the first world.
+    - **Found in the final run:** `d2regress` had picked the synthetic world and left a link between its first two cards. That made the world graph 501 related cards, and three `f6_limit` checks expecting 500 failed on the next run.
+    - **Fixed:** the link was removed from the scratch copy, and all three now run in the fixture world, deleted after.
+- **`f6_limit` reads its counts:** it expected "2,000" and "1,998" cards. The synthetic world has had 2,012 cards since S5's people, as `f2_filters` found in S5. It now counts the world's cards for the tray, and reads the mentions layer's count from its question and checks that many are drawn.
 
 ### Story planning: final report (S1–S5)
 

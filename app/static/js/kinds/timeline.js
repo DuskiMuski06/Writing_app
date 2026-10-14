@@ -333,14 +333,8 @@ class TimelineView {
       if (isMenuOpenFor(this.datesButton)) closeMenu();
       else openMenu(this.datesButton, this.datesMenu(), { label: "Card dates" });
     });
-    // Story plans whose scenes show here (read-only).
+    // Story plans whose scenes show here (read-only). Chosen in the Overlays menu.
     this.plans = new Map();  // plan id -> plan document, fetched when chosen
-    this.scenesButton = h("button", { type: "button", class: "button ghost small", "aria-haspopup": "menu", "aria-expanded": "false" },
-      icon("plan", "icon small"), "Scenes");
-    this.scenesButton.addEventListener("click", () => {
-      if (isMenuOpenFor(this.scenesButton)) closeMenu();
-      else openMenu(this.scenesButton, this.scenesMenu(), { label: "Scenes", rebuild: () => this.scenesMenu() });
-    });
     this.overlays = new TimelineOverlays(this);
     const layoutButton = (layout, label, iconName) => {
       const button = h("button", { type: "button", class: "rel-mode", "aria-pressed": "false", dataset: { layout } },
@@ -396,13 +390,21 @@ class TimelineView {
         h("div", { class: "rel-modes", role: "group", "aria-label": "Layout" }, this.layoutButtons),
         h("div", { class: "rel-modes", role: "group", "aria-label": "Order" }, this.modeButtons),
         this.datesButton,
-        this.scenesButton,
         this.overlays.button,
         h("span", { class: "tl-focus" }, h("span", { class: "rel-centre-label", "aria-hidden": "true" }, "Focus"), this.focusSelect, this.depthSelect),
         h("span", { class: "rel-spacer" }),
         this.zoomTools),
       this.summary, this.overlays.readout, this.overlays.listRow, this.message, this.axis.root, this.list, this.overlays.checks);
     container.append(this.root);
+    // The Overlays button shows only where it fits on the toolbar's rows as they
+    // were: it never adds a row, so a timeline's drawing sits where it always
+    // did. When it doesn't fit, the pane's ⋯ menu has "Scenes and overlays…".
+    this.toolbar = this.root.querySelector(".rel-toolbar");
+    this.toolbarWidth = -1;
+    this.resizeToolbar = new ResizeObserver(() => {
+      if (this.root.clientWidth !== this.toolbarWidth) this.fitToolbar();
+    });
+    this.resizeToolbar.observe(this.root);
 
     // Pan and zoom save after a pause, like a card's text; closing the pane or
     // the page sends what's pending.
@@ -418,6 +420,34 @@ class TimelineView {
         return;
       }
       if (event.detail.doc.id !== this.id) return;
+      if (this.isOwnAxisEcho(changed, event.detail.origin)) {
+        this.doc = changed;  // nothing on screen changes
+        this.ownAxisRevision = null;
+        return;
+      }
+      if (this.onlyDismissalsChanged(changed)) {
+        // Not a conflict / Restore: the checks panel redraws just the rows that
+        // changed, and a dismissed flag's marker is taken off the axis by its key.
+        // A restored one needs its place on the axis again: the axis alone redraws.
+        // (The panel first: if its new height resizes the axis, the axis then
+        // draws once at its new size, not again when told of the resize.)
+        const was = new Set(this.doc.data.overlay_dismissed || []);
+        const now = new Set(changed.data.overlay_dismissed || []);
+        this.doc = changed;
+        // The axis keeps the model it was given: give it the one without the
+        // dismissed flags, so any later draw (a resize, a pan) leaves them off.
+        this.axis.overlays = changed.data.mode === "sequence" ? null : this.overlays.axisModel();
+        this.overlays.render(changed.data.layout === "axis" ? "axis" : "list");
+        if (changed.data.layout === "axis") {
+          if ([...was].some((key) => !now.has(key)) || this.axis.sizeKey() !== this.axis.drawnSize) this.axis.draw();
+          else {
+            for (const marker of this.axis.root.querySelectorAll(".tla-flag")) {
+              if (now.has(marker.dataset.flag)) marker.remove();
+            }
+          }
+        }
+        return;
+      }
       const before = this.doc?.data;
       this.doc = event.detail.doc;
       if (JSON.stringify(this.doc.data.scene_plans || []) !== JSON.stringify(before?.scene_plans || [])) this.loadPlans();
@@ -428,7 +458,12 @@ class TimelineView {
       else if (this.doc.data.focus && this.doc.data.focus !== before?.focus) this.loadRelations();
       else this.render();
     };
-    this.onCards = () => this.scheduleCardDates();
+    // (The store's "documents" news while our own save is applied is only this
+    // timeline's summary: there's nothing new about cards to fetch. A change of
+    // which cards' dates show is handled in onDocument.)
+    this.onCards = () => {
+      if (!this.applying) this.scheduleCardDates();
+    };
     // A plan shown here was deleted, or its cards changed: fetch the plans again.
     this.onRefreshed = () => this.loadPlans();
     ctx.store.addEventListener("documents-refreshed", this.onRefreshed);
@@ -478,6 +513,20 @@ class TimelineView {
       this.relations = null;
     }
     if (render && this.alive) this.render();
+  }
+
+  fitToolbar() {
+    if (!this.toolbar) return;
+    this.toolbarWidth = this.root.clientWidth;
+    const button = this.overlays.button;
+    const hadFocus = button === document.activeElement;
+    button.hidden = true;
+    const rows = this.toolbar.offsetHeight;
+    button.hidden = false;
+    if (this.toolbar.offsetHeight > rows) {
+      button.hidden = true;
+      if (hadFocus) this.ctx.pane?.moreButton?.focus?.();
+    }
   }
 
   // The plans this timeline shows scenes from (ids of plans that no longer exist
@@ -574,10 +623,33 @@ class TimelineView {
     const axis = this.pendingAxis;
     this.pendingAxis = null;
     try {
-      this.apply(await api.patch(this.url, { data: { axis } }));
+      const doc = await api.patch(this.url, { data: { axis } });
+      // The answer is our own pan or zoom: the axis already shows it, so its echo
+      // needn't redraw anything (see isOwnAxisEcho). Only this revision counts.
+      this.ownAxisRevision = doc.revision;
+      this.apply(doc);
     } catch {
       // Only the zoom is lost; the next pan or zoom tries again.
     }
+  }
+
+  // Is this incoming timeline just the echo of our own pan or zoom save? Only
+  // when it comes from this view, carries the revision our PATCH produced, and
+  // differs from what's on screen in nothing but `axis` (and the revision and
+  // save time). Anything else (another window's change, or one that reached the
+  // server just before our save and came back in its answer) redraws as usual.
+  isOwnAxisEcho(doc, origin) {
+    if (origin !== this || !this.doc || doc.revision !== this.ownAxisRevision) return false;
+    const bare = (d) => JSON.stringify({ ...d, revision: 0, updated_at: "", data: { ...d.data, axis: null } });
+    return bare(doc) === bare(this.doc);
+  }
+
+  // Does the incoming timeline differ from what's on screen only in its dismissed
+  // checks (and the revision and save time)?
+  onlyDismissalsChanged(doc) {
+    if (!this.doc) return false;
+    const bare = (d) => JSON.stringify({ ...d, revision: 0, updated_at: "", data: { ...d.data, overlay_dismissed: null } });
+    return bare(doc) === bare(this.doc);
   }
 
   async moveEntry(entry, changes) {
@@ -604,8 +676,14 @@ class TimelineView {
   }
 
   // Apply a change the server returns as the whole timeline.
+  // Our own save's answer: shown here and sent to the other windows.
   apply(doc) {
-    this.ctx.store.setDocument(doc, this);
+    this.applying = true;
+    try {
+      this.ctx.store.setDocument(doc, this);
+    } finally {
+      this.applying = false;
+    }
   }
 
   async setData(data, message) {
@@ -815,8 +893,11 @@ class TimelineView {
     this.datesButton.classList.toggle("has-filter", chosen.length > 0);
     this.datesButton.setAttribute("aria-label", chosen.length ? `Card dates (${chosen.length} shown)` : "Card dates");
     const plansShown = this.doc.data.scene_plans || [];
-    this.scenesButton.classList.toggle("has-filter", plansShown.length > 0);
-    this.scenesButton.setAttribute("aria-label", plansShown.length ? `Scenes (from ${plural(plansShown.length, "plan")})` : "Scenes");
+    const on = plansShown.length > 0 || this.overlays.on;
+    this.overlays.button.classList.toggle("has-filter", on);
+    this.overlays.button.setAttribute("aria-label", plansShown.length
+      ? `Scenes and overlays (scenes from ${plural(plansShown.length, "plan")}${this.overlays.on ? ", overlays on" : ""})`
+      : this.overlays.on ? "Scenes and overlays (overlays on)" : "Scenes and overlays");
 
     const cards = [...this.ctx.store.documents.values()].filter((d) => d.kind === "card").sort((a, b) => a.title.localeCompare(b.title));
     if (document.activeElement !== this.focusSelect) {
@@ -865,10 +946,12 @@ class TimelineView {
       this.axis.setCursor(cursor ? position(this.calendar, cursor) : null, cursor ? formatDate(this.calendar, cursor) : "");
       this.renderSummary(entries, shownDates, reach, scenes);
       this.overlays.render("axis");
+      this.fitToolbar();
       return;
     }
     this.renderList(entries, shownDates, reach, scenes);
     this.overlays.render("list");
+    this.fitToolbar();
   }
 
   renderSummary(entries, shownDates, reach, scenes = []) {
@@ -970,6 +1053,7 @@ class TimelineView {
     store.removeEventListener("documents", this.onCards);
     store.removeEventListener("world", this.onCards);
     store.removeEventListener("documents-refreshed", this.onRefreshed);
+    this.resizeToolbar.disconnect();
     this.overlays.destroy();
     this.root.remove();
   }
@@ -984,9 +1068,17 @@ registerKind("timeline", {
   create: (ctx) => createDoc(ctx, "timeline", {
     dialogTitle: "New timeline", suggested: `History of ${ctx.store.world?.name || "the world"}`, placeholder: "History of Kalud",
   }),
-  menuItems: (id, ctx) => docMenuItems("timeline", id, ctx, {
-    noun: "timeline", deleteMessage: "Its entries go with it; the cards they mention stay.",
-  }),
+  menuItems: (id, ctx) => {
+    // Scenes and overlays are also here, for when the toolbar has no room for them.
+    const view = ctx.pane?.view;
+    const extra = view?.overlays ? [{
+      label: "Scenes and overlays…", icon: "user",
+      onSelect: () => view.overlays.openMenu(ctx.pane.moreButton),
+    }, { separator: true }] : [];
+    return [...extra, ...docMenuItems("timeline", id, ctx, {
+      noun: "timeline", deleteMessage: "Its entries go with it; the cards they mention stay.",
+    })];
+  },
   rename: (ctx, id) => renameDoc(ctx, "timeline", id, "timeline"),
   docIcon: () => icon("timeline", "icon small"),
 });

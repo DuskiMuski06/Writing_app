@@ -1,12 +1,20 @@
 """Card fields through the session (the nested key): per-field merge with an outside
 change to another field, a per-field conflict, and a refused select value set
-aside by field while the other field saves. Scratch server on 8765."""
+aside by field while the other field saves. Scratch server on 8765. Runs in the
+frozen fixture world (tests/fixtures/regress_world.json), built for the run and
+deleted at the end."""
+import sys
+from pathlib import Path
+
 import httpx
 from playwright.sync_api import sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fixture_world  # noqa: E402
+
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE)
-world = api.get("/api/worlds").json()[0]["id"]
+world, _types = fixture_world.create(api)
 card = api.post(f"/api/worlds/{world}/cards", json={"type": "character", "title": "Fields card"}).json()
 cid = card["id"]
 url = f"/api/worlds/{world}/cards/{cid}"
@@ -64,4 +72,5 @@ try:
         browser.close()
 finally:
     api.delete(url)
+    fixture_world.delete(api, world)
 print(f"\n{sum(results)} of {len(results)} passed")

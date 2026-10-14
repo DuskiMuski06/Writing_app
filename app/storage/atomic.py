@@ -1,24 +1,90 @@
 import json
 import os
+import threading
 import time
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-# Windows refuses to rename over a file another thread has open for reading (a
-# request served in the threadpool reading the document being saved), and briefly
-# refuses to open one that's being renamed over. Both clear within milliseconds.
-_RETRIES = 40
-_RETRY_WAIT = 0.005  # s; 40 tries is at most about 0.2 s
+# Windows refuses to rename over a file that someone else has open (a request in
+# the threadpool reading the document being saved, OneDrive syncing it, antivirus
+# scanning it) and briefly refuses to open one that's being renamed over. Those
+# clear within milliseconds, so such a refusal is retried, for at most about a
+# second in all; after that it is an error and nothing on disk has changed.
+_RETRY_BUDGET = 1.0  # s, in all
+_RETRY_WAITS = (0.005, 0.01, 0.02, 0.05)  # then 0.05 s until the budget is spent
 
 
 def _retrying(action):
-    for attempt in range(_RETRIES):
+    deadline = time.monotonic() + _RETRY_BUDGET
+    attempt = 0
+    while True:
         try:
             return action()
         except PermissionError:
-            if attempt == _RETRIES - 1:
+            wait = _RETRY_WAITS[min(attempt, len(_RETRY_WAITS) - 1)]
+            if time.monotonic() + wait > deadline:
                 raise
-            time.sleep(_RETRY_WAIT)
+            time.sleep(wait)
+            attempt += 1
+
+
+# Within this process, writers of one file take turns and readers wait for them:
+# two saves of the same path land one after the other, whole, and no read here
+# holds a file open while it is replaced (Windows would refuse the replace, and
+# reads in a row could refuse it for longer than the retry allows). Reads of a
+# file run side by side, but a waiting writer stops new reads from starting, so
+# writers can't be starved. Files don't wait on each other; holders outside the
+# app (OneDrive, antivirus) are what the retry is for.
+class _PathLock:
+    def __init__(self):
+        self.turn = threading.Condition()
+        self.readers = 0
+        self.writing = False
+        self.waiting = 0  # writers queued
+
+    @contextmanager
+    def reading(self):
+        with self.turn:
+            while self.writing or self.waiting:
+                self.turn.wait()
+            self.readers += 1
+        try:
+            yield
+        finally:
+            with self.turn:
+                self.readers -= 1
+                if not self.readers:
+                    self.turn.notify_all()
+
+    @contextmanager
+    def writing_turn(self):
+        with self.turn:
+            self.waiting += 1
+            while self.writing or self.readers:
+                self.turn.wait()
+            self.waiting -= 1
+            self.writing = True
+        try:
+            yield
+        finally:
+            with self.turn:
+                self.writing = False
+                self.turn.notify_all()
+
+
+_locks: dict[str, _PathLock] = {}
+_locks_guard = threading.Lock()
+
+
+def _lock_for(path: Path) -> _PathLock:
+    key = os.path.normcase(os.path.abspath(path))
+    with _locks_guard:
+        lock = _locks.get(key)
+        if lock is None:
+            lock = _locks[key] = _PathLock()
+        return lock
 
 
 def read_json(path: Path) -> Any | None:
@@ -27,22 +93,37 @@ def read_json(path: Path) -> Any | None:
             return json.load(handle)
 
     try:
-        return _retrying(read)
+        with _lock_for(path).reading():
+            return _retrying(read)
     except FileNotFoundError:
         return None
 
 
-def write_json(path: Path, data: Any) -> None:
+def _write(path: Path, mode: str, fill, encoding: str | None = None) -> None:
     # Write to a sibling temp file and rename: os.replace is atomic, so a crash
     # mid-write leaves the previous version intact rather than a truncated file.
+    # The temp name is unique per write, and removed if anything fails before the
+    # rename, so a failed save leaves the folder as it was.
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(data, handle, indent=2, ensure_ascii=False)
-        handle.flush()
-        os.fsync(handle.fileno())
-    _retrying(lambda: os.replace(tmp, path))
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:12]}.tmp")
+    with _lock_for(path).writing_turn():
+        try:
+            with open(tmp, mode, encoding=encoding) as handle:
+                fill(handle)
+                handle.flush()
+                os.fsync(handle.fileno())
+            _retrying(lambda: os.replace(tmp, path))
+        except BaseException:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise
     _changed(path)
+
+
+def write_json(path: Path, data: Any) -> None:
+    _write(path, "w", lambda handle: json.dump(data, handle, indent=2, ensure_ascii=False), "utf-8")
 
 
 def _changed(path: Path) -> None:
@@ -53,11 +134,4 @@ def _changed(path: Path) -> None:
 
 def write_bytes(path: Path, data: bytes) -> None:
     """Binary twin of write_json (uploaded fonts and icons): temp file, fsync, rename."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-    _retrying(lambda: os.replace(tmp, path))
-    _changed(path)
+    _write(path, "wb", lambda handle: handle.write(data))

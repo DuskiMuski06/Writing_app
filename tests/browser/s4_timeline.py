@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 shots = Path(sys.argv[1])
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
-from probes import CONTRAST, UNNAMED  # noqa: E402
+from probes import CONTRAST, UNNAMED, open_scenes_menu  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE, timeout=60)
@@ -105,10 +105,10 @@ try:
         page.evaluate(f"worldbuilder.workspace.open('timeline', '{timeline['id']}', {{focus: true}})")
         page.locator(f"{PANE} .rel-mode", has_text="Axis").click()
         page.wait_for_selector(f"{PANE} .tla-item")
-        page.locator(f"{PANE} button", has_text="Scenes").click()
+        open_scenes_menu(page)
         menu = page.locator("[role=menu]")
         options = menu.locator("[role=menuitemcheckbox]").all_inner_texts()
-        check("the Scenes menu lists the story plans", options == ["A prequel", "Book one"], str(options))
+        check("the Scenes and overlays menu lists the story plans first", options[:2] == ["A prequel", "Book one"], str(options))
         menu.locator("[role=menuitemcheckbox]", has_text="Book one").click()
         page.keyboard.press("Escape")
         page.wait_for_selector(f"{PANE} .tla-scene")
@@ -158,7 +158,7 @@ try:
         check("a change in the plan reaches the timeline", True)
 
         # Two plans, two lanes; the focus filter keeps the scenes naming its cards.
-        page.locator(f"{PANE} button", has_text="Scenes").click()
+        open_scenes_menu(page)
         page.locator("[role=menu] [role=menuitemcheckbox]", has_text="A prequel").click()
         page.keyboard.press("Escape")
         page.wait_for_function(f"document.querySelectorAll('{PANE} .tla-lane-head').length === 2", timeout=6000)
@@ -196,7 +196,7 @@ try:
         api.delete(PRE)
         page.evaluate("worldbuilder.store.refreshDocuments()")
         page.wait_for_function(f"document.querySelectorAll('{PANE} .tla-lane-head').length === 1", timeout=6000)
-        page.locator(f"{PANE} button", has_text="Scenes").click()
+        open_scenes_menu(page)
         flagged = page.locator("[role=menu] [role=menuitemcheckbox]", has_text="A deleted plan")
         check("a deleted plan's lane goes, and the menu offers to drop it", flagged.count() == 1 and flagged.get_attribute("aria-checked") == "true")
         flagged.click()

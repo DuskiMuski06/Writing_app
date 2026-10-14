@@ -1,6 +1,7 @@
 """D4 in Edge: the word editor, links, delete, autosave, conflicts, drafts and
 sync. Scratch server on 8765 (a scratch copy of the data). Placeholder strings
-only; the two test languages are deleted at the end."""
+only. Runs in the frozen fixture world (tests/fixtures/regress_world.json), built
+for the run and deleted at the end with its two test languages."""
 import sys
 from pathlib import Path
 
@@ -10,10 +11,11 @@ from playwright.sync_api import sync_playwright
 scratch = Path(sys.argv[1])
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
 from probes import CONTRAST, UNNAMED  # noqa: E402
+import fixture_world  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE)
-world = api.get("/api/worlds").json()[0]["id"]
+world, _types = fixture_world.create(api)
 W = f"/api/worlds/{world}"
 A = api.post(f"{W}/languages", data={"name": "Testlang", "script": "vellum"}).json()
 B = api.post(f"{W}/languages", data={"name": "Otherlang", "script": "maya"}).json()
@@ -275,4 +277,5 @@ try:
 finally:
     for lang in (A, B):
         api.delete(f"{W}/documents/{lang['id']}")
+    fixture_world.delete(api, world)
 print(f"\n{sum(results)} of {len(results)} passed")

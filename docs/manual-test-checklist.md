@@ -613,27 +613,27 @@ Use a plan with three or more chapters, where one card is the point of view in o
 Use a timeline with a few entries, a place card, and a story plan with some dated scenes (one a span), one approximate and one undated.
 
 **Places**
-- [ ] **30.1** A timeline made before this update looks exactly as it did (only the toolbar has a new **Scenes** button; in a narrow pane the toolbar may wrap one row sooner).
+- [ ] **30.1** A timeline made before this update looks exactly as it did, at any pane width. The toolbar gains one button, **Overlays**, only where it fits on the rows the toolbar already had; otherwise it's left out and the pane's ⋯ menu has **Scenes and overlays…** (31.13).
 - [ ] **30.2** ⌨ **Add entry**: the dialog has a **Place** field. Type part of a card's name, pick it with ↓ and Enter; save. Reopen the entry: the place shows as a chip with a remove ×; remove it and save.
 - [ ] **30.3** Give an entry a place: on the axis, its spoken name (and tooltip) says "at <place>"; in the List, the row reads "· at <place>" with the place as a link.
 - [ ] **30.4** Open the place's card: **On timelines** lists the entry with "happens here". Delete the place card: the entry stays, without a place.
 
 **Scenes**
-- [ ] **30.5** ⌨ **Scenes** (toolbar) lists the world's story plans; tick one. Under the entries, a lane named "Scenes · <plan>" shows its dated scenes as outlined pills with a dot ("3.2 Title"); a span is as wide as its dates; an approximate one is hatched. The choice is saved with the timeline.
+- [ ] **30.5** ⌨ **Overlays** (toolbar), or ⋯ → **Scenes and overlays…**, starts with **Scenes**: the world's story plans; tick one. Under the entries, a lane named "Scenes · <plan>" shows its dated scenes as outlined pills with a dot ("3.2 Title"); a span is as wide as its dates; an approximate one is hatched. The choice is saved with the timeline.
 - [ ] **30.6** Scenes can't be dragged. A click (or Enter, when one has focus) opens the plan beside, with the scene selected; Ctrl+click opens it in this pane.
 - [ ] **30.7** ⌨ The arrow keys step through entries, card dates and scenes together, in time order. Each scene is read as "3.2 Title, <date>, a scene in <plan>".
 - [ ] **30.8** Scenes without a date are under **Undated scenes (n)** below the axis, folded; each opens the plan there. The summary counts the scenes shown and the undated ones.
 - [ ] **30.9** Change a scene's date in the planner: the timeline follows. Tick a second plan: it gets its own lane.
 - [ ] **30.10** **Focus** on a card: only scenes naming a card in reach stay. **Order only**: no scenes are drawn (the List says they show only on timelines ordered by date).
 - [ ] **30.11** **List**: scenes are rows among the entries by date, with "Scene in <plan>"; undated scenes are folded at the end.
-- [ ] **30.12** Delete a plan the timeline shows: its lane goes, and the **Scenes** menu offers "A deleted plan" (ticked) to untick.
+- [ ] **30.12** Delete a plan the timeline shows: its lane goes, and the **Scenes** part of the Overlays menu offers "A deleted plan" (ticked) to untick.
 
 ## 31. Timeline overlays (S5)
 
-Use a calendar with months, a card type with two World date properties (say Born and Died), two or three such cards with dates, two place cards, a story plan whose dated scenes name those cards (point of view or present) at places, and a timeline with entries about them at places. Tick the plan under **Scenes**.
+Use a calendar with months, a card type with two World date properties (say Born and Died), two or three such cards with dates, two place cards, a story plan whose dated scenes name those cards (point of view or present) at places, and a timeline with entries about them at places. Tick the plan under **Scenes** in the **Overlays** menu.
 
 **Choosing**
-- [ ] **31.1** A timeline that never used overlays looks as before (only the toolbar has an **Overlays** button).
+- [ ] **31.1** A timeline that never used overlays looks as before (only the toolbar has an **Overlays** button, where it fits).
 - [ ] **31.2** ⌨ **Overlays** → **Choose cards to follow…**: add up to 8 cards. For each, **Birth** and **Death** list its World date properties, guessed from their names (Born, Died); change them if needed. A 9th card is refused. Save. Until a card is followed the other switches are greyed out.
 
 **Ages and places**
@@ -651,3 +651,6 @@ Use a calendar with months, a card type with two World date properties (say Born
 - [ ] **31.10** Each flag's items open: a scene opens its plan at the scene, an entry its dialog.
 - [ ] **31.11** **Not a conflict** moves a flag to **Dismissed (n)**; **Restore** brings it back. Delete the entry or scene a dismissed flag names, or the card: the dismissal goes.
 - [ ] **31.12** Delete a followed card: it's no longer followed.
+
+**The toolbar in a narrow pane**
+- [ ] **31.13** Split the window until a timeline's pane is narrow. The toolbar keeps the rows it had before this update: the **Overlays** button disappears rather than starting a new row, and ⋯ (the pane's menu) → **Scenes and overlays…** opens the same menu. Widen the pane: the button comes back. While overlays or scenes are on, the button is marked like an active filter.

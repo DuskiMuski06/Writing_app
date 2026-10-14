@@ -106,7 +106,7 @@ export class TimelineAxis {
     this.resizeObserver = new ResizeObserver(() => {
       if (!this.calendar) return;  // no data yet
       if (!this.view) this.fit({ quiet: true });  // first sight (e.g. a pane that was hidden): not a change to save
-      else this.draw();
+      else if (this.sizeKey() !== this.drawnSize) this.draw();  // not when already drawn at this size
     });
     this.resizeObserver.observe(this.body);
   }
@@ -255,8 +255,15 @@ export class TimelineAxis {
 
   // --- drawing ---
 
+  // The size a drawing depends on: the width, and the stage's height (the line
+  // sits at 42% of it).
+  sizeKey() {
+    return `${this.body.clientWidth}x${this.stage.clientHeight}`;
+  }
+
   draw() {
     if (!this.view || !this.width || !this.calendar) return;
+    this.drawnSize = this.sizeKey();
     this.drawStage();
     this.drawEdges();
     this.drawUndated();

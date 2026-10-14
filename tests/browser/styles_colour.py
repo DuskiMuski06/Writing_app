@@ -1,12 +1,19 @@
 """Custom card-type colours in Edge, against the scratch server on 8765 (a copy of
-the data, never the real one). Uses the first world's first card type and puts its
-tone back at the end. Placeholder values only."""
+the data, never the real one). Uses the first card type of the frozen fixture world
+(tests/fixtures/regress_world.json), built for the run and deleted at the end.
+Placeholder values only."""
+import sys
+from pathlib import Path
+
 import httpx
 from playwright.sync_api import sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fixture_world  # noqa: E402
+
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE)
-world = api.get("/api/worlds").json()[0]["id"]
+world, _types = fixture_world.create(api)
 type_ = api.get(f"/api/worlds/{world}/card-types").json()[0]
 original_tone, original_color = type_["tone"], type_.get("color")
 FORM = f"/worlds/{world}/types/{type_['id']}"
@@ -80,4 +87,5 @@ with sync_playwright() as p:
 t = stored()
 api.put(f"/api/worlds/{world}/card-types/{type_['id']}", json={**{k: t[k] for k in ("name", "icon", "description", "fields")},
                                                               "tone": original_tone, "color": original_color})
+fixture_world.delete(api, world)
 print(f"{sum(results)}/{len(results)} passed")

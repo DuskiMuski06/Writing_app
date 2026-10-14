@@ -80,3 +80,16 @@ FOCUS = r"""() => {
   const label = el.getAttribute('aria-label') || el.textContent.trim().slice(0, 30) || el.placeholder || el.className;
   return { label, tag: el.tagName, ring: shown };
 }"""
+
+
+def open_scenes_menu(page, pane=".pane.is-active"):
+    """Open a timeline's "Scenes and overlays" menu: from the toolbar's Overlays
+    button when it's shown, else from the pane's ⋯ menu (S5: the button shows only
+    where it fits without adding a toolbar row)."""
+    button = page.locator(f"{pane} .rel-toolbar button", has_text="Overlays")
+    if button.count() and button.is_visible():
+        button.click()
+    else:
+        page.locator(f"{pane} button[aria-label='More actions']").click()
+        page.locator("[role=menu] [role=menuitem]", has_text="Scenes and overlays").click()
+    page.wait_for_selector("[role=menu][aria-label='Scenes and overlays']")

@@ -2,7 +2,9 @@
 scenes lane were added).
 
     s4_oldtimeline.py setup <scratch data/worlds dir>  a world with old-format timelines; prints its id
-    s4_oldtimeline.py capture <world id> <out.json>    what each timeline draws, with the code being served
+    s4_oldtimeline.py capture <world id> <out.json> [--width W] [--port P]
+                                                       what each timeline draws, with the code being served
+                                                       (W: the window's width, default 1400; P: default 8765)
     s4_oldtimeline.py compare <before.json> <after.json>
     s4_oldtimeline.py teardown <world id>
 
@@ -20,7 +22,11 @@ from pathlib import Path
 import httpx
 from playwright.sync_api import sync_playwright
 
-BASE = "http://127.0.0.1:8765"
+def option(name, default):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
+
+
+BASE = f"http://127.0.0.1:{option('--port', '8765')}"
 api = httpx.Client(base_url=BASE, timeout=60)
 DOCS = ("old-dated-0001", "old-focus-0001", "old-order-0001", "old-list-00001")
 
@@ -34,6 +40,9 @@ SIGNATURE = """() => {
       round(n.style.width), round(n.style.height), n.getAttribute('aria-label'), n.textContent]).sort() : [],
     ticks: shown ? [...pane.querySelectorAll('.tla-tick')].map((t) => [t.className, round(t.style.left), t.textContent]) : [],
     line: shown ? pane.querySelector('.tla-line')?.style.top || '' : '',
+    // Where the drawing sits in the window: the stage's top (moves if the toolbar gains a row).
+    stageTop: shown ? Math.round(pane.querySelector('.tla-stage').getBoundingClientRect().top) : null,
+    toolbarHeight: pane.querySelector('.rel-toolbar')?.offsetHeight || 0,
     caps: shown ? [...pane.querySelectorAll('.tla-cap')].map((c) => [round(c.style.left), c.style.top]) : [],
     undated: shown ? pane.querySelector('.tla-undated')?.textContent || '' : '',
     edges: shown ? [...pane.querySelectorAll('.tla-edge')].map((e) => [e.hidden, e.textContent]) : [],
@@ -79,11 +88,11 @@ def setup(data_dir):
     print(world)
 
 
-def capture(world, out):
+def capture(world, out, width=1400):
     result = {}
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="msedge")
-        page = browser.new_context(viewport={"width": 1400, "height": 900}).new_page()
+        page = browser.new_context(viewport={"width": width, "height": 900}).new_page()
         page.on("dialog", lambda d: d.accept())
         for doc_id in DOCS:
             page.goto(f"{BASE}/worlds/{world}")
@@ -130,7 +139,7 @@ if __name__ == "__main__":
     if command == "setup":
         setup(sys.argv[2])
     elif command == "capture":
-        capture(sys.argv[2], sys.argv[3])
+        capture(sys.argv[2], sys.argv[3], int(option("--width", "1400")))
     elif command == "compare":
         compare(sys.argv[2], sys.argv[3])
     elif command == "teardown":

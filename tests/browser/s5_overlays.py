@@ -12,7 +12,7 @@ from playwright.sync_api import sync_playwright
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 shots = Path(sys.argv[1])
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
-from probes import CONTRAST, FOCUS, UNNAMED  # noqa: E402
+from probes import CONTRAST, FOCUS, UNNAMED, open_scenes_menu  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE, timeout=60)
@@ -67,9 +67,9 @@ try:
               and page.locator(f"{PANE} .tl-checks").is_hidden())
 
         # --- choosing cards ---
-        page.locator(f"{PANE} button", has_text="Overlays").click()
+        open_scenes_menu(page)
         menu = page.locator("[role=menu]")
-        disabled = menu.locator("[role=menuitemcheckbox]").evaluate_all("(els) => els.map((e) => e.disabled)")
+        disabled = menu.locator("[role=menuitemcheckbox]").evaluate_all("(els) => els.filter((e) => !['Book one'].includes(e.textContent.trim())).map((e) => e.disabled)")
         check("with no card followed, the overlay switches wait", all(disabled), str(disabled))
         menu.locator("[role=menuitem]", has_text="Choose cards").click()
         dialog = page.locator("dialog.dialog")
@@ -88,7 +88,7 @@ try:
               data()["overlay_cards"] == [{"card_id": kira, "birth": born, "death": died}, {"card_id": doran, "birth": born, "death": died}])
 
         def toggle(label):
-            page.locator(f"{PANE} button", has_text="Overlays").click()
+            open_scenes_menu(page)
             page.locator("[role=menu] [role=menuitemcheckbox]", has_text=label).first.click()
             page.keyboard.press("Escape")
             page.wait_for_timeout(700)
@@ -167,16 +167,36 @@ try:
         check("…and its entry opens the entry", page.locator("dialog.tl-dialog").count() == 1)
         page.keyboard.press("Escape")
         page.wait_for_timeout(300)
+        # Count what a dismissal redraws: the view, and the axis on its own.
+        page.evaluate("""() => { const v = worldbuilder.workspace.activePane.view; window.__redraw = { view: 0, axis: 0 };
+          if (!v.__counted) { const r = v.render.bind(v), d = v.axis.draw.bind(v.axis);
+            v.render = () => { window.__redraw.view += 1; r(); }; v.axis.draw = () => { window.__redraw.axis += 1; d(); }; v.__counted = true; } }""")
+        birth_key = f"before-birth|{doran}|entry:{early}"
+        marker = f"{PANE} .tla-flag[data-flag='{birth_key}']"
+        size = "worldbuilder.workspace.activePane.view.axis.sizeKey()"
+        markers_before, size_before = page.locator(marker).count(), page.evaluate(size)
         page.locator(f"{PANE} .tl-flag-row", has_text="before birth").get_by_role("button", name="Not a conflict").click()
         page.wait_for_timeout(800)
+        redraw = page.evaluate("window.__redraw")
+        # The axis draws again only if the panel's new height changed the axis's
+        # size (its line sits at 42% of the height), and then once.
+        resized = page.evaluate(size) != size_before
+        check("Not a conflict: no view redraw, the axis only if the panel resized it (once), and its marker off by key",
+              markers_before == 1 and page.locator(marker).count() == 0 and redraw == {"view": 0, "axis": 1 if resized else 0},
+              f"{markers_before} {redraw} resized {resized}")
         dismissed = data()["overlay_dismissed"]
         check("Not a conflict: dismissed under a stable key, and listed apart",
               dismissed == [f"before-birth|{doran}|entry:{early}"] and "Dismissed (1)" in page.locator(f"{PANE} .tl-dismissed summary").inner_text()
               and "Marked as not a conflict." in announced(), str(dismissed))
         page.locator(f"{PANE} .tl-dismissed summary").click()
+        page.wait_for_timeout(300)
+        page.evaluate("window.__redraw = { view: 0, axis: 0 }")
         page.locator(f"{PANE} .tl-dismissed").get_by_role("button", name="Restore").click()
         page.wait_for_timeout(800)
         check("Restore brings it back", data()["overlay_dismissed"] == [] and page.locator(f"{PANE} .tl-flag-row", has_text="before birth").count() == 1)
+        redraw = page.evaluate("window.__redraw")
+        check("…its marker too, by drawing the axis once (not the view)",
+              page.locator(marker).count() == 1 and redraw == {"view": 0, "axis": 1}, str(redraw))
         # Dismissals go when what they name goes: an entry (server), a scene (here).
         page.locator(f"{PANE} .tl-flag-row", has_text="two places").get_by_role("button", name="Not a conflict").click()
         page.wait_for_timeout(800)
@@ -215,6 +235,19 @@ try:
         check("a deleted card is no longer followed", [o["card_id"] for o in data()["overlay_cards"]] == [kira]
               and page.locator(f"{PANE} .tla-ov-row").count() == 1)
 
+        page.set_viewport_size({"width": 1000, "height": 1000})
+        page.wait_for_timeout(600)
+        toolbar = page.locator(f"{PANE} .rel-toolbar")
+        hidden = page.locator(f"{PANE} .rel-toolbar button", has_text="Overlays").is_hidden()
+        rows_with = toolbar.evaluate("(t) => t.offsetHeight")
+        rows_without = toolbar.evaluate("(t) => { const b = [...t.querySelectorAll('button')].find((x) => x.textContent.includes('Overlays')); const was = b.hidden; b.hidden = true; const h = t.offsetHeight; b.hidden = was; return h; }")
+        check("in a narrow pane the Overlays button never adds a toolbar row", rows_with == rows_without, f"{rows_with} vs {rows_without}, hidden {hidden}")
+        open_scenes_menu(page)
+        check("…and the menu is still there (the pane's ⋯ menu when the button has no room)",
+              page.locator("[role=menu][aria-label='Scenes and overlays'] [role=menuitemcheckbox]").count() >= 5)
+        page.keyboard.press("Escape")
+        page.set_viewport_size({"width": 1600, "height": 1000})
+        page.wait_for_timeout(400)
         check("no stray 'null' text anywhere in the pane", "null" not in page.locator(PANE).inner_text().split())
         check("no page or console errors", not errors, "\n".join(errors[:5]))
         browser.close()

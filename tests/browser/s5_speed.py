@@ -4,7 +4,8 @@ locations, the assumption, the date cursor and the checks all on). Scratch
 server on port 8765; never the real data. The timeline's settings are put back
 at the end.
 
-Usage: s5_speed.py <synthetic world id> [--overlays] [label]"""
+Usage: s5_speed.py <synthetic world id> [--overlays] [--port N] [label]
+(--port runs it against another build serving the same scratch data.)"""
 import sys
 
 import httpx
@@ -12,8 +13,9 @@ from playwright.sync_api import sync_playwright
 
 world = sys.argv[1]
 with_overlays = "--overlays" in sys.argv
-label = next((a for a in sys.argv[2:] if not a.startswith("--")), "")
-BASE = "http://127.0.0.1:8765"
+port = sys.argv[sys.argv.index("--port") + 1] if "--port" in sys.argv else "8765"
+label = next((a for a in sys.argv[2:] if not a.startswith("--") and a != port), "")
+BASE = f"http://127.0.0.1:{port}"
 api = httpx.Client(base_url=BASE, timeout=60)
 W = f"/api/worlds/{world}"
 timeline = [d for d in api.get(f"{W}/documents").json() if d["title"] == "Timeline Large"][0]

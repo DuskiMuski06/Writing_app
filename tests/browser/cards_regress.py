@@ -1,14 +1,20 @@
 """Card editing regression (the autosave engine), against the scratch server on
 8765. Run before and after generalising CardSession: every check must still pass.
-Placeholder strings only; the test card is deleted at the end."""
+Runs in the frozen fixture world (tests/fixtures/regress_world.json), built for
+the run and deleted at the end. Placeholder strings only."""
+import sys
+from pathlib import Path
+
 import httpx
 from playwright.sync_api import sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fixture_world  # noqa: E402
+
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE)
-world = api.get("/api/worlds").json()[0]["id"]
-types = api.get(f"/api/worlds/{world}/card-types").json()
-card = api.post(f"/api/worlds/{world}/cards", json={"type": types[0]["id"], "title": "Regress card",
+world, types = fixture_world.create(api)
+card = api.post(f"/api/worlds/{world}/cards", json={"type": types["Fixture type"], "title": "Regress card",
                                                    "sections": [{"heading": "One", "body": "first body"}]}).json()
 cid = card["id"]
 url = f"/api/worlds/{world}/cards/{cid}"
@@ -143,4 +149,5 @@ try:
         browser.close()
 finally:
     api.delete(url)
+    fixture_world.delete(api, world)
 print(f"\n{sum(results)} of {len(results)} passed")

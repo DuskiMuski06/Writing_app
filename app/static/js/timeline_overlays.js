@@ -10,6 +10,21 @@ import { worldDateInput } from "./dateinput.js";
 import { dialogShell } from "./dialogs.js";
 import { announce, h, icon, toneStyle, typeIcon } from "./dom.js";
 import { closeMenu, isMenuOpenFor, openMenu } from "./menu.js";
+
+// Put `children` into `parent` in this order, moving only what's out of place
+// (focus and scroll survive), and drop anything else.
+function reorder(parent, children) {
+  let node = parent.firstChild;
+  for (const child of children) {
+    if (child !== node) parent.insertBefore(child, node);
+    else node = node.nextSibling;
+  }
+  while (node) {
+    const next = node.nextSibling;
+    node.remove();
+    node = next;
+  }
+}
 import { FLAG_LABELS, bands, flagText, flagsFor, itemsFor, readAt, readoutText, staleDismissals } from "./overlays.js";
 
 export const MAX_CARDS = 8;
@@ -23,10 +38,7 @@ export class TimelineOverlays {
     this.cache = null;
     this.button = h("button", { type: "button", class: "button ghost small", "aria-haspopup": "menu", "aria-expanded": "false" },
       icon("user", "icon small"), "Overlays");
-    this.button.addEventListener("click", () => {
-      if (isMenuOpenFor(this.button)) closeMenu();
-      else openMenu(this.button, this.menuItems(), { label: "Overlays", rebuild: () => this.menuItems() });
-    });
+    this.button.addEventListener("click", () => this.openMenu(this.button));
     this.readout = h("p", { class: "tl-readout", hidden: true });
     this.listDate = null;      // the List layout's date input, built when needed
     this.listRow = h("div", { class: "tl-readout-row", hidden: true });
@@ -163,7 +175,18 @@ export class TimelineOverlays {
 
   // --- the menu and the cards dialog ---
 
+  // The menu: the plans whose scenes show (S4), then the overlays. From the
+  // toolbar's button, or from the pane's ⋯ menu when the button has no room.
+  openMenu(anchor) {
+    if (isMenuOpenFor(anchor)) closeMenu();
+    else openMenu(anchor, this.menuItems(), { label: "Scenes and overlays", rebuild: () => this.menuItems() });
+  }
+
   menuItems() {
+    return [...this.view.scenesMenu(), { separator: true }, { heading: "Overlays" }, ...this.overlayItems()];
+  }
+
+  overlayItems() {
     const d = this.data;
     const none = !this.followed().length;
     const toggle = (key, label, { disabled = false, said } = {}) => ({
@@ -297,10 +320,28 @@ export class TimelineOverlays {
     this.onCursor(date);
   }
 
+  // The checks panel is redrawn only when its flags or dismissals change (a cheap
+  // signature of them), and then row by row, by flag key: a redraw of the
+  // timeline (a pan's save, say) leaves it alone.
   renderChecks(on) {
     this.checks.hidden = !on;
     if (!on) return;
     const model = this.model();
+    const rowKey = (flag, dismissed) => JSON.stringify([flag.certainty, flag.text, dismissed, flag.items.map((i) => [i.key, i.label])]);
+    const signature = JSON.stringify([model.cards.length, model.flags.map((f) => rowKey(f, false)), model.dismissedFlags.map((f) => rowKey(f, true))]);
+    if (signature === this.checksSignature) return;
+    this.checksSignature = signature;
+    if (!this.checkParts) {
+      const heading = h("h3", { class: "tl-group" });
+      const list = h("ul", { class: "tl-flags" });
+      const hint = h("p", { class: "tl-hint" });
+      const dismissedList = h("ul", { class: "tl-flags" });
+      const summary = h("summary", {});
+      const dismissed = h("details", { class: "tl-dismissed" }, summary, dismissedList);
+      this.checks.replaceChildren(heading, list, hint, dismissed);
+      this.checkParts = { heading, list, hint, dismissedList, summary, dismissed, rows: new Map() };
+    }
+    const parts = this.checkParts;
     const hadFocus = this.checks.contains(document.activeElement) ? document.activeElement.dataset.fk : null;
     const itemButton = (item) => {
       const button = h("button", { type: "button", class: "ref", dataset: { fk: `item:${item.key}` } },
@@ -309,28 +350,36 @@ export class TimelineOverlays {
       return button;
     };
     const flagRow = (flag, dismissed) => {
+      const id = `${dismissed ? "d" : "f"}:${flag.key}`;
+      const sig = rowKey(flag, dismissed);
+      const kept = parts.rows.get(id);
+      if (kept?.sig === sig) return kept.row;
       const action = h("button", { type: "button", class: "button ghost small", dataset: { fk: `${dismissed ? "restore" : "dismiss"}:${flag.key}` } },
         dismissed ? "Restore" : "Not a conflict");
       action.addEventListener("click", () => this.dismiss(flag, !dismissed));
-      return h("li", { class: `tl-flag-row is-${flag.certainty}`, dataset: { flag: flag.key } },
+      const row = h("li", { class: `tl-flag-row is-${flag.certainty}`, dataset: { flag: flag.key } },
         h("span", { class: `tl-flag-mark is-${flag.certainty}`, "aria-hidden": "true" }),
         h("div", { class: "tl-flag-main" },
           h("span", { class: "tl-flag-kind" }, `${FLAG_LABELS[flag.kind]} · ${flag.certainty}`),
           h("p", { class: "tl-flag-text" }, flag.text),
           h("span", { class: "tl-flag-items" }, "Open: ", flag.items.map(itemButton))),
         action);
+      parts.rows.set(id, { row, sig });
+      return row;
     };
-    const open = this.checks.querySelector("details.tl-dismissed")?.open || false;
-    const dismissed = h("details", { class: "tl-dismissed" }, h("summary", {}, `Dismissed (${model.dismissedFlags.length})`),
-      h("ul", { class: "tl-flags" }, model.dismissedFlags.map((f) => flagRow(f, true))));
-    dismissed.open = open;
-    // (replaceChildren would write a null as the text "null".)
-    this.checks.replaceChildren(...[
-      h("h3", { class: "tl-group" }, `Checks (${model.flags.length})`),
-      model.flags.length ? h("ul", { class: "tl-flags" }, model.flags.map((f) => flagRow(f, false)))
-        : h("p", { class: "tl-hint" }, model.cards.length ? "Nothing to point out for the cards followed." : "Follow some cards to see checks."),
-      model.dismissedFlags.length ? dismissed : null].filter(Boolean));
-    if (hadFocus) this.checks.querySelector(`[data-fk="${CSS.escape(hadFocus)}"]`)?.focus();
+    const shown = model.flags.map((f) => flagRow(f, false));
+    const gone = model.dismissedFlags.map((f) => flagRow(f, true));
+    const live = new Set([...model.flags.map((f) => `f:${f.key}`), ...model.dismissedFlags.map((f) => `d:${f.key}`)]);
+    for (const id of [...parts.rows.keys()]) if (!live.has(id)) parts.rows.delete(id);
+    reorder(parts.list, shown);
+    reorder(parts.dismissedList, gone);
+    parts.heading.textContent = `Checks (${model.flags.length})`;
+    parts.list.hidden = !shown.length;
+    parts.hint.hidden = shown.length > 0;
+    parts.hint.textContent = model.cards.length ? "Nothing to point out for the cards followed." : "Follow some cards to see checks.";
+    parts.dismissed.hidden = !gone.length;
+    parts.summary.textContent = `Dismissed (${gone.length})`;
+    if (hadFocus && !this.checks.contains(document.activeElement)) this.checks.querySelector(`[data-fk="${CSS.escape(hadFocus)}"]`)?.focus();
   }
 
   // From a marker on the axis: bring its flag into view in the panel.
