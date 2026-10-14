@@ -398,6 +398,8 @@ async def delete_entry(world_id: str, doc_id: str, entry_id: str):
     def remove(data):
         at = _entry_index(data, entry_id)
         data["entries"] = data["entries"][:at] + data["entries"][at + 1:]
+        # Dismissed overlay flags (S5) that named this entry go with it.
+        data["overlay_dismissed"] = [k for k in data.get("overlay_dismissed", []) if f"entry:{entry_id}" not in k.split("|")]
 
     doc, _ = doc_store.edit_data(world_id, doc_id, remove)
     return {"document": doc.model_dump(mode="json")}

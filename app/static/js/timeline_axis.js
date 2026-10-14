@@ -11,6 +11,13 @@
 //                    timeline shows: its dated scenes as outlined pills (a span
 //                    as wide as its dates), packed into rows by screen position;
 //                    a click opens the plan at the scene (onOpenScene)
+//   overlays         under those, a block per card followed (S5): its name, its
+//                    lifespan with age ticks, bands of where it is (known, or
+//                    hatched and labelled "assumed"), and markers for its checks.
+//                    Only what's in view is drawn. Worked out by overlays.js.
+//   date cursor      a vertical line with a handle (a slider: arrow keys move it
+//                    by the zoom's unit, Shift by ten); it lives in the overlay
+//                    layer, so redraws never take its focus
 //
 // The stacking rules live in timeline_layout.js. Dates become x as
 // `x = view.x + position(calendar, date) * view.k` (calendar.js): view.k is px per
@@ -39,6 +46,12 @@ const BAR_GAP = 8;
 const LANE_HEAD = 30;       // a scene lane's name, above its rows
 const SCENE_H = 26;
 const SCENE_GAP = 6;
+const OV_NAME = 24;         // a followed card's name, above its rows
+const OV_LIFE = 20;         // its lifespan bar (with age ticks)
+const OV_BAND = 24;         // a row of location bands
+const OV_GAP = 10;
+const AGE_STEPS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000];
+const MIN_AGE_PX = 46;      // age ticks at least this far apart
 const MIN_TICK_PX = 84;     // ticks at least this far apart
 const DRAG_SLOP = 4;
 const LINE_HIT = 10;        // px above and below the line that count as "on the line"
@@ -51,8 +64,8 @@ const NICE = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 500
 const pillWidth = (text, icon) => Math.min(280, 24 + (icon ? 20 : 0) + text.length * 7.2);
 
 export class TimelineAxis {
-  constructor({ onEdit, onOpenCard, onOpenScene, onAdd, onLineClick, onMove, onReorder, onViewChange }) {
-    Object.assign(this, { onEdit, onOpenCard, onOpenScene, onAdd, onLineClick, onMove, onReorder, onViewChange });
+  constructor({ onEdit, onOpenCard, onOpenScene, onAdd, onLineClick, onMove, onReorder, onViewChange, onCursor, onFlag }) {
+    Object.assign(this, { onEdit, onOpenCard, onOpenScene, onAdd, onLineClick, onMove, onReorder, onViewChange, onCursor, onFlag });
     // The hover marker on the line, and the dot of an entry being started there
     // (with its popover, filled in by the timeline view). Both outlive redraws.
     this.ghostLabel = h("span", { class: "tla-ghost-label" });
@@ -68,7 +81,12 @@ export class TimelineAxis {
     this.canvas = h("div", { class: "tla-canvas" });
     // Above the redrawn canvas: the hover marker and the draft entry's popover,
     // which must survive redraws (a redraw mustn't take focus out of the popover).
-    this.overlay = h("div", { class: "tla-overlay" }, this.ghost, this.draftEl);
+    // The date cursor (S5): a line over everything and a handle that's a slider.
+    this.cursorHandle = h("span", { class: "tla-cursor-handle", role: "slider", tabindex: "0", "aria-label": "Date cursor" });
+    this.cursorLine = h("span", { class: "tla-cursor-line", "aria-hidden": "true" });
+    this.cursorEl = h("div", { class: "tla-cursor", hidden: true }, this.cursorLine, this.cursorHandle);
+    this.cursor = null;  // its position on the time line, or null when there's no cursor
+    this.overlay = h("div", { class: "tla-overlay" }, this.ghost, this.draftEl, this.cursorEl);
     this.stage = h("div", { class: "tla-stage" }, this.canvas, this.overlay);
     const helpId = `${this.uid}-help`;
     this.body = h("div", { class: "tla-body", role: "group", "aria-label": "Timeline", "aria-describedby": helpId },
@@ -84,6 +102,7 @@ export class TimelineAxis {
     this.undated = h("div", { class: "tla-undated" });
     this.root = h("div", { class: "tla" }, this.body, this.undated);
     this.bind();
+    this.bindCursor();
     this.resizeObserver = new ResizeObserver(() => {
       if (!this.calendar) return;  // no data yet
       if (!this.view) this.fit({ quiet: true });  // first sight (e.g. a pane that was hidden): not a change to save
@@ -103,7 +122,10 @@ export class TimelineAxis {
   // gives a card's { icon: () => Node, tone: toneStyle() } for its label, or null.
   // scenes: [{plan: {id, title}, scene, number}] from the story plans shown (dated
   // or not; only dated ones are drawn, and only on a timeline ordered by date).
-  update({ entries, cardDates, mode, calendar, view, titleOf, look, scenes = [] }) {
+  // overlays: { cards: [{ id, title, tone, icon, life, bands, flags }], ages,
+  // locations } from the timeline view (overlays.js), or null.
+  update({ entries, cardDates, mode, calendar, view, titleOf, look, scenes = [], overlays = null }) {
+    this.overlays = mode === "sequence" ? null : overlays;
     // Positions mean dates in one mode and steps in the other: on a switch, refit
     // (and save that, so the old mode's saved view isn't applied again).
     const switched = Boolean(this.mode) && mode !== this.mode;
@@ -333,7 +355,9 @@ export class TimelineAxis {
     const lanes = this.sceneLanes();
     const above = tiers ? STEM + PILL_H + (tiers - 1) * TIER_H + 16 : 40;
     const lanesHeight = lanes.reduce((sum, lane) => sum + LANE_HEAD + lane.rows * (SCENE_H + SCENE_GAP) + 10, 0);
-    const below = TICK_ROW + (rows ? rows * (BAR_H + BAR_GAP) + 16 : 0) + lanesHeight;
+    const blocks = this.overlayBlocks();
+    const overlaysHeight = blocks.reduce((sum, block) => sum + block.height, 0);
+    const below = TICK_ROW + (rows ? rows * (BAR_H + BAR_GAP) + 16 : 0) + lanesHeight + overlaysHeight;
     // The line sits a little above the middle unless the labels need more room.
     const height = this.stage.clientHeight;
     const axisY = Math.max(above, Math.round(height * 0.42));
@@ -417,6 +441,7 @@ export class TimelineAxis {
       }
       laneTop += LANE_HEAD + lane.rows * (SCENE_H + SCENE_GAP) + 10;
     }
+    this.drawOverlays(nodes, blocks, laneTop);
 
     if (!own.length) {
       nodes.push(h("p", { class: "tla-empty", style: { top: `${axisY + TICK_ROW}px` } },
@@ -425,9 +450,180 @@ export class TimelineAxis {
     this.canvas.replaceChildren(...nodes);
     this.ghost.hidden = true;  // stale after a pan or zoom; the next pointer move shows it again
     this.placeDraft();
+    this.placeCursor();
     // Focus goes back to the same entry; that isn't the user moving to it, so the
     // view stays where it is (see reveal).
     if (hadFocus) this.restoreFocus(hadFocus);
+  }
+
+  // --- overlays (S5) ---
+
+  // Each followed card's block: its location bands packed into rows (overlapping
+  // bands, two places at once, take separate rows), and the block's height.
+  overlayBlocks() {
+    const o = this.overlays;
+    if (!o?.cards?.length || (!o.ages && !o.locations && !o.checks)) return [];
+    return o.cards.map((card) => {
+      const rowsEnd = [];
+      const placed = (o.locations ? card.bands : []).map((band) => {
+        let row = rowsEnd.findIndex((end) => end <= band.from);
+        if (row < 0) row = rowsEnd.push(-Infinity) - 1;
+        rowsEnd[row] = band.to;
+        return { band, row };
+      });
+      const bandRows = o.locations ? Math.max(1, rowsEnd.length) : 0;
+      return { card, placed, bandRows, height: OV_NAME + (o.ages ? OV_LIFE + 4 : 0) + bandRows * OV_BAND + OV_GAP };
+    });
+  }
+
+  drawOverlays(nodes, blocks, top) {
+    if (!blocks.length) return;
+    const o = this.overlays;
+    const from = this.posAt(-40);
+    const to = this.posAt(this.width + 40);
+    const clip = (a, b) => [Math.max(this.pxOf(Math.max(a, from)), -40), Math.min(this.pxOf(Math.min(b, to)), this.width + 40)];
+    let y = top;
+    for (const { card, placed, bandRows, height } of blocks) {
+      nodes.push(h("div", { class: "tla-ov-row", style: { top: `${y}px`, height: `${height - OV_GAP}px`, ...card.tone }, dataset: { card: card.id } },
+        h("span", { class: "tla-ov-name" }, card.icon?.(), card.title)));
+      let rowTop = y + OV_NAME;
+      if (o.ages) {
+        const life = card.life;
+        if (life.from == null) {
+          nodes.push(h("span", { class: "tla-ov-note", style: { top: `${rowTop}px` } }, "age unknown"));
+        } else if (life.from < to && life.to > from) {
+          const [left, right] = clip(life.from, life.to);
+          nodes.push(h("span", { class: `tla-life${life.approx ? " is-approx" : ""}${life.to === Infinity ? " is-open" : ""}`,
+            style: { left: `${left}px`, top: `${rowTop + 6}px`, width: `${Math.max(right - left, 2)}px`, ...card.tone }, "aria-hidden": "true" }));
+          // Age ticks: every n years from the birth, n chosen so they sit well apart.
+          const step = AGE_STEPS.find((n) => n * this.view.k >= MIN_AGE_PX) || AGE_STEPS.at(-1);
+          const first = Math.max(step, Math.ceil((from - life.from) / step) * step);
+          for (let age = first; life.from + age <= Math.min(to, life.to); age += step) {
+            nodes.push(h("span", { class: "tla-age-tick", style: { left: `${this.pxOf(life.from + age)}px`, top: `${rowTop}px` }, "aria-hidden": "true" },
+              h("span", { class: "tla-age-label" }, `${life.approx ? "c. " : ""}${age}`)));
+            if (age > 100000) break;
+          }
+        }
+        rowTop += OV_LIFE + 4;
+      }
+      if (o.locations) {
+        if (!placed.length) nodes.push(h("span", { class: "tla-ov-note", style: { top: `${rowTop + 4}px` } }, "no place known"));
+        for (const { band, row } of placed) {
+          if (band.to <= from || band.from >= to) continue;
+          const [left, right] = clip(band.from, band.to);
+          const place = band.place || {};
+          nodes.push(h("span", {
+            class: `tla-band${band.assumed ? " is-assumed" : ""} is-tint-${band.tint}`,
+            style: { left: `${left}px`, top: `${rowTop + row * OV_BAND}px`, width: `${Math.max(right - left, 3)}px`, ...place.tone },
+            title: `${card.title}: ${band.assumed ? "assumed in" : "in"} ${place.title}`, "aria-hidden": "true",
+          }, h("span", { class: "tla-band-text" }, place.icon?.(), band.assumed ? `assumed: ${place.title}` : place.title)));
+        }
+        rowTop += bandRows * OV_BAND;
+      }
+      // Checks: a marker where each flag starts (filled: definite; outlined: possible).
+      for (const flag of o.checks ? card.flags : []) {
+        if (flag.at < from || flag.at > to) continue;
+        const marker = h("button", { type: "button", class: `tla-flag is-${flag.certainty}`, tabindex: "-1",
+          style: { left: `${this.pxOf(flag.at)}px`, top: `${y + 4}px` }, title: flag.text, "aria-label": flag.text, dataset: { flag: flag.key } });
+        marker.addEventListener("click", () => this.onFlag?.(flag.key));
+        nodes.push(marker);
+      }
+      y += height;
+    }
+  }
+
+  // --- the date cursor ---
+
+  // Show the cursor at a position on the time line (null hides it), and say
+  // what it reads (valuetext: its date; the view announces the readout).
+  setCursor(pos, valueText = "") {
+    this.cursor = pos;
+    this.cursorEl.hidden = pos == null || this.mode === "sequence";
+    if (valueText) this.cursorHandle.setAttribute("aria-valuetext", valueText);
+    this.placeCursor();
+  }
+
+  placeCursor() {
+    if (this.cursor == null || !this.view || this.cursorEl.hidden) return;
+    const px = this.pxOf(this.cursor);
+    this.cursorEl.style.left = `${px}px`;
+    this.cursorLine.style.height = `${this.canvas.offsetHeight}px`;
+    this.cursorEl.classList.toggle("is-offscreen", px < 0 || px > this.width);
+  }
+
+  // Move the cursor by `steps` of the zoom's unit (year, month or day), from where
+  // it is; a new date goes out through onCursor.
+  stepCursor(steps) {
+    const unit = this.resolution();
+    const date = positionToDate(this.calendar, this.cursor + 1e-6, unit);
+    if (!date) return;
+    const next = { ...date };
+    if (unit === "year") {
+      const pos = position(this.calendar, date) + steps;
+      Object.assign(next, positionToDate(this.calendar, pos + 1e-6, "year"));
+    } else {
+      const total = (this.calendar.months || []).reduce((s, m) => s + m.days, 0);
+      const size = unit === "day" ? 1 / total : null;
+      if (size) {
+        Object.assign(next, positionToDate(this.calendar, position(this.calendar, date) + steps * size + 1e-6, "day"));
+      } else {
+        // A month at a time, across years.
+        let { month } = date;
+        let pos = position(this.calendar, { era: date.era, year: date.year });
+        month += steps;
+        const count = this.calendar.months.length;
+        pos += Math.floor((month - 1) / count);
+        month = ((month - 1) % count + count) % count + 1;
+        Object.assign(next, positionToDate(this.calendar, pos + 1e-6, "year"), { month });
+      }
+    }
+    this.moveCursorTo(next);
+  }
+
+  moveCursorTo(date) {
+    const pos = position(this.calendar, date);
+    if (pos == null) return;
+    this.cursor = pos;
+    this.placeCursor();
+    if (pos < this.posAt(REVEAL_MARGIN / 2) || pos > this.posAt(this.width - REVEAL_MARGIN / 2)) {
+      this.setView({ ...this.view, x: this.width / 2 - pos * this.view.k });
+    }
+    this.onCursor?.(date);
+  }
+
+  bindCursor() {
+    this.cursorHandle.addEventListener("keydown", (event) => {
+      const steps = { ArrowRight: 1, ArrowLeft: -1, ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[event.key];
+      if (steps !== undefined) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.stepCursor(event.shiftKey ? steps * 10 : steps);
+      } else if (event.key === "Home" || event.key === "End") {
+        event.preventDefault();
+        event.stopPropagation();
+        const [from, to] = this.extent();
+        this.moveCursorTo(positionToDate(this.calendar, (event.key === "Home" ? from : to) + 1e-6, this.resolution()));
+      }
+    });
+    this.cursorHandle.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.cursorHandle.focus({ preventScroll: true });
+      const rect = this.body.getBoundingClientRect();
+      const move = (e) => {
+        const date = positionToDate(this.calendar, this.posAt(e.clientX - rect.left), this.resolution());
+        if (date) this.moveCursorTo(date);
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        this.cursorEl.classList.remove("is-dragging");
+      };
+      this.cursorEl.classList.add("is-dragging");
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+    });
   }
 
   // The scene lanes in view: per plan, its dated scenes packed into rows by

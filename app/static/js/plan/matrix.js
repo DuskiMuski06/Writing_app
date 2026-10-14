@@ -158,16 +158,17 @@ export class Matrix {
 
     // Controls follow the plan's settings.
     const option = (value, label) => h("option", { value }, label);
-    this.typeSelect.replaceChildren(option("", "Any type"), ...(store.world?.card_types || []).map((t) => option(t.id, t.name)),
-      data.matrix_type && !store.cardType(data.matrix_type) ? option(data.matrix_type, "Deleted type") : null);
+    // (No null among replaceChildren's arguments: it would be written as "null".)
+    this.typeSelect.replaceChildren(...[option("", "Any type"), ...(store.world?.card_types || []).map((t) => option(t.id, t.name)),
+      data.matrix_type && !store.cardType(data.matrix_type) ? option(data.matrix_type, "Deleted type") : null].filter(Boolean));
     this.typeSelect.value = data.matrix_type;
     const tags = tagGroups(store).slice(0, 60);
-    this.tagSelect.replaceChildren(option("", "Any tag"), ...tags.map((g) => option(g.tag, `#${g.tag}`)),
-      data.matrix_tag && !tags.some((g) => g.tag === data.matrix_tag) ? option(data.matrix_tag, `#${data.matrix_tag}`) : null);
+    this.tagSelect.replaceChildren(...[option("", "Any tag"), ...tags.map((g) => option(g.tag, `#${g.tag}`)),
+      data.matrix_tag && !tags.some((g) => g.tag === data.matrix_tag) ? option(data.matrix_tag, `#${data.matrix_tag}`) : null].filter(Boolean));
     this.tagSelect.value = data.matrix_tag;
     const filters = [...store.documents.values()].filter((d) => d.kind === "filter").sort((a, b) => a.title.localeCompare(b.title));
-    this.filterSelect.replaceChildren(option("", "No saved filter"), ...filters.map((d) => option(d.id, d.title)),
-      data.matrix_filter && !filters.some((d) => d.id === data.matrix_filter) ? option(data.matrix_filter, "Deleted saved filter") : null);
+    this.filterSelect.replaceChildren(...[option("", "No saved filter"), ...filters.map((d) => option(d.id, d.title)),
+      data.matrix_filter && !filters.some((d) => d.id === data.matrix_filter) ? option(data.matrix_filter, "Deleted saved filter") : null].filter(Boolean));
     this.filterSelect.value = data.matrix_filter;
     this.sortSelect.value = data.matrix_sort;
     this.gapsButton.setAttribute("aria-pressed", String(data.matrix_gaps));

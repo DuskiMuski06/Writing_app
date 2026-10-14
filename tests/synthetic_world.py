@@ -15,6 +15,9 @@ What it holds (the sizes the finding-and-connecting brief asks for):
 - 2 story plans: 100 chapters of 10 scenes, and 20 chapters of 6. Scenes have a
   point of view, a place and cards present drawn from a cast of 300 cards, and
   about 60% are dated (some spans), roughly following the telling order
+- for the timeline overlays: a "Person" type with Born and Died (World dates),
+  12 people, and a timeline of 2,000 entries, 30% about one of them and at a
+  place (one of the plans' places), 20% spans
 
 Section text now and then repeats another card's title or alias, or a dictionary
 word, so mention and detection scans have something to find.
@@ -33,6 +36,8 @@ TIMELINES = 3
 ENTRIES = 100
 PLANS = ((100, 10), (20, 6))  # (chapters, scenes per chapter)
 CAST = 300                    # cards that appear in plans
+PEOPLE = 12
+BIG_TIMELINE = 2000
 STATUSES = ["Idea", "Outlined", "Drafted", "Revised", "Done"]
 PROSE_BYTES = 1_000_000
 
@@ -215,6 +220,42 @@ def build(data_dir: Path, seed: int = 7, cards: int = CARDS) -> str:
             data["chapters"] = chapters
 
         doc_store.edit_data(w, doc.id, fill)
+
+    # The overlays' test data, added last again: people with lifespans, and a big
+    # timeline whose entries say where they were.
+    from app.models import CardType, FieldDef, FieldKind
+    from app.storage import types as type_store
+    person = type_store.save_card_type(w, CardType(id="", name="Person", icon="user", fields=[
+        FieldDef(key="", label="Born", kind=FieldKind.WORLD_DATE), FieldDef(key="", label="Died", kind=FieldKind.WORLD_DATE)]))
+    born, died = (field.key for field in person.fields)
+    people = []
+    for _ in range(PEOPLE):
+        birth = rng.randint(50, 2400)
+        fields = {born: {"era": "year", "year": birth}}
+        if rng.random() < 0.7:
+            fields[died] = {"era": "year", "year": birth + rng.randint(20, 90)}
+        card = Card(id=new_id("person"), type=person.id, title=_name(rng, taken), fields=fields,
+                    sections=[Section(heading="Overview", body=_sentence(rng, [], []))])
+        card_store.save_card(w, card)
+        people.append(card.id)
+    big = doc_store.create_doc(w, "timeline", "Timeline Large", {})
+
+    def add_big(data):
+        entries = []
+        for n in range(BIG_TIMELINE):
+            start = rng.randint(1, 3000)
+            about = rng.random() < 0.3
+            entries.append({
+                "id": f"big{n}", "title": _name(rng, set()),
+                "card_id": rng.choice(people) if about else (ids[rng.randrange(cards)] if rng.random() < 0.2 else ""),
+                "place_id": ids[rng.choice(places)] if about else "",
+                "start": {"era": "year", "year": start},
+                "end": {"era": "year", "year": start + rng.randint(1, 30)} if rng.random() < 0.2 else None,
+                "note": "", "lane": "",
+            })
+        data["entries"] = entries
+
+    doc_store.edit_data(w, big.id, add_big)
 
     worlds.touch(w)
     return w

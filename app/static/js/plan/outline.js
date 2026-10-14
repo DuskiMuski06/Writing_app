@@ -72,12 +72,13 @@ export class Outline {
       if (signature !== row.signature || this.stale) {
         row.signature = signature;
         row.button.setAttribute("aria-label", sceneSpoken(store, calendar, data, entry));
-        row.button.replaceChildren(
+        // (No null among replaceChildren's arguments: it would be written as "null".)
+        row.button.replaceChildren(...[
           h("span", { class: "pl-number", "aria-hidden": "true" }, sceneNumber(c, s)),
           h("span", { class: `pl-row-title${scene.title ? "" : " is-untitled"}`, "aria-hidden": "true" }, sceneTitle(scene)),
           h("span", { class: "pl-chips", "aria-hidden": "true" }, sceneChips(store, data, scene)),
           h("span", { class: "pl-card-foot", "aria-hidden": "true" }, presentMarks(store, scene), sceneWhen(calendar, scene)),
-          story ? h("span", { class: "visually-hidden" }, `, in ${chapterLabel(entry.chapter, c)}`) : null);
+          story ? h("span", { class: "visually-hidden" }, `, in ${chapterLabel(entry.chapter, c)}`) : null].filter(Boolean));
       }
       this.keys.push(key);
       this.elements.set(key, row.button);

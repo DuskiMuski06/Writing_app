@@ -137,13 +137,20 @@ def sweep_card(world_id: str, card_id: str) -> None:
     def names(entry):
         return entry.get("card_id") == card_id or entry.get("place_id") == card_id
 
+    def in_overlays(data):
+        return any(o.get("card_id") == card_id for o in data.get("overlay_cards", [])) \
+            or any(card_id in key.split("|") for key in data.get("overlay_dismissed", []))
+
     for doc in all_docs(world_id):
-        if doc.kind == "timeline" and any(names(e) for e in doc.data.get("entries", [])):
+        if doc.kind == "timeline" and (any(names(e) for e in doc.data.get("entries", [])) or in_overlays(doc.data)):
             def unlink(data):
                 data["entries"] = [
                     {**e, **{key: "" for key in ("card_id", "place_id") if e.get(key) == card_id}} if names(e) else e
                     for e in data["entries"]
                 ]
+                # Overlays (S5): the card is no longer followed, and its flags' dismissals go.
+                data["overlay_cards"] = [o for o in data.get("overlay_cards", []) if o.get("card_id") != card_id]
+                data["overlay_dismissed"] = [k for k in data.get("overlay_dismissed", []) if card_id not in k.split("|")]
 
             edit_data(world_id, doc.id, unlink)
         elif doc.kind == "plan" and plans.names_card(doc.data, card_id):

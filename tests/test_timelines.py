@@ -129,3 +129,29 @@ def test_old_timelines_load_unchanged_and_choose_scene_plans(client, world, data
     chosen = client.patch(url, json={"data": {"scene_plans": ["book-one", "book-two"]}})
     assert chosen.json()["data"]["scene_plans"] == ["book-one", "book-two"]
     assert client.patch(url, json={"data": {"scene_plans": [f"p{i}" for i in range(21)]}}).status_code == 422
+
+
+def test_overlay_settings_and_their_cleanup(client, world):
+    timeline, url = setup(client, world)
+    data = client.get(url).json()["data"]
+    assert (data["overlay_cards"], data["overlay_ages"], data["overlay_locations"], data["overlay_assume"],
+            data["overlay_cursor"], data["overlay_checks"], data["overlay_dismissed"]) == ([], False, False, False, None, False, [])
+    kira = client.post(api(world, "/cards"), json={"type": "character", "title": "Kira"}).json()["id"]
+    doran = client.post(api(world, "/cards"), json={"type": "character", "title": "Doran"}).json()["id"]
+    entry = client.post(url + "/entries", json={"card_id": kira, "start": {"era": "year", "year": 4}}).json()["entry_id"]
+    other = client.post(url + "/entries", json={"title": "Other", "start": {"era": "year", "year": 5}}).json()["entry_id"]
+    saved = client.patch(url, json={"data": {
+        "overlay_cards": [{"card_id": kira, "birth": "born"}, {"card_id": doran}], "overlay_ages": True,
+        "overlay_cursor": {"era": "year", "year": 4},
+        "overlay_dismissed": [f"before-birth|{kira}|entry:{entry}", f"two-places|{doran}|entry:{other}|scene:p:s"]}})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["data"]["overlay_cards"] == [{"card_id": kira, "birth": "born", "death": ""}, {"card_id": doran, "birth": "", "death": ""}]
+    too_many = [{"card_id": f"c{i}"} for i in range(9)]
+    assert client.patch(url, json={"data": {"overlay_cards": too_many}}).status_code == 422
+    # Deleting an entry drops dismissals that name it.
+    client.delete(url + f"/entries/{entry}")
+    assert client.get(url).json()["data"]["overlay_dismissed"] == [f"two-places|{doran}|entry:{other}|scene:p:s"]
+    # Deleting a card: no longer followed, and its dismissals go.
+    client.delete(api(world, f"/cards/{doran}"))
+    data = client.get(url).json()["data"]
+    assert [o["card_id"] for o in data["overlay_cards"]] == [kira] and data["overlay_dismissed"] == []

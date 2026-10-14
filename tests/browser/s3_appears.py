@@ -126,6 +126,8 @@ try:
         page.wait_for_selector(f"{PANE} .mx-cell")
         names = lambda: page.locator(f"{PANE} .mx-name").all_inner_texts()  # noqa: E731
         check("Matrix rows are the cards that appear, by first appearance", names() == ["Ada", "Ilan", "Varn"], str(names()))
+        check("no stray 'null' text in the Matrix's controls",
+              page.evaluate(f"[...document.querySelectorAll('{PANE} .mx-controls select')].every((s) => !s.textContent.includes('null'))"))
         grid = page.locator(f"{PANE} [role=grid]")
         check("the grid says its size", grid.get_attribute("aria-rowcount") == "4" and grid.get_attribute("aria-colcount") == "4")
         check("the view is saved with the plan", api.get(URL).json()["data"]["view"] == "matrix")

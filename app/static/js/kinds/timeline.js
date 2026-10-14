@@ -13,10 +13,15 @@
 // A timeline can also show story plans' scenes (`scene_plans`): read-only, in a
 // lane of their own on the axis and as rows in the List, each opening its plan
 // at the scene. Scenes without a date are listed apart, folded.
+//
+// Overlays (S5, timeline_overlays.js and overlays.js) follow up to 8 cards:
+// their lifespans and ages, where they are, a date cursor with a readout, and
+// checks. All are off until chosen in the Overlays menu.
 import { api } from "../api.js";
 import { cardField } from "../cardpicker.js";
 import { formatDate, position } from "../calendar.js";
 import { TimelineAxis } from "../timeline_axis.js";
+import { TimelineOverlays } from "../timeline_overlays.js";
 import { worldDateInput } from "../dateinput.js";
 import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
 import { announce, fold, h, icon, iconButton, toneStyle, typeIcon, uid } from "../dom.js";
@@ -336,6 +341,7 @@ class TimelineView {
       if (isMenuOpenFor(this.scenesButton)) closeMenu();
       else openMenu(this.scenesButton, this.scenesMenu(), { label: "Scenes", rebuild: () => this.scenesMenu() });
     });
+    this.overlays = new TimelineOverlays(this);
     const layoutButton = (layout, label, iconName) => {
       const button = h("button", { type: "button", class: "rel-mode", "aria-pressed": "false", dataset: { layout } },
         icon(iconName, "icon small"), label);
@@ -372,6 +378,8 @@ class TimelineView {
       onEdit: (entry) => this.edit(entry),
       onOpenCard: (cardId) => this.ctx.open("card", cardId, { beside: true }),
       onOpenScene: (ref, event) => this.openScene(ref, event),
+      onCursor: (date) => this.overlays.onCursor(date),
+      onFlag: (key) => this.overlays.focusFlag(key),
       onAdd: (start) => this.edit(null, { start }),
       onLineClick: (at) => this.quickAdd(at),
       onMove: (entry, changes) => this.moveEntry(entry, changes),
@@ -389,10 +397,11 @@ class TimelineView {
         h("div", { class: "rel-modes", role: "group", "aria-label": "Order" }, this.modeButtons),
         this.datesButton,
         this.scenesButton,
+        this.overlays.button,
         h("span", { class: "tl-focus" }, h("span", { class: "rel-centre-label", "aria-hidden": "true" }, "Focus"), this.focusSelect, this.depthSelect),
         h("span", { class: "rel-spacer" }),
         this.zoomTools),
-      this.summary, this.message, this.axis.root, this.list);
+      this.summary, this.overlays.readout, this.overlays.listRow, this.message, this.axis.root, this.list, this.overlays.checks);
     container.append(this.root);
 
     // Pan and zoom save after a pause, like a card's text; closing the pane or
@@ -412,6 +421,9 @@ class TimelineView {
       const before = this.doc?.data;
       this.doc = event.detail.doc;
       if (JSON.stringify(this.doc.data.scene_plans || []) !== JSON.stringify(before?.scene_plans || [])) this.loadPlans();
+      if (JSON.stringify(this.doc.data.overlay_cards || []) !== JSON.stringify(before?.overlay_cards || [])) {
+        this.overlays.load().then(() => this.alive && this.render());
+      }
       if (JSON.stringify(this.doc.data.card_dates) !== JSON.stringify(before?.card_dates)) this.loadCardDates();
       else if (this.doc.data.focus && this.doc.data.focus !== before?.focus) this.loadRelations();
       else this.render();
@@ -439,6 +451,7 @@ class TimelineView {
     try {
       this.doc = await api.get(this.url);
       await this.loadPlans({ render: false });
+      await this.overlays.load();
       await this.loadCardDates();
       this.message.hidden = true;
       if (this.focusWhenReady) this.focus(this.focusWhenReady === true ? undefined : this.focusWhenReady);
@@ -839,7 +852,7 @@ class TimelineView {
       const { store } = this.ctx;
       this.axis.update({
         entries, mode, calendar: this.calendar, view: this.doc.data.axis, titleOf: (id) => this.titleOf(id),
-        cardDates: shownDates, scenes,
+        cardDates: shownDates, scenes, overlays: this.overlays.axisModel(),
         // A linked card's type icon and colour, for its label pill.
         look: (id) => {
           const doc = store.getDoc("card", id);
@@ -848,10 +861,14 @@ class TimelineView {
           return { icon: () => cardMark(doc, type), tone: toneStyle(type) };
         },
       });
+      const cursor = this.overlays.on && mode === "dated" ? this.overlays.cursor() : null;
+      this.axis.setCursor(cursor ? position(this.calendar, cursor) : null, cursor ? formatDate(this.calendar, cursor) : "");
       this.renderSummary(entries, shownDates, reach, scenes);
+      this.overlays.render("axis");
       return;
     }
     this.renderList(entries, shownDates, reach, scenes);
+    this.overlays.render("list");
   }
 
   renderSummary(entries, shownDates, reach, scenes = []) {
@@ -953,6 +970,7 @@ class TimelineView {
     store.removeEventListener("documents", this.onCards);
     store.removeEventListener("world", this.onCards);
     store.removeEventListener("documents-refreshed", this.onRefreshed);
+    this.overlays.destroy();
     this.root.remove();
   }
 }

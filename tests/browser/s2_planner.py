@@ -294,6 +294,7 @@ try:
         page.wait_for_selector(f"{PANE} .pl-outline .pl-row")
         rows_text = page.locator(f"{PANE} .pl-outline .pl-row").all_inner_texts()
         check("Outline lists chapters and scenes in telling order", rows_text[0].startswith("Chapter 1: Arrival") and "1.1" in rows_text[1], str(rows_text[:3]))
+        check("no stray 'null' text in the outline", "null" not in page.locator(f"{PANE} .pl-outline").inner_text().split())
         check("the view is saved with the plan", plan_doc()["data"]["view"] == "outline")
         page.locator(f"{PANE} .pl-row", has_text="Ford").focus()
         page.keyboard.press("Alt+ArrowUp")

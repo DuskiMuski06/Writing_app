@@ -91,3 +91,92 @@ export function monthStarts(calendar) {
     return at;
   });
 }
+
+// --- ages (mirrors app/world_calendar.py age_at exactly; tests/age_cases.json
+// runs both through one table) ---
+
+const PRECISIONS = ["year", "month", "day"];
+
+// How finely a date is known: "day", "month" or "year". Without months in the
+// calendar every date is a whole year.
+export function precision(calendar, date) {
+  if (!calendar?.months?.length || !date?.month) return "year";
+  return date.day ? "day" : "month";
+}
+
+function truncated(date, to) {
+  const kept = { era: date.era, year: date.year };
+  if ((to === "month" || to === "day") && date.month) kept.month = date.month;
+  if (to === "day" && date.day) kept.day = date.day;
+  return kept;
+}
+
+const finest = (calendar) => (calendar?.months?.length ? "day" : "year");
+const coarser = (a, b) => PRECISIONS[Math.min(PRECISIONS.indexOf(a), PRECISIONS.indexOf(b))];
+
+// [whole years from `earlier` to `later`, approximate?, later is before earlier?].
+function yearsBetween(calendar, earlier, later) {
+  if (position(calendar, earlier) == null || position(calendar, later) == null) return [null, false, false];
+  const coarse = coarser(precision(calendar, earlier), precision(calendar, later));
+  const start = position(calendar, truncated(earlier, coarse));
+  const end = position(calendar, truncated(later, coarse));
+  const fine = finest(calendar);
+  const approx = Boolean(earlier.approx || later.approx || precision(calendar, earlier) !== fine || precision(calendar, later) !== fine);
+  if (end < start) return [null, approx, true];
+  return [Math.trunc(end - start + 1e-6), approx, false];
+}
+
+// A card's age at a date: { state: "unknown" | "unborn" | "alive" | "dead",
+// years (alive: now; dead: at death) or null, approx }.
+export function ageAt(calendar, birth, death, at) {
+  if (!birth || !at || position(calendar, birth) == null || position(calendar, at) == null) {
+    return { state: "unknown", years: null, approx: false };
+  }
+  const [years, approx, before] = yearsBetween(calendar, birth, at);
+  if (before) return { state: "unborn", years: null, approx };
+  if (death && position(calendar, death) != null) {
+    const coarse = coarser(precision(calendar, death), precision(calendar, at));
+    if (position(calendar, truncated(at, coarse)) > position(calendar, truncated(death, coarse))) {
+      const [lived, livedApprox, wrongWay] = yearsBetween(calendar, birth, death);
+      if (wrongWay) return { state: "unknown", years: null, approx: false };
+      return { state: "dead", years: lived, approx: livedApprox };
+    }
+  }
+  return { state: "alive", years, approx };
+}
+
+// "23", "c. 23", "not yet born", "died aged 60", "age unknown".
+export function ageText(age) {
+  const n = (years) => `${age.approx ? "c. " : ""}${years}`;
+  if (age.state === "alive") return n(age.years);
+  if (age.state === "dead") return `died aged ${n(age.years)}`;
+  if (age.state === "unborn") return "not yet born";
+  return "age unknown";
+}
+
+// Where a date's unit ends on the time line (the start of the next day, month
+// or year): a date covers [position, unitEnd).
+export function unitEnd(calendar, date) {
+  const p = precision(calendar, date);
+  const start = position(calendar, truncated(date, p));
+  if (start == null) return null;
+  if (p === "year") return start + 1;
+  const total = (calendar.months || []).reduce((sum, m) => sum + m.days, 0);
+  if (p === "day") return start + 1 / total;
+  return start + calendar.months[date.month - 1].days / total;
+}
+
+// Compare two dates at the coarser of their precisions: -1, 0 or 1 (null if
+// either can't be placed). "345 SA" and "12 Thaw 345 SA" compare equal.
+export function compareDates(calendar, a, b) {
+  if (position(calendar, a) == null || position(calendar, b) == null) return null;
+  const coarse = coarser(precision(calendar, a), precision(calendar, b));
+  const x = position(calendar, truncated(a, coarse));
+  const y = position(calendar, truncated(b, coarse));
+  return x < y - 1e-9 ? -1 : x > y + 1e-9 ? 1 : 0;
+}
+
+// Known to the calendar's finest unit and not approximate.
+export function isPrecise(calendar, date) {
+  return Boolean(date) && !date.approx && precision(calendar, date) === finest(calendar);
+}

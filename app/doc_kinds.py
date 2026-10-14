@@ -62,6 +62,16 @@ class TimelineEntry(BaseModel):
     place_id: str = ""  # the card where it happens, if any (added in S4; older entries read as "")
 
 
+class OverlayCard(BaseModel):
+    """A card a timeline's overlays follow, and which of its World date fields
+    are its birth and (optionally) its death ("" = none chosen)."""
+    model_config = ConfigDict(extra="ignore")
+
+    card_id: str
+    birth: str = ""
+    death: str = ""
+
+
 class TimelineData(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -79,6 +89,18 @@ class TimelineData(BaseModel):
     focus_depth: int = Field(default=1, ge=0, le=2)
     # Story plans whose dated scenes show as a read-only lane (S4); [] = none.
     scene_plans: list[str] = Field(default_factory=list, max_length=20)
+    # Overlays (S5), all off by default so older timelines draw as they did: the
+    # cards followed (at most 8), lifespans with ages, where each card is, the
+    # assumption that a card stays where it was last known, the date cursor (a
+    # world date; None = no cursor), the checks, and the flags dismissed as "not
+    # a conflict" (stable keys, see static/js/overlays.js).
+    overlay_cards: list[OverlayCard] = Field(default_factory=list, max_length=8)
+    overlay_ages: bool = False
+    overlay_locations: bool = False
+    overlay_assume: bool = False
+    overlay_cursor: dict[str, Any] | None = None
+    overlay_checks: bool = False
+    overlay_dismissed: list[str] = Field(default_factory=list, max_length=1000)
 
 
 MAX_COORD = 1_000_000  # canvas units (px at 100%); far beyond any real board

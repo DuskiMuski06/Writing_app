@@ -2546,7 +2546,7 @@ The rest of a selection's 0.6 s is the browser restyling and repainting 500 card
 
 A chapter and scene planner, an appearance tracker on every card, and timeline overlays (age, location, checks). Requested 2026-10-13 with a written brief (S1–S5), built one phase at a time with the user's go-ahead between phases. Branch `story` from `master` after `finding` was merged (`c497f09`); one commit per phase.
 
-> **Status (2026-10-14):** S1–S3 accepted (S2 with tuning option (a)); S4 built, waiting for the user's go-ahead.
+> **Status (2026-10-14):** S1–S5 built; S1–S4 accepted. The final report is at the end of this section. S5's speed target isn't met; the options wait for the user. `story` is not merged.
 
 ### Confirmed decisions (from the brief)
 - **Structure and display only.** Nothing suggests, generates or rewrites story content: no suggested scenes, characters, plot or wording, and no "AI" anything. The app stores what the user enters and shows facts about it.
@@ -2561,8 +2561,8 @@ A chapter and scene planner, an appearance tracker on every card, and timeline o
 | S1. The plan document (server, plus the kind's sidebar group and a read-only pane) | 3bd0440 | done |
 | S2. The planner pane: board, outline, details panel; scenes in search and mentions | 94af0c7, tuning (a): 2c8b962 | done |
 | S3. Appearance tracker, the plan's Matrix view, filter conditions | 4acb214 | done |
-| S4. Timeline: entry places and a scenes lane | 1ada149 | built, waiting for the user's go-ahead |
-| S5. Timeline overlays: age, location, date cursor, checks | | |
+| S4. Timeline: entry places and a scenes lane | 1ada149 | done |
+| S5. Timeline overlays: age, location, date cursor, checks | (this commit) | built; speed target not met, options waiting for the user |
 
 ### The synthetic world, extended
 `tests/synthetic_world.py` now ends with **two story plans**: 100 chapters of 10 scenes (1,000 scenes, a 537 KB file) and 20 chapters of 6. Scenes draw a point of view from 25 cards, a place from 40 and 0–6 cards present from a cast of 300. About 60% are dated (some spans, now and then a flashback), roughly following the telling order. They're added after everything else, so the rest of the world is unchanged for a given seed.
@@ -2911,3 +2911,183 @@ End to end (`s2_speed.py`, clicking the view and order buttons), the switches st
 | With the 1,000-scene plan (597 dated scenes drawn) | 328 ms | median 35 ms, p90 39, worst 59 |
 
 The axis redraws everything on each pan step, as it always has (T3), so its cost grows with what's drawn. S5's target (8 overlays on 2,000 entries, panning as smoothly as now) will need this measured again.
+
+### S5 as built (timeline overlays)
+- **Ages, in one place per language, kept equal by one table:**
+  - `world_calendar.age_at(calendar, birth, death, at)` → `{state: unknown | unborn | alive | dead, years, approx}`, with `precision()`.
+  - `calendar.js` mirrors it as `ageAt`, plus `ageText` ("23", "c. 23", "not yet born", "died aged 60", "age unknown"), `unitEnd`, `compareDates` and `isPrecise`.
+  - **How ages count:** whole years in the world's calendar, across eras (counting-down ones too: there's no year 0). When either date is less precise than the calendar's finest unit, both are cut to the coarser precision and the age is approximate; an approximate date makes it approximate too. A calendar with years only is exact to the year.
+  - **The table:** `tests/age_cases.json`, 22 cases over four calendars (months; counting down; years only; counting down with months), run through Python (`tests/test_age.py`) and through `calendar.js` under Node, ages and words alike.
+- **`js/overlays.js`** (pure; `tests/js/overlays_test.mjs` runs it under Node, via `tests/test_overlays.py`):
+  - `itemsFor`: a card's entries (about it) and dated scenes (point of view or present, from the plans the timeline shows), each with its stretch of time. A single date covers its unit; a span runs from its start to the start of its end date.
+  - `bands`: known places, merged when the same place overlaps or touches; with `assume`, gaps after the last known place filled and marked assumed, never over a known band; neighbours alternate tint.
+  - `flagsFor`:
+    - **in two places:** explicit places overlapping in time; touching spans don't count, the same day does;
+    - **before birth / after death:** compared at the coarser precision;
+    - "definite" only when every date involved is precise and not approximate, else "possible";
+    - stable keys `kind|card|item|item` (items sorted).
+  - `readAt`, `readoutText`, `flagText` (neutral words, no advice), `staleDismissals`.
+- **Settings** (`TimelineData`, all optional, off by default): `overlay_cards` (at most 8 `{card_id, birth, death}`, the birth and death being World date field keys), `overlay_ages`, `overlay_locations`, `overlay_assume`, `overlay_cursor` (a world date, or null for no cursor), `overlay_checks`, `overlay_dismissed` (flag keys). The ordinary document PATCH changes them.
+- **Cleanup:** deleting a card stops following it and drops dismissals naming it (`docs.sweep_card`); deleting an entry drops dismissals naming it (the entry endpoint). The view drops dismissals whose scene is gone from a loaded plan, or whose plan was deleted.
+- **The axis** (`timeline_axis.js`):
+  - **A block per followed card,** under the scene lanes: its name, a lifespan bar (hatched when approximate, open-ended when there's no death) with age ticks spaced to the zoom (1, 2, 5, 10, 20… years, at least 46 px apart), its location bands (overlapping ones in separate rows; assumed ones hatched and labelled "assumed: <place>"), and a marker per flag (a filled diamond when definite, outlined when possible; a click shows the flag in the panel).
+  - **Culling:** only what's in view is drawn.
+  - **The date cursor:** a line with a handle in the layer that survives redraws, so it keeps focus. The handle is a slider: ← → by the zoom's unit, Shift by ten, Page Up/Down by ten, Home/End to the ends, and drag. Its `aria-valuetext` is the date.
+- **`js/timeline_overlays.js` (`TimelineOverlays`),** on the view's side:
+  - **The Overlays menu:** Choose cards…, Ages, Locations, Assume a card stays where it was last known, Date cursor, Checks. The switches are greyed out until a card is followed; Assume needs Locations.
+  - **The cards dialog:** the S2 card picker; Birth and Death selects per card, guessed from the property names (born or birth, died or death), else the first date property for Birth.
+  - **The followed cards** are loaded through `store.loadCard` and followed through `card` events.
+  - **The readout** under the summary is announced once the cursor stops (450 ms). The cursor's date saves after 600 ms, and the view keeps showing the newest date while that saves.
+  - **The List layout** gets a "Read the cards at" date input with the same readout.
+  - **The checks panel:** each flag in words, with buttons opening its items (a scene opens its plan beside at the scene; an entry opens its dialog), "Not a conflict", and a folded **Dismissed (n)** with Restore.
+- **`kinds/timeline.js`:** the button, the panels and the axis callbacks.
+- **CSS:** `.tla-ov-*`, `.tla-life`, `.tla-age-*`, `.tla-band`, `.tla-flag`, `.tla-cursor*`, `.tl-readout*`, `.tl-checks`, `.tl-flag*`, `.tl-ov-*`, with existing tokens only (the type tones are the cards' own).
+- **The synthetic world** gains, at its end, a "Person" type with Born and Died, 12 people, and "Timeline Large" (2,000 entries, 30% about a person at a place, 20% spans).
+- **Checklist:** section **31** (12 steps).
+
+**Bugs found while testing (fixed):**
+- **Stray "null" text.** `replaceChildren` writes a `null` argument as the text "null":
+  - **since the S2 tuning,** every outline row ended with a hidden "null" in telling order;
+  - **since S3,** the Matrix's three selects held one;
+  - the new checks panel had one too.
+  - All three now pass only nodes. New checks in `s2_planner`, `s3_appears` and `s5_overlays` look for it, and both older ones fail on the code before the fix.
+- **The readout after a death** also said "place unknown"; it now stops at "died aged …", as it does at "not yet born".
+
+**Defaults applied in S5:**
+1. **Where places come from:** this timeline's entries, and the scenes of the plans ticked under **Scenes**. Not other timelines, and not plans the timeline doesn't show, so everything a flag names can be seen and opened here.
+2. **Who's checked:** only the followed cards, since their birth and death fields are chosen there.
+3. **"Present" for the checks:** entries about the card, and scenes where it's the point of view or among the cards present. A card that is a scene's place isn't counted as present there.
+4. **The assumption** runs from a known place until the next known band, the death, or for ever. Nothing is assumed before the first known place.
+5. **Precision:** an age is approximate when either date is less precise than the calendar's finest unit, the rule the brief gives for "possible" flags. Before birth and after death are compared at the coarser precision, so a scene dated only to the birth year isn't flagged.
+6. **The cursor:** turning it off forgets its date; turning it on starts it in the middle of the view. Its date is saved with the timeline (`overlay_cursor`). The List uses the same date.
+7. **Flags in sequence timelines:** overlays, the cursor and the checks are off on order-only timelines, as scenes are.
+8. **Words:** "place unknown", "no place known", "age unknown", "Nothing to point out for the cards followed."
+
+**Old timelines:** `s4_oldtimeline.py`, captured again with S5 against the pre-S4 capture, is **identical** (positions measured from the line). The toolbar's extra **Overlays** button wraps it onto a second row in that window for three of the four timelines (one already wrapped in S4), so their lines sit 15 px higher. The files were not rewritten.
+
+**Verified:**
+- **pytest:** 221 with the slow ones:
+  - `tests/test_age.py`: 22 Python cases and the same table in JavaScript;
+  - `tests/test_overlays.py`: the Node checks of `overlays.js` (items and their sources; spans; known and assumed bands, never mixed; touching, same-day, coarse and approximate overlaps; same place; before birth and after death, definite and possible; the readout's words, including two places, assumed, after death and each switch off; a flag in words; which dismissals go). A mutation (letting touching spans overlap) makes it fail;
+  - `tests/test_timelines.py` +1: the settings' defaults, saving, the 8-card limit, and dismissals and followed cards cleaned when an entry or a card is deleted.
+- **Edge `tests/browser/s5_overlays.py <screenshot dir>`, 32 of 32** (and 31 of 31 twice before the "null" check was added):
+  - no overlays on an old-style timeline; the switches greyed out until a card is followed; choosing cards with Birth and Death guessed and saved;
+  - lifespans with age ticks, open-ended without a death; bands named after places; assumed bands labelled and never mixed with known ones;
+  - the cursor: a slider with a focus ring; arrows moving it and the readout (announced, `aria-valuetext`); its date saved;
+  - the readout for two places, assumed places and after death;
+  - checks: two places (definite, both items named), before birth (possible), markers filled and outlined, no advice words; a flag's scene and entry opening; Not a conflict, Dismissed, Restore; dismissals dropped when their entry (server) or scene (client) is deleted;
+  - the List's date and readout; names and contrast on the List and the axis; a deleted card no longer followed; no stray "null"; no page or console errors.
+- **Regressions,** on a scratch copy with the new synthetic world:
+  - `s4_timeline` 30, `s3_appears` 35, `s2_planner` 59, `s1_plans` 22;
+  - `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f7_click` 41;
+  - `d6` 31, `d6_layout` 5, `keyboard` 23.
+  - **One check updated:** `f2_filters` expected "Show all 2000"; the synthetic world now has 2,012 cards, so it reads the count from the world.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+**Speed** (`tests/browser/s5_speed.py <synthetic world id> [--overlays]`, "Timeline Large", 2,000 entries, headless Edge; two runs each):
+
+| | Before S5 | S5, no overlays | S5, 8 cards overlaid (all on) |
+|---|---|---|---|
+| Open | 1.42–1.44 s | 1.40–1.44 s | 2.36–2.37 s |
+| Elements on the axis | 11,612 | 11,612 | 14,748 |
+| Pan, per step | median 595–601 ms, worst 839–872 | median 534–570 ms, worst 808–845 | **median 1,684–1,729 ms**, worst 3.3–3.4 s |
+| Zoom, per step | median 493–536 ms, worst 772–813 | median 463–484 ms, worst 657–757 | median 443–466 ms, worst 753–776 |
+
+**The brief's target isn't met:** with 8 cards overlaid, panning is about three times slower than today. Zoom is unchanged. Today's axis isn't smooth at 2,000 entries either: about 0.55 s a pan step, because it redraws all 11,600 elements on every step (T3).
+
+**Where the time goes** (in-page timings; scratchpad `profile_s5.py`):
+- **The overlay maths is cheap:** the model takes 1 ms fresh (13 ms to screen) and is cached between redraws.
+- **The axis's draw** takes 526 ms of script and 1.8 s to screen with 14,000 elements.
+- **The checks panel** (342 flags on the synthetic data, 3,500 elements) is rebuilt on every redraw: 34 ms of script, about 1.5 s to screen.
+- **Two draws per pan pause:** 10 pan steps caused 14 full view redraws. Each pause saves the axis view, and the save's answer redraws everything again. That's the timeline's existing behaviour, now dearer.
+
+**Options** (not done, as the brief asks: report before tuning):
+- **(a)** rebuild the checks panel only when its flags or dismissals change;
+- **(b)** don't redraw when the only change coming back is this view's own pan or zoom. This changes how every timeline handles its saved view;
+- **(c)** draw only the axis's entries that are in view, as the overlays already are. This would also make today's 2,000-entry pan faster.
+
+### Story planning: final report (S1–S5)
+
+**Built:**
+- **S1, story plans:** a document kind ("Story plan", sidebar group Plans), several per world, with folders, tabs, reloads, duplicates and sync like the others.
+  - **Contents:** chapters of scenes in telling order, each scene with a title, a note, a status (the plan's own list, editable; a removed status stays as "other"), a point of view, a place, up to 40 cards present, and optional world dates (the timeline's rules). Numbers ("3.2") come from the order.
+  - **Changes:** chapters, scenes and statuses change through their own requests, so two windows never overwrite each other.
+  - **Deleting a card** takes it out of every scene.
+- **S2, the planner:**
+  - **Views:** a Board (chapters as columns; drag scenes within and across chapters, or move them by keyboard) and an Outline (telling order or story time).
+  - **Editing:** a details panel beside them, with type-to-find card pickers. Notes get the card-name and dictionary marks, and a click on a card name opens it (F7).
+  - **Actions:** add, duplicate, delete with a confirmation, a status filter and a Statuses dialog.
+  - **Elsewhere:** scenes and chapters are found by Ctrl+K and listed in a card's "Mentioned in".
+- **S3, where a card appears:**
+  - **On every card:** "Appears in" with counts, first and last (in telling order and story time), a strip of role marks per chapter and the scenes by chapter.
+  - **The plan's Matrix:** cards by chapters, filtered and sorted, with gaps highlighted.
+  - **Saved filters:** "appears in no scene" and "appears in plan X".
+- **S4, timelines:** a place on timeline entries (and on its card's "On timelines"), and a read-only lane of a plan's dated scenes, with undated scenes listed apart.
+- **S5, overlays on a timeline:** for up to 8 cards:
+  - lifespans with ages in the world's calendar;
+  - where each card is (known, and, if asked, assumed);
+  - a date cursor with a readout (a date input in the List);
+  - checks (in two places, before birth, after death; definite or possible) that can be dismissed and restored.
+
+**Verified:**
+- **pytest:** 221 tests, the slow ones included. New: `test_plans.py` (14), `test_appearances.py` (5), `test_age.py` (22 cases in Python and the same table in JavaScript), `test_overlays.py` (`overlays.js` under Node), and additions to `test_timelines.py`.
+- **Edge checks, all passing at their last run:**
+  - `s1_plans` 22, `s2_planner` 59, `s3_appears` 35, `s4_timeline` 30, `s5_overlays` 32;
+  - `s4_oldtimeline` (old timelines draw identically, measured from the line);
+  - the earlier suites on the synthetic world: `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f7_click` 41, `d6` 31, `d6_layout` 5, `keyboard` 23.
+- **Speed, measured on the synthetic world and reported in each phase:**
+  - the 1,000-scene board: opens in 0.3 s, scrolls and drags at 7–18 ms;
+  - the outline after its tuning: 14 ms an update;
+  - the Matrix at 300 × 100: 14–21 ms a scroll step;
+  - appearances: 11–13 ms a request;
+  - the timeline: S4 and S5 tables.
+- **Data:**
+  - **Old data loads unchanged.** Every new key is optional with a default, and nothing was migrated. Old timelines and trees are served as stored; the old-timeline check confirms they draw the same.
+  - **Writes:** every write goes through `atomic.write_json` (now retrying Windows' "access denied" for up to 0.2 s); card read-modify-writes stay inside `card_lock`.
+  - **Your data:** never used for tests, only scratch copies and the synthetic world.
+- **Colours:** no hex, `rgb()` or `hsl()` outside `theme.css` in any phase.
+
+**Not verified:**
+- **S5's speed target:** with 8 overlaid cards on 2,000 entries, panning takes about 1.7 s a step against 0.55 s without (zoom is unchanged). Today's axis isn't smooth at that size either. The causes and three options are in the S5 section.
+- **Older Edge checks:** `cards_regress` (16 of 18) and `d4` (49 of 50) fail the same way on `master` since your data changed on 2026-10-13. They open the most recent world.
+- **Browsers:** Firefox and Safari.
+- **Assistive tech and touch:** a real screen reader (roles, names and announcements were checked in the DOM only), and touch: the board's drag uses pointer events with `touch-action: none` but wasn't tried on a tablet.
+- **A real screen:** a GPU-rendered window; all speed figures are from headless Edge's software rendering.
+- **Contrast in every style:** new controls were probed in the style new worlds get (Ember Tide), not control by control in the other three styles.
+- **Windows contrast themes** (you don't use them).
+
+**Contrast exceptions:**
+- **No new colours:** everything uses existing tokens; type tones are the cards' own.
+- **Shapes and words carry the meaning:**
+  - role marks: POV filled, present outlined, setting hatched, absent a faint box, a gap with a bar across;
+  - statuses: an outlined pill, dashed for "other";
+  - flags: a filled diamond when definite, outlined when possible;
+  - assumed places: hatched and labelled;
+  - scenes on a timeline: outlined pills with a dot.
+  Every one is also said in words (labels, spoken names, the readout).
+- **The faint "absent" box** uses `--hairline-strong` (about 2:1). It's decoration; the cell's words carry it.
+- **Known shortfalls from World styles** (§5) still apply where these features use those tokens: placeholder text in the three newer styles, and input borders in Ember Tide and Mirage Dusk.
+
+**Different from the brief:**
+- **Editing in place:** in a details panel, not a dialog, so notes keep their marks and click-to-open (S2).
+- **Opening defaults:** from a card, the plan opens in the same pane (Ctrl+click beside), as the brief says. From a timeline (S4), scenes open beside, as the timeline's card dates do. From the Matrix, a card's name opens the card beside.
+- **What the overlays read:** places and checks come from this timeline's entries and the plans it shows (Scenes), and checks only cover the followed cards (S5 defaults 1–2).
+- **The timeline's toolbar:** two new buttons (Scenes, Overlays). In a narrow pane they wrap the toolbar, which moves an old timeline's whole drawing down by a row's height; the drawing itself is unchanged.
+- **Additions beyond the brief:**
+  - a Duplicate scene request;
+  - status renames that follow their scenes;
+  - Alt+arrows across chapters and between chapters;
+  - a retry in the atomic writer for a Windows race the plan tests found.
+- **Checks changed in earlier suites:** `f3_search` (a fifth search chip) and `f2_filters` (the synthetic world now has 2,012 cards).
+- **Not added, as the brief said:**
+  - nothing that suggests or generates content;
+  - no word counts or goals, co-appearance graphs, export, automatic scenes or parallel timelines;
+  - no change to existing file formats beyond the keys the brief names: plans, `place_id`, `scene_plans` and the overlay settings.
+
+**For the user:**
+- No new dependencies. Restart `python run.py` and press Ctrl+F5 once. There's no migration.
+- **Your decisions:**
+  - S5's speed: options (a), (b) and (c) in the S5 section;
+  - the stray `prof` file committed in F3.
+- **Shortcuts:** in the planner, Alt+arrows move scenes, Shift+F10 opens actions, Enter edits. On a timeline, Tab to the cursor's handle and use the arrows (checklist sections 27–31).
+- `story` is **not merged** into `master`.

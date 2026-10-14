@@ -215,3 +215,69 @@ def broken_dates(calendar: Calendar, world: World, cards: list[Card]) -> list[st
             if error:
                 found.append(f"{card.title} · {error}")
     return found
+
+
+# --- ages (static/js/calendar.js ageAt mirrors this exactly; tests/age_cases.json
+# runs both through one table) ---
+
+PRECISIONS = ("year", "month", "day")
+
+
+def precision(calendar: Calendar, date: dict[str, Any]) -> str:
+    """How finely a date is known: "day", "month" or "year". Without months in the
+    calendar every date is a whole year."""
+    if not calendar.months or not date.get("month"):
+        return "year"
+    return "day" if date.get("day") else "month"
+
+
+def _truncated(date: dict[str, Any], to: str) -> dict[str, Any]:
+    kept = {"era": date.get("era"), "year": date.get("year")}
+    if to in ("month", "day") and date.get("month"):
+        kept["month"] = date["month"]
+    if to == "day" and date.get("day"):
+        kept["day"] = date["day"]
+    return kept
+
+
+def _finest(calendar: Calendar) -> str:
+    return "day" if calendar.months else "year"
+
+
+def _years_between(calendar: Calendar, earlier: dict[str, Any], later: dict[str, Any]) -> tuple[int | None, bool, bool]:
+    """(whole years from `earlier` to `later`, approximate?, later is before earlier?).
+    Both dates are cut to the coarser of their precisions first; the answer is
+    approximate when either date is approximate or less precise than the
+    calendar's finest unit. None when either can't be placed."""
+    if position(calendar, earlier) is None or position(calendar, later) is None:
+        return None, False, False
+    coarse = min(precision(calendar, earlier), precision(calendar, later), key=PRECISIONS.index)
+    start = position(calendar, _truncated(earlier, coarse))
+    end = position(calendar, _truncated(later, coarse))
+    finest = _finest(calendar)
+    approx = bool(earlier.get("approx") or later.get("approx")
+                  or precision(calendar, earlier) != finest or precision(calendar, later) != finest)
+    if end < start:
+        return None, approx, True
+    return int(end - start + 1e-6), approx, False
+
+
+def age_at(calendar: Calendar, birth: dict[str, Any] | None, death: dict[str, Any] | None,
+           at: dict[str, Any] | None) -> dict[str, Any]:
+    """A card's age at a date: {"state": "unknown" | "unborn" | "alive" | "dead",
+    "years": whole years (alive: now; dead: at death) or None, "approx": bool}.
+    Ages are whole years in the world's calendar, across eras (counting down too);
+    "unknown" when the birth or the date can't be placed."""
+    if not birth or not at or position(calendar, birth) is None or position(calendar, at) is None:
+        return {"state": "unknown", "years": None, "approx": False}
+    years, approx, before = _years_between(calendar, birth, at)
+    if before:
+        return {"state": "unborn", "years": None, "approx": approx}
+    if death and position(calendar, death) is not None:
+        coarse = min(precision(calendar, death), precision(calendar, at), key=PRECISIONS.index)
+        if position(calendar, _truncated(at, coarse)) > position(calendar, _truncated(death, coarse)):
+            lived, lived_approx, wrong_way = _years_between(calendar, birth, death)
+            if wrong_way:  # a death before the birth: nothing sensible to say
+                return {"state": "unknown", "years": None, "approx": False}
+            return {"state": "dead", "years": lived, "approx": lived_approx}
+    return {"state": "alive", "years": years, "approx": approx}

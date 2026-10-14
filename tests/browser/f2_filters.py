@@ -273,8 +273,10 @@ try:
         page.wait_for_function("document.querySelectorAll('.pane.is-active .fl-row').length > 0", timeout=10000)
         opened = (time.perf_counter() - start) * 1000
         shown = page.evaluate("document.querySelectorAll('.pane.is-active .fl-row').length")
-        check(f"opening a filter that matches all 2,000 cards shows {shown} rows in {opened:.0f} ms (then Show all)",
-              opened < 2000 and shown == 200 and "Show all 2000" in page.locator(".pane.is-active .fl-more").inner_text())
+        # Every card in the synthetic world (2,000, plus the 12 people S5 added to it).
+        total = sum(1 for d in api.get(f"{big}/documents").json() if d["kind"] == "card")
+        check(f"opening a filter that matches all {total:,} cards shows {shown} rows in {opened:.0f} ms (then Show all)",
+              opened < 2000 and shown == 200 and f"Show all {total}" in page.locator(".pane.is-active .fl-more").inner_text())
         latency = page.evaluate("""() => new Promise((done) => {
           const count = document.querySelector('.pane.is-active .fl-count');
           const input = document.querySelector('.pane.is-active .fl-query');

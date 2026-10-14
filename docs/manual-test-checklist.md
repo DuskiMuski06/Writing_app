@@ -627,3 +627,27 @@ Use a timeline with a few entries, a place card, and a story plan with some date
 - [ ] **30.10** **Focus** on a card: only scenes naming a card in reach stay. **Order only**: no scenes are drawn (the List says they show only on timelines ordered by date).
 - [ ] **30.11** **List**: scenes are rows among the entries by date, with "Scene in <plan>"; undated scenes are folded at the end.
 - [ ] **30.12** Delete a plan the timeline shows: its lane goes, and the **Scenes** menu offers "A deleted plan" (ticked) to untick.
+
+## 31. Timeline overlays (S5)
+
+Use a calendar with months, a card type with two World date properties (say Born and Died), two or three such cards with dates, two place cards, a story plan whose dated scenes name those cards (point of view or present) at places, and a timeline with entries about them at places. Tick the plan under **Scenes**.
+
+**Choosing**
+- [ ] **31.1** A timeline that never used overlays looks as before (only the toolbar has an **Overlays** button).
+- [ ] **31.2** ⌨ **Overlays** → **Choose cards to follow…**: add up to 8 cards. For each, **Birth** and **Death** list its World date properties, guessed from their names (Born, Died); change them if needed. A 9th card is refused. Save. Until a card is followed the other switches are greyed out.
+
+**Ages and places**
+- [ ] **31.3** **Ages**: under the entries, each followed card has a row with its name and a lifespan bar (outlined; a bar that runs to the edge when there's no death), with age ticks that space out as you zoom.
+- [ ] **31.4** **Locations**: the card's row shows bands of where it is, each named after the place with its type's icon and tone; two places side by side differ in strength as well as name. Places come only from entries about the card with a place and dated scenes where it's the point of view or present and that have a place.
+- [ ] **31.5** **Assume a card stays where it was last known** (off by default): the gaps after a known place fill with hatched bands labelled "assumed: <place>", never on top of a known band. Off again: they go.
+
+**The date cursor**
+- [ ] **31.6** ⌨ **Date cursor**: a line with a handle on the axis. Tab to the handle: ← → move it by the zoom's unit (year, month or day), Shift+← → by ten, Home and End to the ends. Drag the handle with the mouse too.
+- [ ] **31.7** The readout under the summary reads like "At 5 Thaw 345 SA: Kira, 23, in Varn (scene 1.1) · Doran, not yet born", and a screen reader hears it once the cursor stops. Dates known only to the year give "c." ages; after a death, "died aged 60"; a card without a birth date, "age unknown"; two places at once say so; an assumed place says "(assumed)".
+- [ ] **31.8** **List** layout: a **Read the cards at** date gives the same readout.
+
+**Checks**
+- [ ] **31.9** **Checks**: a panel under the timeline lists, in plain words, a card **in two places** (two places that overlap in time; one stay ending the day the next begins doesn't count), and **before birth** / **after death** (a dated scene or entry with the card present outside its life). Each says "definite" or "possible" (possible when a date is less precise than days, or approximate) and has markers on the axis: a filled diamond for definite, an outlined one for possible.
+- [ ] **31.10** Each flag's items open: a scene opens its plan at the scene, an entry its dialog.
+- [ ] **31.11** **Not a conflict** moves a flag to **Dismissed (n)**; **Restore** brings it back. Delete the entry or scene a dismissed flag names, or the card: the dismissal goes.
+- [ ] **31.12** Delete a followed card: it's no longer followed.
