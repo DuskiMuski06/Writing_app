@@ -2561,7 +2561,7 @@ A chapter and scene planner, an appearance tracker on every card, and timeline o
 | S1. The plan document (server, plus the kind's sidebar group and a read-only pane) | 3bd0440 | done |
 | S2. The planner pane: board, outline, details panel; scenes in search and mentions | 94af0c7, tuning (a): 2c8b962 | done |
 | S3. Appearance tracker, the plan's Matrix view, filter conditions | 4acb214 | done |
-| S4. Timeline: entry places and a scenes lane | (this commit) | built, waiting for the user's go-ahead |
+| S4. Timeline: entry places and a scenes lane | 1ada149 | built, waiting for the user's go-ahead |
 | S5. Timeline overlays: age, location, date cursor, checks | | |
 
 ### The synthetic world, extended
