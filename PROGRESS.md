@@ -2562,7 +2562,7 @@ A chapter and scene planner, an appearance tracker on every card, and timeline o
 | S2. The planner pane: board, outline, details panel; scenes in search and mentions | 94af0c7, tuning (a): 2c8b962 | done |
 | S3. Appearance tracker, the plan's Matrix view, filter conditions | 4acb214 | done |
 | S4. Timeline: entry places and a scenes lane | 1ada149 | done |
-| S5. Timeline overlays: age, location, date cursor, checks | (this commit) | built; speed target not met, options waiting for the user |
+| S5. Timeline overlays: age, location, date cursor, checks | 8467098 | built; speed target not met, options waiting for the user |
 
 ### The synthetic world, extended
 `tests/synthetic_world.py` now ends with **two story plans**: 100 chapters of 10 scenes (1,000 scenes, a 537 KB file) and 20 chapters of 6. Scenes draw a point of view from 25 cards, a place from 40 and 0–6 cards present from a cast of 300. About 60% are dated (some spans, now and then a flashback), roughly following the telling order. They're added after everything else, so the rest of the world is unchanged for a given seed.
