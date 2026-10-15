@@ -323,10 +323,16 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 - **Placeholder text** (`--text-faint`) is under 4.5:1 in all three new styles: Ember Tide 3.6 (inputs on panes) / 4.6 (dialogs), Mirage Dusk 3.7 / 4.7, Weathered Folio 4.4 / 3.8.
 - **Input and node borders** (`--hairline-strong`) are under 3:1 in Ember Tide (1.9) and Mirage Dusk (2.2), as in Classic (2.0). The control's fill and focus ring also mark it.
 
-**Deferred graph speed-ups from Finding F6 (§13), with the user's triggers:**
-- **(c) Cheaper drawing for big graphs:** when a real world passes about 300 cards and the graph feels slow on the real screen.
-- **(b) A faster layout:** only if the mentions layer is slow on a real world, and only with a check that saved trees keep their look or an explicit decision from the user.
-- **(d) Limits on the mentions layer:** no trigger set.
+**Deferred from Finding (§13), Story planning (§14) and World styles (§12), each with its trigger:**
+- **F6 (c), cheaper drawing for big graphs:** when a real world passes about 300 cards and the graph feels slow on the real screen.
+- **F6 (b), a faster layout:** only if the mentions layer is slow on a real world, and only with a check that saved trees keep their look or an explicit decision from the user.
+- **F6 (d), limits on the mentions layer:** no trigger set.
+- **S2 (b), saving a view's selection without re-rendering the sidebar:** no trigger set (you took only (a)).
+- **S2 (c), no sidebar re-render when a non-card document is saved:** no trigger set (you took only (a)).
+- **S5 (c), drawing only the timeline entries in view:** a real timeline with a few hundred entries that feels slow on the real screen.
+- **S5, redrawing overlays only after a pan stops:** no trigger set.
+- **World styles' contrast shortfalls** (placeholder text and input borders, above): when you approve changing those colour values.
+- **The `prof` file in local git history** (removed from the tree in the S5 follow-up): only if you ever add a remote. Rewriting history would then keep it from being pushed.
 
 ---
 
