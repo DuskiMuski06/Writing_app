@@ -12,6 +12,7 @@ import threading
 import time
 import zipfile
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from conftest import build_font, build_png
@@ -270,7 +271,7 @@ def test_a_locked_file_is_named_and_the_backup_marked_incomplete(client, world, 
     real = atomic.read_bytes
 
     def read(path):
-        if path == locked:
+        if Path(path) == locked:  # the backup passes plain path strings
             raise PermissionError(13, "Permission denied")
         return real(path)
     monkeypatch.setattr(atomic, "read_bytes", read)

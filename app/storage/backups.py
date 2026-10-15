@@ -142,60 +142,104 @@ def set_location(raw: str) -> Path | None:
 
 # --- what's copied ---
 
-def _excluded() -> list[Path]:
-    out = [backups_dir()]
+def _key(path) -> str:
+    """A path as compared here: absolute and case-folded, without asking the disk."""
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _excluded() -> list[str]:
+    """The backups folder and the second location, worked out once per backup:
+    as given and as resolved (a link or a differently spelled path), each ending
+    with a separator so that a folder never matches a sibling that shares its
+    name's start."""
+    folders = [backups_dir()]
     location = second_location()
     if location:
-        out.append(location)
-    return out
+        folders.append(location)
+    out: set[str] = set()
+    for folder in folders:
+        out.add(_key(folder))
+        try:
+            out.add(_key(folder.resolve()))
+        except OSError:
+            pass
+    return sorted(form.rstrip("\\/") + os.sep for form in out)
 
 
-def _skip_dir(path: Path, excluded: list[Path]) -> bool:
-    if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
-        return True
-    return any(_inside(path, folder) for folder in excluded)
+def _is_excluded(key: str, excluded: list[str]) -> bool:
+    key = key.rstrip("\\/") + os.sep
+    return any(key.startswith(folder) for folder in excluded)
 
 
-def world_files(world_dir: Path, excluded: list[Path] | None = None) -> list[Path]:
-    """Every file a backup copies from one world, in a stable order."""
+def _is_link(entry) -> bool:
+    return entry.is_symlink() or bool(getattr(entry, "is_junction", lambda: False)())
+
+
+@dataclass(frozen=True)
+class _Entry:
+    path: str       # absolute
+    rel: str        # relative to the world, with "/"
+    size: int
+    mtime_ns: int
+
+
+def _scan(world_dir: Path, excluded: list[str] | None = None) -> list[_Entry]:
+    """Every file a backup copies from one world, in a stable order, with its size
+    and time. os.scandir carries both on Windows, so a whole world is listed with
+    one call per folder, not several per file."""
     excluded = _excluded() if excluded is None else excluded
-    found: list[Path] = []
-    for root, dirs, files in os.walk(world_dir, followlinks=False):
-        here = Path(root)
-        dirs[:] = sorted(d for d in dirs
-                         if not (here == world_dir and d in WORLD_SKIP) and not _skip_dir(here / d, excluded))
-        for name in sorted(files):
-            path = here / name
-            if name.endswith(".tmp") or path.is_symlink() or not path.is_file():
+    found: list[_Entry] = []
+
+    def walk(folder: str, rel: str) -> None:
+        try:
+            with os.scandir(folder) as listing:
+                entries = sorted(listing, key=lambda e: e.name)
+        except FileNotFoundError:
+            return  # removed while being listed
+        for entry in entries:
+            if _is_link(entry):
                 continue
-            if any(_inside(path, folder) for folder in excluded):
-                continue
-            found.append(path)
+            if entry.is_dir(follow_symlinks=False):
+                if (not rel and entry.name in WORLD_SKIP) or _is_excluded(_key(entry.path), excluded):
+                    continue
+                walk(entry.path, f"{rel}{entry.name}/")
+            elif entry.is_file(follow_symlinks=False) and not entry.name.endswith(".tmp"):
+                try:
+                    stat = entry.stat(follow_symlinks=False)
+                except OSError:
+                    continue  # removed since it was listed
+                found.append(_Entry(entry.path, f"{rel}{entry.name}", stat.st_size, stat.st_mtime_ns))
+
+    walk(str(world_dir), "")
     return found
 
 
-def world_dirs() -> list[Path]:
+def world_files(world_dir: Path, excluded: list[str] | None = None) -> list[Path]:
+    """Every file a backup copies from one world, in a stable order."""
+    return [Path(e.path) for e in _scan(world_dir, excluded)]
+
+
+def world_dirs(excluded: list[str] | None = None) -> list[Path]:
     root = paths.worlds_dir()
     if not root.is_dir():
         return []
-    excluded = _excluded()
-    return sorted(p for p in root.iterdir() if p.is_dir() and not _skip_dir(p, excluded))
+    excluded = _excluded() if excluded is None else excluded
+    with os.scandir(root) as listing:
+        return sorted(Path(e.path) for e in listing
+                      if e.is_dir(follow_symlinks=False) and not _is_link(e) and not _is_excluded(_key(e.path), excluded))
 
 
-def _fingerprint(files: list[Path]) -> str:
+def _fingerprint(entries: list[_Entry]) -> str:
     """Changes when any file is added, removed or rewritten (size or time)."""
     digest = hashlib.sha256()
-    for path in files:
-        try:
-            stat = path.stat()
-        except OSError:
-            continue
-        digest.update(f"{path}\0{stat.st_size}\0{stat.st_mtime_ns}\n".encode())
+    for e in entries:
+        digest.update(f"{e.rel}\0{e.size}\0{e.mtime_ns}\n".encode())
     return digest.hexdigest()
 
 
 def fingerprints() -> dict[str, str]:
-    return {d.name: _fingerprint(world_files(d)) for d in world_dirs()}
+    excluded = _excluded()
+    return {d.name: _fingerprint(_scan(d, excluded)) for d in world_dirs(excluded)}
 
 
 def _counts(world_dir: Path) -> dict:
@@ -223,31 +267,34 @@ class _Copy:
     fingerprint: str = ""
 
 
-def _copy_world(world_dir: Path, progress=None) -> _Copy:
+def _copy_world(world_dir: Path, progress=None, listed: list[_Entry] | None = None,
+                excluded: list[str] | None = None) -> _Copy:
+    """One world, read until a whole pass saw no change. `listed` is a listing
+    already made (the first pass uses it): if anything changed since, the
+    fingerprints differ and the world is simply read again."""
     world = world_dir.name
+    excluded = _excluded() if excluded is None else excluded
     copy = _Copy()
     for attempt in range(1, TRIES + 1):
         copy = _Copy(tries=attempt)
         generation = changes.generation(world)
-        listed = world_files(world_dir)
+        if listed is None or attempt > 1:
+            listed = _scan(world_dir, excluded)
         before = _fingerprint(listed)
         vanished = False
-        for path in listed:
-            rel = path.relative_to(world_dir).as_posix()
+        for entry in listed:
             try:
-                stat_time = path.stat().st_mtime
-                data = atomic.read_bytes(path)
+                data = atomic.read_bytes(entry.path)
             except FileNotFoundError:
                 vanished = True  # removed while being copied: try the world again
                 continue
             except OSError as error:
-                copy.missing.append({"path": f"worlds/{world}/{rel}", "error": _reason(error)})
+                copy.missing.append({"path": f"worlds/{world}/{entry.rel}", "error": _reason(error)})
                 continue
-            copy.files.append((rel, data, hashlib.sha256(data).hexdigest(), stat_time))
+            copy.files.append((entry.rel, data, hashlib.sha256(data).hexdigest(), entry.mtime_ns / 1e9))
             if progress:
                 progress(1)
-        after_files = world_files(world_dir)
-        copy.fingerprint = _fingerprint(after_files)
+        copy.fingerprint = _fingerprint(_scan(world_dir, excluded))
         copy.consistent = not vanished and generation == changes.generation(world) and before == copy.fingerprint
         if copy.consistent:
             return copy
@@ -288,8 +335,10 @@ def create(kind: str = "manual", label: str = "", progress=None) -> dict:
     folder.mkdir(parents=True, exist_ok=True)
     when = datetime.now().astimezone()
     name = _new_name(kind, when)
-    dirs = world_dirs()
-    total = sum(len(world_files(d)) for d in dirs)
+    excluded = _excluded()
+    dirs = world_dirs(excluded)
+    listings = {d: _scan(d, excluded) for d in dirs}
+    total = sum(len(entries) for entries in listings.values())
     done = [0]
 
     def step(n):
@@ -306,7 +355,7 @@ def create(kind: str = "manual", label: str = "", progress=None) -> dict:
     try:
         with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
             for world_dir in dirs:
-                copy = _copy_world(world_dir, step)
+                copy = _copy_world(world_dir, step, listings[world_dir], excluded)
                 for rel, data, digest, mtime in copy.files:
                     arc = f"worlds/{world_dir.name}/{rel}"
                     info = zipfile.ZipInfo(arc, date_time=_zip_time(mtime))

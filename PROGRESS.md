@@ -3331,7 +3331,7 @@ It could also happen without a question about that size. After "Show anyway" for
 
 Backups, restore and recovery, a trash with Undo, version history, and export. Requested 2026-10-15 with a written brief (B1–B5), built one phase at a time with the user's go-ahead between phases. Branch `safety` from `master` after `story` was merged (`35047ca`); one commit per phase.
 
-> **Status (2026-10-15):** B1 built, waiting for the user. Its speed target is missed; the cause and the fix are below, not applied, as the brief asks.
+> **Status (2026-10-15):** B1 built; its speed fix applied after the user's go-ahead ("continue"), and the target is now met. B2 next.
 
 ### Confirmed decisions (from the brief)
 - **Safety beats speed and cleverness.** Nothing here may change the user's text.
@@ -3348,7 +3348,7 @@ Backups, restore and recovery, a trash with Undo, version history, and export. R
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
-| B1. Backups: verified zips, automatic with a keeping policy, a second location, the Data dialog | (this commit) | built; speed target missed, waiting for the user |
+| B1. Backups: verified zips, automatic with a keeping policy, a second location, the Data dialog | ff0f29a, speed fix: (next commit) | done |
 | B2. Restore and recover | | |
 | B3. Trash and Undo | | |
 | B4. Version history | | |
@@ -3442,7 +3442,21 @@ Backups, restore and recovery, a trash with Undo, version history, and export. R
   - each world is listed three times (the count, before, after);
   - reading, zipping and verifying come to under 1 s.
   - Over HTTP it's 5–6 times slower because the backup thread shares Python's interpreter lock with the requests running alongside.
-- **The fix, not applied:** resolve the excluded folders once and compare plain path strings, and list each world once per try. Expected in-process: about 1.5 s; over HTTP with requests running, a few seconds.
+- **The fix, not applied in ff0f29a:** resolve the excluded folders once and compare plain path strings, and list each world once per try. Expected in-process: about 1.5 s; over HTTP with requests running, a few seconds.
+
+**B1 speed fix** (after the user's "continue", 2026-10-15):
+- **One listing pass per world, with `os.scandir`:** it carries each file's size and modified time, so the fingerprint needs no extra call per file. The excluded folders (backups, second location) are worked out once per backup, as given and as resolved, and compared as path prefixes ending in a separator. Each world is listed once for the count (and that listing is used for the first try), then once after reading.
+- **Measured** (`tests/perf_backups.py`, five runs, same data and requests as above):
+
+  | | Before | After |
+  |---|---|---|
+  | Back up now, start to verified and kept | 35–43 s | **2.7–3.8 s** |
+  | One backup in-process, nothing else running | 6.7 s | 0.37–1.5 s warm |
+  | A card during a backup (no backup: 94–103 ms) | median 114–135 ms, worst 289 | median 112–170 ms, worst 224 |
+  | The document list during a backup (no backup: 104–111 ms) | median 138–160 ms, worst 317 | median 131–187 ms, worst 249 |
+
+- **One cold run** took 23 s in-process, right after the code changed. A plain first read of 2,321 freshly copied files took 1.1 s, and backups after it 0.4 s, so it wasn't the files' first reads. It didn't happen again; noted, not explained.
+- `test_backups.py` 20 and `test_migration.py` pass; one test compared the path its fake read was given with a `Path`, and the new listing passes plain strings.
 
 **Not verified:**
 - A real OneDrive hold on a real synced folder (simulated with a byte-range lock that outlasts the retry, and with a refused read).
