@@ -83,8 +83,10 @@ try:
               auto_row.get_by_role("link", name="Download").count() == 1 and auto_row.get_by_role("button", name="Verify").count() == 1
               and auto_row.get_by_role("button", name="Delete").count() == 0)
         folder_row = rows.filter(has_text="Folder copy").first
-        check("a folder copy: read-only, its world counted, no actions",
-              "Old placeholder: 1 card, 0 documents, 0 words" in folder_row.inner_text() and folder_row.locator("button, a").count() == 0)
+        check("a folder copy: read-only, its world counted; Restore… and Browse… only (since B2), no Download, Verify or Delete",
+              "Old placeholder: 1 card, 0 documents, 0 words" in folder_row.inner_text()
+              and [t.strip() for t in folder_row.locator("button, a").all_inner_texts()] == ["Restore…", "Browse…"],
+              str(folder_row.locator("button, a").all_inner_texts()))
         hand = rows.filter(has_text="hand-made").first
         check("an incomplete backup says how many files couldn't be read",
               "Incomplete: 1 file couldn't be read" in hand.inner_text(), hand.inner_text())

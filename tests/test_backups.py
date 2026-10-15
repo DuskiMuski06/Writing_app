@@ -350,11 +350,11 @@ def test_second_location_is_checked_copied_to_and_its_failure_only_warns(client,
     assert record["copy_warning"] == "" and not list(outside.glob("*.tmp"))
 
     # Read-only (the copy refused) and missing: warnings; the backup itself is kept and sound.
+    real_copy = backups.shutil.copyfile
     monkeypatch.setattr(backups.shutil, "copyfile", lambda a, b: (_ for _ in ()).throw(PermissionError(13, "Access is denied")))
     refused = backups.create("manual")
     assert "copying it to" in refused["copy_warning"] and refused["status"] == "verified"
-    monkeypatch.undo()
-    monkeypatch.setattr(paths, "DATA_DIR", data_dir)
+    monkeypatch.setattr(backups.shutil, "copyfile", real_copy)  # never monkeypatch.undo(): it would undo the data folder too
     for f in outside.iterdir():
         f.unlink()
     outside.rmdir()
@@ -433,13 +433,13 @@ def test_the_migration_backs_up_first_and_refuses_without_a_backup(data_dir, mon
     (world_dir / "cards" / "c-1.json").write_text(json.dumps(old_card), encoding="utf-8")
     before = {p: p.read_bytes() for p in world_dir.rglob("*.json")}
 
+    real_create = backups.create
     monkeypatch.setattr(backups, "create", lambda kind: (_ for _ in ()).throw(backups.BackupError("disk full")))
     assert migrations.migrate() == []
     assert {p: p.read_bytes() for p in world_dir.rglob("*.json")} == before  # nothing migrated
     assert "couldn't be made: disk full" in backups.auto_state["failure"]
 
-    monkeypatch.undo()
-    monkeypatch.setattr(paths, "DATA_DIR", data_dir)
+    monkeypatch.setattr(backups, "create", real_create)
     assert len(migrations.migrate()) == 2
     zips = list(backups.backups_dir().glob("*-pre-migration.zip"))
     assert len(zips) == 1 and backups.verify_file(zips[0]) == []

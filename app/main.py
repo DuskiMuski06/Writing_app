@@ -1,3 +1,4 @@
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -8,7 +9,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import migrations
 from app.routes import api, backups as backup_routes, images, lexicon, pages, plans, types
-from app.storage import backups, paths
+from app.storage import backups, paths, restore
 from app.storage.paths import InvalidId
 from app.storage.worlds import NotFound
 from app.templating import templates
@@ -33,13 +34,45 @@ class RevalidatedStaticFiles(StaticFiles):
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     paths.worlds_dir().mkdir(parents=True, exist_ok=True)
+    restore.recover_interrupted()  # a replace a crash stopped half-way: the original goes back
     migrations.migrate()  # backs up every world first if anything needs rewriting
     backups.start_scheduler()  # automatic backups, in the background (startup isn't held up)
     yield
     backups.stop_scheduler()
 
 
+_WORLD_PATH = re.compile(r"^/(?:api/)?worlds/([^/]+)")
+
+
+class WorldGate:
+    """While a world is being replaced from a backup (storage/restore.py), its
+    requests get 503 "being restored" instead of half-swapped files. Requests
+    already running are counted, and the replace waits for them to finish."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        match = _WORLD_PATH.match(scope.get("path", "")) if scope["type"] == "http" else None
+        if not match:
+            return await self.app(scope, receive, send)
+        world = match.group(1)
+        if not restore.enter(world):
+            message = "This world is being restored from a backup. Try again in a moment."
+            if scope["path"].startswith("/api/"):
+                response = JSONResponse({"detail": message}, status_code=503, headers={"Retry-After": "2"})
+            else:
+                response = templates.TemplateResponse(Request(scope), "error.html", {"message": message, "status": 503},
+                                                      status_code=503, headers={"Retry-After": "2"})
+            return await response(scope, receive, send)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            restore.leave(world)
+
+
 app = FastAPI(title="Worldbuilder", lifespan=lifespan)
+app.add_middleware(WorldGate)
 app.mount("/static", RevalidatedStaticFiles(directory=str(STATIC_DIR)), name="static")
 app.include_router(pages.router)
 app.include_router(types.router)
@@ -48,6 +81,7 @@ app.include_router(api.router)
 app.include_router(lexicon.router)
 app.include_router(plans.router)
 app.include_router(backup_routes.router)
+app.include_router(backup_routes.recover_router)
 
 
 def _error(request: Request, message: str, status: int):

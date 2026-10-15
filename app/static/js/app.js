@@ -161,6 +161,20 @@ if (!store.world) {
   // Clicking a tag chip anywhere filters the sidebar to it (Ctrl adds it).
   workspace.ctx.filterByTag = (tag, options) => sidebar.filterByTag(tag, options);
   workspace.addEventListener("change", () => sidebar.render());
+  // This world was replaced from a backup (here or in another window): what's on
+  // screen is the old copy, so offer to reload. Saves meanwhile meet the new files.
+  let restoredAsked = false;
+  store.addEventListener("world-restored", async () => {
+    if (restoredAsked) return;
+    restoredAsked = true;
+    const reload = await confirmDialog({
+      title: "This world was restored from a backup",
+      message: "What's on screen is the copy from before the restore. Reload to see the restored world. Anything you type before reloading may be refused as out of date.",
+      confirmLabel: "Reload now", danger: false,
+    });
+    restoredAsked = false;
+    if (reload) window.location.reload();
+  });
 
   document.getElementById("open-settings").addEventListener("click", worldSettings);
   menuButton(document.getElementById("world-menu"), () => [
@@ -176,7 +190,7 @@ if (!store.world) {
     { label: "Card types…", icon: "shapes", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/types`; } },
     { label: "Relation types…", icon: "link", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/relation-types`; } },
     { label: "Calendar…", icon: "timeline", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/calendar`; } },
-    { label: "Data and backups…", icon: "archive", onSelect: () => openDataDialog() },
+    { label: "Data and backups…", icon: "archive", onSelect: () => openDataDialog({ store, open: (kind, id) => workspace.open(kind, id, { focus: true }) }) },
     { separator: true },
     {
       label: "Mark card names in writing", checkbox: true, checked: cardNames.enabled,

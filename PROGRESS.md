@@ -3331,7 +3331,7 @@ It could also happen without a question about that size. After "Show anyway" for
 
 Backups, restore and recovery, a trash with Undo, version history, and export. Requested 2026-10-15 with a written brief (B1–B5), built one phase at a time with the user's go-ahead between phases. Branch `safety` from `master` after `story` was merged (`35047ca`); one commit per phase.
 
-> **Status (2026-10-15):** B1 built; its speed fix applied after the user's go-ahead ("continue"), and the target is now met. B2 next.
+> **Status (2026-10-15):** B1 done (its speed fix applied after the user's "continue"). B2 built, waiting for the user; a whole restore is slow (14–51 s on the 2,000-card world), with the cause and a fix reported, not applied.
 
 ### Confirmed decisions (from the brief)
 - **Safety beats speed and cleverness.** Nothing here may change the user's text.
@@ -3349,7 +3349,7 @@ Backups, restore and recovery, a trash with Undo, version history, and export. R
 | Step | Commit | Status |
 |---|---|---|
 | B1. Backups: verified zips, automatic with a keeping policy, a second location, the Data dialog | ff0f29a, speed fix: (next commit) | done |
-| B2. Restore and recover | | |
+| B2. Restore and recover | (this commit) | built, waiting for the user |
 | B3. Trash and Undo | | |
 | B4. Version history | | |
 | B5. Export | | |
@@ -3463,3 +3463,158 @@ Backups, restore and recovery, a trash with Undo, version history, and export. R
 - A second location on another drive or a network share (a folder in the scratchpad was used).
 - Power loss during a backup: the zip is fsynced before it's renamed; whether the rename survives is up to NTFS.
 - Two app processes backing up the same data at once (one backup at a time is kept per process only).
+
+### B2 as built (restore and recover)
+- **`app/storage/restore.py`:**
+  - **Sources:** a backup zip, a migration's folder copy (`worlds-<stamp>/`), or a zip uploaded from elsewhere (`data/restoring/upload-<16 hex>.zip`, removed once restored, or after a day).
+  - **Every zip is untrusted, ours included.** Checked before anything is read:
+    - **names:** `manifest.json`, or `worlds/<world>/…` where every segment is letters, digits, `.`, `_` or `-`;
+      - refused: `..`, absolute paths, drive letters, NUL;
+      - refused: Windows device names (CON, PRN, AUX, NUL, COM0–9, LPT0–9, with any extension) and names ending in a dot or space;
+      - Python's zip reader on Windows reads a backslash in a name as "/", so a backslash path is checked like any other;
+    - **entries:** no symlinks, no encrypted entries;
+    - **limits:**
+
+      | What | Most accepted |
+      |---|---|
+      | The uploaded file | 1 GiB |
+      | Files in the zip | 50,000 |
+      | One file, expanded | 64 MiB (the app's own files are at most 10 MB) |
+      | Everything, expanded | 2 GiB |
+      | One file's expansion (zip bombs) | 200 times its compressed size, for files over 1 MiB |
+
+      Reads are capped at the limit whatever the header claims.
+    - **the manifest:** required, with this format version; every file in the zip must be listed;
+    - **each file read** is checked against its listed size and SHA-256.
+  - **Checking a world's files against the app:**
+    - `world.json` against `World`;
+    - cards against `Card`, documents against `Document` and their kind's data model, words against `Word`; each id must equal its file name, and a word's language its folder;
+    - pictures and language files against the app's generated-name rules;
+    - anything else is refused as "not a file the app keeps in a world".
+    - Every refused file is named; a world with any refused file isn't restored, and the report says so.
+  - **Restoring worlds** (`check_choices`, `restore`; a background job the dialog follows):
+    - **Quick checks first:** the worlds are in the source, and for a replace, the world exists and its current name was typed exactly (422 otherwise, before anything starts).
+    - **Safety backup:** a pre-restore backup of every world, taken under the backups lock, so no other backup runs during a restore. If it can't be made, nothing is restored. If it's missing a file of a world about to be replaced, nothing is replaced.
+    - **Staging:** each world is checked, then written to `data/restoring/job-<id>/staged-<world>/`, on the same drive.
+    - **As a new world:** a new id, and the name "<name> (restored <backup's date and time>)"; `world.json` gets the new id, name and an updated time (the only file changed); one rename into place.
+    - **Replace:**
+      1. The world's gate closes: new requests for it get 503 "This world is being restored from a backup. Try again in a moment." (JSON for the API, the themed page for pages). Requests already running are counted, and the replace waits for them, up to 15 s.
+      2. Two renames, each with the writer's bounded retry: the live folder aside, then the staged one in. If the second fails, the first is undone, and the report says "the world is as it was".
+      3. The gate reopens.
+    - **After a swap:** every in-memory index is reset (snapshot, search, mentions, appearances), and the staging folder is removed.
+    - **`recover_interrupted`**, at start before the migration: a world a crash left aside between the two renames, with no live folder, is put back.
+  - **Recovering items:**
+    - **Listing:** a world's cards, documents and words from a source (cached per backup), each marked with whether its id exists in the target world now.
+    - **Preview:** one item, read-only, after the same checks.
+    - **Recover as a copy:** a new id and "Restored: <title>" (for a word, "Restored: <spelling>").
+      - A card brings its pictures and thumbnails.
+      - A language brings its words, with new world-unique ids and its own links between them remapped, and its files.
+      - A plan, timeline or canvas keeps every key, including the ones only their own endpoints change.
+    - **Recover with the original id:** only when that id is free here.
+    - **Left out, and listed in notes:**
+      - a card's links to cards not in this world;
+      - a word's links to other words, and a language's links to other languages' words;
+      - a folder that isn't in this world (the item goes to the top level).
+    - **Said every time:** "References to it from other items aren't put back; add them again where you need them."
+    - **Refused:** a word whose language isn't in this world; a card or document whose id is taken (with "original id").
+- **API** (`app/routes/backups.py`, plain functions):
+
+  | Endpoint | What it does |
+  |---|---|
+  | `GET /api/backups/{name}/contents` | the source's worlds, each beside the world of that id now |
+  | `POST /api/backups/{name}/restore {choices: [{world, mode, confirm}]}` | 202 with the job; quick checks answered at once |
+  | `GET /api/backups/restore-jobs/{id}` | the job: its step, then the report or the error |
+  | `POST /api/backups/upload` (multipart `file`) | the upload's name and contents, or 422 with the reason |
+  | `GET /api/backups/{name}/worlds/{world}/items?target=` | the items |
+  | `GET /api/backups/{name}/worlds/{world}/items/{kind}/{id}` | one item, as stored |
+  | `POST /api/worlds/{world}/recover {source, world, kind, id, mode}` | recovered: `{kind, doc_kind?, id, title, notes}` |
+- **`app/main.py`:** `WorldGate`, the pure ASGI middleware around every `/worlds/{id}` and `/api/worlds/{id}` request; `restore.recover_interrupted()` at start.
+- **Client:**
+  - **`js/restore.js`:**
+    - **`restoreDialog`:** each world with a tick box (the world open here ticked) and "As a new world" (default) or "Replace “<name>” (now …, changed …)"; an incomplete backup said. Then:
+      - **for a replace,** a step saying what's lost and that the safety backup keeps it, with "Type <name> to confirm" (the button disabled until it's exact);
+      - **the run,** with its step;
+      - **the report:** each world restored ("Open it") or not (its problems listed), and the safety backup's name.
+      - **Replaced worlds** are announced on their own BroadcastChannel, so every window showing them is told.
+    - **`browseDialog`:** world (when several), Search, Kind, Type and Order; a listbox (↑ ↓ Home End, Enter previews); a read-only preview (sections, fields, senses, a plan's chapters); "Restore as copy" and, when it's gone from this world, "Restore with its original id"; the notes, and Open it.
+    - **`pickUpload`:** the file picker, the upload, then the same restore dialog; a refused file's reason in the Data dialog.
+  - **The Data dialog:** "Restore from a file…" beside Back up now, and Restore… and Browse… on every backup that isn't damaged, folder copies included.
+  - **`sync.js`:** `world-restored` becomes a store event.
+  - **`app.js`:** that event asks "This world was restored from a backup" with **Reload now**.
+- **CSS:** `.rs-*`, existing tokens only.
+- **Checklist:** section **33** (12 steps).
+
+**Defaults applied in B2:**
+1. **The date in "<name> (restored <date>)"** is the backup's date and time ("2026-10-15 19:34"), so the name says which version it is.
+2. **A whole backup** is restored by ticking every world in the list. Each world chooses new or replace on its own, and each replaced world's name is typed.
+3. **Strict checking:** a world with any file that fails its checksum or the app's models, or that the app doesn't keep, isn't restored at all. Its files are named and nothing of it is half-restored. Other worlds in the same restore go on.
+4. **The safety backup is required.** If it can't be made, nothing is restored. If it couldn't read a file of a world being replaced, nothing is replaced. Restores as new worlds don't touch anything, but still take it.
+5. **The staging folder** is `data/restoring/` (beside `worlds/`, so renames stay on one drive and nothing in it is ever listed as a world). Uploads wait there until restored or a day old.
+6. **The gate** answers 503 with `Retry-After: 2`; the autosave engine's retry covers it. A replace waits up to 15 s for requests already running, then gives up without replacing anything.
+7. **"Restored: " goes on a word's spelling too**, as the brief says for titles. The copy is meant to be renamed.
+8. **The world open here** is ticked in the restore dialog to start with.
+
+**Bugs and test faults found while testing (fixed):**
+- **`monkeypatch.undo()` in two B1 tests and one B2 test** also undid the fixture's redirect of the data folder, so `paths.DATA_DIR` pointed at the real data folder for the rest of each test. Nothing was written there: only reads followed, and they found nothing. All three are replaced by restoring only what each patched. **`tests/conftest.py` now refuses any write through the app's writer outside the temp folder** in every test, as a safety net.
+- **A card's `hero_image` is a picture's id, not its file name:** the test read it as a file name; it now compares the `images` records and the files.
+- **On Windows a zip's backslash names are read back with "/"**, so a test meant to check the backslash refusal was really an ordinary path. It now writes a raw backslash traversal (`worlds\..\..\evil.json`), which is refused for its `..` parts.
+
+**Verified:**
+- **pytest: 279** (254 before), the slow ones included. `tests/test_restore.py`, 25 new:
+  - **as a new world:** nothing existing touched (byte for byte); every other file byte for byte; the new id and name in `world.json`; the app lists and reads it; the safety backup named;
+  - **replace into a world that changed since:** a name typed differently refused (422) before anything starts; then the world exactly the backup's copy, the lost changes in the safety backup, the app seeing it at once, staging cleared;
+  - **a whole backup** of two worlds, one new and one replaced;
+  - **from a migration folder copy;**
+  - **from a file:** a downloaded zip uploaded again restores, and the upload is let go;
+  - **untrusted zips refused, nothing written anywhere:**
+    - names: zip-slip (`worlds/w/../../evil.json`, `../evil.json`), an absolute path, a drive letter, a backslash traversal, Windows device names (`CON.json`, `lpt1`), a trailing dot, a file outside `worlds/`;
+    - entries: a symlink;
+    - limits: too many files, too large expanded, a zip bomb (8 MB of zeros), an upload over the size limit;
+    - zips: not a zip, no manifest, an unlisted file;
+  - **a file failing its checksum, or one failing the app's model,** named, and the world as it was;
+  - **a replace failing half-way** (the staged world refusing to go in): the original renamed aside and back, intact, the gate open again;
+  - **a crash between the renames:** put back at start;
+  - **no safety backup, no restore;** a safety backup missing a file of the world being replaced stops it;
+  - **the gate:** waits for a request already running, then answers 503 (API and page) for that world only, and opens again;
+  - **recovering:**
+    - cards: as a copy (pictures, thumbnails and fields with it, the references note) and with the original id (refused while the id is taken); links to cards not in the target world left out and said; a missing folder said;
+    - documents: a plan with its chapters;
+    - languages: with their words (new ids, internal links remapped) and files;
+    - words: a copy, with the original id, and refused when the language is gone.
+  - **Mutations:** not putting the original back after a failed swap, no name checks, and no checksum check each make a test fail.
+- **Edge `tests/browser/b2_restore.py <scratch data/worlds> <scratch dir>`, 23 of 23** (twice), in the fixture world:
+  - **Restore… as a new world:** the worlds listed with counts beside the world now; the open world ticked; "As a new world" the default and focused; names and contrast; the report, Open it and the safety backup; the new world holding the backup's cards, the original its own;
+  - **Replace:** what's lost and the safety backup said; focus in the name field; names and contrast; a name typed differently keeps the button disabled; replaced, and said; the world the backup's copy;
+  - **other windows:** the other window and this one told, with Reload now; Reload showing the restored world;
+  - **Browse…:** listed with Search focused; search narrowing and said; Enter previewing read-only, "not in this world now"; names and contrast; Restore with its original id; Restore as copy; Open it opening the copy;
+  - **Restore from a file:** a downloaded zip's worlds offered; a zip-slip zip refused, said, nothing written;
+  - no page errors.
+- **Regressions** on the scratch copy with the synthetic world: `b1_backups` 26 (its folder-copy check now expects Restore… and Browse…), `s1_plans` 22, `s2_planner` 59, `s3_appears` 35, `s4_timeline` 30, `s5_overlays` 36, `s5_echo` 6, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f6_limit` 46, `f7_click` 41, `d1smoke` 18, `d2regress` (no errors), `d3` 72, `d4` 50, `d5` 54, `d6` 31, `d6_layout` 5, `keyboard` 23, `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `styles_check` 16, `styles_extremes` 12, `styles_colour` 17.
+  - **`f1_tags`** timed out once in the full run (after 52 checks, loading the 2,000-card world's page for 30 s), right after the restore speed runs had written about 4,600 files. Alone it passed 55 of 55, twice. Intermittent, not explained; noted.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+**Speed** (`tests/perf_restore.py <synthetic world id>`, over HTTP, the synthetic world: 2,012 cards, 8 documents, 300 words). **Not tuned, as the brief asks:**
+
+| | Measured |
+|---|---|
+| Restore the world as a new world (safety backup, checks, staging, swap) | **14.1 s**, then **50.9 s** (the second safety backup also held the first restored copy) |
+| …in-process, profiled | 13.4 s |
+| Browse: list its 2,320 items | 858 ms cold, 459 ms warm |
+| Browse: preview one card | 51 ms |
+| Recover one card as a copy | 93 ms |
+
+- **Where a restore's time goes** (cProfile, 13.4 s):
+  - **10.6 s writing the 2,321 staged files** through the live-data writer:
+    - change tracking resolving each path, which isn't needed outside the worlds folder: 2.9 s;
+    - a temp file and a rename for each file: 2.1 s;
+    - creating each file's folder again: 2.0 s;
+    - flushing each file to disk: 2.0 s;
+    - opening files: 1.5 s.
+  - **About 2 s** checking the files against the models; the safety backup, about 0.5 s on its own.
+- **A fix, not applied:** write the staged files straight to disk, with no temp file, rename or change tracking (the staging folder isn't live; the folder rename is the swap), creating each folder once and still flushing each file. Expected: about 5 s for this world. The brief set no target for restoring.
+
+**Not verified:**
+- **A real second computer:** moving a world was tested as download, upload and restore on one machine.
+- **A crash between the two renames:** simulated by doing the first rename by hand; the start-up step put the world back. An actual crash wasn't tried.
+- **The 503 while a replace runs:** tested through the gate (requests answered, waiting for one already running). Not raced against a real save from another window during an actual swap.
+- **Very large uploads:** the limits were tested with smaller ones set for the test. A 1 GiB upload wasn't tried.

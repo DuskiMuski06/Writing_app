@@ -682,3 +682,24 @@ Do these on a scratch copy of your data first (a copy of `data/worlds` served wi
 **A second copy**
 - [ ] **32.12** ⌨ **Choose a folder…**: a folder that doesn't exist, or one inside the worlds folder, is refused with the reason under the field. A folder outside OneDrive is accepted, and each new backup is also copied there.
 - [ ] **32.13** Rename or remove that folder, then back up: the backup is still made and verified, and the dialog warns that the copy failed. **Stop copying** clears the setting.
+
+## 33. Restore and recover (B2)
+Try every step here on a scratch copy of your data (a copy of the `data` folder served with `WORLDBUILDER_DATA`) before trusting restore on the real one.
+
+**Restoring a world**
+- [ ] **33.1** ⌨ Data and backups → a backup's **Restore…**. Each world in it is listed with its counts, beside the world of the same id now (its counts and when it last changed). The world open in this window is ticked, and **As a new world** is chosen and focused.
+- [ ] **33.2** **Restore…** as a new world: the dialog says "Restored as a new world, “<name> (restored <date>)”", names the safety backup taken first, and has **Open it**. The original world is exactly as it was.
+- [ ] **33.3** Change a card, then **Restore…** choosing **Replace “<world>”**. The next step says what will be lost (the counts now, and when it last changed) and that the safety backup keeps it, and asks you to type the world's name. The button stays disabled until the name is typed exactly.
+- [ ] **33.4** Replace: the world is the backup's copy; your change is gone from it. Open the safety backup (Browse…) and find the change there.
+- [ ] **33.5** With the same world open in a second window: after the replace, both windows say "This world was restored from a backup" and offer **Reload now**.
+- [ ] **33.6** A pre-migration folder copy (`worlds-…`) can be restored as a new world the same way.
+
+**From a file**
+- [ ] **33.7** **Download** a backup, then **Restore from a file…** and choose it: its worlds are offered as above. (This is how a world moves to another computer: restore it there as a new world.)
+- [ ] **33.8** Choose a file that isn't a backup (any other zip, or a renamed text file): it's refused with the reason, and nothing changes.
+
+**Recovering items**
+- [ ] **33.9** ⌨ A backup's **Browse…**: search, Kind, Type and Order narrow and sort the list; ↑ ↓ Home End move; Enter shows a read-only preview.
+- [ ] **33.10** **Restore as copy** brings it back as "Restored: <title>" with a new id, pictures included, and says references from other items aren't put back. **Open it** opens it.
+- [ ] **33.11** Delete a card, then Browse…: it says "It's not in this world now" and offers **Restore with its original id**, which brings it back under its old id.
+- [ ] **33.12** A word whose language is gone can't be recovered until the language is (it says so). A language recovered as a copy comes with its words and files.

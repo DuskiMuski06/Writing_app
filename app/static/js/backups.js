@@ -1,11 +1,13 @@
 // "Data and backups…": backups of every world (app/storage/backups.py). Back up
 // now (with a label), the list (date, kind, label, size, worlds and counts,
-// status) with Download, Verify and Delete (manual backups only), the automatic
-// schedule's state, and the second location. A modal hides the page's live
-// region, so the dialog has its own.
+// status) with Download, Verify, Restore…, Browse… and Delete (manual backups
+// only), Restore from a file…, the automatic schedule's state, and the second
+// location. Restoring and recovering are in restore.js. A modal hides the page's
+// live region, so the dialog has its own.
 import { api } from "./api.js";
 import { h, icon, uid } from "./dom.js";
 import { confirmDialog, dialogShell } from "./dialogs.js";
+import { browseDialog, pickUpload, restoreDialog } from "./restore.js";
 
 const KIND_LABELS = {
   automatic: "Automatic", manual: "Manual", "pre-restore": "Before a restore", "pre-migration": "Before a migration",
@@ -22,7 +24,8 @@ function size(bytes) {
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
 }
 
-export function openDataDialog() {
+// ctx: { store, open(kind, id) } from app.js.
+export function openDataDialog(ctx) {
   const intro = uid("bk-");
   const dialog = dialogShell("Data and backups", intro);
   dialog.classList.add("bk-dialog");
@@ -39,6 +42,14 @@ export function openDataDialog() {
   const progressBar = h("div", { class: "bk-progress-bar" });
   const progress = h("div", { class: "bk-progress", role: "progressbar", "aria-label": "Backing up", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0", hidden: true }, progressBar);
   const status = h("p", { class: "bk-status", "aria-hidden": "true" });
+  const fromFile = h("button", { type: "button", class: "button ghost" }, icon("upload", "icon small"), "Restore from a file…");
+  fromFile.addEventListener("click", () => pickUpload(ctx, {
+    onDone: () => refresh(),
+    onError: (message) => {
+      status.textContent = message;
+      say(message);
+    },
+  }));
   const automatic = h("div", { class: "bk-auto" });
   const location = h("div", { class: "bk-location" });
   const list = h("div", { class: "bk-list" });
@@ -51,7 +62,7 @@ export function openDataDialog() {
       h("h3", { id: `${labelId}-h` }, "Back up now"),
       h("div", { class: "bk-now" },
         h("div", { class: "form-field" }, h("label", { for: labelId }, "Label"), label),
-        now),
+        now, fromFile),
       progress, status),
     h("section", { class: "bk-section" }, h("h3", {}, "Automatic backups"), automatic),
     h("section", { class: "bk-section" }, h("h3", {}, "A second copy"), location),
@@ -175,6 +186,16 @@ export function openDataDialog() {
           icon("check", "icon small"), "Verify");
         check.addEventListener("click", () => verify(record, check));
         actions.push(check);
+      }
+      if (record.status !== "damaged") {
+        const back = h("button", { type: "button", class: "button ghost small", "aria-label": `Restore from the backup from ${when(record.created)}` },
+          icon("retry", "icon small"), "Restore…");
+        back.addEventListener("click", () => restoreDialog(record.name, ctx, { onDone: () => refresh() })
+          .catch((failure) => say(`Couldn't open it. ${failure.message}`)));
+        const browse = h("button", { type: "button", class: "button ghost small", "aria-label": `Browse the backup from ${when(record.created)} to recover items` },
+          icon("search", "icon small"), "Browse…");
+        browse.addEventListener("click", () => browseDialog(record, ctx).catch((failure) => say(`Couldn't open it. ${failure.message}`)));
+        actions.push(back, browse);
       }
       if (record.deletable) {
         const del = h("button", { type: "button", class: "button ghost small", "aria-label": `Delete the manual backup from ${when(record.created)}` },

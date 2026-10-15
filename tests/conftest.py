@@ -4,6 +4,19 @@ import pytest
 def pytest_configure(config):
     # `-m "not slow"` skips the checks that build the 2,000-card synthetic world.
     config.addinivalue_line("markers", "slow: builds the synthetic large world (minutes)")
+    # A safety net: no test may write through the app's writer outside the temp
+    # folder, whatever a test patches or forgets to (the real data never).
+    import os
+    import tempfile
+    from app.storage import atomic
+    temp = os.path.normcase(os.path.realpath(tempfile.gettempdir()))
+    real_write = atomic._write
+
+    def guarded(path, *args, **kwargs):
+        if not os.path.normcase(os.path.realpath(path)).startswith(temp):
+            raise RuntimeError(f"A test tried to write outside the temp folder: {path}")
+        return real_write(path, *args, **kwargs)
+    atomic._write = guarded
 from fastapi.testclient import TestClient
 
 from app.storage import paths
@@ -18,6 +31,8 @@ def data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("WORLDBUILDER_AUTOBACKUP", "0")  # no automatic backups unless a test asks
     from app.storage import backups
     backups.reset()
+    from app.storage import restore
+    restore.reset()
     from app.storage import changes, snapshot
     snapshot.reset()
     changes.reset()

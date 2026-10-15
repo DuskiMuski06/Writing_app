@@ -60,6 +60,8 @@ export function startSync(store) {
       store.lexiconChanged(data.languageId, { remote: true });
     } else if (data?.type === "world") {
       store.refreshWorld({ remote: true }).catch(() => {});
+    } else if (data?.type === "world-restored") {
+      store.emit("world-restored", {});  // the whole world was replaced from a backup (restore.js)
     }
   });
 
