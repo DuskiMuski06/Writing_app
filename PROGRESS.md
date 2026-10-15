@@ -2551,7 +2551,7 @@ The rest of a selection's 0.6 s is the browser restyling and repainting 500 card
 
 A chapter and scene planner, an appearance tracker on every card, and timeline overlays (age, location, checks). Requested 2026-10-13 with a written brief (S1–S5), built one phase at a time with the user's go-ahead between phases. Branch `story` from `master` after `finding` was merged (`c497f09`); one commit per phase.
 
-> **Status (2026-10-15):** S1–S5 built and accepted, apart from S5's speed. The follow-up (speed (a) and (b), the toolbar, the writer, housekeeping) is done and verified in one full pass of pytest and every Edge check. With 8 cards overlaid, the pan target is still missed, and further tuning waits for the user. (c) is deferred. The final report is at the end of this section. On 2026-10-15 the relations graph's size question was reworked at the user's request ("The graph's size question", before the report). `story` is not merged.
+> **Status (2026-10-15):** S1–S5 built and accepted, apart from S5's speed. The follow-up (speed (a) and (b), the toolbar, the writer, housekeeping) is done and verified in one full pass of pytest and every Edge check. With 8 cards overlaid, the pan target is still missed, and further tuning waits for the user. (c) is deferred. The final report is at the end of this section. On 2026-10-15 the relations graph's size question was reworked at the user's request ("The graph's size question", before the report). The user checked story planning on their real data and accepted it, and `story` was merged into `master` (fast-forward to `227dcbc`) the same day, at the user's request. §13 (`finding`) was merged on 2026-10-13.
 
 ### Confirmed decisions (from the brief)
 - **Structure and display only.** Nothing suggests, generates or rewrites story content: no suggested scenes, characters, plot or wording, and no "AI" anything. The app stores what the user enters and shows facts about it.
@@ -3323,4 +3323,4 @@ It could also happen without a question about that size. After "Show anyway" for
   - **the checks panel:** its rows, the "Not a conflict" and "Restore" buttons, and the Dismissed fold.
   - Mirage Dusk's glass is the likeliest place for muted text to read faint.
 - **Shortcuts:** in the planner, Alt+arrows move scenes, Shift+F10 opens actions, Enter edits. On a timeline, Tab to the cursor's handle and use the arrows (checklist sections 27–31).
-- `story` is **not merged** into `master`.
+- `story` is merged into `master` (2026-10-15).
