@@ -78,6 +78,7 @@ function mount(container, id, ctx) {
       else self.wantFocus = true;
     },
     centreOn: (cardId) => self.view?.centreOn(cardId),
+    get relations() { return self.view; },  // the relations view inside (checks reach it here)
     destroy() {
       self.alive = false;
       store.removeEventListener("document", onDocument);

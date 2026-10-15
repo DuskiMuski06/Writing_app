@@ -525,8 +525,8 @@ Use the world from sections 23–24: a few cards related by links, a couple with
 
 **Selecting and big graphs** (F6 tuning)
 - [ ] **25.12** In Graph, click a few cards in turn: each lights up its relations, and **no card moves**.
-- [ ] **25.13** In a world where the graph would draw more than 400 cards (with the tray or the mentions layer on, for example), the graph says "This would draw N cards and may be slow. Narrow it with a filter, a group, or Show anyway". **Filter…** and **Group…** open the toolbar's menus; choosing a group draws only that group, and the summary says so.
-- [ ] **25.14** ⌨ **Show anyway**: a progress bar shows while the cards are laid out, the page stays responsive, and **Cancel** stops it with nothing changed. Let it finish: the graph is drawn. (A world this big is only needed to see it; small worlds never ask.)
+- [ ] **25.13** In a world where the graph would draw a great deal (the mentions layer in a big world, for example), the graph asks first: "This graph has N cards and M lines to draw. Drawing that many may freeze this tab for several seconds, and moving around the graph afterwards will be slow. Narrow it with a filter or a group, or Show anyway." **Filter…** and **Group…** open the toolbar's menus; choosing a group draws only that group, and the summary says so. **Cancel** goes back to the graph as it was (or to the Outline when there's nothing to go back to). Smaller graphs never ask, however many cards they have.
+- [ ] **25.14** ⌨ **Show anyway**: a progress bar shows while the cards are laid out, the page stays responsive, and **Cancel** stops it with nothing changed (it asks again). Let it finish: the graph is drawn (this may take several seconds, as it said). Then widen a filter, turn on the tray or the mentions layer, or choose a bigger group: it asks again, with the new size. Narrow it until it's small: it draws without asking, and growing it again asks again.
 
 ## 26. Opening a card name with a click
 

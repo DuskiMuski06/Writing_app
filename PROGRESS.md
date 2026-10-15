@@ -324,13 +324,12 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 - **Input and node borders** (`--hairline-strong`) are under 3:1 in Ember Tide (1.9) and Mirage Dusk (2.2), as in Classic (2.0). The control's fill and focus ring also mark it.
 
 **Deferred from Finding (§13), Story planning (§14) and World styles (§12), each with its trigger:**
-- **F6 (c), cheaper drawing for big graphs:** when a real world passes about 300 cards and the graph feels slow on the real screen.
+- **Cheaper drawing for big graphs** (F6 (c): fewer elements per card, or drawing in slices so Cancel works while drawing): a real world of about 1,000 cards where you use the mentions layer. Until then a drawing over 25,000 elements asks first and says it may freeze the tab (§14, "The graph's size question"); an approved one is an accepted known limit.
 - **F6 (b), a faster layout:** only if the mentions layer is slow on a real world, and only with a check that saved trees keep their look or an explicit decision from the user.
 - **F6 (d), limits on the mentions layer:** no trigger set.
-- **S2 (b), saving a view's selection without re-rendering the sidebar:** no trigger set (you took only (a)).
-- **S2 (c), no sidebar re-render when a non-card document is saved:** no trigger set (you took only (a)).
+- **S2 (b) and (c), sidebar redraws** (saving a view's selection without re-rendering the sidebar; no re-render when a non-card document is saved): a real world of about 1,000 cards where saving feels slow.
 - **S5 (c), drawing only the timeline entries in view:** a real timeline with a few hundred entries that feels slow on the real screen.
-- **S5, redrawing overlays only after a pan stops:** no trigger set.
+- **S5, redrawing overlays only after a pan stops:** a real timeline with overlays and more than about 300 entries that feels slow.
 - **World styles' contrast shortfalls** (placeholder text and input borders, above): when you approve changing those colour values.
 - **The `prof` file in local git history** (removed from the tree in the S5 follow-up): only if you ever add a remote. Rewriting history would then keep it from being pushed.
 
@@ -2552,7 +2551,7 @@ The rest of a selection's 0.6 s is the browser restyling and repainting 500 card
 
 A chapter and scene planner, an appearance tracker on every card, and timeline overlays (age, location, checks). Requested 2026-10-13 with a written brief (S1–S5), built one phase at a time with the user's go-ahead between phases. Branch `story` from `master` after `finding` was merged (`c497f09`); one commit per phase.
 
-> **Status (2026-10-15):** S1–S5 built and accepted, apart from S5's speed. The follow-up (speed (a) and (b), the toolbar, the writer, housekeeping) is done and verified in one full pass of pytest and every Edge check. With 8 cards overlaid, the pan target is still missed, and further tuning waits for the user. (c) is deferred. The final report is at the end of this section. `story` is not merged.
+> **Status (2026-10-15):** S1–S5 built and accepted, apart from S5's speed. The follow-up (speed (a) and (b), the toolbar, the writer, housekeeping) is done and verified in one full pass of pytest and every Edge check. With 8 cards overlaid, the pan target is still missed, and further tuning waits for the user. (c) is deferred. The final report is at the end of this section. On 2026-10-15 the relations graph's size question was reworked at the user's request ("The graph's size question", before the report). `story` is not merged.
 
 ### Confirmed decisions (from the brief)
 - **Structure and display only.** Nothing suggests, generates or rewrites story content: no suggested scenes, characters, plot or wording, and no "AI" anything. The app stores what the user enters and shows facts about it.
@@ -3124,6 +3123,77 @@ The user accepted S5 apart from its speed and asked for (a) and (b), not (c), pl
     - **Fixed:** the link was removed from the scratch copy, and all three now run in the fixture world, deleted after.
 - **`f6_limit` reads its counts:** it expected "2,000" and "1,998" cards. The synthetic world has had 2,012 cards since S5's people, as `f2_filters` found in S5. It now counts the world's cards for the tray, and reads the mentions layer's count from its question and checks that many are drawn.
 
+### The graph's size question (2026-10-15)
+After the final report, the user asked about `f6_limit`'s two failures. The drawing of the whole mentions layer (2,008 cards, 32,638 lines, about 140,000 elements) froze the tab 5–7 s, and panning it 1–4 s a frame. Profiling showed where the time goes:
+- about 5 s of the draw is the browser recalculating styles for the elements, and page layout is 0.2 s;
+- the rest is building the elements and painting them;
+- the graph's own layout was already sliced and never froze.
+
+It could also happen without a question about that size. After "Show anyway" for a 982-card graph, clearing the filter drew all 2,008 cards (a 7.1 s freeze) without asking again: the approval lasted until the graph dropped to 350 cards.
+
+**The user's revised rule:** never a surprise. Any drawing that could freeze the tab asks first, in honest words, and can be cancelled. The old rule ("never freeze over about 2 s, even after Show anyway") needs cheaper drawing (§5).
+
+**What changed in `kinds/relations.js`:**
+- **Size by what is drawn.** `drawSize(ids, edges)` counts the elements the drawing makes: a card 5 (7 when hidden from readers), a line 3, or 4 with an arrowhead. The question comes over `DRAW_ITEMS` = **25,000 elements**, not over 350 cards. Tree layouts ask too (they never did).
+- **How 25,000 was chosen** (scratchpad `measure_draw.py`, the synthetic world, three redraws each):
+
+  | Drawing | Elements | To screen |
+  |---|---|---|
+  | the plain graph (500 cards, 1,500 lines) | 7,912 | 0.37–0.49 s |
+  | the tray (2,012 cards) | 15,761 | 0.63–1.06 s |
+  | mentions in three tag groups (767 cards) | 24,461 | 1.1–1.3 s (in `f6_limit`) |
+  | mentions with two types hidden (960–993 cards) | 32,115–38,072 | 1.1–2.0 s |
+  | mentions with one type hidden (about 1,500 cards) | 74,010–83,254 | 0.9–4.4 s |
+  | the whole mentions layer (2,008 cards) | 140,292 | 5.3–7.3 s |
+
+  - At the worst rate measured (0.067 ms an element), 25,000 elements is about 1.7 s.
+  - The next sizes up (32,000–38,000) reached 2.0 s.
+  - The largest drawing the synthetic world has under 25,000 (24,461 elements) froze the tab 1.1–1.3 s.
+- **Layouts in slices from 101 cards** (`SLICE_FROM` = 100, was 350). An unsliced layout on the densest synthetic lines takes:
+  - 0.12 s at 100 cards;
+  - 0.5 s at 200 cards;
+  - 1.25 s at 350 cards.
+
+  So a layout and the drawing that follows it in the same frame stay under 2 s. Graphs of 101–350 cards now show the progress bar for a moment instead of laying out at once. Slicing doesn't change the result.
+- **"Show anyway" approves that size only** (`approved`, in elements). Anything bigger asks again, showing the new size, whatever made it grow:
+  - a filter widened;
+  - the tray or the mentions layer turned on;
+  - a group changed;
+  - another window's change;
+  - a saved tree opening, or changed elsewhere.
+
+  Back at or under the threshold, the approval is forgotten. The toggles no longer reset it themselves; the size does.
+- **The question's words:** "This graph has N cards and M lines to draw. Drawing that many may freeze this tab for several seconds, and moving around the graph afterwards will be slow. Narrow it with a filter or a group, or Show anyway." The buttons are Filter…, Group…, Show anyway and **Cancel**.
+- **Cancel:**
+  - **from the question:** goes back to the settings last drawn, with the approval they had. When there are none, it shows the Outline, a list that never asks: a view that hasn't drawn yet, or one that grew by another window's change.
+  - **while a layout runs:** asks again if the drawing had asked first, or goes back the same way if it hadn't.
+- **`kinds/tree.js`:** a saved tree's pane exposes its relations view (`relations`), so checks can reach it.
+
+**What changed in `tests/browser/f6_limit.py`, and why:**
+- **The two failing checks are gone.** They asserted the old rule, which can't be met:
+  - "…then drawn (2,008 cards, 32,638 lines), never freezing over 2200 ms";
+  - "panning with the mentions layer on never freezes over 2200 ms".
+
+  In their place, one line is printed but not judged: the approved drawing's freeze and the pan's median and worst frame. Four runs: 6.1–6.9 s to draw; panning 3.2–3.5 s median, 4.7–5.8 s worst.
+- **Re-aimed, because those drawings are now under the threshold:**
+  - **opening the whole-world graph (500 cards) and turning on the tray** used to assert "asks first". They now assert (b): no question, and no freeze over 2.2 s.
+  - **the question's own checks** (the words, the buttons, the screen reader, names and contrast, Filter… and Group… opening their menus, asking without freezing) moved to the whole mentions layer. The words check is stricter: no seconds or milliseconds in the text.
+  - **the throwaway 365-card world's checks** (it asks; a group narrows it; All groups asks again; a filter to 350 cards draws without asking) now set the view's threshold to the 350-card drawing's size, so they test the same things.
+- **New:**
+  - **(b)** the largest synthetic drawing under the threshold: no question, no freeze over 2.2 s;
+  - **Cancel from the question:** back to the graph as it was, and the Outline when there's nothing to go back to;
+  - **(a)** every route asks again past an approved size: another window's change (a relation added), a filter widened, the tray, the mentions layer, a bigger group (and a smaller one within the approval doesn't ask), a saved tree opening over the threshold, and a saved tree's settings changed elsewhere. Most run with the view's threshold lowered for the check, since the logic doesn't depend on the value: the filter, the tray, the mentions layer and the changed saved tree on the plain graph, and the group in the throwaway world (the synthetic world's plain graph is a single group);
+  - **(c)** shrinking under the threshold forgets the approval, and growing back asks again.
+- **Kept as they were:**
+  - the sliced layout's progress bar, its contrast and Cancel;
+  - "every card lands where an unsliced run puts it" (500 and 2,008 cards);
+  - selecting a card moves nothing and takes well under a second;
+  - the tray moves no card;
+  - no page errors.
+- **Result:** `f6_limit` **46 of 46**.
+
+**Checklist:** 25.13 and 25.14 rewritten for the question, Cancel and asking again.
+
 ### Story planning: final report (S1–S5)
 
 **Built:**
@@ -3160,7 +3230,7 @@ The user accepted S5 apart from its speed and asked for (a) and (b), not (c), pl
 - **Edge, every check in `tests/browser/` that passes or fails, in one run:**
   - **this branch:** `s1_plans` 22, `s2_planner` 59, `s3_appears` 35, `s4_timeline` 30, `s5_overlays` 36, `s5_echo` 6;
   - **old drawings:** `s5_toolbar` (old timelines identical to the build before S4 at 1,000, 1,250, 1,400 and 1,700 px windows), `s4_oldtimeline` (identical), `f6_oldtree` (old relation trees identical);
-  - **earlier suites:** `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f6_limit` **31 of 33** (the two failures F6 reported: below), `f7_click` 41, `d1smoke` 18, `d3` 72, `d4` 50, `d5` 54, `d6` 31, `d6_layout` 5, `keyboard` 23, `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `styles_check` 16, `styles_extremes` 12, `styles_colour` 17;
+  - **earlier suites:** `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f6_limit` **46 of 46** after the size question was reworked ("The graph's size question"; it was 31 of 33, the two failures F6 reported), `f7_click` 41, `d1smoke` 18, `d3` 72, `d4` 50, `d5` 54, `d6` 31, `d6_layout` 5, `keyboard` 23, `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `styles_check` 16, `styles_extremes` 12, `styles_colour` 17;
   - **`d2regress`:** no errors, and its relation line drawn. It prints rather than judges.
   - The run left no throwaway world behind.
 - **Speed, measured on the synthetic world and reported in each phase:**
@@ -3184,7 +3254,7 @@ The user accepted S5 apart from its speed and asked for (a) and (b), not (c), pl
 - **S5's speed target, still missed:** with 8 cards overlaid on "Timeline Large" (2,000 entries), a pan step takes 25–35% longer than without overlays (649–840 against 522–609 ms medians; slowest steps 2.0–2.7 s). The target was within about 15%.
   - **Where the time goes:** the follow-up removed the extra redraws (a pan step now causes one axis draw and no view redraw). What's left is the axis drawing 1,000–3,000 more elements on every step.
   - **Overlays off:** no regression; the same as the S4 build.
-- **`f6_limit`'s two failures from F6:** drawing 2,008 cards with the mentions layer freezes the tab about 5 s, and panning it about 3.6 s a frame. Unchanged since F6, where the options to fix them were skipped.
+- **Big approved graphs are slow, as their question now says:** drawing 2,008 cards with the mentions layer freezes the tab for 6–7 s, and panning it takes about 3 s a frame. Only cheaper drawing would change this (§5). Nothing that big is drawn without asking ("The graph's size question").
 - **The writer:**
   - a power cut (Windows can't fsync a folder);
   - two app processes on one data folder (each write stays whole; the last one wins);
@@ -3226,6 +3296,7 @@ The user accepted S5 apart from its speed and asked for (a) and (b), not (c), pl
 - **Checks changed in earlier suites:**
   - `f3_search` (a fifth search chip);
   - `f2_filters` and `f6_limit` (they now read the card counts, since the synthetic world has 2,012 cards);
+  - `f6_limit` rewritten for the size question's new contract, with the two checks of the old rule now measured, not judged ("The graph's size question");
   - `cards_regress`, `d4`, `cards_fields`, `d2regress` and `styles_colour` (now in the frozen fixture world).
 - **Not added, as the brief said:**
   - nothing that suggests or generates content;

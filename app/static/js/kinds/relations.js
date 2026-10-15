@@ -16,8 +16,10 @@
 // mentions (cards naming each other in their text or tags, app/mentions.py), drawn
 // as dashed arrows. What's shown can be narrowed to card types, tags or the cards
 // a saved filter matches. Everything the graph shows can be reached in the Outline.
-// A graph of more than DRAW_LIMIT cards asks before it's drawn, and is then laid
-// out in slices so the tab never freezes; selecting a card only re-lights it.
+// A drawing that could freeze the tab (more than DRAW_ITEMS elements: cards and
+// lines) asks first, and "Show anyway" approves only the size it showed. A big
+// layout runs in slices so it never freezes the tab; selecting a card only
+// re-lights it.
 //
 // Two ways in. The live view ("Show relations") keeps its settings (layout, centre
 // card, depth, filters, zoom) in its tab's `tab.state`, saved with the workspace.
@@ -47,9 +49,18 @@ const TRAY_GAP = 120;        // between the graph and the tray
 const OUTLINE_FIRST = 50;    // rows of a long Outline list before "Show all"
 const SLICE_WORK = 20000;    // force layout: pairs of cards between checks of the clock
 const SLICE_MS = 12;         // a sliced layout works this long, then lets the browser draw
-// Graph: more cards than this to draw asks first (see render). On the synthetic
-// world one unsliced layout of 350 cards takes 0.5–1.6 s; of 400, up to 2.1 s.
-const DRAW_LIMIT = 350;
+// A drawing of more elements than this asks first (see render and drawSize). The
+// browser's time to build, style and paint a drawing grows with its elements:
+// each card is 5 (7 when hidden from readers), each line 3, or 4 with an
+// arrowhead. On the synthetic world (headless Edge, the slower runs) it took
+// 0.055–0.067 ms an element, from 8,000 elements (0.5 s) to 140,000 (7.3 s);
+// 32,000–38,000 took 1.1–2.0 s. At the worst rate, 25,000 elements is about
+// 1.7 s, leaving room for a small layout in the same frame.
+const DRAW_ITEMS = 25000;
+// A force layout of more cards than this runs in slices (layOutInSlices), so the
+// layout itself never freezes the tab; a smaller one runs at once. Unsliced, on
+// the synthetic world's densest lines: 100 cards 0.12 s, 200 0.5 s, 350 1.25 s.
+const SLICE_FROM = 100;
 
 export { svg };  // the canvas imports it from here
 
@@ -365,7 +376,10 @@ export class RelationsView {
     this.whole = true;            // showing the whole world (not a tree around one card)
     this.scopeIds = null;         // the cards a chosen saved filter matches
     this.positionsKey = null;     // what this.positions was laid out from (cards, lines, widths)
-    this.allowBig = false;        // "Show anyway": draw a graph over DRAW_LIMIT cards
+    this.drawLimit = DRAW_ITEMS;  // elements a drawing may have without asking (checks lower it to try every route on a small world)
+    this.approved = 0;            // "Show anyway": the size (elements) approved; a bigger drawing asks again
+    this.size = null;             // what the current settings draw: { items, cards, lines }
+    this.drawn = null;            // the settings last drawn, and the approval then (Cancel goes back to them)
     this.job = null;              // a layout running in slices
     this.onlyGroup = null;        // over the limit with a group chosen: only it is drawn
 
@@ -680,19 +694,24 @@ export class RelationsView {
       this.zoomTools.hidden = true;
       this.outline.hidden = false;
       this.renderOutline(shownEdges);
+      this.drawn = { state: structuredClone(this.state), approved: 0 };  // a list: never asks
       return;
     }
     this.outline.hidden = true;
     this.canvas.hidden = false;
     this.zoomTools.hidden = false;
 
+    // A big drawing (the mentions layer, the tray, a deep tree, or simply a big
+    // world) can keep the browser busy styling and painting for seconds. Over the
+    // limit it asks first, and "Show anyway" approves that size only: anything
+    // bigger asks again, whatever made it grow (a filter, a layer, the tray, a
+    // group, another window's change, a saved tree opening). Back under the limit,
+    // the approval is forgotten. Over the limit with a group chosen, only that
+    // group is drawn.
     let drawTray = tray;
     if (mode === "graph") {
-      // A big graph (the mentions layer, the tray, or simply a big world) can take
-      // the browser a long time to lay out and draw. Over DRAW_LIMIT cards it asks
-      // first; "Show anyway" lays it out in slices (layOutInSlices). Over the limit
-      // with a group chosen, only that group is drawn.
-      const group = ids.length + tray.length > DRAW_LIMIT && this.state.group && this.stats.groups.find((g) => g.key === this.state.group);
+      const group = this.state.group && this.drawSize([...ids, ...tray], shownEdges).items > this.drawLimit
+        && this.stats.groups.find((g) => g.key === this.state.group);
       if (group) {
         const members = new Set(group.ids);
         ids = ids.filter((id) => members.has(id));
@@ -702,14 +721,14 @@ export class RelationsView {
         this.trayIds = new Set();
         this.renderSummary(ids, shownEdges);
       }
-      const count = ids.length + drawTray.length;
-      if (count <= DRAW_LIMIT) this.allowBig = false;
-      else if (!this.allowBig) {
-        this.showLimit(count);
-        return;
-      }
-      this.limitShown = null;
     }
+    this.size = this.drawSize(mode === "graph" ? [...ids, ...drawTray] : ids, shownEdges);
+    if (this.size.items <= this.drawLimit) this.approved = 0;
+    else if (this.size.items > this.approved) {
+      this.showLimit(this.size);
+      return;
+    }
+    this.limitShown = null;
 
     const layoutKey = JSON.stringify([mode, mode === "graph" ? "" : focus, depth, this.state.hiddenRelations, this.state.hiddenTypes, this.state.fields,
       ...(this.state.tags.length || this.state.scopeFilter || this.state.mentions || this.state.sizeByDegree || this.onlyGroup
@@ -723,7 +742,7 @@ export class RelationsView {
       ids.sort();
       const positionsKey = JSON.stringify([ids, shownEdges.map((e) => [e.source, e.target]), ids.map(widthOf)]);
       if (positionsKey !== this.positionsKey) {
-        if (ids.length > DRAW_LIMIT) {
+        if (ids.length > SLICE_FROM) {
           this.layOutInSlices(ids, shownEdges, widthOf, positionsKey);
           return;
         }
@@ -741,6 +760,7 @@ export class RelationsView {
     this.drawEdges();
     this.applyLit();
     this.applyGroup();
+    this.drawn = { state: structuredClone(this.state), approved: this.approved };
 
     if (layoutKey !== this.layoutKey) {
       const first = this.layoutKey === undefined;
@@ -777,8 +797,26 @@ export class RelationsView {
     this.message.hidden = false;
   }
 
-  // Over DRAW_LIMIT cards: say so, and offer to narrow it or to go ahead.
-  showLimit(count) {
+  // How big a drawing is: the elements drawNodes and drawEdges make for these
+  // cards and lines (a card 5, or 7 hidden from readers; a line 3, or 4 with an
+  // arrowhead), the measure the browser's time follows; and the cards and lines,
+  // to say it in words.
+  drawSize(ids, edges) {
+    const drawn = new Set(ids);
+    let items = 0;
+    for (const id of ids) items += this.doc(id)?.visible === false ? 7 : 5;
+    let lines = 0;
+    for (const edge of edges) {
+      if (!drawn.has(edge.source) || !drawn.has(edge.target)) continue;
+      lines += 1;
+      items += edge.kind === "mention" || !this.typeOf(edge).symmetric ? 4 : 3;
+    }
+    return { items, cards: ids.length, lines };
+  }
+
+  // Over the limit: say what drawing it means, plainly, and offer to narrow it,
+  // to go ahead (approving this size only), or not to draw it.
+  showLimit(size) {
     const hadFocus = this.canvas.contains(document.activeElement) || this.message.contains(document.activeElement);
     this.canvas.hidden = true;
     this.outline.hidden = true;
@@ -793,16 +831,46 @@ export class RelationsView {
       button("Filter…", () => this.filterButton.click(), { "aria-haspopup": "menu" }),
       this.stats.groups.length ? button("Group…", () => this.groupsButton.click(), { "aria-haspopup": "menu" }) : null,
       button("Show anyway", () => {
-        this.allowBig = true;
+        this.approved = size.items;
         this.render();
       }),
+      button("Cancel", () => this.cancelDraw("Not drawn.")),
     ].filter(Boolean);
-    const text = `This would draw ${count.toLocaleString()} cards and may be slow. Narrow it with a filter, a group, or Show anyway.`;
+    const count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+    const what = `${count(size.cards, "card")} and ${count(size.lines, "line")}`;
+    const text = `This graph has ${what} to draw. Drawing that many may freeze this tab for several seconds, `
+      + "and moving around the graph afterwards will be slow. Narrow it with a filter or a group, or Show anyway.";
     this.message.replaceChildren(h("p", {}, text), h("p", { class: "rel-message-actions" }, actions));
     this.message.hidden = false;
     if (hadFocus) actions[0].focus({ preventScroll: true });
-    if (this.limitShown !== count) announce(text);
-    this.limitShown = count;
+    if (this.limitShown !== size.items) announce(text);
+    this.limitShown = size.items;
+  }
+
+  // Not drawing it after all: back to the settings last drawn (with the approval
+  // they had), or, when there are none to go back to (a view that hasn't drawn
+  // yet, or one that grew by another window's change), the Outline, a list that
+  // never asks.
+  cancelDraw(said) {
+    this.stopJob();
+    const hadFocus = this.root.contains(document.activeElement);
+    const back = this.drawn && JSON.stringify(this.drawn.state) !== JSON.stringify(this.state) ? this.drawn : null;
+    if (back) {
+      const reload = back.state.mentions !== this.state.mentions || back.state.scopeFilter !== this.state.scopeFilter;
+      this.state = structuredClone(back.state);
+      this.approved = back.approved;
+      this.save();
+      if (reload) this.load();  // the mentions and a saved filter's cards come with the data
+      else this.render();
+      announce(`${said} Back to the graph as it was.`);
+    } else {
+      this.approved = 0;
+      this.state.mode = "outline";
+      this.save();
+      this.render();
+      announce(`${said} Showing the Outline instead.`);
+    }
+    if (hadFocus) this.focus();
   }
 
   // Lay a big graph out a slice at a time, so the tab never freezes: the same
@@ -826,10 +894,15 @@ export class RelationsView {
     const cancel = h("button", { type: "button", class: "button ghost small" }, "Cancel");
     cancel.addEventListener("click", () => {
       this.stopJob();
-      this.allowBig = false;
-      this.render();
-      this.message.querySelector("button")?.focus();
-      announce("Stopped laying out the graph.");
+      if (this.approved) {
+        // A drawing that asked first: forget the approval, and ask again.
+        this.approved = 0;
+        this.render();
+        this.message.querySelector("button")?.focus();
+        announce("Stopped laying out the graph.");
+      } else {
+        this.cancelDraw("Stopped laying out the graph.");
+      }
     });
     const hadFocus = this.root.contains(document.activeElement);
     this.message.replaceChildren(h("p", {}, `Laying out ${ids.length.toLocaleString()} cards… `, percent), meter,
@@ -1540,7 +1613,6 @@ export class RelationsView {
 
   toggleIsolated() {
     this.state.showIsolated = !this.state.showIsolated;
-    if (this.state.showIsolated) this.allowBig = false;  // asks again if that makes the graph too big
     this.save();
     this.render();
     const n = this.stats.isolated.length;
@@ -1551,7 +1623,6 @@ export class RelationsView {
 
   async toggleMentions() {
     this.state.mentions = !this.state.mentions;
-    if (this.state.mentions) this.allowBig = false;  // asks again if that makes the graph too big
     this.save();
     await this.load();
     announce(this.state.mentions
