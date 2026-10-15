@@ -326,7 +326,7 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 **Deferred from Finding (§13), Story planning (§14) and World styles (§12), each with its trigger:**
 - **Cheaper drawing for big graphs** (F6 (c): fewer elements per card, or drawing in slices so Cancel works while drawing): a real world of about 1,000 cards where you use the mentions layer. Until then a drawing over 25,000 elements asks first and says it may freeze the tab (§14, "The graph's size question"); an approved one is an accepted known limit.
 - **F6 (b), a faster layout:** only if the mentions layer is slow on a real world, and only with a check that saved trees keep their look or an explicit decision from the user.
-- **F6 (d), limits on the mentions layer:** no trigger set.
+- **F6 (d), limits on the mentions layer:** when you see the size question in normal use on a real world. Until then the size question covers it (§14, "The graph's size question").
 - **S2 (b) and (c), sidebar redraws** (saving a view's selection without re-rendering the sidebar; no re-render when a non-card document is saved): a real world of about 1,000 cards where saving feels slow.
 - **S5 (c), drawing only the timeline entries in view:** a real timeline with a few hundred entries that feels slow on the real screen.
 - **S5, redrawing overlays only after a pan stops:** a real timeline with overlays and more than about 300 entries that feels slow.
