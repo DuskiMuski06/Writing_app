@@ -18,6 +18,7 @@
 import { api, urls } from "./api.js";
 import { confirmDialog } from "./dialogs.js";
 import { announce, fold, h, icon } from "./dom.js";
+import { undoMove } from "./folders.js";
 import { allKinds, getKind } from "./kinds/index.js";
 import { openMenu } from "./menu.js";
 import { docKey } from "./store.js";
@@ -387,10 +388,13 @@ export class Sidebar extends EventTarget {
   }
 
   async moveDoc(kind, id, folderId) {
+    const previous = this.store.getDoc(kind, id)?.folder_id || "";
     try {
       await this.store.moveDoc(kind, id, folderId);
       const folder = this.store.world?.folders?.find((f) => f.id === folderId);
-      announce(folder ? `Moved to ${folder.name}.` : "Moved out of the folder.");
+      const text = folder ? `Moved to ${folder.name}.` : "Moved out of the folder.";
+      announce(text);
+      if (folderId !== previous) undoMove(this.notify, this.store, kind, id, previous, text);
     } catch (error) {
       this.notify(`Couldn't move it. ${error.message}`);
     }

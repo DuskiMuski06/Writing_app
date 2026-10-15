@@ -156,7 +156,7 @@ def test_writes_never_read_from_the_cache(big, monkeypatch):
     new = client.post(f"{base}/cards", json={"type": "place", "title": "Write only too"}).json()
     assert client.post(f"{base}/cards/{new['id']}/images", files={"file": ("p.png", build_png(), "image/png")}).status_code == 201
     assert client.post(f"{base}/tags/apply", json={"changes": {"Retagged": "Again"}}).status_code == 200
-    assert client.delete(f"{base}/cards/{new['id']}").status_code == 204
+    assert client.delete(f"{base}/cards/{new['id']}").status_code == 200  # moved to the trash (B3)
 
 
 def test_a_cold_build_is_done_once_however_many_wait(big, monkeypatch):

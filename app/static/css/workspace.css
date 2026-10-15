@@ -319,6 +319,7 @@ body.is-resizing .pane { pointer-events: none; }
 .welcome { margin: 18vh auto 0; max-width: 420px; text-align: center; padding: 0 20px; }
 .welcome h1 { font-family: var(--font-display); font-weight: var(--display-weight); text-transform: var(--display-case); letter-spacing: var(--display-track); font-size: var(--text-title); margin: 0 0 8px; }
 .welcome p { color: var(--text-muted); margin: 0 0 22px; }
+.welcome .welcome-trash { margin-left: 8px; }
 
 /* ---------- card view ---------- */
 
@@ -583,6 +584,9 @@ body.is-resizing .pane { pointer-events: none; }
 .bk-missing ul { margin: 4px 0 0; padding-left: 18px; color: var(--text-muted); }
 .bk-row-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .bk-none { color: var(--text-muted); }
+.tr-footer { display: grid; gap: 6px; }
+.tr-footer ul { margin: 4px 0 0; padding-left: 18px; color: var(--text-muted); font-size: var(--text-ui); }
+.tm-note { margin: 6px 0 0; color: var(--text-muted); font-size: var(--text-ui); }
 
 /* Restore and recover (js/restore.js). */
 .rs-world { margin: 0; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: var(--radius-control); display: grid; gap: 6px; }

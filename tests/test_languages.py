@@ -168,7 +168,7 @@ def test_delete_language_takes_its_words_files_and_links_in(client, world, data_
     client.post(api(world, f"/languages/{gone['id']}/words/{doomed['id']}/relations"),
                 json={"type": "derived_from", "target_word_id": kept["id"]})
 
-    assert client.delete(api(world, f"/documents/{gone['id']}")).status_code == 204
+    assert client.delete(api(world, f"/documents/{gone['id']}")).status_code == 200  # moved to the trash (B3)
     assert not (data_dir / world["id"] / "languages" / gone["id"]).exists()
     assert not (data_dir / world["id"] / "documents" / f"{gone['id']}.json").exists()
     left = client.get(api(world, f"/languages/{keep['id']}/words/{kept['id']}")).json()

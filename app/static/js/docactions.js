@@ -5,6 +5,8 @@ import { api, urls } from "./api.js";
 import { confirmDialog, formDialog } from "./dialogs.js";
 import { announce } from "./dom.js";
 import { moveToFolderMenu } from "./folders.js";
+import { restoreFromTrash } from "./trash.js";
+import { offerUndo } from "./undo.js";
 
 export const docUrl = (ctx, id) => `${urls.world(ctx.store.worldId)}/documents/${encodeURIComponent(id)}`;
 
@@ -53,14 +55,17 @@ export async function duplicateDoc(ctx, kind, id, noun) {
 export async function deleteDoc(ctx, kind, id, { noun, message }) {
   const sure = await confirmDialog({
     title: `Delete ${noun}?`,
-    message: `Delete “${docTitle(ctx, kind, id)}”? ${message}`,
+    message: `Delete “${docTitle(ctx, kind, id)}”? ${message} ${"It goes to the trash, where you can restore it for 60 days."}`,
     confirmLabel: `Delete ${noun}`,
   });
   if (!sure) return;
+  const title = docTitle(ctx, kind, id);
   try {
-    await api.delete(docUrl(ctx, id));
+    const result = await api.delete(docUrl(ctx, id));
     await ctx.store.refreshDocuments();  // closes its tabs here and, via sync, elsewhere
-    announce(`${noun[0].toUpperCase()}${noun.slice(1)} deleted.`);
+    announce(`Moved the ${noun} to the trash.`);
+    offerUndo(ctx.notify, `Moved “${title}” to the trash.`, () => restoreFromTrash(ctx, result.trash)
+      .catch((error) => ctx.notify(`Couldn't restore it. ${error.message}`)));
   } catch (error) {
     ctx.notify(`Couldn't delete the ${noun}. ${error.message}`);
   }

@@ -42,7 +42,7 @@ def test_duplicate_and_delete(client, world):
     doc = new_tree(client, world, data={"depth": 1})
     copy = client.post(api(world, f"/documents/{doc['id']}/duplicate")).json()
     assert copy["id"] != doc["id"] and copy["title"] == "Copy of Ksum family" and copy["data"]["depth"] == 1
-    assert client.delete(api(world, f"/documents/{doc['id']}")).status_code == 204
+    assert client.delete(api(world, f"/documents/{doc['id']}")).status_code == 200  # moved to the trash (B3)
     assert client.get(api(world, f"/documents/{doc['id']}")).status_code == 404
     assert [d["id"] for d in client.get(api(world, "/documents")).json()] == [copy["id"]]
 

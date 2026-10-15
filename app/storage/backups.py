@@ -723,6 +723,11 @@ def note_failure(message: str) -> None:
 def _loop() -> None:
     while not _stop.is_set():
         try:
+            from app.storage import trash  # the trash's 60 days are kept on the same schedule
+            trash.purge()
+        except Exception:
+            log.exception("Purging the trash failed")
+        try:
             pending = run_automatic()
             while pending and pending.state in ("queued", "running") and not _stop.is_set():
                 time.sleep(0.5)

@@ -287,16 +287,21 @@ def backlinks(world_id: str, card_id: str, cards: list[Card] | None = None) -> l
     return found
 
 
-def delete_card(world_id: str, card_id: str) -> None:
-    path = paths.card_file(world_id, card_id)
-    if not path.is_file():
-        raise NotFound(f"card {card_id!r} not found")
-    path.unlink()
+def delete_card(world_id: str, card_id: str) -> str:
+    """Move the card (and its pictures) to the trash, and take it out of other
+    cards and documents, recording what was taken so a restore can put it back.
+    Returns the trash entry's name."""
+    from app.storage import trash  # trash restores through this module
+    with card_lock(world_id, card_id):
+        card = get_card(world_id, card_id)
+        entry = trash.open_entry(world_id, "card", card_id, card.title)
+        entry.move_in(f"cards/{card_id}.json")
+        entry.move_in(f"images/{card_id}")
     snapshot.forget(world_id, card_id)
-    shutil.rmtree(paths.card_images_dir(world_id, card_id), ignore_errors=True)
-    _sweep_references(world_id, card_id)
-    docs.sweep_card(world_id, card_id)
+    fragments = _sweep_references(world_id, card_id) + docs.sweep_card(world_id, card_id)
+    name = entry.close(fragments)
     worlds.touch(world_id)
+    return name
 
 
 def _strip_reference(world: World, card: Card, card_id: str) -> bool:
@@ -314,14 +319,28 @@ def _strip_reference(world: World, card: Card, card_id: str) -> bool:
     return changed
 
 
-def _sweep_references(world_id: str, card_id: str) -> None:
-    """Strip references to a deleted card so no dangling pointers survive on disk."""
+def _sweep_references(world_id: str, card_id: str) -> list[dict]:
+    """Strip references to a deleted card so no dangling pointers survive on disk.
+    Returns what was taken (the trash's fragments)."""
     world: World = worlds.get_world(world_id)
+    removed: list[dict] = []
     for card in all_cards(world_id):
         if not _strip_reference(world, card.model_copy(deep=True), card_id):
             continue
         # Re-read under the lock so an edit saved in between isn't overwritten.
         with card_lock(world_id, card.id):
             fresh = get_card(world_id, card.id)
+            before = fresh.model_copy(deep=True)
             if _strip_reference(world, fresh, card_id):
                 save_card(world_id, fresh)
+                for link in before.links:
+                    if link.target_card_id == card_id:
+                        removed.append({"type": "card_link", "holder": fresh.id, "link": link.model_dump(mode="json"),
+                                        "where": f"A link on “{fresh.title}”"})
+                card_type = world.card_type(fresh.type)
+                labels = {f.key: f.label for f in card_type.fields} if card_type else {}
+                for key, value in before.fields.items():
+                    if value == card_id and fresh.fields.get(key) == "":
+                        removed.append({"type": "card_field", "holder": fresh.id, "field": key,
+                                        "where": f"“{fresh.title}”'s {labels.get(key, key)}"})
+    return removed

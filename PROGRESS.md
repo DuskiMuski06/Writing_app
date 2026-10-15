@@ -3331,7 +3331,7 @@ It could also happen without a question about that size. After "Show anyway" for
 
 Backups, restore and recovery, a trash with Undo, version history, and export. Requested 2026-10-15 with a written brief (B1–B5), built one phase at a time with the user's go-ahead between phases. Branch `safety` from `master` after `story` was merged (`35047ca`); one commit per phase.
 
-> **Status (2026-10-15):** B1 done (its speed fix applied after the user's "continue"). B2 built, waiting for the user; a whole restore is slow (14–51 s on the 2,000-card world), with the cause and a fix reported, not applied.
+> **Status (2026-10-15):** B1 done (its speed fix applied after the user's "continue"). B2 done; a whole restore is slow (14–51 s on the 2,000-card world), with the cause and a fix reported, not applied (still open). B3 built, waiting for the user.
 
 ### Confirmed decisions (from the brief)
 - **Safety beats speed and cleverness.** Nothing here may change the user's text.
@@ -3349,8 +3349,8 @@ Backups, restore and recovery, a trash with Undo, version history, and export. R
 | Step | Commit | Status |
 |---|---|---|
 | B1. Backups: verified zips, automatic with a keeping policy, a second location, the Data dialog | ff0f29a, speed fix: (next commit) | done |
-| B2. Restore and recover | (this commit) | built, waiting for the user |
-| B3. Trash and Undo | | |
+| B2. Restore and recover | a92c066 | done (the restore speed fix still open) |
+| B3. Trash and Undo | (this commit) | built, waiting for the user |
 | B4. Version history | | |
 | B5. Export | | |
 
@@ -3618,3 +3618,161 @@ Backups, restore and recovery, a trash with Undo, version history, and export. R
 - **A crash between the two renames:** simulated by doing the first rename by hand; the start-up step put the world back. An actual crash wasn't tried.
 - **The 503 while a replace runs:** tested through the gate (requests answered, waiting for one already running). Not raced against a real save from another window during an actual swap.
 - **Very large uploads:** the limits were tested with smaller ones set for the test. A 1 GiB upload wasn't tried.
+
+### B3 as built (trash and Undo)
+- **`app/storage/trash.py`** (new):
+  - **Where things go:**
+    - an item: `<world>/trash/<yyyymmdd>-<hhmmss>-<4 hex>-<card|doc|word>-<id>/`, holding its files at their world-relative paths (`cards/<id>.json`, `images/<id>/…`, `documents/<id>.json`, `languages/<id>/…`, `languages/<lang>/words/<id>.json`) and `record.json`;
+    - a world: `data/trash/<entry>/world/`, with `record.json` beside it;
+    - each file is moved with a rename (same drive, the writer's bounded retry), never copied and deleted.
+  - **`record.json`:** `format`, `kind`, `id`, `title`, `deleted_at`, `files`, `fragments`, `complete`, and `doc_kind`, `language_id` and `words` where they apply. It's written before the first file moves, and again after each one, so a delete a crash stops part-way still says what it holds.
+  - **Fragments** (what the delete took out of other items, each with a `where` for the report, and an `index` where order matters):
+
+    | Type | Taken out by | Holds |
+    |---|---|---|
+    | `card_link` | `cards._sweep_references` | the holder card, the whole link |
+    | `card_field` | same | the holder card, the property's key |
+    | `timeline_entry` | `docs.sweep_card` | the timeline, the entry, `card_id` or `place_id` |
+    | `timeline_overlay` | same | the timeline, the followed card's settings, its position |
+    | `timeline_dismissal` | same | the timeline, the dismissed key, its position |
+    | `scene_role` | same | the plan, the scene, `pov` or `place` |
+    | `scene_present` | same | the plan, the scene, its position among the cards present |
+    | `canvas_item` | same | the canvas, the whole item, its position |
+    | `word_link` | `lexicon._sweep_links` | the holder word and its language, the whole relation |
+
+    The sweeps work as before (each holder re-read under its lock); they now also return what they took.
+  - **Restoring** (`restore`, `restore_world`):
+    1. The files go back with renames. If the item's id is taken meanwhile, it comes back as a copy under a new id, and says so. A language copy takes new ids for itself and its words, with its own links remapped. Its whole folder moves across first, so anything in it comes along.
+    2. Each fragment is re-added **only if it's still missing**, under the holder's lock (cards, words) or `docs.edit_data` (documents):
+       - **already there:** counted as put back, nothing written;
+       - **a newer value in the way** (a property, an entry's card or place, a scene's point of view or place, now holding something else): left as it is, and named;
+       - **the holder gone, or a limit reached** (8 followed cards, the most cards present in a scene, 1,000 canvas items): named.
+
+       Nothing is ever overwritten.
+    3. A card whose folder is gone comes back at the top level.
+    4. The entry is removed only if it holds nothing but `record.json`. Otherwise it stays, marked restored, the leftover files are named in the report and the Trash view, and a second restore is refused.
+    - **A word** can't come back while its language is gone (it says so: restore the language first).
+    - **A delete stopped part-way:** its files come back, and the report says what it took from other items isn't known.
+  - **One lock** around restoring, deleting for good and emptying, so one entry is never used twice at once.
+  - **Deleting for good:** `delete_forever` (and `empty`) remove the entry. B4 will remove the item's history with it (`_forget_history`, a no-op until then).
+  - **Purge:** entries older than 60 days, in every world and `data/trash/`, are deleted for good by `purge()`. It runs in the automatic backup thread, before each backup (at start and every 6 hours), and is logged in `data/trash/purged.json` (the last 200).
+- **Deletes now go to the trash:**
+  - `cards.delete_card` (the card file and its pictures);
+  - `docs.delete_doc` (plan, timeline, canvas, tree, filter);
+  - `lexicon.delete_language` (the document and its folder: words, font, icon);
+  - `lexicon.delete_word`;
+  - `worlds.delete_world`.
+  - Each returns the trash entry. The delete endpoints answer 200 `{"trash": <entry>}` instead of 204 (a word: `{changed, words, trash}`). Six older test files expected 204 and were updated.
+  - **Not trash deletes:** a plan's chapters and scenes, timeline entries, canvas items and a card's sections or links are edits inside an item, covered by version history (B4).
+- **Never live:**
+  - `trash/` sits beside `cards/`, `documents/` and `languages/`, which are the only folders the app lists.
+  - Backups already left a world's `trash/` out (B1).
+  - `data/trash/` is outside the worlds folder.
+  - Tested: lists, search, mentions, filters, the graph, words, backups and the migration's file list.
+- **API** (`app/routes/trash.py`, plain functions):
+
+  | Endpoint | What it does |
+  |---|---|
+  | `GET /api/worlds/{w}/trash` | `{items, worlds, purge_days, purged}` (the last 20 purged) |
+  | `POST /api/worlds/{w}/trash/{entry}/restore` | `{kind, doc_kind?, language_id?, id, title, as_copy, restored, missed, notes}` |
+  | `DELETE /api/worlds/{w}/trash/{entry}` | 204 |
+  | `DELETE /api/worlds/{w}/trash` | `{removed}` |
+  | `GET /api/trash/worlds` | deleted worlds only (the start page) |
+  | `POST /api/trash/worlds/{entry}/restore`, `DELETE /api/trash/worlds/{entry}` | a deleted world |
+
+- **Client:**
+  - **`js/undo.js`** (new): `offerUndo(notify, message, run)`. One Undo at a time, for 10 s, as the toast's **Undo** button or **Alt+Z** from anywhere. The toast says "Alt+Z undoes it." and is announced like every toast. It runs at most once.
+  - **`js/trash.js`** (new):
+    - `restoreFromTrash` restores, refreshes the lists, reopens the item (a word selected in its language), announces what happened, and shows a toast when something wasn't put back or it came back as a copy;
+    - `openTrash` is the Trash view: a table per section (kind, title, deleted, removed for good, Restore, Delete for good…), Empty trash…, deleted worlds, and the footer with the 60 days and the recent purges. With no world open, it shows deleted worlds only.
+  - **Every delete** (card, document, language, word, world) says in its confirmation that it goes to the trash for 60 days, and offers Undo after.
+  - **A deleted world:** the page changes, so its Undo is carried to the next page (session storage, 15 s).
+  - **The start page** (no world left) offers that Undo, and **Deleted worlds…** when there are any.
+  - **Moving to a folder** (the Move to folder menu, and dragging in the sidebar) offers Undo, which moves it back.
+  - **The tag manager** says "Changes made here don't go to the trash: undo them here, straight after, with Undo."
+  - **`LanguageView.wordRestored`:** fetches the word list again and selects the word. The view had only refetched for changes from other windows.
+- **CSS:** `.tr-footer`, `.tm-note`, `.welcome-trash`, with existing tokens only.
+- **Checklist:** section **34** (12 steps).
+
+**Defaults applied in B3:**
+1. **Alt+Z** is the keyboard Undo. Ctrl+Z stays with the editors (typing), and Alt+Z isn't used by Edge or the app.
+2. **Trash… is in the world menu** (the brief allowed the sidebar or the world menu). With no world left, the start page has **Deleted worlds…**.
+3. **The purge runs with the automatic backups** (at start and every 6 hours), not on its own timer. The Trash view's footer shows the last 20 purged.
+4. **A deleted world's Undo** is offered on the next page for 15 s, then it's in Trash….
+5. **A trash restore keeps the title as it was.** "Restored: " is only for B2's copies from a backup. A copy made because the id was taken says so in the report instead.
+6. **Leftover files after a restore** keep the entry, marked restored. They are deleted only with Delete for good.
+7. **The tag manager's note** names its own Undo. Version history (B4) will be added to that note.
+
+**Found while testing (fixed):**
+- **A restored word didn't show** in the open language until another window changed it: the language view refetched its words only for remote changes. Fixed with `wordRestored`.
+- **Deleting your only world** left no way back in the app: the Undo and the Trash were only inside a world. The start page now offers both.
+- **Two gaps found on review, before any test caught them:**
+  - **A language restored as a copy** left its old word files in the trash entry, which was then removed unseen. Its whole folder now moves across, and any entry left holding files is kept and named.
+  - **Two restores of one entry at once** could both start. The second failed with an error, without losing anything. Now they take turns, and the second is told it's gone.
+- **Test faults:**
+  - a card type's PUT needs its existing properties sent whole;
+  - a followed card's `birth` and `death` are "" (not null);
+  - a dismissal's position wasn't recorded at first (now `index`);
+  - the folder items in a menu are radio items;
+  - **`d1smoke`:**
+    - it expected a delete to answer 204;
+    - it counted every detection word in the most recently changed world, not just its own language's. That world is now one with a detection language of its own.
+    - It now also deletes its language from the trash for good at the end.
+  - **`b3_trash`:** its "gone from the list" waits read the whole dialog, whose live region goes on saying what was restored. They passed only while the list refreshed faster than the announcement. They now read the rows.
+  - **Every older Edge check deletes its throwaway world at the end, and those worlds now go to the trash.** The scratch runner empties the deleted test worlds after each run (a scratch helper, not in the repo); the scratch copy's own worlds are never touched.
+
+**Verified:**
+- **pytest: 294** (279 before). `tests/test_trash.py`, 15 new:
+  - **a card and everything naming it come back exactly:** links, a card-reference property, a timeline entry's card and place, a followed card and a dismissal in their places, a scene's point of view, place and card present, a canvas spot, its pictures;
+  - **newer edits never overwritten:** a property and a scene's point of view changed after the delete stay as they are, and are named;
+  - **ids taken:** a card, a world, and a language with its words as a copy (its links remapped, its files and an unknown file in its folder with it);
+  - **each document kind;** a word with its links (both ways), and a word whose language is gone refused;
+  - **a large language** (300 words, font, icon, a link from another language): every file byte for byte;
+  - **a whole world;**
+  - **never live:** lists, search, mentions, filters, the graph, words, a new backup and the migration's file list;
+  - **purge after 60 days** and its log; **delete for good** and **empty**;
+  - **a delete stopped part-way;** files left in an entry named and kept, a second restore refused; two restores at once put it back once;
+  - **no world left:** deleted worlds listed on their own.
+  - **Mutations** (each made tests fail):
+    - re-adding nothing: 5 failed;
+    - overwriting a property that now holds another card: 1 failed;
+    - removing an entry with files left in it: 1 failed;
+    - putting a card back at the end of a scene's cards instead of its place: 2 failed. At first this wasn't caught, because the deleted card was last in every list. The fixture now puts it first wherever order counts.
+    - Taking the restore lock out made the two-restores test fail 3 runs of 3.
+- **Edge `tests/browser/b3_trash.py`, 23 of 23**, in the fixture world:
+  - a card: the confirmation, the toast with Undo and "Alt+Z undoes it", gone with its link and scene, then Alt+Z restoring and reopening it, links and scene back, announced;
+  - the toast's Undo button;
+  - Trash…: kind, title, dates, the 60 days, the tag manager note, names and contrast, focus on Restore; Restore from it;
+  - a plan with its scenes; a word, shown in its language;
+  - a move to a folder, and Alt+Z moving it back;
+  - a deleted world listed and restored; Delete for good asking first (Cancel focused);
+  - no page errors.
+- **Edge `tests/browser/b3_lastworld.py <port>`, 8 of 8**, on its own empty data folder (port 8766): deleting the only world; the start page's Undo and Alt+Z; **Deleted worlds…** listing only worlds, focus on Restore, Restore opening it.
+- **Regressions** on the scratch copy with the synthetic world:
+  - `s1_plans` 22, `s2_planner` 59, `s3_appears` 35, `s4_timeline` 30, `s5_overlays` 36, `s5_echo` 6;
+  - `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f6_limit` 46, `f7_click` 41;
+  - `d1smoke` 18, `d2regress` (no errors), `d3` 72, `d4` 50, `d5` 54, `d6` 31, `d6_layout` 5, `keyboard` 23;
+  - `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `styles_check` 16, `styles_extremes` 12, `styles_colour` 17;
+  - `b1_backups` 26, `b2_restore` 23.
+  - **A testing mishap, not a fault in the app:** the first full run was stopped half-way so that it would cover the latest code. Ending its pytest didn't stop its script, which went on to the Edge checks while the second run did the same. For about 20 minutes every check ran twice at once against one server.
+    - Most still passed in full.
+    - `f6_limit` and `b3_trash` tripped over each other's worlds and were run again alone: `b3_trash` 23 of 23, `f6_limit` as above.
+    - `d1smoke` was re-run after its fix: 18 of 18.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+**Speed** (in-process, on a copy of the synthetic world: 2,012 cards; measured while the Edge suite ran, so a little high). No target was set:
+
+| | Measured |
+|---|---|
+| Delete a card (the 5 with the most links to them, 8–10 each) | 416 ms median, 1,029 ms the slowest |
+| …restore it with its links | 176 ms median, 253 ms the slowest |
+| Delete a 150-word language / restore it | 33 ms / 61 ms |
+| Delete a story plan / restore it | 33 ms / 45 ms |
+
+Most of a card's delete is the sweep reading every card, as it did before B3.
+
+**Not verified:**
+- **A crash in the middle of a delete:** simulated (an entry opened, one file moved, never closed). Its files came back and the report said what's unknown. An actual crash wasn't tried.
+- **The purge on a real 60-day-old entry:** tested by back-dating an entry's record.
+- **OneDrive holding a file during a delete's rename:** the bounded retry covers a short lock, as for every write. A longer lock fails the delete with nothing moved, which isn't tested.
+- **Alt+Z with every keyboard layout:** tested on this machine's layout only.

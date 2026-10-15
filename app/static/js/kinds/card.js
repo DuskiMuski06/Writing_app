@@ -14,6 +14,8 @@ import { announce, emphasised, h, icon, iconButton, setTone, typeIcon, toneStyle
 import { focusEnd, focusStart, makeEditable, selectAll, setText } from "../editable.js";
 import { openMenu } from "../menu.js";
 import { moveToFolderMenu } from "../folders.js";
+import { restoreFromTrash } from "../trash.js";
+import { offerUndo } from "../undo.js";
 import { PropertiesEditor } from "../properties.js";
 import { DEFAULT_RELATION, reading, readingChoices, resolve } from "../relations.js";
 import { watch as detectWords } from "../detect.js";
@@ -1060,16 +1062,18 @@ function menuItems(id, ctx) {
         const title = store.getDoc("card", id)?.title || "this card";
         const sure = await confirmDialog({
           title: "Delete card?",
-          message: `Delete “${title}”? Links pointing at it from other cards will be removed too. This can't be undone.`,
+          message: `Delete “${title}”? Links pointing at it from other cards are removed too. ${"It goes to the trash, where you can restore it for 60 days, with those links."}`,
           confirmLabel: "Delete card",
         });
         if (!sure) return;
         try {
-          await api.delete(urls.card(store.worldId, id));
+          const result = await api.delete(urls.card(store.worldId, id));
           store.removeCard(id);
           // The server also stripped links to it from other cards.
           await Promise.all([store.refreshDocuments(), store.reloadCachedCards()]);
-          announce(`Deleted ${title}.`);
+          announce(`Moved ${title} to the trash.`);
+          offerUndo(ctx.notify, `Moved “${title}” to the trash.`, () => restoreFromTrash(ctx, result.trash)
+            .catch((error) => ctx.notify(`Couldn't restore it. ${error.message}`)));
         } catch (error) {
           ctx.notify(`Couldn't delete the card. ${error.message}`);
         }

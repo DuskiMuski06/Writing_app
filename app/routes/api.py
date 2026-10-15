@@ -147,9 +147,10 @@ async def update_world(world_id: str, payload: WorldUpdate):
     return world_store.update_world(world_id, payload.name, payload.description, payload.style)
 
 
-@router.delete("/worlds/{world_id}", status_code=204)
-async def delete_world(world_id: str):
-    world_store.delete_world(world_id)
+@router.delete("/worlds/{world_id}")
+def delete_world(world_id: str):
+    """Moves the world to the trash; the entry's name lets it be restored."""
+    return {"trash": world_store.delete_world(world_id)}
 
 
 @router.get("/worlds/{world_id}/card-types", response_model=list[CardType])
@@ -538,9 +539,10 @@ async def duplicate_document(world_id: str, doc_id: str):
         raise HTTPException(422, {"errors": {"kind": str(exc)}})
 
 
-@router.delete("/worlds/{world_id}/documents/{doc_id}", status_code=204)
-async def delete_document(world_id: str, doc_id: str):
-    doc_store.delete_doc(world_id, doc_id)
+@router.delete("/worlds/{world_id}/documents/{doc_id}")
+def delete_document(world_id: str, doc_id: str):
+    """Moves the document to the trash (a language with its words and files)."""
+    return {"trash": doc_store.delete_doc(world_id, doc_id)}
 
 
 @router.get("/worlds/{world_id}/cards", response_model=list[Card])
@@ -734,9 +736,10 @@ async def duplicate_card(world_id: str, card_id: str):
     return card_store.duplicate_card(world_id, card_id)
 
 
-@router.delete("/worlds/{world_id}/cards/{card_id}", status_code=204)
-async def delete_card(world_id: str, card_id: str):
-    card_store.delete_card(world_id, card_id)
+@router.delete("/worlds/{world_id}/cards/{card_id}")
+def delete_card(world_id: str, card_id: str):
+    """Moves the card to the trash, recording what it takes out of other items."""
+    return {"trash": card_store.delete_card(world_id, card_id)}
 
 
 class ImageUpdate(BaseModel):

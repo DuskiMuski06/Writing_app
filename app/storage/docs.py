@@ -128,11 +128,13 @@ def edit_data(world_id: str, doc_id: str, change: Callable[[dict[str, Any]], Any
     return doc, result
 
 
-def sweep_card(world_id: str, card_id: str) -> None:
+def sweep_card(world_id: str, card_id: str) -> list[dict]:
     """A card was deleted: timeline entries about it (or placed at it) keep their
     title but lose the link, canvases drop it, and plans take it out of every
-    scene."""
+    scene. Returns what was taken (the trash's fragments), each noted from the
+    document as it was just before."""
     from app import plans  # plans builds on doc_kinds, as this module does
+    removed: list[dict] = []
 
     def names(entry):
         return entry.get("card_id") == card_id or entry.get("place_id") == card_id
@@ -142,8 +144,23 @@ def sweep_card(world_id: str, card_id: str) -> None:
             or any(card_id in key.split("|") for key in data.get("overlay_dismissed", []))
 
     for doc in all_docs(world_id):
+        title = doc.title
         if doc.kind == "timeline" and (any(names(e) for e in doc.data.get("entries", [])) or in_overlays(doc.data)):
-            def unlink(data):
+            def unlink(data, doc_id=doc.id, title=title):
+                taken = []
+                for e in data["entries"]:
+                    for key in ("card_id", "place_id"):
+                        if e.get(key) == card_id:
+                            taken.append({"type": "timeline_entry", "doc": doc_id, "entry": e["id"], "key": key,
+                                          "where": f"The {'card' if key == 'card_id' else 'place'} of entry “{e.get('title', '')}” on “{title}”"})
+                for index, o in enumerate(data.get("overlay_cards", [])):
+                    if o.get("card_id") == card_id:
+                        taken.append({"type": "timeline_overlay", "doc": doc_id, "overlay": o, "index": index,
+                                      "where": f"A followed card on “{title}”"})
+                for index, key in enumerate(data.get("overlay_dismissed", [])):
+                    if card_id in key.split("|"):
+                        taken.append({"type": "timeline_dismissal", "doc": doc_id, "key": key, "old_id": card_id, "index": index,
+                                      "where": f"A dismissed check on “{title}”"})
                 data["entries"] = [
                     {**e, **{key: "" for key in ("card_id", "place_id") if e.get(key) == card_id}} if names(e) else e
                     for e in data["entries"]
@@ -151,15 +168,36 @@ def sweep_card(world_id: str, card_id: str) -> None:
                 # Overlays (S5): the card is no longer followed, and its flags' dismissals go.
                 data["overlay_cards"] = [o for o in data.get("overlay_cards", []) if o.get("card_id") != card_id]
                 data["overlay_dismissed"] = [k for k in data.get("overlay_dismissed", []) if card_id not in k.split("|")]
+                return taken
 
-            edit_data(world_id, doc.id, unlink)
+            removed += edit_data(world_id, doc.id, unlink)[1]
         elif doc.kind == "plan" and plans.names_card(doc.data, card_id):
-            edit_data(world_id, doc.id, lambda data: plans.drop_card(data, card_id))
-        elif doc.kind == "canvas" and any(i.get("card_id") == card_id for i in doc.data.get("items", [])):
-            def drop(data):
-                data["items"] = [i for i in data["items"] if i.get("card_id") != card_id]
+            def scrub(data, doc_id=doc.id, title=title):
+                taken = []
+                for c_index, chapter in enumerate(data.get("chapters", [])):
+                    for s_index, scene in enumerate(chapter.get("scenes", [])):
+                        label = f"Scene {c_index + 1}.{s_index + 1} in “{title}”"
+                        for role in ("pov", "place"):
+                            if scene.get(role) == card_id:
+                                taken.append({"type": "scene_role", "doc": doc_id, "scene": scene["id"], "role": role,
+                                              "where": f"{label}'s {'point of view' if role == 'pov' else 'place'}"})
+                        for index, c in enumerate(scene.get("cards") or []):
+                            if c == card_id:
+                                taken.append({"type": "scene_present", "doc": doc_id, "scene": scene["id"], "index": index,
+                                              "where": f"The cards present in {label}"})
+                plans.drop_card(data, card_id)
+                return taken
 
-            edit_data(world_id, doc.id, drop)
+            removed += edit_data(world_id, doc.id, scrub)[1]
+        elif doc.kind == "canvas" and any(i.get("card_id") == card_id for i in doc.data.get("items", [])):
+            def drop(data, doc_id=doc.id, title=title):
+                taken = [{"type": "canvas_item", "doc": doc_id, "item": i, "index": index, "where": f"Its place on the canvas “{title}”"}
+                         for index, i in enumerate(data["items"]) if i.get("card_id") == card_id]
+                data["items"] = [i for i in data["items"] if i.get("card_id") != card_id]
+                return taken
+
+            removed += edit_data(world_id, doc.id, drop)[1]
+    return removed
 
 
 def duplicate_doc(world_id: str, doc_id: str) -> Document:
@@ -177,13 +215,20 @@ def duplicate_doc(world_id: str, doc_id: str) -> Document:
     return copy
 
 
-def delete_doc(world_id: str, doc_id: str) -> None:
+def delete_doc(world_id: str, doc_id: str) -> str:
+    """Move the document to the trash; returns the trash entry's name. Nothing
+    else names a document in a way a delete has to sweep (a timeline's chosen
+    plans, a saved filter used elsewhere: those are kept and flagged as gone)."""
+    from app.storage import trash  # trash restores through this module
     path = paths.document_file(world_id, doc_id)
     if not path.is_file():
         raise NotFound(f"document {doc_id!r} not found")
-    if get_doc(world_id, doc_id).kind == "language":
+    doc = get_doc(world_id, doc_id)
+    if doc.kind == "language":
         from app.storage import lexicon  # lexicon builds on this module
-        lexicon.delete_language(world_id, doc_id)  # its words, files and links in
-        return
-    path.unlink()
+        return lexicon.delete_language(world_id, doc_id)  # its words, files and links in
+    with doc_lock(world_id, doc_id):
+        entry = trash.open_entry(world_id, "document", doc_id, doc.title, doc_kind=doc.kind)
+        entry.move_in(f"documents/{doc_id}.json")
     worlds.touch(world_id)
+    return entry.close([])

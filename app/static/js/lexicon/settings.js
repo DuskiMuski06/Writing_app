@@ -10,6 +10,8 @@
 import { api, urls } from "../api.js";
 import { announce, h, icon, iconButton, uid } from "../dom.js";
 import { loadFont } from "../scripts/font.js";
+import { restoreFromTrash } from "../trash.js";
+import { offerUndo } from "../undo.js";
 import { allScripts, getScript, glyphTile, glyphUnits, writeWord } from "../scripts/index.js";
 import { defaultFontMap, defaultGlyphMap, tokenize } from "../scripts/tokenize.js";
 import { charPicker, closeGlyphPicker, fontCodepoints, glyphPicker } from "./pickers.js";
@@ -305,7 +307,7 @@ export class LanguageSettings {
       icon("alert", "icon small"), this.deleteMessage, confirm, cancel);
     this.deleteButton.addEventListener("click", () => {
       const count = this.view.list.words.length;
-      this.deleteMessage.textContent = `Delete “${this.doc.title}” and its ${plural(count, "word")}? Its font and icon go too, and links to its words from other languages are removed. This can't be undone.`;
+      this.deleteMessage.textContent = `Delete “${this.doc.title}” and its ${plural(count, "word")}? Its font and icon go too, and links to its words from other languages are removed. Together they go to the trash, where you can restore them for 60 days.`;
       this.deleteButton.hidden = true;
       this.deleteConfirm.hidden = false;
       cancel.focus();
@@ -319,9 +321,11 @@ export class LanguageSettings {
       confirm.disabled = true;
       const title = this.doc.title;
       try {
-        await api.delete(`${urls.world(this.worldId)}/documents/${encodeURIComponent(this.id)}`);
+        const result = await api.delete(`${urls.world(this.worldId)}/documents/${encodeURIComponent(this.id)}`);
         await this.store.refreshDocuments();  // closes its tabs here and, via sync, elsewhere
-        announce(`Deleted ${title}.`);
+        announce(`Moved ${title} to the trash.`);
+        offerUndo(this.ctx.notify, `Moved “${title}” to the trash.`, () => restoreFromTrash(this.ctx, result.trash)
+          .catch((error) => this.ctx.notify(`Couldn't restore it. ${error.message}`)));
       } catch (error) {
         confirm.disabled = false;
         this.ctx.notify(`Couldn't delete the language. ${error.message}`);

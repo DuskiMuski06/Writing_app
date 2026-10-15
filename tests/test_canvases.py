@@ -66,7 +66,7 @@ def test_move_brings_to_front_and_remove_returns_items(client, world):
 def test_deleting_a_card_takes_it_off_canvases(client, world):
     _, url, (varn, kalud, _) = setup(client, world)
     client.post(url + "/items", json={"cards": [{"card_id": varn, "x": 0, "y": 0}, {"card_id": kalud, "x": 1, "y": 1}]})
-    assert client.delete(api(world, f"/cards/{varn}")).status_code == 204
+    assert client.delete(api(world, f"/cards/{varn}")).status_code == 200  # moved to the trash (B3)
     assert [i["card_id"] for i in client.get(url).json()["data"]["items"]] == [kalud]
 
 

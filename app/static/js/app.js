@@ -11,6 +11,8 @@ import "./kinds/plan.js";
 import "./kinds/newtab.js";
 import { api, urls } from "./api.js";
 import { openDataDialog } from "./backups.js";
+import { openTrash } from "./trash.js";
+import { offerUndo } from "./undo.js";
 import { getKind } from "./kinds/index.js";
 import { startDetection } from "./detect.js";
 import { cardNames } from "./mentionmarks.js";
@@ -47,6 +49,7 @@ function notify(message, { action, run, icon: iconName } = {}) {
   }
   toasts.append(toast);
   setTimeout(() => toast.remove(), action ? 10000 : 6000);
+  return toast;
 }
 
 // --- worlds ---
@@ -95,12 +98,18 @@ function worldSettings() {
   deleteButton.addEventListener("click", async () => {
     const sure = await confirmDialog({
       title: "Delete world?",
-      message: `Delete “${world.name}” and every card in it? This can't be undone.`,
+      message: `Delete “${world.name}” and everything in it? ${"It goes to the trash, where you can restore it for 60 days."}`,
       confirmLabel: "Delete world",
     });
     if (!sure) return;
     try {
-      await api.delete(urls.world(world.id));
+      const result = await api.delete(urls.world(world.id));
+      // The page changes, so the Undo is offered on the next one.
+      try {
+        sessionStorage.setItem("worldbuilder:undo-world", JSON.stringify({ entry: result.trash, title: world.name, until: Date.now() + 15000 }));
+      } catch {
+        // No session storage: the world is still in the trash (Trash…, or the start page, shows it).
+      }
       window.location.href = "/";
     } catch (error) {
       notify(`Couldn't delete the world. ${error.message}`);
@@ -140,15 +149,44 @@ function worldSettings() {
 renderRail();
 document.getElementById("new-world").addEventListener("click", newWorld);
 
+// A world deleted on the previous page: its Undo is offered here.
+function offerWorldUndo() {
+  try {
+    const pending = JSON.parse(sessionStorage.getItem("worldbuilder:undo-world") || "null");
+    sessionStorage.removeItem("worldbuilder:undo-world");
+    if (pending && Date.now() < pending.until) {
+      offerUndo(notify, `Moved the world “${pending.title}” to the trash.`, async () => {
+        try {
+          const result = await api.post(`/api/trash/worlds/${encodeURIComponent(pending.entry)}/restore`);
+          window.location.href = worldUrl(result.id);
+        } catch (error) {
+          notify(`Couldn't restore the world. ${error.message}`);
+        }
+      });
+    }
+  } catch {
+    // Nothing pending.
+  }
+}
+
 if (!store.world) {
   // No worlds yet: an empty workspace that invites creating one.
   document.body.classList.add("no-world");
   const start = h("button", { type: "button", class: "button primary" }, icon("plus", "icon small"), "Create a world");
   start.addEventListener("click", newWorld);
-  document.getElementById("panes").append(h("div", { class: "welcome" },
+  const welcome = h("div", { class: "welcome" },
     h("h1", {}, "Worldbuilder"),
     h("p", {}, "Worlds hold your cards: characters, places, items and anything else you invent."),
-    start));
+    start);
+  document.getElementById("panes").append(welcome);
+  // The last world was deleted: it can come back from here.
+  api.get("/api/trash/worlds").then((trashed) => {
+    if (!trashed.worlds.length) return;
+    const deleted = h("button", { type: "button", class: "button ghost welcome-trash" }, icon("trash", "icon small"), "Deleted worlds…");
+    deleted.addEventListener("click", () => openTrash({ store, notify, open: () => {} }));
+    welcome.append(deleted);
+  }).catch(() => {});
+  offerWorldUndo();
 } else {
   const workspace = new Workspace({
     store,
@@ -161,6 +199,8 @@ if (!store.world) {
   // Clicking a tag chip anywhere filters the sidebar to it (Ctrl adds it).
   workspace.ctx.filterByTag = (tag, options) => sidebar.filterByTag(tag, options);
   workspace.addEventListener("change", () => sidebar.render());
+  offerWorldUndo();
+
   // This world was replaced from a backup (here or in another window): what's on
   // screen is the old copy, so offer to reload. Saves meanwhile meet the new files.
   let restoredAsked = false;
@@ -191,6 +231,7 @@ if (!store.world) {
     { label: "Relation types…", icon: "link", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/relation-types`; } },
     { label: "Calendar…", icon: "timeline", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/calendar`; } },
     { label: "Data and backups…", icon: "archive", onSelect: () => openDataDialog({ store, open: (kind, id) => workspace.open(kind, id, { focus: true }) }) },
+    { label: "Trash…", icon: "trash", onSelect: () => openTrash({ store, notify, open: (kind, id, options = {}) => workspace.open(kind, id, { focus: true, ...options }) }) },
     { separator: true },
     {
       label: "Mark card names in writing", checkbox: true, checked: cardNames.enabled,

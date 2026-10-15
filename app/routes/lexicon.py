@@ -158,9 +158,9 @@ async def update_word(world_id: str, language_id: str, word_id: str, payload: di
 async def delete_word(world_id: str, language_id: str, word_id: str):
     """Returns the words that lost a link to it (ids and their new copies), so open
     views, here and in other windows, can show them without the link."""
-    changed = store.delete_word(world_id, language_id, word_id)
+    changed, entry = store.delete_word(world_id, language_id, word_id)
     words = [w.model_dump(mode="json") for w in store.all_words(world_id) if w.id in set(changed)]
-    return {"changed": changed, "words": words}
+    return {"changed": changed, "words": words, "trash": entry}
 
 
 def _relation_body(payload: dict[str, Any]) -> tuple[str, str]:

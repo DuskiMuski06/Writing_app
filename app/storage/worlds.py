@@ -129,8 +129,11 @@ def set_calendar(world_id: str, calendar: Calendar) -> World:
         return _save(world)
 
 
-def delete_world(world_id: str) -> None:
+def delete_world(world_id: str) -> str:
+    """Move the whole world to the trash (data/trash/); returns the entry's name."""
     directory = paths.world_dir(world_id)
     if not directory.is_dir():
         raise NotFound(f"world {world_id!r} not found")
-    shutil.rmtree(directory)
+    from app.storage import trash  # trash builds on this module
+    with world_lock(world_id):
+        return trash.delete_world(world_id)

@@ -157,5 +157,5 @@ def test_replace_and_remove(client, world, lang, data_dir):
 
 def test_deleting_the_language_deletes_the_font(client, world, lang, data_dir):
     upload(client, world, lang, "a.ttf", build_font())
-    assert client.delete(api(world, f"/documents/{lang['id']}")).status_code == 204
+    assert client.delete(api(world, f"/documents/{lang['id']}")).status_code == 200  # moved to the trash (B3)
     assert not (data_dir / world["id"] / "languages" / lang["id"]).exists()

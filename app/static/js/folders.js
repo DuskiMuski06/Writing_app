@@ -5,6 +5,14 @@ import { api, urls } from "./api.js";
 import { formDialog } from "./dialogs.js";
 import { announce } from "./dom.js";
 import { openMenu } from "./menu.js";
+import { offerUndo } from "./undo.js";
+
+// After a move to a folder: Undo puts it back where it was.
+export function undoMove(notify, store, kind, id, previous, text) {
+  offerUndo(notify, text, () => store.moveDoc(kind, id, previous)
+    .then(() => announce(previous ? "Moved back to its folder." : "Moved back out of the folder."))
+    .catch((error) => notify(`Couldn't move it back. ${error.message}`)));
+}
 
 export function moveToFolderMenu(kind, id, ctx) {
   const { store } = ctx;
@@ -12,7 +20,11 @@ export function moveToFolderMenu(kind, id, ctx) {
   if (!anchor) return;
   const current = store.getDoc(kind, id)?.folder_id || "";
   const move = (folderId) => store.moveDoc(kind, id, folderId)
-    .then(() => announce(folderId ? `Moved to ${store.world.folders.find((f) => f.id === folderId)?.name}.` : "Moved out of the folder."))
+    .then(() => {
+      const text = folderId ? `Moved to ${store.world.folders.find((f) => f.id === folderId)?.name}.` : "Moved out of the folder.";
+      announce(text);
+      if (folderId !== current) undoMove(ctx.notify, store, kind, id, current, text);
+    })
     .catch((error) => ctx.notify(`Couldn't move it. ${error.message}`));
   openMenu(anchor, [
     { heading: "Move to folder" },

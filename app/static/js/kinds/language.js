@@ -278,6 +278,15 @@ class LanguageView {
     showWordIn(this.ctx, languageId, wordId, { beside });
   }
 
+  // The word came back from the trash: the list is fetched again and it's chosen.
+  async wordRestored(wordId) {
+    // Still loading: the tab's state already names the word, and load() opens it.
+    if (!this.list) return;
+    await this.reloadWords();
+    this.wordsChanged();
+    this.openWord(this.id, wordId);
+  }
+
   // The word was deleted (here, or in another window or pane).
   wordDeleted(wordId, { here = true } = {}) {
     const index = this.list.visible().findIndex((w) => w.id === wordId);
@@ -348,7 +357,7 @@ export function showWordIn(ctx, languageId, wordId, { beside = false } = {}) {
 }
 
 export const deleteMessage = (count) =>
-  `Its ${plural(count, "word")}, font and icon go with it, and links to its words from other languages are removed. This can't be undone.`;
+  `Its ${plural(count, "word")}, font and icon go with it, and links to its words from other languages are removed. Together they go to the trash, where you can restore them for 60 days.`;
 
 function menuItems(id, ctx) {
   const count = ctx.store.getDoc("language", id)?.word_count ?? 0;

@@ -14,6 +14,8 @@ import { focusEnd, focusStart, makeEditable, setText } from "../editable.js";
 import { openMenu } from "../menu.js";
 import { unmappedLetters, writeWord } from "../scripts/index.js";
 import { renderStatus } from "../status.js";
+import { restoreFromTrash } from "../trash.js";
+import { offerUndo } from "../undo.js";
 import { distinguish } from "./wordlist.js";
 
 // Same shape the server generates: lowercase hex.
@@ -835,7 +837,7 @@ export class WordEditor {
       icon("alert", "icon small"), this.deleteMessage, confirm, cancel);
     this.deleteButton.addEventListener("click", () => {
       const links = this.linkItems().length;
-      this.deleteMessage.textContent = `Delete “${this.word.spelling}”?${links ? ` Its ${links === 1 ? "link goes" : `${links} links go`} too.` : ""} This can't be undone.`;
+      this.deleteMessage.textContent = `Delete “${this.word.spelling}”?${links ? ` Its ${links === 1 ? "link goes" : `${links} links go`} too.` : ""} It goes to the trash, where you can restore it for 60 days.`;
       this.deleteButton.hidden = true;
       this.deleteConfirm.hidden = false;
       cancel.focus();  // the safe choice
@@ -857,7 +859,9 @@ export class WordEditor {
       this.publish(result.words);
       this.store.removeWord(this.wordId);
       this.view.wordDeleted(this.wordId);
-      announce(`Deleted ${spelling}.`);
+      announce(`Moved ${spelling} to the trash.`);
+      offerUndo(this.ctx.notify, `Moved “${spelling}” to the trash.`, () => restoreFromTrash(this.ctx, result.trash)
+        .catch((error) => this.ctx.notify(`Couldn't restore it. ${error.message}`)));
     } catch (error) {
       button.disabled = false;
       this.ctx.notify(`Couldn't delete the word. ${error.message}`);

@@ -703,3 +703,24 @@ Try every step here on a scratch copy of your data (a copy of the `data` folder 
 - [ ] **33.10** **Restore as copy** brings it back as "Restored: <title>" with a new id, pictures included, and says references from other items aren't put back. **Open it** opens it.
 - [ ] **33.11** Delete a card, then Browse…: it says "It's not in this world now" and offers **Restore with its original id**, which brings it back under its old id.
 - [ ] **33.12** A word whose language is gone can't be recovered until the language is (it says so). A language recovered as a copy comes with its words and files.
+
+## 34. Trash and Undo (B3)
+Try these on a scratch copy of your data first. Nothing here deletes for good, except **Delete for good** and **Empty trash** (each asks first) and the purge after 60 days.
+
+**Deleting, and Undo**
+- [ ] **34.1** ⌨ Delete a card that other cards link to, that a scene has as its point of view, and that sits on a canvas and a timeline. The confirmation says it goes to the trash for 60 days with those links. A toast says "Moved “<title>” to the trash. Alt+Z undoes it." with **Undo**, and it's announced.
+- [ ] **34.2** Within about 10 s, press **Alt+Z** (anywhere): the card is back and reopened, and each link, the scene's point of view, the canvas spot and the timeline entry's card are back too. Ctrl+Z inside an editor still undoes typing only.
+- [ ] **34.3** Delete it again and wait more than 10 s: the toast has gone, and Alt+Z does nothing. It's still in **Trash…**.
+- [ ] **34.4** The same for a story plan, a timeline, a canvas, a relation tree, a saved filter, a language (with its words, font and icon) and a word. A word comes back selected in its language.
+- [ ] **34.5** Move a card or document to a folder (menu or drag in the sidebar): the toast offers **Undo**, and Alt+Z puts it back where it was.
+- [ ] **34.6** The tag manager says its changes don't go to the trash, and are undone there, straight after.
+
+**The Trash view** (world menu → **Trash…**)
+- [ ] **34.7** ⌨ Each deleted item: kind, title, when it was deleted, when it'll be removed for good, **Restore** and **Delete for good…**. Focus starts on the first Restore.
+- [ ] **34.8** Delete a card, then edit another card's link to something else, or give a scene a different point of view, before restoring. **Restore** puts back only what's still missing and names what it left as it is ("it now has another point of view, so it was left as it is").
+- [ ] **34.9** **Delete for good…** and **Empty trash…** each ask first, with Cancel focused, and say it can't be restored after.
+- [ ] **34.10** Nothing in the trash shows anywhere else: not in the sidebar, search, the card picker, mentions, filters, the graph, or a new backup.
+
+**Worlds**
+- [ ] **34.11** Delete a world (World settings → Delete world): the next page offers **Undo** (Alt+Z) for about 15 s. Later, another world's **Trash…** lists it under **Deleted worlds**, with Restore.
+- [ ] **34.12** Delete your only world: the start page offers its Undo, and **Deleted worlds…** there lists it, with Restore opening it again.

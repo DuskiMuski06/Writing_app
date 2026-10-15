@@ -48,16 +48,19 @@ imp = c.post(f"/api/worlds/{world}/languages/{lid}/words/import", json={"text": 
 check("import counts", imp["counts"] == {"new": 1, "duplicate": 1, "invalid": 1})
 c.patch(f"/api/worlds/{world}/documents/{lid}", json={"data": {"detect": True}})
 idx = c.get(f"/api/worlds/{world}/lexicon").json()
-check("detection index has 3 words", len(idx["words"]) == 3 and idx["languages"][0]["id"] == lid)
+# Only this language's words: the world may have detection languages of its own.
+check("detection index has 3 words", len([w for w in idx["words"] if w["language_id"] == lid]) == 3 and lid in [l["id"] for l in idx["languages"]])
 summary = next(d for d in c.get(f"/api/worlds/{world}/documents").json() if d["id"] == lid)
 check("sidebar summary: thumb + word_count", summary["word_count"] == 3 and summary["thumb"].endswith(".thumb.webp"))
 check("duplicate refused", c.post(f"/api/worlds/{world}/documents/{lid}/duplicate").status_code == 422)
 
 folder = Path(sys.argv[2]) / world / "languages" / lid
 check("language folder exists before delete", folder.is_dir())
-check("delete -> 204", c.delete(f"/api/worlds/{world}/documents/{lid}").status_code == 204)
+gone = c.delete(f"/api/worlds/{world}/documents/{lid}")
+check("delete -> 200, to the trash (B3)", gone.status_code == 200 and gone.json()["trash"].endswith(f"-doc-{lid}"))
 check("folder gone", not folder.exists())
 after = c.get(f"/api/worlds/{world}/documents").json()
 check("documents list back to how it was", sorted(d["id"] for d in after) == sorted(d["id"] for d in before))
+c.delete(f"/api/worlds/{world}/trash/{gone.json()['trash']}")  # nothing left behind in the trash either
 
 print(f"\n{sum(ok for _, ok in checks)} of {len(checks)} passed")

@@ -313,17 +313,23 @@ def file_for(world_id: str, language_id: str, filename: str) -> tuple[Path, str]
     return path, MEDIA_TYPES[extension]
 
 
-def delete_language(world_id: str, language_id: str) -> None:
-    """The language, its words and files, and every link into it from other
-    languages. The document goes first: from then on nothing can be added, and if
-    this stops part-way, the rest is treated as gone (all_words skips it)."""
+def delete_language(world_id: str, language_id: str) -> str:
+    """The language, its words and files into the trash, and every link into it
+    from other languages taken out (recorded, so a restore can put them back).
+    The document goes first: from then on nothing can be added, and if this stops
+    part-way, the rest is treated as gone (all_words skips it). Returns the trash
+    entry's name."""
+    from app.storage import trash  # trash restores through this module
     with docs.doc_lock(world_id, language_id):
-        get_language(world_id, language_id)
+        language = get_language(world_id, language_id)
         ids = {w.id for w in language_words(world_id, language_id)}
-        paths.document_file(world_id, language_id).unlink()
-    _sweep_links(world_id, ids)
-    shutil.rmtree(paths.language_dir(world_id, language_id), ignore_errors=True)
+        entry = trash.open_entry(world_id, "document", language_id, language.title, doc_kind="language", words=len(ids))
+        entry.move_in(f"documents/{language_id}.json")
+        entry.move_in(f"languages/{language_id}")
+    removed: list[dict] = []
+    _sweep_links(world_id, ids, removed)
     worlds.touch(world_id)
+    return entry.close(removed)
 
 
 # --- words ---
@@ -375,9 +381,10 @@ def patch_word(world_id: str, language_id: str, word_id: str, changes: dict[str,
     return word
 
 
-def _sweep_links(world_id: str, target_ids: set[str]) -> list[str]:
+def _sweep_links(world_id: str, target_ids: set[str], removed: list[dict] | None = None) -> list[str]:
     """Remove links pointing at deleted words. Each holder is re-read under its own
-    lock, so an edit saved in between isn't overwritten. Returns the changed ids."""
+    lock, so an edit saved in between isn't overwritten. Returns the changed ids;
+    what was taken is added to `removed` (the trash's fragments)."""
     changed = []
     for holder in all_words(world_id):
         if not any(r.target_word_id in target_ids for r in holder.relations):
@@ -389,22 +396,30 @@ def _sweep_links(world_id: str, target_ids: set[str]) -> list[str]:
                 continue
             kept = [r for r in fresh.relations if r.target_word_id not in target_ids]
             if len(kept) != len(fresh.relations):
+                if removed is not None:
+                    removed.extend({"type": "word_link", "holder": fresh.id, "language": fresh.language_id,
+                                    "relation": r.model_dump(mode="json"), "where": f"A link on the word “{fresh.spelling}”"}
+                                   for r in fresh.relations if r.target_word_id in target_ids)
                 fresh.relations = kept
                 save_word(world_id, fresh)
                 changed.append(fresh.id)
     return changed
 
 
-def delete_word(world_id: str, language_id: str, word_id: str) -> list[str]:
-    """Delete the word and every link to it. Returns the ids of words that lost one."""
+def delete_word(world_id: str, language_id: str, word_id: str) -> tuple[list[str], str]:
+    """Move the word to the trash and take every link to it out of other words
+    (recorded). Returns the ids of words that lost one, and the trash entry."""
+    from app.storage import trash  # trash restores through this module
     with docs.doc_lock(world_id, language_id), word_lock(world_id, word_id):
-        get_word(world_id, language_id, word_id)
+        word = get_word(world_id, language_id, word_id)
         path = paths.word_file(world_id, language_id, word_id)
-        path.unlink()
+        entry = trash.open_entry(world_id, "word", word_id, word.spelling, language_id=language_id)
+        entry.move_in(f"languages/{language_id}/words/{word_id}.json")
         _remember(world_id, path, None)
-    changed = _sweep_links(world_id, {word_id})
+    removed: list[dict] = []
+    changed = _sweep_links(world_id, {word_id}, removed)
     worlds.touch(world_id)
-    return changed
+    return changed, entry.close(removed)
 
 
 def _holds(word: Word, kind: str, target_id: str) -> bool:

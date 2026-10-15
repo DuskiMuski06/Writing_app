@@ -242,7 +242,7 @@ def test_deleting_a_card_takes_it_out_of_every_scene(client, world):
     scene(client, other_url, chapter(client, other_url), cards=[ada])
     revision = client.get(api(world, f"/documents/{untouched['id']}")).json()["revision"]
 
-    assert client.delete(api(world, f"/cards/{ada}")).status_code == 204
+    assert client.delete(api(world, f"/cards/{ada}")).status_code == 200  # moved to the trash (B3)
     scenes = client.get(url).json()["data"]["chapters"][0]["scenes"]
     assert [(s["title"], s["pov"], s["place"], s["cards"]) for s in scenes] == [
         ("Both", "", "", [varn, ilan]), ("Other", varn, "", [ilan])]
@@ -274,7 +274,7 @@ def test_unknown_card_ids_on_disk_are_kept_flagged_and_never_crash(client, world
     assert client.patch(url + f"/scenes/{s}", json={"place": "ghost"}).status_code == 422
     # Other writes and the card sweep go through as usual.
     assert client.post(url + f"/scenes/{s}/duplicate").status_code == 201
-    assert client.delete(api(world, f"/cards/{ada}")).status_code == 204
+    assert client.delete(api(world, f"/cards/{ada}")).status_code == 200  # moved to the trash (B3)
     scenes = client.get(url).json()["data"]["chapters"][0]["scenes"]
     assert [x["cards"] for x in scenes] == [["ghost"], ["ghost"]] and scenes[0]["pov"] == "ghost"
     assert client.get(api(world, "/documents")).status_code == 200
