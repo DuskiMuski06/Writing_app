@@ -99,6 +99,19 @@ def read_json(path: Path) -> Any | None:
         return None
 
 
+def read_bytes(path: Path) -> bytes:
+    """A whole file's bytes, read under its reading turn and the bounded retry,
+    so a copy never catches one of the app's writes half-way (backups). Raises
+    FileNotFoundError, or PermissionError when something outside the app still
+    holds the file after the retry."""
+    def read():
+        with open(path, "rb") as handle:
+            return handle.read()
+
+    with _lock_for(path).reading():
+        return _retrying(read)
+
+
 def _write(path: Path, mode: str, fill, encoding: str | None = None) -> None:
     # Write to a sibling temp file and rename: os.replace is atomic, so a crash
     # mid-write leaves the previous version intact rather than a truncated file.

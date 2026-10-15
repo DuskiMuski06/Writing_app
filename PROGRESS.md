@@ -3324,3 +3324,128 @@ It could also happen without a question about that size. After "Show anyway" for
   - Mirage Dusk's glass is the likeliest place for muted text to read faint.
 - **Shortcuts:** in the planner, Alt+arrows move scenes, Shift+F10 opens actions, Enter edits. On a timeline, Tab to the cursor's handle and use the arrows (checklist sections 27–31).
 - `story` is merged into `master` (2026-10-15).
+
+---
+
+## 15. Data safety (branch `safety`)
+
+Backups, restore and recovery, a trash with Undo, version history, and export. Requested 2026-10-15 with a written brief (B1–B5), built one phase at a time with the user's go-ahead between phases. Branch `safety` from `master` after `story` was merged (`35047ca`); one commit per phase.
+
+> **Status (2026-10-15):** B1 built, waiting for the user. Its speed target is missed; the cause and the fix are below, not applied, as the brief asks.
+
+### Confirmed decisions (from the brief)
+- **Safety beats speed and cleverness.** Nothing here may change the user's text.
+- **Anything that can lose or overwrite data** needs a safety copy first, validation before anything is swapped in, a confirmation that says what will happen, and a report of anything that couldn't be done. A file is never skipped silently; it's named.
+- **Uploaded zips are untrusted** (B2): paths escaping the target, absolute paths and drive letters, symlinks, device names, too many files or too much expanded size are refused, and every JSON is validated against the models.
+- **OneDrive:** files may be briefly locked or slow. Reads use the writer's bounded retry, and a file that can't be read in time is named, never left out of a backup that then looks fine.
+- **The rules from §13 and §14 carry over:** atomic writes through `storage/atomic.py`, `card_lock`, `h()`/`textContent` only, no hex outside `theme.css`, keyboard, roles, labels and announcements, old data loads unchanged. Python standard library only.
+- **The only new things on disk:** the backup zips, the trash and history folders (B3, B4) and `data/settings.json`.
+- **Testing:** never on the real data. A scratch copy with `WORLDBUILDER_DATA` on port 8765, plus the synthetic world.
+- **Speed targets:** a backup of the 2,000-card world in a few seconds without blocking other requests; history adds under about 5 ms to a save. Measured and reported before anything is tuned.
+- **Not to add:** cloud upload, encryption, backup schedule settings beyond the fixed policy, Markdown import, a global multi-step undo stack, history of images or fonts, merging two worlds, any change to existing file formats beyond the new folders and the settings file.
+- **Final report after B5:** Built, Verified, Not verified, Contrast exceptions, Different from the brief, For the user (including exactly what to try on a scratch copy before trusting restore on the real data). Nothing is merged.
+
+### Steps
+| Step | Commit | Status |
+|---|---|---|
+| B1. Backups: verified zips, automatic with a keeping policy, a second location, the Data dialog | (this commit) | built; speed target missed, waiting for the user |
+| B2. Restore and recover | | |
+| B3. Trash and Undo | | |
+| B4. Version history | | |
+| B5. Export | | |
+
+### B1 as built
+- **`app/storage/backups.py`:**
+  - **The file:** `data/backups/backup-<yyyymmdd>-<hhmmss>-<kind>.zip`, beside the migration's old folder copies. Inside: `worlds/<world id>/…` and `manifest.json` with `format`, `app_version` (`app.__version__`), `created` (local time with its offset), `kind` (automatic, manual, pre-restore, pre-migration), `label` (up to 80 characters), `status`, each world's `{id, name, cards, documents, words, files, bytes, consistent, tries}`, every file's `{path, size, sha256}`, `missing` (files that couldn't be read, with why) and `fingerprints` (per world, for "changed since").
+  - **What's copied:** every file under each world folder, except `.tmp` files, a world's `trash/` (B3), symlinks and junctions, and the backups folder and the second location wherever they are, even inside the data folder. JSON is compressed; pictures and fonts are stored as they are.
+  - **One world at a time, consistently:**
+    - Each file is read with `atomic.read_bytes`, new: the file's reading turn (the writer's per-file lock) and the bounded retry, so a save is never copied half-way.
+    - Before and after reading a world, it notes the world's write counter (`changes.generation`) and a fingerprint of every file's size and modified time. Deletes don't move the counter, so the fingerprint catches them, and hand edits too.
+    - If either moved, or a file vanished mid-copy, the world is copied again, up to 3 times. After that the backup is kept but marked **taken during edits**, naming the worlds. Each file in it is still whole.
+  - **A file that can't be read** (held past the retry, or any other read error) is listed in `missing` with the reason ("Locked by another program (OneDrive or a virus scanner?) and couldn't be read in time.") and the backup is marked **incomplete**. It's never left out silently.
+  - **Verified before it counts:** written to a temp file, fsynced, then read back: every listed file must be there with its size and SHA-256, and nothing unlisted. Only then is it renamed into place. One that fails is deleted and the error reported ("The backup didn't verify, so it wasn't kept: …").
+  - **Verify later:** `verify(name)` re-checks any backup; the result is shown on its row while the app runs.
+  - **The list:** each zip's manifest (cached by file time and size), plus the migration's old folder copies (`worlds-<stamp>/`) as read-only "pre-migration" entries with their worlds counted. A zip with no readable manifest is listed as damaged.
+  - **Deleting:** manual backups only (409 otherwise). Names are checked against the generated pattern, so nothing outside the backups folder can be reached.
+  - **The keeping policy** (`to_prune`, pure; `prune` deletes): every automatic backup from the last 3 days, then the newest of each day up to 30 days, then the newest of each week up to 6 months; older ones are deleted. Within a day or week a sound backup is preferred over an incomplete or damaged newer one. Manual, pre-restore and pre-migration backups, and the folder copies, are never deleted automatically.
+  - **Automatic backups:** a background thread, started after the migration at launch, so startup isn't held up. It makes one backup at once and every 6 hours while the app runs, only if the worlds' fingerprints differ from the newest sound automatic backup's. Pruning runs after each. `WORLDBUILDER_AUTOBACKUP=0` turns it off (the tests set it).
+  - **Jobs:** one backup at a time (a lock). "Back up now" returns at once with a job that the dialog follows; a second manual request while one waits or runs joins it.
+  - **The second location:** `data/settings.json` `{"second_location": path}`. It must be an existing, writable folder given as a full path, not inside the worlds folder or the backups folder. Each new backup is copied there (temp name, checksum compared, then renamed). A failed copy is a warning on the backup, not a failure. Nothing there is ever deleted by the app.
+- **`app/migrations.py`:** before migrating, it now makes a verified **pre-migration zip** instead of a folder copy. If that backup can't be made, nothing is migrated (the app reads old files anyway, through the models), and the failure shows in the Data dialog. The test that checks the backup is byte-for-byte the old data now reads it from the zip.
+- **API (`app/routes/backups.py`,** plain functions, run in the threadpool):
+
+  | Endpoint | What it does |
+  |---|---|
+  | `GET /api/backups` | the list, running jobs, the automatic state, the second location and its problem, the folder |
+  | `POST /api/backups {label}` | 202 with the job (and `joined`) |
+  | `GET /api/backups/jobs/{id}` | the job: state, files done of total, the record or the error |
+  | `GET /api/backups/{name}/download` | the zip |
+  | `POST /api/backups/{name}/verify` | `{ok, problems, checked}` |
+  | `DELETE /api/backups/{name}` | 204; manual only (409); unknown names 404 |
+  | `PUT /api/backups/settings {second_location}` | saved, or 422 with the reason |
+- **Client: `js/backups.js`,** "Data and backups…" in the world menu. A dialog for every world:
+  - **Back up now** with an optional label (Enter works), a named progress bar and the files counted;
+  - **Automatic backups:** the last one, how the schedule and keeping work, the last check's "nothing changed", and any failure;
+  - **A second copy:** the folder, Change… / Choose a folder… with the reason under the field when refused, and Stop copying;
+  - **the list** as a table (made, kind, label, size, worlds with counts, status, actions): Download, Verify (the result on the row, damaged files named), Delete for manual backups (a confirmation naming the date and label, Cancel focused); incomplete backups list their missing files; folder copies have no actions;
+  - **its own live region,** since a modal hides the page's.
+- **Sprite:** `i-download` and `i-archive`, stroke only. **CSS:** `.bk-*`, existing tokens only.
+- **Checklist:** section **32** (13 steps).
+
+**Defaults applied in B1** (proposed before building; the user raised no objection):
+1. **Where:** `data/backups/`, beside the folder copies; one zip holds every world. JSON compressed, pictures and fonts stored.
+2. **Settings:** `data/settings.json`, holding only the second location. Trash is never backed up.
+3. **In the background:** Back up now returns at once and the dialog follows the job; one backup at a time; a second request joins.
+4. **"Changed since the last automatic backup":** judged from file sizes and times (a stat sweep), compared with the newest sound automatic backup.
+5. **A file that can't be read in time** doesn't stop the backup: it's kept, marked incomplete, the files named. An incomplete backup is never preferred over a sound one when the policy keeps one per day or week, and doesn't count as "the last automatic backup" for "changed since", so the next run tries again.
+6. **Future migrations** write a verified pre-migration zip instead of a folder copy, and don't migrate without it. The four existing folder copies are untouched and listed read-only.
+7. **App version:** the existing `app.__version__` ("0.1.0").
+8. **Not decided before building, chosen here:** a backup that's retried three times and still changing is kept as "taken during edits" rather than refused, since each file in it is whole; the second location's copy is checked by checksum; folder copies can't be downloaded (they're restorable in B2); verify results are remembered while the app runs, not written to disk (only the files the brief names are new on disk).
+
+**Verified:**
+- **pytest: 254** (234 before), the slow ones included. `tests/test_backups.py`, 20 new:
+  - **round trip:** two worlds (cards, a picture, a timeline, a language with an icon, a font and a word) back up byte for byte, with nothing else in the zip (no `.tmp`, no `trash/`); the manifest's version, kind, label (spaces tidied), counts and checksums;
+  - **damage:** a changed byte found and the file named (through the API too, and on the list); a cut-short zip reported; a backup that fails verification isn't kept, temp file included;
+  - **the keeping policy over 8 months** (one automatic backup every 6 hours): every one from the last 3 days, then exactly one a day (the newest) to 30 days, one a week to 6 months, none older; manual, pre-restore and pre-migration never touched; a sound backup preferred over an incomplete newer one in its day; real files pruned, only old automatic ones;
+  - **automatic:** an unchanged world gets no new backup ("Nothing changed…"), a changed one does; at launch it runs in the background (startup under 5 s, the zip appearing after);
+  - **edits during a backup:** a thread rewriting a card throughout three backups: every file whole, every zip sound; a world that changes once is copied again (2 tries, consistent); one that never stops changing is kept after 3 tries, marked "taken during edits";
+  - **unreadable files:** a refused read and a real Windows byte-range lock held past the retry are both named, the backup marked incomplete, the rest sound, no hang;
+  - **left out:** a backups folder configured inside a world folder, or at the top of the worlds folder, is never copied into a backup;
+  - **the second location:** every refusal (relative, missing, a file, inside the worlds folder) through the API; the setting saved in `data/settings.json`; the copy byte for byte; a refused copy and a vanished folder are warnings, the backup still sound;
+  - **the list and deleting:** folder copies listed read-only with their counts; automatic 409, folder and unknown names 404, manual 204;
+  - **jobs:** Back up now in the background, followed to the end, its download identical to the file; a second request while one waits joins it; a failure reported;
+  - **the migration:** without a backup nothing is migrated (files unchanged, the failure shown); with one, a verified pre-migration zip.
+  - **Mutations:** copying each world once (no retry), a Verify that finds nothing, and copying the trash each make a test fail.
+- **Edge `tests/browser/b1_backups.py <scratch data/worlds> <scratch dir>`, 26 of 26** (twice), in the fixture world:
+  - the world menu opening the dialog with focus on Back up now; the launch's automatic backup, a folder copy (read-only, counted, no actions) and an incomplete backup (its missing file named) in the list; the schedule explained; names and contrast;
+  - Back up now by Enter with a label: announced, on top, manual, verified, worlds counted, label cleared; Download identical to the file; Verify announced and shown on the row with focus back; a damaged zip named on the row;
+  - Delete: asks first naming the date and label, Cancel focused; gone from the list and the folder;
+  - the second location: refused with the reason under the field and focus kept; saved; a new backup copied there byte for byte; Stop copying;
+  - a Tab sweep (every stop ringed), Escape back to the world menu; at 900 px no sideways scroll; no page errors.
+- **Regressions** on the scratch copy with the synthetic world: `s1_plans` 22, `s2_planner` 59, `s3_appears` 35, `s4_timeline` 30, `s5_overlays` 36, `s5_echo` 6, `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f6_limit` 46, `f7_click` 41, `d1smoke` 18, `d2regress` (no errors), `d3` 72, `d4` 50, `d5` 54, `d6` 31, `d6_layout` 5, `keyboard` 23, `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `styles_check` 16, `styles_extremes` 12, `styles_colour` 17.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+**Speed** (`tests/perf_backups.py <synthetic world id>`, over HTTP to the scratch server: the synthetic world plus three small worlds, 2,351 files, a 2.2 MB zip; meanwhile two threads keep asking for a card and the document list). **Not tuned, as the brief asks:**
+
+| | Measured |
+|---|---|
+| Back up now, start to verified and kept | **35–43 s** (three runs) |
+| A card, with no backup running | median 94 ms, worst 147 |
+| A card, during a backup | median 114–135 ms, worst 233–289 |
+| The document list, with no backup / during | median 104 / 138–160 ms, worst 192 / 257–317 |
+| One backup in-process, nothing else running | 6.7 s |
+| The launch's automatic backup | the server answered its first request at once; the backup finished in the background |
+
+- **The target ("a few seconds without blocking other requests") is missed.** Other requests slow down (about +20–50% at the median) but aren't blocked.
+- **Where the time goes** (cProfile of one in-process backup, 6.7 s):
+  - **4 s** checking each file against the excluded folders: `Path.resolve()` on every file (Windows' `GetFinalPathNameByHandle`, about 0.16 ms each, 14,000 calls), and `relative_to`;
+  - each world is listed three times (the count, before, after);
+  - reading, zipping and verifying come to under 1 s.
+  - Over HTTP it's 5–6 times slower because the backup thread shares Python's interpreter lock with the requests running alongside.
+- **The fix, not applied:** resolve the excluded folders once and compare plain path strings, and list each world once per try. Expected in-process: about 1.5 s; over HTTP with requests running, a few seconds.
+
+**Not verified:**
+- A real OneDrive hold on a real synced folder (simulated with a byte-range lock that outlasts the retry, and with a refused read).
+- A second location on another drive or a network share (a folder in the scratchpad was used).
+- Power loss during a backup: the zip is fsynced before it's renamed; whether the rename survives is up to NTFS.
+- Two app processes backing up the same data at once (one backup at a time is kept per process only).

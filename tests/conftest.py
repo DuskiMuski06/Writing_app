@@ -15,6 +15,9 @@ def data_dir(tmp_path, monkeypatch):
     worlds = tmp_path / "data" / "worlds"
     worlds.mkdir(parents=True)
     monkeypatch.setattr(paths, "DATA_DIR", worlds)
+    monkeypatch.setenv("WORLDBUILDER_AUTOBACKUP", "0")  # no automatic backups unless a test asks
+    from app.storage import backups
+    backups.reset()
     from app.storage import changes, snapshot
     snapshot.reset()
     changes.reset()

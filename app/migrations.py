@@ -2,9 +2,13 @@
 
 Runs at startup. The models already upgrade old JSON as it's read (see
 schema_upgrade), so this only makes the files on disk match, and it does so once:
-files already current are left alone. Before the first write the whole data folder
-is copied to data/backups/worlds-<timestamp>/, so the original files survive
-whatever happens.
+files already current are left alone. Before the first write every world goes into
+a verified pre-migration backup (storage/backups.py), so the original files
+survive whatever happens. If that backup can't be made, nothing is migrated: the
+app still reads the old files, and the Data dialog shows why.
+
+(Before 2026-10, this copied the folder to data/backups/worlds-<timestamp>/. Those
+copies are kept, and listed read-only in the Data dialog.)
 
     python -m app.migrations --dry-run   # show what would change, write nothing
     python -m app.migrations             # back up, then migrate
@@ -12,13 +16,11 @@ whatever happens.
 
 import argparse
 import logging
-import shutil
-from datetime import datetime
 from pathlib import Path
 
 from app.models import Card, World
 from app.schema_upgrade import card_needs_upgrade, world_needs_upgrade
-from app.storage import paths
+from app.storage import backups, paths
 from app.storage.atomic import read_json, write_json
 
 log = logging.getLogger("worldbuilder.migrations")
@@ -45,10 +47,9 @@ def pending() -> list[tuple[str, Path]]:
 
 
 def backup() -> Path:
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    target = backups_dir() / f"worlds-{stamp}"
-    shutil.copytree(paths.worlds_dir(), target)
-    return target
+    """A verified pre-migration backup of every world. Raises BackupError."""
+    record = backups.create("pre-migration")
+    return backups_dir() / record["name"]
 
 
 def _upgraded(kind: str, path: Path) -> dict:
@@ -66,7 +67,13 @@ def migrate(dry_run: bool = False) -> list[tuple[str, Path]]:
             describe(kind, path)
         return todo
 
-    target = backup()
+    try:
+        target = backup()
+    except Exception as error:  # no backup, no migration
+        message = f"The data wasn't migrated, because the backup before it couldn't be made: {error}"
+        log.error(message)
+        backups.note_failure(message)
+        return []
     log.warning("Migrating %d file(s); original data backed up to %s", len(todo), target)
     for kind, path in todo:
         # write_json is atomic (temp file + rename), so a crash mid-way leaves each

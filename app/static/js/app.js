@@ -10,6 +10,7 @@ import "./kinds/filter.js";
 import "./kinds/plan.js";
 import "./kinds/newtab.js";
 import { api, urls } from "./api.js";
+import { openDataDialog } from "./backups.js";
 import { getKind } from "./kinds/index.js";
 import { startDetection } from "./detect.js";
 import { cardNames } from "./mentionmarks.js";
@@ -175,6 +176,7 @@ if (!store.world) {
     { label: "Card types…", icon: "shapes", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/types`; } },
     { label: "Relation types…", icon: "link", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/relation-types`; } },
     { label: "Calendar…", icon: "timeline", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/calendar`; } },
+    { label: "Data and backups…", icon: "archive", onSelect: () => openDataDialog() },
     { separator: true },
     {
       label: "Mark card names in writing", checkbox: true, checked: cardNames.enabled,

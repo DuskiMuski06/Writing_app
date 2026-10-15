@@ -552,6 +552,38 @@ body.is-resizing .pane { pointer-events: none; }
 .form-error { margin: 0; color: var(--danger); font-size: var(--text-ui); }
 .form-error:empty { display: none; }
 
+/* Data and backups (js/backups.js): one dialog for every world's backups. */
+.bk-dialog { width: min(1040px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
+.bk-body { overflow-y: auto; max-height: calc(100vh - 140px); }
+.bk-section { display: grid; gap: 8px; }
+.bk-section h3 { margin: 0; font-family: var(--font-label); font-size: var(--label-size); font-weight: var(--label-weight); letter-spacing: var(--label-track); text-transform: var(--label-case); color: var(--text-muted); }
+.bk-section p { margin: 0; line-height: 1.5; }
+.bk-now { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.bk-now .form-field { flex: 1 1 260px; }
+.bk-status { min-height: 1.4em; color: var(--text); }
+.bk-status:empty { display: none; }
+.bk-progress { height: 8px; border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface-soft); overflow: hidden; }
+.bk-progress-bar { width: 0; height: 100%; background: var(--accent); }
+.bk-note { color: var(--text-muted); font-size: var(--text-ui); }
+.bk-warning { display: inline-flex; align-items: flex-start; gap: 6px; color: var(--text); font-size: var(--text-ui); }
+.bk-warning .icon, .bk-badge.is-warning .icon { color: var(--accent); flex: none; }
+.bk-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.bk-path { font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.bk-folder { margin: 0; color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.bk-table { width: 100%; border-collapse: collapse; font-size: var(--text-ui); }
+.bk-table caption { text-align: left; padding-bottom: 6px; font-family: var(--font-label); font-size: var(--label-size); font-weight: var(--label-weight); letter-spacing: var(--label-track); text-transform: var(--label-case); color: var(--text-muted); }
+.bk-table th, .bk-table td { padding: 8px 8px 8px 0; border-top: 1px solid var(--hairline); text-align: left; vertical-align: top; }
+.bk-table thead th { color: var(--text-muted); font-weight: 500; border-top: 0; }
+.bk-table tbody th { font-weight: 500; white-space: nowrap; }
+.bk-size { white-space: nowrap; }
+.bk-worlds { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.bk-state { display: grid; gap: 4px; min-width: 180px; }
+.bk-badge { display: inline-flex; align-items: center; gap: 5px; }
+.bk-missing summary { cursor: pointer; color: var(--text); }
+.bk-missing ul { margin: 4px 0 0; padding-left: 18px; color: var(--text-muted); }
+.bk-row-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.bk-none { color: var(--text-muted); }
+
 /* World settings: the Style field. Each sample is drawn in its own style (theme.css
    applies one to [data-style-preview]); the ring and focus use the page's colours,
    handed in through --pick-*, since a custom property inherits its resolved value. */

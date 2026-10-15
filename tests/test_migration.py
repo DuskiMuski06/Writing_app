@@ -1,4 +1,5 @@
 import json
+import zipfile
 
 from app import migrations
 from app.models import Card
@@ -66,11 +67,15 @@ def test_migrate_backs_up_then_rewrites_once(data_dir):
     assert len(migrations.migrate(dry_run=True)) == 2
     assert not migrations.backups_dir().exists()  # a dry run writes nothing
 
+    before = (world_dir / "cards" / "c-1.json").read_bytes()
     assert len(migrations.migrate()) == 2
     backups = list(migrations.backups_dir().iterdir())
-    assert len(backups) == 1
-    original = json.loads((backups[0] / "w-1" / "cards" / "c-1.json").read_text(encoding="utf-8"))
-    assert original["description"] == HEADED  # backup is byte-for-byte the old data
+    assert len(backups) == 1 and backups[0].name.endswith("-pre-migration.zip")  # a verified zip, since 2026-10
+    with zipfile.ZipFile(backups[0]) as archive:
+        assert archive.read("worlds/w-1/cards/c-1.json") == before  # backup is byte-for-byte the old data
+        assert json.loads(archive.read("manifest.json"))["kind"] == "pre-migration"
+    original = json.loads(before)
+    assert original["description"] == HEADED
 
     card = json.loads((world_dir / "cards" / "c-1.json").read_text(encoding="utf-8"))
     assert "description" not in card and card["schema_version"] == 2

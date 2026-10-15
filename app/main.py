@@ -7,8 +7,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import migrations
-from app.routes import api, images, lexicon, pages, plans, types
-from app.storage import paths
+from app.routes import api, backups as backup_routes, images, lexicon, pages, plans, types
+from app.storage import backups, paths
 from app.storage.paths import InvalidId
 from app.storage.worlds import NotFound
 from app.templating import templates
@@ -33,8 +33,10 @@ class RevalidatedStaticFiles(StaticFiles):
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     paths.worlds_dir().mkdir(parents=True, exist_ok=True)
-    migrations.migrate()  # backs up data/worlds first if anything needs rewriting
+    migrations.migrate()  # backs up every world first if anything needs rewriting
+    backups.start_scheduler()  # automatic backups, in the background (startup isn't held up)
     yield
+    backups.stop_scheduler()
 
 
 app = FastAPI(title="Worldbuilder", lifespan=lifespan)
@@ -45,6 +47,7 @@ app.include_router(images.router)
 app.include_router(api.router)
 app.include_router(lexicon.router)
 app.include_router(plans.router)
+app.include_router(backup_routes.router)
 
 
 def _error(request: Request, message: str, status: int):

@@ -654,3 +654,31 @@ Use a calendar with months, a card type with two World date properties (say Born
 
 **The toolbar in a narrow pane**
 - [ ] **31.13** Split the window until a timeline's pane is narrow. The toolbar keeps the rows it had before this update: the **Overlays** button disappears rather than starting a new row, and ⋯ (the pane's menu) → **Scenes and overlays…** opens the same menu. Widen the pane: the button comes back. While overlays or scenes are on, the button is marked like an active filter.
+
+## 32. Data and backups (B1)
+Do these on a scratch copy of your data first (a copy of `data/worlds` served with `WORLDBUILDER_DATA`), never on the only copy.
+
+**The dialog**
+- [ ] **32.1** ⌨ The world menu → **Data and backups…** opens a dialog with focus on **Back up now**. It covers every world, not only the one open.
+- [ ] **32.2** The list shows each backup: when it was made, its kind (Automatic, Manual, Before a restore, Before a migration), its label, its size, each world with its cards, documents and words, and its status.
+- [ ] **32.3** The folder copies made before earlier migrations (`data/backups/worlds-…`) are listed as **Before a migration · Folder copy, read-only**, with their worlds counted and no buttons.
+
+**Backing up**
+- [ ] **32.4** ⌨ Type a label and press Enter (or **Back up now**). A progress bar shows while it works, and the dialog says "Backup made and verified: <date>." The new backup is on top with your label, and a file `backup-<date>-<time>-manual.zip` is in `data/backups/`.
+- [ ] **32.5** While a backup runs, keep working in the world (edit a card, move a scene): nothing waits on it.
+- [ ] **32.6** **Download** saves the zip. Open it with Windows' zip viewer: a `manifest.json` and a `worlds` folder holding each world's files. No `.tmp` files.
+
+**Checking**
+- [ ] **32.7** **Verify** on any backup says "Every file in it matches", and the row says when it was checked.
+- [ ] **32.8** (Scratch copy only.) Change one byte inside a backup's zip with another program, then **Verify** it: the row says it's damaged and names the file.
+
+**Deleting**
+- [ ] **32.9** Only manual backups have **Delete**. It asks first, naming the date and label, with Cancel focused; your worlds aren't touched.
+
+**Automatic backups**
+- [ ] **32.10** Start the app: within a few seconds a `…-automatic.zip` appears, and the app is usable at once. The dialog shows "Last automatic backup: <time>".
+- [ ] **32.11** Restart without changing anything: no new automatic backup ("Nothing changed since the last automatic backup"). Change a card and restart: a new one.
+
+**A second copy**
+- [ ] **32.12** ⌨ **Choose a folder…**: a folder that doesn't exist, or one inside the worlds folder, is refused with the reason under the field. A folder outside OneDrive is accepted, and each new backup is also copied there.
+- [ ] **32.13** Rename or remove that folder, then back up: the backup is still made and verified, and the dialog warns that the copy failed. **Stop copying** clears the setting.
