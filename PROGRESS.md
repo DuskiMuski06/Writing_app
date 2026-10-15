@@ -2546,20 +2546,7 @@ The rest of a selection's 0.6 s is the browser restyling and repainting 500 card
 
 A chapter and scene planner, an appearance tracker on every card, and timeline overlays (age, location, checks). Requested 2026-10-13 with a written brief (S1–S5), built one phase at a time with the user's go-ahead between phases. Branch `story` from `master` after `finding` was merged (`c497f09`); one commit per phase.
 
-> **Status (2026-10-14):** S1–S5 built and accepted, apart from S5's speed. The follow-up is done: speed (a) and (b), the toolbar, the writer and housekeeping. With 8 cards overlaid, the pan target is still missed and further tuning waits for the user. (c) is deferred. The final report is at the end of this section. `story` is not merged.
-
-> **Paused 2026-10-14, before the follow-up's last checks (do these first next session, fix anything they find, then write the final report):**
-> - **Done:**
->   - pytest, 234 passed with the slow ones;
->   - the full Edge run, every check passing except `s3_appears` 34/35 (a 500 ms wait; 35/35 on both re-runs) and `f6_limit` (counts, since fixed; and its two known F6 failures).
-> - **After the dismissal and redraw changes** (the last edits to `kinds/timeline.js` and `timeline_axis.js`), re-run and passing: `s4_timeline` 30, `s5_overlays` 36, `s5_echo` 6, `s5_toolbar` (identical at every width), `s4_oldtimeline` (identical), `s3_appears` 35, `s2_planner` 59, `d2regress` (on the fixture, no errors).
-> - **Not yet run after those changes** (interrupted):
->   - `cards_fields`, `styles_colour`, `cards_regress` and `d4` on the fixture;
->   - `f6_limit` (expect 31 of 33: the two known F6 failures);
->   - one speed round, now and with overlays;
->   - a timing probe of saves on the restarted server (to rule out the new read lock in `s3_appears`'s one slow save);
->   - a check that no "Regression fixture" world was left in the scratch data by the interrupted run.
-> - **Still to write:** the final report below, updated for the follow-up (Verified, Not verified, Different from the brief, and For the user, with the parts to look at by eye in Classic, Mirage Dusk and Weathered Folio).
+> **Status (2026-10-15):** S1–S5 built and accepted, apart from S5's speed. The follow-up (speed (a) and (b), the toolbar, the writer, housekeeping) is done and verified in one full pass of pytest and every Edge check. With 8 cards overlaid, the pan target is still missed, and further tuning waits for the user. (c) is deferred. The final report is at the end of this section. `story` is not merged.
 
 ### Confirmed decisions (from the brief)
 - **Structure and display only.** Nothing suggests, generates or rewrites story content: no suggested scenes, characters, plot or wording, and no "AI" anything. The app stores what the user enters and shows facts about it.
@@ -2576,7 +2563,7 @@ A chapter and scene planner, an appearance tracker on every card, and timeline o
 | S3. Appearance tracker, the plan's Matrix view, filter conditions | 4acb214 | done |
 | S4. Timeline: entry places and a scenes lane | 1ada149 | done |
 | S5. Timeline overlays: age, location, date cursor, checks | 8467098 | done |
-| S5 follow-up: speed (a) and (b), the toolbar, the atomic writer, housekeeping | (this commit) | done; the overlaid pan target still missed |
+| S5 follow-up: speed (a) and (b), the toolbar, the atomic writer, housekeeping | 7ed2799 (report: next commit) | done; the overlaid pan target still missed |
 
 ### The synthetic world, extended
 `tests/synthetic_world.py` now ends with **two story plans**: 100 chapters of 10 scenes (1,000 scenes, a 537 KB file) and 20 chapters of 6. Scenes draw a point of view from 25 cards, a place from 40 and 0–6 cards present from a cast of 300. About 60% are dated (some spans, now and then a flashback), roughly following the telling order. They're added after everything else, so the rest of the world is unchanged for a given seed.
@@ -3065,6 +3052,7 @@ The user accepted S5 apart from its speed and asked for (a) and (b), not (c), pl
   - In the one fast round, 195 against 176 ms: +11%.
   - p90 is about 1.8 s in both the S5 commit and now. The slowest step went from 3.9 s to 2.7 s.
 - **Where the rest goes:** counted in the page (scratchpad `profile_s5.py`), a pan step now causes no view redraw and one axis draw, and the checks panel costs about 2 ms. What remains is the axis drawing about 1,000–3,000 more elements (lifespans, bands, ticks and markers) on every step. The first steps after opening are the slowest (2–2.5 s, then 0.65–0.9 s).
+- **On the final code** (after the redraw changes, 2026-10-15, one round in the slow state): 609 ms a pan step without overlays (p90 737, slowest 871) and 785 ms with 8 cards (p90 2,059, slowest 2,445). That's +29%, in line with the table.
 - **Not tuned further,** as the user asked: the options are reported in the final report.
 
 **The toolbar keeps its rows.**
@@ -3109,6 +3097,11 @@ The user accepted S5 apart from its speed and asked for (a) and (b), not (c), pl
   - **Two app processes on the same data folder** aren't serialised by the in-process lock. Each write is still whole; the last one wins.
   - **OneDrive itself wasn't used.** Its hold was simulated with an open handle shared the way Python shares it. A hold longer than about 1 s fails the save, with the file unchanged.
 - **Before this follow-up,** the server on 8765 ran the S5 writer. It was restarted on the new code before the final Edge run.
+- **Save speed with the lock:** PATCHes timed against the S5 writer (port 8767) and the new one (8765), on the same scratch data, interleaved:
+  - the 1,000-scene plan and the 2,000-entry timeline, 30–40 saves each, with and without 4 threads reading the same document nonstop;
+  - medians 39–116 ms (plan) and 120–242 ms (timeline) on both writers, with no errors;
+  - the differences between rounds are larger than between writers (round 1: 39 against 41 ms; round 3: the old writer the slower).
+  - So the lock adds no measurable time. One `s3_appears` check had waited 500 ms for a save in the first full run and missed it; it passed on every run since.
 
 **Housekeeping.**
 - **The `prof` file** (committed in F3, 9c4184d):
@@ -3147,31 +3140,53 @@ The user accepted S5 apart from its speed and asked for (a) and (b), not (c), pl
   - where each card is (known, and, if asked, assumed);
   - a date cursor with a readout (a date input in the List);
   - checks (in two places, before birth, after death; definite or possible) that can be dismissed and restored.
+- **S5 follow-up** (the user's four requests after S5):
+  - **Speed:** the checks panel redraws only when its flags or dismissals change; a dismissal takes its marker off by key; the echo of this view's own pan or zoom save doesn't redraw; nor does the timeline's own save refetch the cards' dates. (c) is deferred.
+  - **The toolbar:** one Overlays button (Scenes and overlays), shown only where it fits, otherwise in the pane's ⋯ menu.
+  - **The atomic writer:** hardened and proven by tests.
+  - **Housekeeping:** `prof` removed; five older Edge checks run in a frozen fixture world.
 
-**Verified:**
-- **pytest:** 221 tests, the slow ones included. New: `test_plans.py` (14), `test_appearances.py` (5), `test_age.py` (22 cases in Python and the same table in JavaScript), `test_overlays.py` (`overlays.js` under Node), and additions to `test_timelines.py`.
-- **Edge checks, all passing at their last run:**
-  - `s1_plans` 22, `s2_planner` 59, `s3_appears` 35, `s4_timeline` 30, `s5_overlays` 32;
-  - `s4_oldtimeline` (old timelines draw identically, measured from the line);
-  - the earlier suites on the synthetic world: `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f7_click` 41, `d6` 31, `d6_layout` 5, `keyboard` 23.
+**Verified** (final pass on the committed code, 2026-10-15, on the scratch copy with the synthetic world):
+- **pytest: 234 passed,** the slow ones included. New in this branch:
+  - `test_plans.py` (14), `test_appearances.py` (5);
+  - `test_age.py` (22 cases in Python and the same table in JavaScript), `test_overlays.py` (`overlays.js` under Node);
+  - `test_atomic.py` (13: failed, interrupted and killed writes, a failing replace, serialised writers, files held open), and additions to `test_timelines.py`.
+- **Edge, every check in `tests/browser/` that passes or fails, in one run:**
+  - **this branch:** `s1_plans` 22, `s2_planner` 59, `s3_appears` 35, `s4_timeline` 30, `s5_overlays` 36, `s5_echo` 6;
+  - **old drawings:** `s5_toolbar` (old timelines identical to the build before S4 at 1,000, 1,250, 1,400 and 1,700 px windows), `s4_oldtimeline` (identical), `f6_oldtree` (old relation trees identical);
+  - **earlier suites:** `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f6_limit` **31 of 33** (the two failures F6 reported: below), `f7_click` 41, `d1smoke` 18, `d3` 72, `d4` 50, `d5` 54, `d6` 31, `d6_layout` 5, `keyboard` 23, `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `styles_check` 16, `styles_extremes` 12, `styles_colour` 17;
+  - **`d2regress`:** no errors, and its relation line drawn. It prints rather than judges.
+  - The run left no throwaway world behind.
 - **Speed, measured on the synthetic world and reported in each phase:**
   - the 1,000-scene board: opens in 0.3 s, scrolls and drags at 7–18 ms;
   - the outline after its tuning: 14 ms an update;
   - the Matrix at 300 × 100: 14–21 ms a scroll step;
   - appearances: 11–13 ms a request;
-  - the timeline: S4 and S5 tables.
+  - the timeline: the S4 table, and the follow-up's table (six rounds, plus one on the final code: 609 ms a pan step without overlays, 785 with 8 cards).
+  - Saves with the new writer's lock: the same as before, within this machine's noise.
 - **Data:**
-  - **Old data loads unchanged.** Every new key is optional with a default, and nothing was migrated. Old timelines and trees are served as stored; the old-timeline check confirms they draw the same.
-  - **Writes:** every write goes through `atomic.write_json` (now retrying Windows' "access denied" for up to 0.2 s); card read-modify-writes stay inside `card_lock`.
-  - **Your data:** never used for tests, only scratch copies and the synthetic world.
+  - **Old data loads unchanged.** Every new key is optional with a default, and nothing was migrated. Old timelines and trees are served as stored and draw identically.
+  - **Writes:** every write goes through `atomic.py`, now with:
+    - a unique temp file, removed if the write fails;
+    - a per-file lock (writers take turns; reads wait for a writer);
+    - a retry of Windows' "access denied" bounded at about 1 s.
+    - Card read-modify-writes stay inside `card_lock`.
+  - **Your data:** never used for tests, only scratch copies, the synthetic world and the frozen fixture.
 - **Colours:** no hex, `rgb()` or `hsl()` outside `theme.css` in any phase.
 
 **Not verified:**
-- **S5's speed target:** with 8 overlaid cards on 2,000 entries, panning takes about 1.7 s a step against 0.55 s without (zoom is unchanged). Today's axis isn't smooth at that size either. The causes and three options are in the S5 section.
-- **Older Edge checks:** `cards_regress` (16 of 18) and `d4` (49 of 50) fail the same way on `master` since your data changed on 2026-10-13. They open the most recent world.
+- **S5's speed target, still missed:** with 8 cards overlaid on "Timeline Large" (2,000 entries), a pan step takes 25–35% longer than without overlays (649–840 against 522–609 ms medians; slowest steps 2.0–2.7 s). The target was within about 15%.
+  - **Where the time goes:** the follow-up removed the extra redraws (a pan step now causes one axis draw and no view redraw). What's left is the axis drawing 1,000–3,000 more elements on every step.
+  - **Overlays off:** no regression; the same as the S4 build.
+- **`f6_limit`'s two failures from F6:** drawing 2,008 cards with the mentions layer freezes the tab about 5 s, and panning it about 3.6 s a frame. Unchanged since F6, where the options to fix them were skipped.
+- **The writer:**
+  - a power cut (Windows can't fsync a folder);
+  - two app processes on one data folder (each write stays whole; the last one wins);
+  - OneDrive itself (simulated with a held file);
+  - a killed process leaves its `.tmp` file behind.
 - **Browsers:** Firefox and Safari.
 - **Assistive tech and touch:** a real screen reader (roles, names and announcements were checked in the DOM only), and touch: the board's drag uses pointer events with `touch-action: none` but wasn't tried on a tablet.
-- **A real screen:** a GPU-rendered window; all speed figures are from headless Edge's software rendering.
+- **A real screen:** a GPU-rendered window; all speed figures are from headless Edge's software rendering. This machine also runs in two states (about 160 ms or 550 ms a pan step for every build), so runs were compared in the same round.
 - **Contrast in every style:** new controls were probed in the style new worlds get (Ember Tide), not control by control in the other three styles.
 - **Windows contrast themes** (you don't use them).
 
@@ -3191,13 +3206,21 @@ The user accepted S5 apart from its speed and asked for (a) and (b), not (c), pl
 - **Editing in place:** in a details panel, not a dialog, so notes keep their marks and click-to-open (S2).
 - **Opening defaults:** from a card, the plan opens in the same pane (Ctrl+click beside), as the brief says. From a timeline (S4), scenes open beside, as the timeline's card dates do. From the Matrix, a card's name opens the card beside.
 - **What the overlays read:** places and checks come from this timeline's entries and the plans it shows (Scenes), and checks only cover the followed cards (S5 defaults 1–2).
-- **The timeline's toolbar:** two new buttons (Scenes, Overlays). In a narrow pane they wrap the toolbar, which moves an old timeline's whole drawing down by a row's height; the drawing itself is unchanged.
+- **The timeline's toolbar:** one new button, **Overlays**, whose menu also holds Scenes. It shows only where it fits on the rows the toolbar already had; otherwise the pane's ⋯ menu has **Scenes and overlays…**. Old timelines look identical at every width.
+- **Changes to every timeline** (not only overlaid ones), made for the speed work:
+  - the echo of its own pan or zoom save doesn't redraw;
+  - its own saves don't refetch the cards' dates and redraw a second time;
+  - the axis doesn't redraw at a size it has just drawn at.
+  Anything from elsewhere still redraws.
 - **Additions beyond the brief:**
   - a Duplicate scene request;
   - status renames that follow their scenes;
   - Alt+arrows across chapters and between chapters;
-  - a retry in the atomic writer for a Windows race the plan tests found.
-- **Checks changed in earlier suites:** `f3_search` (a fifth search chip) and `f2_filters` (the synthetic world now has 2,012 cards).
+  - the atomic writer: a retry for the Windows race the plan tests found, then the hardening above.
+- **Checks changed in earlier suites:**
+  - `f3_search` (a fifth search chip);
+  - `f2_filters` and `f6_limit` (they now read the card counts, since the synthetic world has 2,012 cards);
+  - `cards_regress`, `d4`, `cards_fields`, `d2regress` and `styles_colour` (now in the frozen fixture world).
 - **Not added, as the brief said:**
   - nothing that suggests or generates content;
   - no word counts or goals, co-appearance graphs, export, automatic scenes or parallel timelines;
@@ -3205,8 +3228,22 @@ The user accepted S5 apart from its speed and asked for (a) and (b), not (c), pl
 
 **For the user:**
 - No new dependencies. Restart `python run.py` and press Ctrl+F5 once. There's no migration.
-- **Your decisions:**
-  - S5's speed: options (a), (b) and (c) in the S5 section;
-  - the stray `prof` file committed in F3.
+- **Your decision: the overlaid pan.** It's 25–35% slower than without overlays, against a target of about 15%. Not tuned further, as you asked. The choices:
+  - **(c), deferred:** draw only the entries in view. It would make every large timeline pan faster, and the overlaid one with it.
+  - **Draw overlays only once a pan stops:** while panning they'd move with the drawing but not be redrawn.
+  - **Leave it as it is.**
+- **To look at by eye in Classic, Mirage Dusk and Weathered Folio.** Contrast was probed control by control only in Ember Tide. In each style, open a plan and a timeline with overlays and check:
+  - **the planner:** board cards and their selection ring; status pills, including the dashed "other"; the outline's chapter rows (muted text on the soft surface); the details panel and the card picker's list (a raised surface with a shadow);
+  - **a card's "Appears in":** the role-mark strip (POV filled, present outlined, setting hatched, the faint "absent" box, the gap bar);
+  - **the Matrix:** cells, the sticky headers, the gap bar, the hover and focus rings;
+  - **a timeline:** the scene lane's pills with their dot, the lane heads, and an entry's place;
+  - **the overlays:**
+    - lifespan bars and age ticks;
+    - location bands: two neighbouring places must differ in strength, and assumed bands are hatched (on Weathered Folio, over the paper's texture);
+    - the flag diamonds, filled and outlined;
+    - the cursor's line and handle (the second accent colour);
+    - the readout under the summary;
+  - **the checks panel:** its rows, the "Not a conflict" and "Restore" buttons, and the Dismissed fold.
+  - Mirage Dusk's glass is the likeliest place for muted text to read faint.
 - **Shortcuts:** in the planner, Alt+arrows move scenes, Shift+F10 opens actions, Enter edits. On a timeline, Tab to the cursor's handle and use the arrows (checklist sections 27–31).
 - `story` is **not merged** into `master`.
