@@ -24,7 +24,7 @@ from typing import Any
 
 from app import doc_kinds, fonts, lexicon
 from app.models import Document, Word, WordRelation, new_id, utcnow
-from app.storage import docs, images, paths, worlds
+from app.storage import docs, history, images, paths, worlds
 from app.storage.atomic import read_json, write_bytes, write_json
 from app.storage.worlds import NotFound
 from app.validation import MAX_DEFINITION, MAX_WORD_RELATIONS, clean_spelling
@@ -327,7 +327,8 @@ def delete_language(world_id: str, language_id: str) -> str:
         entry.move_in(f"documents/{language_id}.json")
         entry.move_in(f"languages/{language_id}")
     removed: list[dict] = []
-    _sweep_links(world_id, ids, removed)
+    with history.forced("sweep"):
+        _sweep_links(world_id, ids, removed)
     worlds.touch(world_id)
     return entry.close(removed)
 
@@ -344,8 +345,9 @@ def get_word(world_id: str, language_id: str, word_id: str) -> Word:
 def save_word(world_id: str, word: Word) -> Word:
     word.revision += 1
     word.updated_at = utcnow()
-    path = paths.word_file(world_id, word.language_id, word.id)
-    write_json(path, word.model_dump(mode="json"))
+    path, data = paths.word_file(world_id, word.language_id, word.id), word.model_dump(mode="json")
+    history.before_save(world_id, "word", word.id, path, data)  # the version being replaced, if it's kept
+    write_json(path, data)
     _remember(world_id, path, word.model_copy(deep=True))
     return word
 
@@ -417,7 +419,8 @@ def delete_word(world_id: str, language_id: str, word_id: str) -> tuple[list[str
         entry.move_in(f"languages/{language_id}/words/{word_id}.json")
         _remember(world_id, path, None)
     removed: list[dict] = []
-    changed = _sweep_links(world_id, {word_id}, removed)
+    with history.forced("sweep"):
+        changed = _sweep_links(world_id, {word_id}, removed)
     worlds.touch(world_id)
     return changed, entry.close(removed)
 

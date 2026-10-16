@@ -6,7 +6,7 @@ moves back to the top level.
 """
 
 from app.models import Folder, utcnow
-from app.storage import cards, docs, worlds
+from app.storage import cards, docs, history, worlds
 from app.storage.worlds import NotFound
 
 MAX_NAME = 80
@@ -56,12 +56,13 @@ def delete_folder(world_id: str, folder_id: str) -> list[str]:
             raise NotFound(f"folder {folder_id!r} not found")
         # Cards first: if this fails part-way, the folder still exists and the
         # cards that did move are simply at the top level.
-        moved = [c.id for c in cards.all_cards(world_id) if c.folder_id == folder_id]
-        for card_id in moved:
-            cards.patch_card(world_id, card_id, {"folder_id": ""})
-        moved_docs = [d.id for d in docs.all_docs(world_id) if d.folder_id == folder_id]
-        for doc_id in moved_docs:
-            docs.patch_doc(world_id, doc_id, {"folder_id": ""})
+        with history.forced("sweep"):
+            moved = [c.id for c in cards.all_cards(world_id) if c.folder_id == folder_id]
+            for card_id in moved:
+                cards.patch_card(world_id, card_id, {"folder_id": ""})
+            moved_docs = [d.id for d in docs.all_docs(world_id) if d.folder_id == folder_id]
+            for doc_id in moved_docs:
+                docs.patch_doc(world_id, doc_id, {"folder_id": ""})
         moved += moved_docs
         world = worlds.get_world(world_id)
         world.folders = [f for f in world.folders if f.id != folder_id]

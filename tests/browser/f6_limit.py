@@ -418,6 +418,10 @@ with sync_playwright() as p:
         lowered(3000)
         page.wait_for_function(asking, timeout=60000)
         show_anyway()
+        # The tree saves its own settings just after drawing, and its own change wins
+        # over one arriving meanwhile (kinds/tree.js): let that save land first.
+        page.wait_for_timeout(1500)
+        page.wait_for_function("!worldbuilder.store.hasUnsaved", timeout=30000)
         # Its settings changed in another window: the tray on.
         page.evaluate(f"""async () => {{
           const r = await fetch('{W}/documents/{trees[1]}', {{ method: 'PATCH', headers: {{ 'Content-Type': 'application/json' }},

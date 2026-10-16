@@ -14,6 +14,7 @@ import { announce, emphasised, h, icon, iconButton, setTone, typeIcon, toneStyle
 import { focusEnd, focusStart, makeEditable, selectAll, setText } from "../editable.js";
 import { openMenu } from "../menu.js";
 import { moveToFolderMenu } from "../folders.js";
+import { openHistory } from "../history.js";
 import { restoreFromTrash } from "../trash.js";
 import { offerUndo } from "../undo.js";
 import { PropertiesEditor } from "../properties.js";
@@ -1041,6 +1042,7 @@ function menuItems(id, ctx) {
   return [
     { label: "Show relations", icon: "tree", onSelect: () => showRelations(ctx, id) },
     { label: "Move to folder…", icon: "folder", onSelect: () => moveToFolderMenu("card", id, ctx) },
+    { label: "Version history…", icon: "restore", onSelect: () => openHistory(ctx, { kind: "card", id, title: store.getDoc("card", id)?.title }) },
     {
       label: "Duplicate card", icon: "copy",
       onSelect: async () => {

@@ -3331,7 +3331,7 @@ It could also happen without a question about that size. After "Show anyway" for
 
 Backups, restore and recovery, a trash with Undo, version history, and export. Requested 2026-10-15 with a written brief (B1–B5), built one phase at a time with the user's go-ahead between phases. Branch `safety` from `master` after `story` was merged (`35047ca`); one commit per phase.
 
-> **Status (2026-10-15):** B1 done (its speed fix applied after the user's "continue"). B2 done; its restore speed fix applied on 2026-10-16 (a first restore 12.5 s → about 4 s). B3 built, waiting for the user.
+> **Status (2026-10-15):** B1 done (its speed fix applied after the user's "continue"). B2 done; its restore speed fix applied on 2026-10-16 (a first restore 12.5 s → about 4 s). B3 done (a save-race fix found after it, `f181c20`). B4 built, waiting for the user.
 
 ### Confirmed decisions (from the brief)
 - **Safety beats speed and cleverness.** Nothing here may change the user's text.
@@ -3349,9 +3349,9 @@ Backups, restore and recovery, a trash with Undo, version history, and export. R
 | Step | Commit | Status |
 |---|---|---|
 | B1. Backups: verified zips, automatic with a keeping policy, a second location, the Data dialog | ff0f29a, speed fix: (next commit) | done |
-| B2. Restore and recover | a92c066, speed fix: (next commit) | done |
-| B3. Trash and Undo | (this commit) | built, waiting for the user |
-| B4. Version history | | |
+| B2. Restore and recover | a92c066, speed fix 62fa608 | done |
+| B3. Trash and Undo | e55fd81, save-race fix f181c20 | done |
+| B4. Version history | (this commit) | built, waiting for the user |
 | B5. Export | | |
 
 ### B1 as built
@@ -3802,3 +3802,158 @@ Most of a card's delete is the sweep reading every card, as it did before B3.
   - **Mutation:** with the old folder-making put back, the first test failed.
 - **pytest:** 299 passed.
 - The stray folder in the scratch copy was left as it was, as evidence. It holds a test card only.
+
+### B4 as built (version history)
+- **`app/storage/history.py`** (new):
+  - **Where:** `<world>/history/<kind>/<id>/<yyyymmdd>-<hhmmss>-<mmm>-r<revision>.json`.
+    - The kind is `card`, `document` (every kind of document), `word` or `world`; world.json's id is `world`.
+    - Each file is the item exactly as it was on disk before a save replaced it: the same bytes, readable JSON.
+    - The time in its name is when it was replaced (UTC; a `-2` is added for two in the same millisecond), and the revision is the replaced version's.
+    - Written through the app's writer (temp file, flush, rename).
+  - **Capture (`before_save`)** is called by the four save paths (`cards.save_card`, `docs.save_doc`, `lexicon.save_word`, `worlds._save`) under the item's lock, just before the new version is written. It keeps the version being replaced when:
+    1. it's the item's **first save since the server started**;
+    2. the **newest kept version is 5 minutes old** or more;
+    3. the save **removes content**, by one walk of the new version against the previous save's counts:
+       - fewer list items (a section, sense, scene, link, tag…);
+       - fewer filled values (a property or text cleared);
+       - at least **200 characters** or **30%** of its text gone;
+    4. or a **restore, sweep or bulk operation** is about to change it (`history.forced`). That covers:
+       - the delete sweeps of cards and words;
+       - a folder delete moving its items;
+       - the trash putting fragments back;
+       - the tag manager's Apply and its Undo;
+       - a version restore.
+    - **A save that changes nothing but the revision and times keeps nothing.** world.json, which every card save rewrites with a new time, is compared in memory first, so those saves never count and never read the file.
+    - **A failed capture never stops a save.** It's logged and counted, and the Data dialog says so under the automatic backups (since the app started).
+  - **Retention**, after each capture:
+    - at most **60 versions** an item;
+    - versions older than **30 days** thinned to the newest of each day;
+    - at most **200 MB** of history in a world, the oldest versions (of any item) removed first, down to 180 MB.
+    - The world's total is counted once a run, then kept up to date.
+  - **Listing:**
+    - newest first, each with when it was saved (its own `updated_at`, read from the end of its file), its revision and **a one-line summary of what it changed from the version before it** ("Title changed, 1 section changed.");
+    - a **Now** row with what's changed since the newest version.
+    - Summaries and times are remembered, since versions never change. Those not known yet are worked out for at most **0.4 s a request**, and the dialog asks again for the rest.
+  - **Restore** (`restore`):
+    - refused (409, with the current copy) if the item was saved since the revision the dialog showed;
+    - otherwise the current state is kept first, so a restore can be undone, and the old version is saved through the normal save path, with the next revision.
+    - **Cards:** pictures and folder stay as they are now; a type no longer in the world keeps the current one; links and card properties naming cards deleted since are left out, and the restore says so.
+    - **Words:** links to words no longer here are left out. A word that isn't in the dictionary now (deleted, in the trash) can't be restored from here.
+    - **Documents:** a language keeps its current font and icon (not versioned). Cards deleted since are taken out of the restored document as their delete did elsewhere, and the restore says so.
+    - **World settings:** a card type that cards use, or a folder holding items, that the old version lacks is kept, and the restore says so. The calendar comes back whole (dates are stored as written).
+- **With the trash (B3):**
+  - an item in the trash keeps its history;
+  - deleting it for good removes it (a language's words too);
+  - an item back under a new id gets its history moved when the old id is free, or copied while it's in use.
+- **With backups and restore (B1, B2):**
+  - history is in every backup;
+  - a restore checks each version's name and validates it against its kind's model, and a broken version is named and refused like any other file;
+  - recovering one item from a backup leaves history out.
+- **`atomic.write_staged`** (from the B2 speed fix) also copies history for a copy.
+- **API** (`app/routes/history.py`, plain functions):
+
+  | Endpoint | What it does |
+  |---|---|
+  | `GET /api/worlds/{w}/history/{kind}/{id}[?item=1]` | `{current, versions, pending, exists[, item]}` |
+  | `GET /api/worlds/{w}/history/{kind}/{id}/{name}` | `{version, current}` |
+  | `POST …/{name}/restore {base_revision}` | `{item, notes}`; 409 `{detail, current}` |
+  | `GET /api/backups` | now also `history: {count, last}` (failed captures) |
+
+- **Client:**
+  - **`js/history.js`** (new), `openHistory(ctx, {kind, id, title})`:
+    - **the list:** a listbox (↑ ↓ Home End), the newest version chosen and focused;
+    - **two tabs (← →):**
+      - **Changes from now:** a word-level comparison of every text (struck through: only in this version; underlined: only now, with hidden labels for screen readers), and a table of the other changes (this version | now). Texts that are only in one or the other, of the same sort (sections saved without their ids), are compared with each other.
+      - **Preview:** read-only, with the card-name and dictionary marks.
+    - **Copy** beside each text, and **Copy all its text**;
+    - **Restore this version…:**
+      1. it asks first;
+      2. every editor's unsaved typing is saved first (`store.flushAll`), and nothing is restored if it couldn't be;
+      3. then it restores and publishes like a save from elsewhere (`setCard`/`refreshWord`/`setDocument`/`refreshWorld` with origin "server"), so open editors, boards and other windows update in place;
+      4. the list reloads with the version just kept on top, and it's announced in the dialog's own live region.
+  - **Where it opens:**
+    - the card's ⋯ menu;
+    - every document's ⋯ menu (`docMenuItems`) and the language's;
+    - a **Version history…** button beside a word's Delete;
+    - **Version history…** in World settings.
+  - **The tag manager's note** now says its changes can be undone later from each card's Version history.
+  - **The Data dialog** shows a warning when captures have failed.
+  - **CSS:** `.hs-*`, `.bk-history-warning`, `.lx-history`, with existing tokens only. Removed text is shown with a light wash of `--danger`, added text with `--accent-soft`; the text keeps `--text`.
+- **Checklist:** section **35** (14 steps).
+
+**Defaults applied in B4:**
+1. **Per-world size cap: 200 MB, pruned to 180 MB, oldest first.** 60 versions of a 3,000-scene plan (1.6 MB each) take 100 MB, and the whole synthetic world is 12 MB, so this leaves room for a very long history of a large world without growing without end.
+2. **A row's summary says what that version changed from the one before it** (like a log); **Now** says what changed since the newest version. The comparison view is against now, as the brief asks.
+3. **The time shown is when that version was saved.** Until it's read, the row shows when it was replaced.
+4. **A card restore keeps its pictures and folder as they are now** (pictures aren't versioned; the folder is where the card is kept, not its content). The dialog says so.
+5. **What can't come back is left out and said:** links or properties naming cards deleted since, and word links to words deleted since. Card types and folders still in use are kept on a world restore.
+6. **Restoring is refused while unsaved typing couldn't be saved.** The user sorts that out first, so nothing typed is lost under a restore.
+7. **The forced capture before a sweep is a second safeguard:** every sweep removes something, so the removal rule keeps the version anyway. It's kept so that a future sweep that removes nothing is still covered.
+8. **Failed captures are counted from the app's start** and shown in the Data dialog until it restarts (the log keeps them for good).
+9. **Version history isn't in the sidebar**: it's per item, in each item's own actions.
+
+**Found while testing (fixed):**
+- **Two versions in the same millisecond** listed out of order (in tests the clock stands still). Versions are now ordered by time, then revision.
+- **The restore's announcement** was replaced at once by the newly chosen version's. It's now said last.
+- **The preview's marks** never appeared: they were started before the text was on the page. They're now started after.
+- **The comparison** treated each space as a word, so a shared space split one change into pieces. Words now carry their trailing space.
+- **Test faults:** the tag manager's address; the size-cap test expected two versions to go where removing the oldest was already enough; `b1_backups` and `f6_limit` timing (see Verified).
+
+**Verified:**
+- **pytest: 324 (299 before).** `tests/test_history.py`, 25 new:
+  - **coalescing:** the first save keeps exactly the replaced bytes, then nothing for 5 minutes, then one; the first save after a restart; time-only saves and world.json touches keep nothing;
+  - **content removal (each at once):** a section deleted, a property cleared, 200 characters cut, 30% cut; small edits and additions keep nothing;
+  - **sweeps and bulk operations** keep the version first;
+  - **retention:** 60 at most; older than 30 days thinned to one a day; a world over its cap loses its oldest first;
+  - **a capture failing** never fails the save, and shows in `/api/backups`;
+  - **restoring each kind:** a card (then undone), pictures kept, links to deleted cards left out; a plan with its scenes; a plan leaving out a card deleted since; a word; world settings keeping a folder in use; a stale revision refused with the current copy;
+  - **concurrent saves:** 6 threads × 5 saves, none failing, every version whole and none twice;
+  - **backups and restore:** history in the backup and back after a restore; a broken version refused by name;
+  - **the trash:** history goes when its item is deleted for good (a language's words too); a copy gets a copy.
+  - **Mutations** (each made tests fail):
+    - no removal rule: 4 failed;
+    - no thinning: 1;
+    - capture errors not caught: 1;
+    - no forced capture for the tag manager: 1.
+    - Taking out the forced capture before a sweep wasn't caught, because the removal rule covers it (default 7).
+- **Edge `tests/browser/b4_history.py`, 25 of 25:**
+  - typing keeps the first version, and cutting most of the text keeps one at once;
+  - the list with summaries, the newest version focused, the comparison (struck and underlined), names and contrast, ↓ Home End, → on the tabs;
+  - the preview's card-name and dictionary marks, read-only; Copy to the clipboard;
+  - **restoring with typing not yet saved:** asked first; the open editor shows the old text in place; the typing kept as the newest version; announced; restoring the newest undoes it;
+  - a plan's scene back on the open board; a word's history; the world's; no warning in the Data dialog; no page errors.
+- **Regressions:** on the scratch copy with the synthetic world, in one full run:
+  - `s1_plans` 22, `s2_planner` 59, `s3_appears` 35, `s4_timeline` 30, `s5_overlays` 36, `s5_echo` 6;
+  - `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f7_click` 41;
+  - `d1smoke` 18, `d2regress` (no errors), `d3` 72, `d4` 50, `d5` 54, `d6_layout` 5, `keyboard` 23;
+  - `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `styles_check` 16, `styles_extremes` 12, `styles_colour` 17;
+  - `b2_restore` 23, `b3_trash` 23, `b4_history` 25.
+  - **Three needed a second look, each run again alone:**
+    - **`d6`:** 30 of 31 in the full run. Typing in a 65,000-character section measured a median of exactly 25 ms against a limit under 25 (21 ms in the B2 run). Alone: 31 of 31, at 24 ms. B4 changes nothing that runs in the page while typing, so this is load. It sits close to its limit and is worth watching.
+    - **`b1_backups`:** stopped in the full run. It read the top row of the backup list as soon as "Backup made" showed, before the list had redrawn, and so took the previous backup. The check now waits for the new row: 26 of 26, twice.
+    - **`f6_limit`:** 45 of 46, also alone. Just after a saved tree is drawn, the tree saves its own settings, and by design its own change wins over one from elsewhere arriving meanwhile (`kinds/tree.js`). The check sent its change from "another window" straight away and used to win that race. It now arrives inside the window, most likely because the other window's PATCH is a few milliseconds slower when it keeps the document's first version since the server started. Seen in Edge: after a 1.5 s wait the change is applied and the question shows 2,012 cards. The check now lets the tree's own save land first: 46 of 46.
+- **Colours:** no hex, `rgb()` or `hsl()` added outside `theme.css`.
+
+**Speed** (`tests/perf_history.py`, in-process on a copy of the synthetic world). History's own time inside each save, timed directly (two runs):
+
+| | Keeps nothing (most saves) | Keeps a version |
+|---|---|---|
+| A card (a save ≈ 16–24 ms) | under 0.1 ms | 2.8–6.6 ms |
+| A card with 65,000 characters | under 0.1 ms | 4.6–6.7 ms |
+| The synthetic plan, 1,000 scenes (≈ 100 ms) | 0.7 ms | 4.8–7.4 ms |
+| A plan of 3,000 scenes, 1.6 MB (≈ 210 ms) | 1.6–2.1 ms (slowest 13 ms) | 9–11 ms (slowest 35 ms) |
+
+- **Version list** of the 3,000-scene plan with 60 versions:
+  - **first answer:** 0.44 s (every time and summary worked out from scratch);
+  - **every summary in:** after 6–7 answers, 2.6–2.8 s in all;
+  - **later:** about 30 ms;
+  - **reading one version:** 14–19 ms.
+- **Before the time budget,** the first list took 2.4 s, and 1 s even when warm (every version was read whole for its time).
+- **Opening a plan or a card is unchanged:** history isn't read when an item opens.
+- **On disk:** those 60 versions take 100 MB.
+
+**Not verified:**
+- **Another window** updating after a restore: the restore publishes like any save, and same-window views updated in Edge, but two windows weren't tested together.
+- **Backup and restore times with a large history:** history makes backups bigger and gives a restore more files to check. Not measured.
+- **The 200 MB cap in real use:** tested with a small cap.
+- **A capture failing in the app:** tested in pytest by making it fail. The Data dialog's warning wasn't seen in Edge with a real failure.

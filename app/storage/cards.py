@@ -7,7 +7,7 @@ from typing import Any, Iterable
 from app import relations
 from app import tags as tag_rules
 from app.models import Card, FieldKind, Link, Section, World, new_id, utcnow
-from app.storage import docs, paths, snapshot, worlds
+from app.storage import docs, history, paths, snapshot, worlds
 from app.storage.atomic import read_json, write_json
 from app.storage.worlds import NotFound
 
@@ -39,7 +39,9 @@ def save_card(world_id: str, card: Card, bump: bool = True) -> Card:
     if bump:
         card.revision += 1
         card.updated_at = utcnow()
-    write_json(paths.card_file(world_id, card.id), card.model_dump(mode="json"))
+    path, data = paths.card_file(world_id, card.id), card.model_dump(mode="json")
+    history.before_save(world_id, "card", card.id, path, data)  # the version being replaced, if it's kept
+    write_json(path, data)
     snapshot.note(world_id, card)
     return card
 
@@ -121,6 +123,15 @@ def retag(world_id: str, changes: dict[str, str | None]) -> dict[str, Any]:
     changed: list[Card] = []
     skipped: list[dict[str, str]] = []
     undo: list[dict[str, Any]] = []
+    with history.forced("bulk"):
+        _retag(world_id, changes, changed, skipped, undo)
+    if changed:
+        worlds.touch(world_id)
+    return {"changed": changed, "skipped": skipped, "undo": undo}
+
+
+def _retag(world_id: str, changes: dict[str, str | None], changed: list[Card], skipped: list[dict[str, str]],
+           undo: list[dict[str, Any]]) -> None:
     for card in all_cards(world_id):
         if not any(tag in changes for tag in card.tags):
             continue
@@ -140,15 +151,20 @@ def retag(world_id: str, changes: dict[str, str | None]) -> dict[str, Any]:
             continue
         changed.append(fresh)
         undo.append({"card_id": fresh.id, "before": before, "after": after})
-    if changed:
-        worlds.touch(world_id)
-    return {"changed": changed, "skipped": skipped, "undo": undo}
 
 
 def restore_tags(world_id: str, entries: list[dict[str, Any]]) -> dict[str, Any]:
     """Undo a retag: put back `before` on cards whose tags are still `after`."""
     changed: list[Card] = []
     skipped: list[dict[str, str]] = []
+    with history.forced("bulk"):
+        _restore_tags(world_id, entries, changed, skipped)
+    if changed:
+        worlds.touch(world_id)
+    return {"changed": changed, "skipped": skipped}
+
+
+def _restore_tags(world_id: str, entries: list[dict[str, Any]], changed: list[Card], skipped: list[dict[str, str]]) -> None:
     for entry in entries:
         card_id = entry["card_id"]
         try:
@@ -165,9 +181,6 @@ def restore_tags(world_id: str, entries: list[dict[str, Any]]) -> dict[str, Any]
             skipped.append({"card_id": card_id, "title": card_id, "error": str(exc) or type(exc).__name__})
             continue
         changed.append(fresh)
-    if changed:
-        worlds.touch(world_id)
-    return {"changed": changed, "skipped": skipped}
 
 
 def create_card(
@@ -298,7 +311,8 @@ def delete_card(world_id: str, card_id: str) -> str:
         entry.move_in(f"cards/{card_id}.json")
         entry.move_in(f"images/{card_id}")
     snapshot.forget(world_id, card_id)
-    fragments = _sweep_references(world_id, card_id) + docs.sweep_card(world_id, card_id)
+    with history.forced("sweep"):
+        fragments = _sweep_references(world_id, card_id) + docs.sweep_card(world_id, card_id)
     name = entry.close(fragments)
     worlds.touch(world_id)
     return name

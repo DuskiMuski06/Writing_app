@@ -8,7 +8,7 @@ own thread; POST answers at once with the job, which the dialog follows.
 from fastapi import APIRouter, Body, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
-from app.storage import backups, restore
+from app.storage import backups, history, restore
 from app.storage.worlds import NotFound
 
 router = APIRouter(prefix="/api/backups")
@@ -35,6 +35,7 @@ def list_backups():
         "automatic": {**backups.auto_state, "latest": backups.latest_automatic(), "every_hours": backups.AUTO_EVERY // 3600},
         "second_location": _location(),
         "folder": str(backups.backups_dir()),
+        "history": history.failures(),  # earlier versions that couldn't be kept since the app started (B4)
     })
 
 

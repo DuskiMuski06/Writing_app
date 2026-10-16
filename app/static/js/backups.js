@@ -93,6 +93,15 @@ export function openDataDialog(ctx) {
       : "Automatic backups are off while this server runs (WORLDBUILDER_AUTOBACKUP=0)."));
     if (a.skipped) lines.push(h("p", { class: "bk-note" }, `Last check ${when(a.checked)}: ${a.skipped}`));
     if (a.failure) lines.push(h("p", { class: "bk-warning", role: "alert" }, icon("alert", "icon small"), a.failure));
+    // Version history (B4): a capture that failed never stopped a save, but is said here.
+    const kept = state.history;
+    if (kept?.count) {
+      const last = kept.last;
+      lines.push(h("p", { class: "bk-warning bk-history-warning", role: "alert" }, icon("alert", "icon small"),
+        `${kept.count === 1 ? "An earlier version" : `${kept.count} earlier versions`} couldn't be kept in version history since the app started`
+        + (last ? ` (the last: a ${last.kind} in ${last.world}, ${when(last.when)}: ${last.error})` : "")
+        + ". Your saves went ahead as usual."));
+    }
     automatic.replaceChildren(...lines);
   }
 

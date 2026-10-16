@@ -163,8 +163,11 @@ try:
         page.wait_for_function(f"document.querySelector('{DIALOG} .bk-location').textContent.includes('also copied to')")
         check("...a good folder is saved and shown", str(second) in dialog.locator(".bk-location").inner_text())
         page.get_by_label("Label").fill("with a second copy")
+        top = rows.first.get_attribute("data-name")
         dialog.get_by_role("button", name="Back up now").click()
         page.wait_for_function(f"document.querySelector('{DIALOG} [role=status]').textContent.includes('Backup made')", timeout=120000)
+        # The list redraws after the status: wait for the new backup's row on top.
+        page.wait_for_function(f"document.querySelector('{DIALOG} tbody tr')?.dataset.name !== '{top}'", timeout=30000)
         name2 = rows.first.get_attribute("data-name")
         made.append(name2)
         check("a new backup is copied there too, byte for byte", (second / name2).read_bytes() == (backups_dir / name2).read_bytes())

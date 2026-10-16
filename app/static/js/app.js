@@ -11,6 +11,7 @@ import "./kinds/plan.js";
 import "./kinds/newtab.js";
 import { api, urls } from "./api.js";
 import { openDataDialog } from "./backups.js";
+import { openHistory } from "./history.js";
 import { openTrash } from "./trash.js";
 import { offerUndo } from "./undo.js";
 import { getKind } from "./kinds/index.js";
@@ -95,6 +96,9 @@ async function newWorld() {
 function worldSettings() {
   const world = store.world;
   const deleteButton = h("button", { type: "button", class: "button danger ghost" }, icon("trash", "icon small"), "Delete world");
+  // Card types, relation types, calendar, folders and style: world.json's history.
+  const historyButton = h("button", { type: "button", class: "button ghost" }, icon("restore", "icon small"), "Version history…");
+  historyButton.addEventListener("click", () => openHistory({ store, notify }, { kind: "world", id: "world", title: `${world.name} (settings)` }));
   deleteButton.addEventListener("click", async () => {
     const sure = await confirmDialog({
       title: "Delete world?",
@@ -126,6 +130,7 @@ function worldSettings() {
     ],
     extras: [
       h("a", { class: "button ghost", href: `${worldUrl(world.id)}/types` }, "Card types…"),
+      historyButton,
       deleteButton,
     ],
     onSubmit: async (values) => {

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from app import schema_upgrade
 from app.card_types import default_card_types
 from app.models import Calendar, CardType, RelationType, World, WorldSummary, check_style, new_id, utcnow
-from app.storage import paths
+from app.storage import history, paths
 from app.storage.atomic import read_json, write_json
 
 
@@ -28,7 +28,9 @@ def world_lock(world_id: str):
 
 
 def _save(world: World) -> World:
-    write_json(paths.world_file(world.id), world.model_dump(mode="json"))
+    path, data = paths.world_file(world.id), world.model_dump(mode="json")
+    history.before_save(world.id, "world", "world", path, data)  # the version being replaced, if it's kept
+    write_json(path, data)
     return world
 
 

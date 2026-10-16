@@ -5,6 +5,7 @@ import { api, urls } from "./api.js";
 import { confirmDialog, formDialog } from "./dialogs.js";
 import { announce } from "./dom.js";
 import { moveToFolderMenu } from "./folders.js";
+import { openHistory } from "./history.js";
 import { restoreFromTrash } from "./trash.js";
 import { offerUndo } from "./undo.js";
 
@@ -77,6 +78,7 @@ export function docMenuItems(kind, id, ctx, { noun, deleteMessage }) {
     { label: "Rename…", icon: "file", hint: "F2", onSelect: () => renameDoc(ctx, kind, id, noun) },
     { label: `Duplicate ${noun}`, icon: "copy", onSelect: () => duplicateDoc(ctx, kind, id, noun) },
     { label: "Move to folder…", icon: "folder", onSelect: () => moveToFolderMenu(kind, id, ctx) },
+    { label: "Version history…", icon: "restore", onSelect: () => openHistory(ctx, { kind: "document", id, title: docTitle(ctx, kind, id) }) },
     { separator: true },
     { label: `Delete ${noun}…`, icon: "trash", danger: true, onSelect: () => deleteDoc(ctx, kind, id, { noun, message: deleteMessage }) },
   ];

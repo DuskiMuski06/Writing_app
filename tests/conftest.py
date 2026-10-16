@@ -41,6 +41,8 @@ def data_dir(tmp_path, monkeypatch):
     backups.reset()
     from app.storage import restore
     restore.reset()
+    from app.storage import history
+    history.reset()
     from app.storage import changes, snapshot
     snapshot.reset()
     changes.reset()

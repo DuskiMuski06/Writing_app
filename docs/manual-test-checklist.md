@@ -724,3 +724,28 @@ Try these on a scratch copy of your data first. Nothing here deletes for good, e
 **Worlds**
 - [ ] **34.11** Delete a world (World settings → Delete world): the next page offers **Undo** (Alt+Z) for about 15 s. Later, another world's **Trash…** lists it under **Deleted worlds**, with Restore.
 - [ ] **34.12** Delete your only world: the start page offers its Undo, and **Deleted worlds…** there lists it, with Restore opening it again.
+
+## 35. Version history (B4)
+Try these on a scratch copy of your data first.
+
+**Versions being kept**
+- [ ] **35.1** Edit a card for a while. Its **Version history…** (the card's ⋯ menu) lists **Now** and the earlier versions: about one every 5 minutes of editing, plus one each time something was removed (a section deleted, a property cleared, a long passage cut).
+- [ ] **35.2** Restart the app, then make one small edit: the version before it is kept too (the first save after starting).
+- [ ] **35.3** Changing a tag in the tag manager, or deleting a card that others link to, keeps a version of every card it changes first.
+
+**The dialog** ⌨
+- [ ] **35.4** ↑ ↓ Home End move through the list; each row has its time and a one-line summary ("Title changed, 1 section changed.").
+- [ ] **35.5** **Changes from now**: removed words struck through, added ones underlined, the other changes in a table (this version | now). ← → on the tabs switch to **Preview**.
+- [ ] **35.6** **Preview** is read-only and still marks card names and dictionary words (hover or Ctrl+. for their tooltips).
+- [ ] **35.7** **Copy** beside a text, and **Copy all its text**, put the old text on the clipboard; selecting text in the preview and Ctrl+C works too.
+
+**Restoring**
+- [ ] **35.8** Type in the card, then at once open Version history and **Restore this version…**: it asks first, and says what's there now is kept as a version. After it, the open card shows the restored text in place, and the newest version in the list holds what you'd just typed.
+- [ ] **35.9** Restoring that newest version undoes the restore.
+- [ ] **35.10** With the same card open in a second window, restore in one: the other updates like any save from elsewhere.
+- [ ] **35.11** A plan, a timeline, a canvas, a tree, a saved filter and a language (its settings) each have **Version history…** in their ⋯ menu; a word has the button under its entry; **World settings** has one for card types, relation types, the calendar, folders and style.
+- [ ] **35.12** Restoring world settings from before a card type or folder was added keeps that type or folder if anything uses it, and says so.
+
+**Where history goes**
+- [ ] **35.13** Back up, then restore that backup as a new world: its items' histories come with it.
+- [ ] **35.14** An item deleted for good from the trash loses its history; one still in the trash keeps it.

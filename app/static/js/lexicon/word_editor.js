@@ -14,6 +14,7 @@ import { focusEnd, focusStart, makeEditable, setText } from "../editable.js";
 import { openMenu } from "../menu.js";
 import { unmappedLetters, writeWord } from "../scripts/index.js";
 import { renderStatus } from "../status.js";
+import { openHistory } from "../history.js";
 import { restoreFromTrash } from "../trash.js";
 import { offerUndo } from "../undo.js";
 import { distinguish } from "./wordlist.js";
@@ -848,7 +849,9 @@ export class WordEditor {
       this.deleteButton.focus();
     });
     confirm.addEventListener("click", () => this.deleteWord(confirm));
-    this.deleteRoot = h("div", { class: "lx-danger" }, this.deleteButton, this.deleteConfirm);
+    const history = h("button", { type: "button", class: "button ghost lx-history" }, icon("restore", "icon small"), "Version history…");
+    history.addEventListener("click", () => openHistory(this.ctx, { kind: "word", id: this.wordId, title: this.word?.spelling }));
+    this.deleteRoot = h("div", { class: "lx-danger" }, history, this.deleteButton, this.deleteConfirm);
   }
 
   async deleteWord(button) {

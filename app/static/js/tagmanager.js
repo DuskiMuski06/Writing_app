@@ -32,7 +32,7 @@ export function openTagManager(ctx, { sidebar, opener } = {}) {
     h("div", { class: "tm-tools" },
       h("label", { class: "visually-hidden", for: findId }, "Find a tag"), find, tidy),
     summary, list, status,
-    h("p", { class: "tm-note" }, "Changes made here don't go to the trash: undo them here, straight after, with Undo.")));
+    h("p", { class: "tm-note" }, "Changes made here don't go to the trash: undo them here, straight after, with Undo, or later from each card's Version history.")));
 
   let groups = [];
   let busy = false;

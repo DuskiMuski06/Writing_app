@@ -187,9 +187,11 @@ def _remove(folder: Path) -> None:
 def delete_forever(world_id: str | None, name: str) -> None:
     with _lock:
         folder, record = _entry(world_id, name)
+        # Already restored (files left over): its history belongs to the item again.
+        owned = [] if record.get("left") else _history_of(folder, record)
         _remove(folder)
-        if not record.get("left"):  # already restored: its history belongs to the item again
-            _forget_history(world_id, record)
+        for kind, item_id in owned:
+            _forget_history(world_id, kind, item_id)
 
 
 def empty(world_id: str) -> int:
@@ -201,14 +203,30 @@ def empty(world_id: str) -> int:
     return count
 
 
-def _forget_history(world_id: str | None, record: dict) -> None:
-    """B4 keeps version history beside each item; when an item leaves the trash
-    for good, its history goes too."""
-    try:
-        from app.storage import history
-    except ImportError:
+def _history_of(folder: Path, record: dict) -> list[tuple[str, str]]:
+    """The items whose history goes when this entry is deleted for good: the item,
+    and a language's words (read from the entry before it goes). A deleted world's
+    history is inside the world, so it goes with it."""
+    kind, item_id = record.get("kind"), record.get("id", "")
+    if kind == "card":
+        return [("card", item_id)]
+    if kind == "word":
+        return [("word", item_id)]
+    if kind == "document":
+        words = folder / "languages" / item_id / "words"
+        return [("document", item_id)] + ([("word", p.stem) for p in words.glob("*.json")] if words.is_dir() else [])
+    return []
+
+
+def _forget_history(world_id: str | None, kind: str, item_id: str) -> None:
+    """Version history (B4) of an item removed for good goes with it."""
+    if not world_id:
         return
-    history.forget(world_id, record)
+    from app.storage import history
+    try:
+        history.forget(world_id, kind, item_id)
+    except (OSError, paths.InvalidId) as error:
+        log.warning("Couldn't remove the history of %s %s: %s", kind, item_id, error)
 
 
 def purge(now: datetime | None = None) -> list[dict]:
@@ -294,7 +312,9 @@ def _restore(world_id: str, name: str) -> dict:
         result = _restore_word(world_id, folder, record)
     else:
         raise TrashError("That can't be restored here.")
-    restored, missed = _readd(world_id, record.get("fragments", []), result["id"], result.get("word_ids"))
+    from app.storage import history
+    with history.forced("restore"):  # what other items hold now is kept before anything is put back
+        restored, missed = _readd(world_id, record.get("fragments", []), result["id"], result.get("word_ids"))
     if not record.get("complete"):
         result["notes"].append("The delete was interrupted part-way, so what it took out of other items isn't known; nothing else was put back.")
     from app.storage import worlds
@@ -341,6 +361,8 @@ def _restore_card(world_id: str, folder: Path, record: dict) -> dict:
             atomic.write_json(path, card.model_dump(mode="json"))
     snapshot.note(world_id, card)
     changes.bump(path)
+    if as_copy:
+        _history_follows(world_id, "card", old, card_id)
     notes = [f"Its id was taken meanwhile, so it came back as a copy under a new id."] if as_copy else []
     return {"kind": "card", "id": card_id, "title": card.title, "as_copy": as_copy, "notes": notes}
 
@@ -359,6 +381,8 @@ def _restore_doc(world_id: str, folder: Path, record: dict) -> dict:
     path = paths.document_file(world_id, doc_id)
     data = _rewrite(path, id=doc_id) if as_copy else json.loads(path.read_text(encoding="utf-8"))
     changes.bump(path)
+    if as_copy:
+        _history_follows(world_id, "document", old, doc_id)
     notes = ["Its id was taken meanwhile, so it came back as a copy under a new id."] if as_copy else []
     return {"kind": "document", "doc_kind": data.get("kind", ""), "id": doc_id, "title": data.get("title", ""),
             "as_copy": as_copy, "notes": notes}
@@ -403,6 +427,10 @@ def _restore_language(world_id: str, folder: Path, record: dict) -> dict:
         atomic.write_json(paths.word_file(world_id, lang_id, w["id"]), w)
         atomic._retrying(lambda: paths.word_file(world_id, lang_id, old_word).unlink(missing_ok=True))
     changes.bump(paths.document_file(world_id, lang_id))
+    _history_follows(world_id, "document", old, lang_id, paths.document_file(world_id, old).exists())
+    for was, now in mapping.items():
+        if was != now:
+            _history_follows(world_id, "word", was, now, was in taken)
     return {"kind": "document", "doc_kind": "language", "id": lang_id, "title": data.get("title", ""), "as_copy": True,
             "notes": ["Its id (or one of its words' ids) was taken meanwhile, so it came back as a copy under new ids.",
                       f"With its {len(words)} words."], "word_ids": mapping}
@@ -429,9 +457,21 @@ def _restore_word(world_id: str, folder: Path, record: dict) -> dict:
     word = Word.model_validate(data)
     lexicon._remember(world_id, path, word.model_copy(deep=True))
     changes.bump(path)
+    if as_copy:
+        _history_follows(world_id, "word", old, word_id)
     notes = ["Its id was taken meanwhile, so it came back as a copy under a new id."] if as_copy else []
     return {"kind": "word", "id": word_id, "title": word.spelling, "language_id": lang, "as_copy": as_copy,
             "notes": notes, "word_ids": {old: word_id}}
+
+
+def _history_follows(world_id: str, kind: str, old_id: str, new_id: str, old_in_use: bool = True) -> None:
+    """An item back under a new id keeps its version history (B4): a copy of it
+    while the old id is in use, the history itself when it's free."""
+    from app.storage import history
+    try:
+        history.follow(world_id, kind, old_id, new_id, old_in_use)
+    except OSError as error:
+        log.warning("Couldn't move the history of %s %s to %s: %s", kind, old_id, new_id, error)
 
 
 # --- re-adding what the delete took out of other items ---

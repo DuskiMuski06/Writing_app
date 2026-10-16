@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from app import doc_kinds
 from app.models import Document, new_id, utcnow
-from app.storage import paths, worlds
+from app.storage import history, paths, worlds
 from app.storage.atomic import read_json, write_json
 from app.storage.worlds import NotFound
 
@@ -60,7 +60,9 @@ def clean_title(title: str) -> str:
 def save_doc(world_id: str, doc: Document) -> Document:
     doc.revision += 1
     doc.updated_at = utcnow()
-    write_json(paths.document_file(world_id, doc.id), doc.model_dump(mode="json"))
+    path, data = paths.document_file(world_id, doc.id), doc.model_dump(mode="json")
+    history.before_save(world_id, "document", doc.id, path, data)  # the version being replaced, if it's kept
+    write_json(path, data)
     return doc
 
 

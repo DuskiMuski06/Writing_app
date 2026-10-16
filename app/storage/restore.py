@@ -58,7 +58,7 @@ from pydantic import ValidationError
 from app import doc_kinds
 from app.lexicon import new_word_id
 from app.models import Card, Document, Word, World, new_id, utcnow
-from app.storage import atomic, backups, changes, paths, snapshot
+from app.storage import atomic, backups, changes, history, paths, snapshot
 
 log = logging.getLogger("worldbuilder.restore")
 
@@ -76,6 +76,7 @@ _DOC = re.compile(r"^documents/([^/]+)\.json$")
 _IMAGE = re.compile(r"^images/([^/]+)/([^/]+)$")
 _WORD = re.compile(r"^languages/([^/]+)/words/([^/]+)\.json$")
 _LANG_FILE = re.compile(r"^languages/([^/]+)/files/([^/]+)$")
+_HISTORY = re.compile(r"^history/(card|document|word|world)/([^/]+)/([^/]+)$")  # B4
 _UPLOAD = re.compile(r"^upload-([0-9a-f]{16})$")
 
 
@@ -384,6 +385,13 @@ def _check_file(rel: str, data: bytes) -> None:
             raise ValueError("its id or language isn't its folder and file name")
     elif m := _LANG_FILE.match(rel):
         paths.language_file("w", paths.check_id(m.group(1)), m.group(2))
+    elif m := _HISTORY.match(rel):
+        # An earlier version (B4): its name, and the model of its kind.
+        kind, item_id, name = m.groups()
+        if not history.NAME.match(name) or (kind == "world") != (item_id == "world"):
+            raise ValueError("not a version's name")
+        paths.check_id(item_id)
+        {"card": Card, "document": Document, "word": Word, "world": World}[kind].model_validate_json(data)
     else:
         raise ValueError("not a file the app keeps in a world")
 
