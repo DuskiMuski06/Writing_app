@@ -6,6 +6,10 @@
 // the longest first, at least MIN_LENGTH characters. They come from the card
 // summaries the store already holds, so a rename or a new alias is marked at once.
 // A card's own names aren't marked in its own text (watch(el, { card })).
+// In a chapter's text (watch(el, { exactCase: true })) a name is marked only as
+// spelled on its card, capitals and accents included: prose is full of common
+// words, and proper names are capitalised (the user's choice in the manuscript's
+// M0, option (b); every sentence start still matches).
 //
 // Hover (or Ctrl+. inside a name) shows a preview: the type, title, aliases, the
 // start of the first section and the card's picture. Several cards with that name
@@ -34,6 +38,7 @@ class CardNames extends MarkSource {
   constructor() {
     super("mention", "name");
     this.names = new Map();  // name key -> [card ids]
+    this.exact = new Map();  // name as spelled (NFC) -> [card ids]
     this.signature = null;
     this.enabled = true;
     this.clickOpens = true;  // a plain click opens the card (F7)
@@ -66,37 +71,53 @@ class CardNames extends MarkSource {
 
   build() {
     const names = new Map();
+    const exact = new Map();
+    const add = (map, key, id) => {
+      if (!map.has(key)) map.set(key, []);
+      if (!map.get(key).includes(id)) map.get(key).push(id);
+    };
     if (this.enabled) {
       for (const doc of this.store.documents.values()) {
         if (doc.kind !== "card" || doc.track_mentions === false) continue;
         for (const name of [doc.title, ...(doc.aliases || [])]) {
-          const key = keyOf(String(name || "").trim());
+          const spelled = String(name || "").trim().normalize("NFC");
+          const key = keyOf(spelled);
           if ([...key].length < MIN_LENGTH) continue;
-          if (!names.has(key)) names.set(key, []);
-          if (!names.get(key).includes(doc.id)) names.get(key).push(doc.id);
+          add(names, key, doc.id);
+          add(exact, spelled, doc.id);
         }
       }
     }
-    const signature = JSON.stringify([...names].sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+    // The spellings too: a name whose capitals change is marked differently in chapters.
+    const signature = JSON.stringify([...exact].sort((a, b) => (a[0] < b[0] ? -1 : 1)));
     if (signature === this.signature) return;  // names unchanged: nothing to re-mark
     this.signature = signature;
     this.names = names;
+    this.exact = exact;
     const keys = [...names.keys()];
     this.longest = Math.max(0, ...keys.map((k) => k.length));
     this.pattern = engine.supported ? wordPattern(keys) : null;
+    // Chapters match as spelled, with their own pattern: one ignoring case would take
+    // "Varn city" whole (no card) where "Varn" is a card's name.
+    this.exactPattern = engine.supported ? wordPattern([...exact.keys()], { ignoreCase: false }) : null;
     if (engine.supported) engine.rescan(this);
   }
 
-  editorState({ card = "" } = {}) {
-    return { card };
+  editorState({ card = "", exactCase = false } = {}) {
+    return { card, exactCase };
   }
 
   scanContext(editor) {
-    return editor.card;
+    return { self: editor.card, exactCase: editor.exactCase };
   }
 
-  mark(node, match, self) {
-    const ids = (this.names.get(keyOf(match[0])) || []).filter((id) => id !== self);
+  patternFor(editor) {
+    return editor.exactCase ? this.exactPattern : this.pattern;
+  }
+
+  mark(node, match, { self, exactCase }) {
+    const found = exactCase ? this.exact.get(match[0]) : this.names.get(keyOf(match[0]));
+    const ids = (found || []).filter((id) => id !== self);
     if (!ids.length) return null;
     const range = new Range();
     range.setStart(node, match.index);

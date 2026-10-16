@@ -12,7 +12,10 @@
 //            subclasses MarkSource and joins with engine.add(source).
 //   editors  views call watch(el, options) on the text they want marked; every
 //            source scans it. Options: `skip()` (a spelling the dictionary never
-//            marks there) and `card` (the card whose own names aren't marked there).
+//            marks there), `card` (the card whose own names aren't marked there),
+//            `exactCase` (card names only as spelled: a chapter's text) and
+//            `links` (the text has [[links]]: a chapter's. Words and names inside
+//            a link aren't marked; the link is, by the link source).
 //   overlap  where a card name and a dictionary word overlap, one shows
 //            (overlap.js): the same span, the card name; one inside the other, the
 //            outer; partly overlapping, the longer, then the card name. Each
@@ -59,13 +62,24 @@ export const BOUNDARY = "[\\p{L}\\p{M}\\p{N}]";
 export const keyOf = (text) => String(text || "").normalize("NFC").toLowerCase();
 export const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const before = (a, b) => a.range.compareBoundaryPoints(Range.START_TO_START, b.range) < 0;
+const LINK_CHARS = /[[\]|]/;
+
+// Whether `index` in a line falls inside a [[link]]: an opening "[[" before it
+// with no "]]" between, and a "]]" after it (a link never spans lines).
+export function insideLink(text, index) {
+  const open = text.lastIndexOf("[[", index - 1);
+  if (open < 0) return false;
+  const closedBefore = text.lastIndexOf("]]", index - 1);
+  if (closedBefore > open) return false;
+  return text.indexOf("]]", index) >= 0;
+}
 const span = (mark, kind) => ({ start: mark.range.startOffset, end: mark.range.endOffset, kind, mark });
 
-// A whole-word pattern for these strings, longest first, ignoring case.
-export function wordPattern(strings) {
+// A whole-word pattern for these strings, longest first, ignoring case unless asked.
+export function wordPattern(strings, { ignoreCase = true } = {}) {
   const sorted = [...strings].sort((a, b) => b.length - a.length);
   return sorted.length
-    ? new RegExp(`(?<!${BOUNDARY})(?:${sorted.map(escapeRegExp).join("|")})(?!${BOUNDARY})`, "giu")
+    ? new RegExp(`(?<!${BOUNDARY})(?:${sorted.map(escapeRegExp).join("|")})(?!${BOUNDARY})`, ignoreCase ? "giu" : "gu")
     : null;
 }
 
@@ -92,6 +106,7 @@ export class MarkSource {
   start(store) {}                      // begin loading the source's index
   editorState(options) { return {}; }  // extra per-editor fields from watch()'s options
   scanContext(editor) { return null; } // computed once per scan of an editor
+  patternFor(editor) { return this.pattern; }  // the pattern used in this editor
   mark(node, match, context) { return null; }  // { range, … } or null
   render(mark, extra) { return []; }   // the tooltip's contents
   spoken(mark, extra) { return ""; }   // what Ctrl+. reads out
@@ -154,7 +169,7 @@ class MarkEngine {
     state.observer.observe(el, { characterData: true, characterDataOldValue: true, childList: true, subtree: true });
     this.elements.set(el, state);
     for (const source of this.sources) {
-      source.editors.set(el, { ranges: [], shown: new Set(), ...source.editorState(options) });
+      source.editors.set(el, { ranges: [], shown: new Set(), links: Boolean(options.links), ...source.editorState(options) });
     }
     this.scan(el, state);
     return () => this.unwatch(el);
@@ -249,13 +264,16 @@ class MarkEngine {
 
   scanSource(el, state, source, editor) {
     this.clear(source, editor);
-    if (!source.pattern || !el.isConnected) return;
+    const pattern = source.patternFor(editor);
+    if (!pattern || !el.isConnected) return;
     const context = source.scanContext(editor);
+    const outside = this.outsideLinks(source, editor);
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      source.pattern.lastIndex = 0;
+      pattern.lastIndex = 0;
       let match;
-      while ((match = source.pattern.exec(node.data))) {
+      while ((match = pattern.exec(node.data))) {
+        if (outside && insideLink(node.data, match.index)) continue;
         const mark = source.mark(node, match, context);
         if (mark) editor.ranges.push(mark);  // found in document order
       }
@@ -266,7 +284,8 @@ class MarkEngine {
   // source's marks that start within reach of the change; the rest were shifted
   // by the browser.
   rescanAround(source, editor, node, old) {
-    if (!source.pattern) return;
+    const pattern = source.patternFor(editor);
+    if (!pattern) return;
     const now = node.data;
     const shortest = Math.min(old.length, now.length);
     let head = 0;
@@ -275,8 +294,14 @@ class MarkEngine {
     while (tail < shortest - head && old.charCodeAt(old.length - 1 - tail) === now.charCodeAt(now.length - 1 - tail)) tail += 1;
     // A mark starting earlier than this ends before the change (no match is longer).
     const reach = source.longest + 1;
-    const from = Math.max(0, head - reach);
-    const to = Math.min(now.length, now.length - tail + reach);
+    let from = Math.max(0, head - reach);
+    let to = Math.min(now.length, now.length - tail + reach);
+    // In text with links, a bracket or bar typed or deleted can make or end a link
+    // anywhere on its line (a block): the whole line is read again.
+    if (editor.links && LINK_CHARS.test(old.slice(head, old.length - tail) + now.slice(head, now.length - tail))) {
+      from = 0;
+      to = now.length;
+    }
     editor.ranges = editor.ranges.filter((mark) => {
       const { range } = mark;
       if (range.startContainer !== node) return true;
@@ -287,9 +312,11 @@ class MarkEngine {
       return false;
     });
     const context = source.scanContext(editor);
-    source.pattern.lastIndex = from;
+    const outside = this.outsideLinks(source, editor);
+    pattern.lastIndex = from;
     let match;
-    while ((match = source.pattern.exec(now)) && match.index < to) {
+    while ((match = pattern.exec(now)) && match.index < to) {
+      if (outside && insideLink(now, match.index)) continue;
       const mark = source.mark(node, match, context);
       if (!mark) continue;
       // Keep document order: the visible-window search depends on it.
@@ -302,6 +329,11 @@ class MarkEngine {
       }
       editor.ranges.splice(lo, 0, mark);
     }
+  }
+
+  // Words and names aren't marked inside a link in text that has them.
+  outsideLinks(source, editor) {
+    return editor.links && source.kind !== "link";
   }
 
   // The marks of one source within a screen of the visible area (by binary

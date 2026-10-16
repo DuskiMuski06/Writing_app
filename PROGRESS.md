@@ -4160,7 +4160,7 @@ Most of a card's delete is the sweep reading every card, as it did before B3.
 
 The written text of a story plan's chapters, written in a pane with an Obsidian-like feel: plain Markdown-style text, `[[links]]`, card names marked as you write, and backlinks both ways. Requested 2026-10-16 with a written brief (M0–M5), built one phase at a time with the user's go-ahead between phases. Branch `manuscript` from `master` after `safety` was merged (`339186c`); one commit per phase; never merged by me.
 
-> **Status (2026-10-16):** M0 (the proposal) accepted with the answers below. M1 built (storage, API and safety, no UI). M2 built (the writing page), waiting for the user.
+> **Status (2026-10-16):** M0 (the proposal) accepted with the answers below. M1 built (storage, API and safety, no UI). M2 built (the writing page). M3 built (links and marks), committed without the full tier at the user's request, waiting for the user.
 
 ### Confirmed decisions (from the brief and the M0 answers)
 - **A chapter is not a card.** Scenes and everything else in the planner stay planning-only; only chapters have written text. No card type, not in the card list or counts, not in the graph, no tags.
@@ -4190,8 +4190,8 @@ The written text of a story plan's chapters, written in a pane with an Obsidian-
 |---|---|---|
 | M0. Proposal (no code committed; throwaway measurements) | — | accepted 2026-10-16 |
 | M1. Storage, API and safety (sections A and B), no UI | `9d3294b` | built, accepted |
-| M2. The writing page | (this commit) | built, waiting for the user |
-| M3. Links and marks in the editor | | |
+| M2. The writing page | `0b64f13` | built, accepted |
+| M3. Links and marks in the editor | (this commit) | built; full tier not run (see M3, Not verified) |
 | M4. Backlinks, Ctrl+K full text, the rename policy | | |
 | M5. Planner integration, compile and export, docs | | |
 
@@ -4380,3 +4380,76 @@ On the 2,000-card synthetic world with generated filler:
 - **Closing the window with more than 64 KB unsaved:** the `keepalive` request isn't sent (the browsers' limit); the local copy covers it, and that path is checked by the server-kill check, not by closing a real window mid-save.
 - **Screen readers:** the names, the live region and the described bar were checked by probes, not with Narrator.
 - **A real second device over OneDrive:** two windows were tested, not two machines.
+
+### M3 as built (links and marks in the text)
+- **Automatic marks in a chapter** go through the shared mark engine (`marks.js`, F5–F7), so everything card text has carries over: display-only highlights (the text, the caret and undo are untouched), only the marks near the screen registered, the hover preview, Ctrl+. and Ctrl+Enter, and a plain click opening a card (F7, the same world switch).
+  - **Card names and aliases are marked only as spelled on their card** (the M0 answer, option (b)): "Varn" is marked, "varn" isn't; every sentence start still matches. Chapters have their own case-sensitive pattern, so "Varn city" still marks "Varn" when "Varn City" isn't a card. Card text keeps the old rule (case ignored).
+  - **Dictionary words** are marked in chapters as in card text (case ignored).
+  - **Nothing is marked twice inside a link:** no card name or dictionary word is marked between `[[` and `]]`; the link is.
+  - **Tags** aren't marked automatically in prose, as they aren't in card text (tags are chips there); a tag is referred to with `[[#tag]]`.
+- **Links: `app/static/js/manuscript/links.js` and `app/manuscript_links.py`**, the same rules in both, checked on one table of cases (pytest, and Node for the JS):
+  - **Forms:** `[[Name]]`, `[[Name|shown text]]`, `[[card:Name]]`, `[[chapter:Name]]`, `[[card:@id|shown]]`, `[[chapter:@id|shown]]`, `[[#tag]]`. Prefixes ignore case. Inside the brackets: 1 to 200 characters, no brackets, no line break; the first `|` starts the shown text. Empty ones (`[[ ]]`, `[[|x]]`, `[[#]]`) aren't links.
+  - **Resolution** as mentions and tags compare names (trimmed, inner spaces collapsed, case and accents ignored): a card's title beats its aliases; a card and a chapter both matching, or several of either, is **Ambiguous**; nothing is **Missing target**. Chapters are this plan's, by title (an untitled one only by id). Explicit links reach every card, "Find mentions" on or off. Tags compare as tags do.
+  - **The shortest link that reaches only its target** (used by the list below): the name; else with its prefix (`[[card:Ember]]` when a chapter is also "Ember"); else the id form with the name as its words (`[[card:@id|Kel]]`). An alias typed is kept when it reaches only that card.
+  - **Flattening** (Reading mode now, export in M5): `[[Name|shown]]` reads "shown", `[[Name]]` "Name", `[[#tag]]` "tag", an id form by its card's or chapter's name.
+- **`manuscript/linkmarks.js`:** a source of the mark engine for links, scanning only chapters. A link is drawn by its state, in shape, never by colour alone: a solid underline (thicker than a card name's) when it reaches one card, chapter or tag; **dashed** for a missing target; **double** for an ambiguous one. The tooltip says it in words ("Missing target: no card, and no chapter of this plan, is named “Nobody”."; "Ambiguous: 2 things are named “Kel”: …"), and a card link shows the card's preview. A click opens a card or chapter, or filters the sidebar by a tag; Ctrl+click and Ctrl+Enter open beside; an ambiguous one asks "Open which one?".
+- **`manuscript/linking.js`:** the chapter's resolver (the world's cards, this plan's chapters, the tags), rebuilt when the world's documents or the plan change, so a rename shows without a reload; and the **Links** section of the side panel:
+  - a summary in words ("8 links · 1 with a missing target · 1 ambiguous", or how to make one);
+  - one row per target, **problems first**, each with its shape, its state in words ("Missing target", "Ambiguous", "Card", "Chapter", "Tag") and its number of uses; a row selects the next use in the text, round to the first;
+  - an ambiguous row lists the candidates ("Which one?"): choosing one points that link at it with a form that reaches only it, keeping its words, as one Ctrl+Z; with several links written the same way, it asks first with the count, keeps the chapter in history ("Before pointing [[Kel]] at Kel") and makes one undoable edit, with Undo offered;
+  - redrawn only when the links change, so typing in a chapter with a thousand links redraws nothing.
+- **`manuscript/picker.js`, the `[[` list:** typing `[[` lists the world's cards, this plan's chapters and the tags; what's typed next filters it (`#` for tags only, `card:` or `chapter:` for one kind; the alias a card matched by is shown). Up and Down choose, Enter or Tab inserts the shortest link that reaches only the choice, Escape closes it and leaves the text as typed. The text keeps the focus (typing, composition and undo stay the editor's own); the text box points at the list and its chosen option (`aria-controls`, `aria-activedescendant`); inserting is one undoable edit. Nothing pairs brackets: `]]` comes only with a chosen link.
+- **`manuscript/bulk.js`:** an edit of many places at once (asked with the count, the chapter kept in history first, one undoable edit, Undo offered), now shared by Replace all and by pointing links.
+- **The side panel** holds Links and Planned scenes; its toolbar button is now "Panel".
+- **The mark engine (`marks.js`), shared with card text:** a source can use a pattern per editor (`patternFor`); an editor watched with `links` doesn't mark words or names inside a link, and reads a whole line again when a bracket or bar is typed or deleted on it. Card text is unchanged (F5 and F7 checks pass).
+
+**Defaults applied in M3:**
+1. **The longest link:** 200 characters inside the brackets; longer isn't a link.
+2. **Prefixed id forms** only (`[[card:@id]]`); `[[@id]]` is read as a name (and is missing).
+3. **The picker lists** at most 8 cards, 5 chapters and 5 tags, best matches first (the same name, then starting with what's typed, then a word starting with it, then containing it), and leaves out the chapter being written.
+4. **Ambiguous links in the panel:** one use is pointed straight away (one Ctrl+Z); several are asked first.
+5. **Shapes:** solid 2 px for a link that works, dashed for missing, double for ambiguous, in the card names' role colour.
+
+**Found while testing (fixed):**
+- **A save's long task** (75 ms) in a chapter with 1,000 links: the Links list was redrawn after every pause in typing; now only when the links change (0 ms).
+- **The `[[` list's filter** folded 2,000 card names on every letter (35 ms a letter); now once per resolver (28 ms, of which the keystroke itself is 21).
+- **Contrast:** the list's muted hint was 3.71:1 on the chosen option's background in Classic; it takes the text colour there.
+- **Escape in the list** now stops there.
+- **Test faults:** two undo-granularity slips in the check (the undone text comes back selected) and a blank-line slip reading Reading mode.
+
+**Verified:**
+- **pytest, fast tier:** 371 passed in 149 s (366 before). `tests/test_manuscript_links.py`, 5 new: one table of 28 cases (forms, prefixes in any case, a title beating an alias, shared names, a card and a chapter with one name, duplicate and untitled chapters, ids, tags, empty and broken brackets, the 200-character limit, accents, ¿ ¡, whitespace JS trims) read the same by Python and by the JS under Node, with offsets; flattening in both; the shortest link that reaches only its target (12 picks, each checked to reach it). **Deliberate faults** (each one made a test fail): aliases counted with titles in the JS (2 failed); prefixes case-sensitive in Python (2); the picker writing a plain name when it's ambiguous (1); flattening reading the name before the shown text (1). A lazy match inside the brackets changes nothing and failed nothing, as expected.
+- **Edge, `tests/browser/m3_links.py`, 49 of 49** (a fixture world on the scratch server, removed at the end):
+  - **marks:** names as spelled (Varn, not varn), aliases, dictionary words ignoring case, nothing marked inside a link;
+  - **links:** each state found (a card, an alias with shown text, a chapter, a tag, a card with Find mentions off; missing; ambiguous), the three shapes different;
+  - **tooltips** in words; **names and contrast** in a link's preview;
+  - **opening:** a chapter, a card and a tag filter by a click, beside with Ctrl+click;
+  - **the side panel:** the summary in words, problems first, names and contrast, a row going to each use in turn;
+  - **ambiguous links:** one pointed (one Ctrl+Z back); two pointed after the question with the count, the history copy labelled, one Undo;
+  - **the `[[` list:** filtering, the text box pointing at the list and its option, no paired brackets, Enter and Tab, one Ctrl+Z back to what was typed, a card and a chapter sharing a name, the alias typed, a shared name as an id form, an untitled chapter, a tag, "Nothing is named …", Escape;
+  - **a link closed by hand** marked as missing;
+  - **composition** and ¿ ¡ ñ with marks on, exact and saved;
+  - **a card renamed:** its links missing without a reload, the text unchanged, then reaching it again;
+  - **Reading mode** reading links as words;
+  - **all four styles:** names and contrast with marks, the side panel and the open list;
+  - no page or console errors.
+- **Edge, regressions after the shared mark engine changed:** `f5_marks` 32 of 32, `f7_click` 41 of 41, `m2_writing` 47 of 47 (Replace all now goes through `bulk.js`).
+- **Speed** (`tests/browser/m3_perf.py`, on the scratch synthetic world: 2,012 cards, a 100-chapter plan of 3,000-word chapters, a 33,348-word chapter):
+
+  | Measured (section F) | Result | Target | |
+  |---|---|---|---|
+  | Open a 3,000-word chapter, marks on | 88 ms median | ≤ 400 ms | met |
+  | Open the 33,348-word chapter, marks on | 186 ms median | ≤ 1 s | met |
+  | Typing in the 33,348-word chapter as it is (699 card-name marks), against a bare editor, alternated, 90 keys each | 14 ms median, p95 16; bare 14 / 21; ratio 0.99 | median ≤ 30 ms, p95 ≤ 100 ms | met |
+  | The same with 1,000 links added (983 found: working, missing, ambiguous) | 21 ms median, p95 22; bare 22 / 28; ratio 0.93 | median ≤ 30 ms, p95 ≤ 100 ms | met |
+  | Longest main-thread task while the chapter with links is saved | 0 ms (the save answered in 41 ms) | no task > 50 ms | met (75 ms before the fix above) |
+  | Pasting 50,000 words with links, marks on | shown after 219 ms, longest task 175 ms, exact | must not freeze | met (one task of 0.18 s) |
+
+  Also measured (no target of their own): Enter and Backspace, 20 line changes, 60 ms median (p95 90) against the bare editor's 52 ms (p95 77): most of it is the browser's own work on a line change, about 8 ms the marks' full rescan of the chapter; typing inside a link 23 ms (p95 27); the `[[` list shown 38 ms after the second bracket, each letter filtering 2,012 cards 28 ms (p95 32), the keystroke included; the first full scan of the chapter 9 ms (19 ms with the links).
+
+**Not verified:**
+- **The full tier was not run for M3.** It was started and stopped during its pytest stage at the user's request (2026-10-16), to be run, with any corrections, in the next phase. Run for M3: the fast tier, the new `m3_links` and `m3_perf`, and `f5_marks`, `f7_click` and `m2_writing` as regressions. Not run since M2: the rest of the Edge checks and the slow pytest tests.
+- **A real IME and a real Spanish keyboard** with marks on: composition was driven through Edge's protocol.
+- **Screen readers** with the `[[` list: `aria-activedescendant` on a text box was checked as attributes, not with Narrator.
+- **A link to a renamed card in another window:** the rename was refreshed in the same window (as the F5 check does).
+- **`tests/browser/m2_perf.py`** stays in the tree; `m3_perf.py` measures what it did, with marks, and replaces it in the full-tier runner.

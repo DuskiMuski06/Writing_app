@@ -2231,7 +2231,9 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 
 /* Printing the app's own page (Ctrl+P) rather than Print…: no marks or tooltips. */
 @media print {
-  ::highlight(mention), ::highlight(mention-hover), ::highlight(lexicon), ::highlight(lexicon-hover) { background-color: transparent; color: inherit; text-decoration: none; }
+  ::highlight(mention), ::highlight(mention-hover), ::highlight(lexicon), ::highlight(lexicon-hover),
+  ::highlight(ms-link), ::highlight(ms-link-hover), ::highlight(ms-link-missing), ::highlight(ms-link-missing-hover),
+  ::highlight(ms-link-ambiguous), ::highlight(ms-link-ambiguous-hover) { background-color: transparent; color: inherit; text-decoration: none; }
   .lx-tip, .toasts, .toast { display: none !important; }
 }
 
@@ -2285,6 +2287,53 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 .ms-find-case { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-sm); }
 ::highlight(ms-find) { background-color: color-mix(in srgb, var(--accent) 28%, transparent); }
 ::highlight(ms-find-current) { background-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); text-decoration: underline 2px; }
+/* Links in a chapter (manuscript/linkmarks.js): the shape says the state, and the
+   tooltip and side panel say it in words. Solid and thicker than a card name's
+   underline: reaches one thing; dashed: missing target; double: ambiguous. The
+   card names' role colour; the one under the pointer brightens like theirs. */
+::highlight(ms-link) { text-decoration: underline solid 2px var(--accent-3-text); text-underline-offset: 3px; }
+::highlight(ms-link-hover) { text-decoration: underline solid 2px var(--accent-2); text-underline-offset: 3px; }
+::highlight(ms-link-missing) { text-decoration: underline dashed 2px var(--accent-3-text); text-underline-offset: 3px; }
+::highlight(ms-link-missing-hover) { text-decoration: underline dashed 2px var(--accent-2); text-underline-offset: 3px; }
+::highlight(ms-link-ambiguous) { text-decoration: underline double 3px var(--accent-3-text); text-underline-offset: 3px; }
+::highlight(ms-link-ambiguous-hover) { text-decoration: underline double 3px var(--accent-2); text-underline-offset: 3px; }
+.ms-link-tip { display: grid; gap: 4px; }
+.ms-link-tip p, .ms-link-tip ul { margin: 0; }
+.ms-link-tip ul { padding-left: 18px; }
+/* The side panel's list of links: problems first, each with its shape and its words. */
+.ms-links { margin-bottom: 20px; }
+.ms-links-summary { margin: 0 0 8px; font-size: var(--text-sm); color: var(--text); line-height: 1.4; }
+.ms-links-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.ms-link-row { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; padding-bottom: 6px; border-bottom: 1px solid var(--hairline); }
+.ms-link-jump { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.ms-link-jump:hover .ms-link-name { text-decoration: underline; }
+.ms-link-jump:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+.ms-link-shape { flex: none; width: 18px; height: 0; border-bottom: 2px solid var(--accent-3-text); transform: translateY(-4px); }
+.ms-link-jump[data-state="missing"] .ms-link-shape { border-bottom-style: dashed; }
+.ms-link-jump[data-state="ambiguous"] .ms-link-shape { border-bottom: 4px double var(--accent-3-text); }
+.ms-link-name { font-weight: 600; }
+.ms-link-state { font-size: var(--text-xs); color: var(--text-muted); }
+.ms-link-row:not([data-state="ok"]) .ms-link-state { color: var(--text); font-weight: 600; }
+.ms-link-count { font-size: var(--text-xs); color: var(--text-muted); }
+.ms-link-choices { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ms-link-which { font-size: var(--text-xs); color: var(--text); }
+/* The [[ list (manuscript/picker.js): beside the caret, like a menu; the text keeps the focus. */
+.ms-picker {
+  position: fixed; z-index: 60; width: min(340px, calc(100vw - 16px)); max-height: min(360px, 60vh); overflow-y: auto;
+  padding: 5px; border: 1px solid var(--hairline-strong); border-radius: var(--radius);
+  background: var(--surface-raised); box-shadow: var(--shadow-float); color: var(--text); font-family: var(--font-sans); font-size: var(--text-ui);
+}
+.ms-picker-group { padding: 6px 10px 2px; font-family: var(--font-label); font-size: var(--label-size); font-weight: var(--label-weight); letter-spacing: var(--label-track); text-transform: var(--label-case); color: var(--text-muted); }
+.ms-picker-option { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: var(--radius-sm); cursor: pointer; }
+.ms-picker-option .icon { color: var(--text-muted); }
+.ms-picker-option .tone-icon .icon { color: inherit; }
+.ms-picker-option:hover { background: var(--hover-bg); }
+.ms-picker-option[aria-selected="true"] { background: var(--hover-bg); box-shadow: inset 3px 0 0 var(--accent); }
+.ms-picker-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-picker-hint { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--text-sm); }
+/* On the chosen or hovered option the muted tint would fall under 4.5:1 on the hover background. */
+.ms-picker-option[aria-selected="true"] .ms-picker-hint, .ms-picker-option:hover .ms-picker-hint { color: var(--text); }
+.ms-picker-none { margin: 0; padding: 8px 10px; color: var(--text); font-size: var(--text-sm); }
 body.ms-focus { --sidebar-w: 0px; }
 body.ms-focus .sidebar { display: none; }
 .hs-note { color: var(--text); font-size: var(--text-xs); font-style: italic; }

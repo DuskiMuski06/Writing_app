@@ -5,14 +5,22 @@
 // The text is plain Markdown-style text, stored exactly as typed (text.js).
 // Writing mode shows it as typed; Reading mode shows it formatted (reading.js).
 // Saving, the local copy and conflicts are session.js; find and replace find.js.
-// Display settings (text size, line width, line spacing, focus mode, the scenes
+// Display settings (text size, line width, line spacing, focus mode, the side
 // panel) are this viewer's own, remembered in localStorage.
+//
+// M3: card names and dictionary words are marked as in card text (marks.js), card
+// names only as spelled on their card; [[links]] are marked by what they reach
+// (linkmarks.js, linking.js), typing "[[" lists what to link (picker.js), and the
+// side panel lists the chapter's links, problems first.
 import { api, urls } from "../api.js";
+import { watch } from "../detect.js";
 import { formDialog } from "../dialogs.js";
 import { announce, h, icon, iconButton, uid } from "../dom.js";
 import { openHistory } from "../history.js";
 import { openMenu } from "../menu.js";
 import { FindBar } from "../manuscript/find.js";
+import { ChapterLinks } from "../manuscript/linking.js";
+import { LinkPicker } from "../manuscript/picker.js";
 import { renderReading } from "../manuscript/reading.js";
 import { ChapterSession, clearDraft, readDraft } from "../manuscript/session.js";
 import { applyText, countWords, insertText, readText, setLines } from "../manuscript/text.js";
@@ -95,7 +103,8 @@ class ChapterView {
     this.languageButton.addEventListener("click", () => openMenu(this.languageButton, this.languageItems(), { label: "Language of this chapter" }));
     this.targetButton = h("button", { type: "button", class: "button ghost small" }, icon("flag", "icon small"), "Word target…");
     this.targetButton.addEventListener("click", () => this.editTarget());
-    this.scenesButton = h("button", { type: "button", class: "button ghost small", "aria-pressed": "false" }, icon("panel-left", "icon small"), "Scenes");
+    this.scenesButton = h("button", { type: "button", class: "button ghost small", "aria-pressed": "false", title: "Side panel: links and planned scenes" },
+      icon("panel-left", "icon small"), "Panel");
     this.scenesButton.addEventListener("click", () => this.setPref("scenes", !this.prefs.scenes));
     this.focusButton = h("button", { type: "button", class: "button ghost small", "aria-pressed": "false" }, icon("maximize", "icon small"), "Focus");
     this.focusButton.addEventListener("click", () => this.setPref("focus", !this.prefs.focus));
@@ -108,8 +117,11 @@ class ChapterView {
     });
     this.reading = h("article", { class: "ms-read", hidden: true, tabindex: "0", "aria-labelledby": `${this.uid}-title` });
     this.sideList = h("ol", { class: "ms-scenes" });
-    this.side = h("aside", { class: "ms-side", "aria-label": "Planned scenes of this chapter" },
-      h("h3", { class: "ms-side-title" }, "Planned scenes"), this.sideList);
+    this.links = new ChapterLinks(this);
+    this.side = h("aside", { class: "ms-side", "aria-label": "Side panel" },
+      this.links.el,
+      h("section", { class: "ms-side-scenes", "aria-labelledby": `${this.uid}-scenes` },
+        h("h3", { class: "ms-side-title", id: `${this.uid}-scenes` }, "Planned scenes"), this.sideList));
     this.message = h("p", { class: "pane-message", hidden: true });
 
     // --- footer ---
@@ -124,6 +136,7 @@ class ChapterView {
 
     this.session = new ChapterSession(ctx.store, this.planId, this.chapterId, () => readText(this.editor));
     this.find = new FindBar(this);
+    this.picker = new LinkPicker(this, this.links);
 
     this.root = h("div", { class: "ms-view" },
       h("div", { class: "ms-head" },
@@ -177,6 +190,8 @@ class ChapterView {
       setLines(this.editor, text.text);
       this.applyLanguage();
       this.renderPlan();
+      // Marks: card names as spelled, dictionary words, and links by what they reach.
+      this.unwatchMarks = watch(this.editor, { exactCase: true, links: true, linkContext: this.links.context });
       this.setMode(this.ctx.tab.state.mode || "write", { quiet: true });
       this.countSoon(0);
       this.renderStatus();
@@ -225,17 +240,22 @@ class ChapterView {
       }
       insertText(text);
     });
-    editor.addEventListener("input", () => {
+    editor.addEventListener("input", (event) => {
       this.session.touched();
       this.countSoon();
+      this.picker.onInput(event);
     });
     editor.addEventListener("compositionstart", () => { this.session.composing = true; });
     editor.addEventListener("compositionend", () => {
       this.session.composing = false;
       this.session.touched();
     });
-    editor.addEventListener("blur", () => this.session.flush());
+    editor.addEventListener("blur", () => {
+      this.picker.close();
+      this.session.flush();
+    });
     editor.addEventListener("keydown", (event) => {
+      if (this.picker.onKey(event)) return;
       const mod = event.ctrlKey || event.metaKey;
       if (mod && !event.altKey && event.key.toLowerCase() === "s") {
         event.preventDefault();
@@ -285,6 +305,7 @@ class ChapterView {
       this.targetBar.setAttribute("aria-label", `${words.toLocaleString()} of ${target.toLocaleString()} words (${Math.round((words / target) * 100)}%)`);
       this.count.textContent = `${words.toLocaleString()} / ${target.toLocaleString()} words · ${text.length.toLocaleString()} characters`;
     }
+    this.links.render(text);
   }
 
   async editTarget() {
@@ -429,6 +450,7 @@ class ChapterView {
     }
     const label = chapterLabel(chapter, c);
     this.heading.textContent = label;
+    this.links.rebuild();  // chapter titles are link targets
     if (this.ctx.tab.state.title !== label) {
       this.ctx.tab.state = { ...this.ctx.tab.state, title: label };
       this.ctx.workspace.tabStateChanged(this.ctx.tab.key);
@@ -531,7 +553,7 @@ class ChapterView {
     savePrefs(this.prefs);
     this.applyPrefs();
     if (key === "focus") this.say(value ? "Focus mode: the side panels are hidden." : "Focus mode off.");
-    if (key === "scenes") this.say(value ? "Scenes panel shown." : "Scenes panel hidden.");
+    if (key === "scenes") this.say(value ? "Side panel shown." : "Side panel hidden.");
   }
 
   applyPrefs() {
@@ -577,7 +599,7 @@ class ChapterView {
     const reading = mode === "read";
     if (reading) {
       this.session.flush();
-      this.reading.replaceChildren(...renderReading(readText(this.editor)));
+      this.reading.replaceChildren(...renderReading(readText(this.editor), (kind, id) => this.links.labelOf(kind, id)));
       if (this.find.open) this.find.close();
     }
     this.editor.hidden = reading;
@@ -598,6 +620,9 @@ class ChapterView {
     this.session.flush();
     if (this.focusing) this.leaveFocus();
     this.find.destroy();
+    this.picker.destroy();
+    this.links.destroy();
+    this.unwatchMarks?.();
     clearInterval(this.ticker);
     clearTimeout(this.countTimer);
     this.ctx.store.flushers.delete(this.flusher);

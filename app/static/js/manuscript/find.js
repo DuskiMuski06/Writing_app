@@ -4,10 +4,8 @@
 // stay as they are. Replacing one match is one undoable edit. Replace all asks
 // first with the count, keeps the chapter in its version history, then changes
 // everything in one undoable edit, and offers Undo.
-import { api } from "../api.js";
-import { confirmDialog } from "../dialogs.js";
 import { h, icon, iconButton, uid } from "../dom.js";
-import { offerUndo } from "../undo.js";
+import { bulkEdit } from "./bulk.js";
 import { insertText, rangeFor, readText, select } from "./text.js";
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -137,36 +135,16 @@ export class FindBar {
     if (!total) return;
     const needle = this.find.value;
     const replacement = this.replace.value;
-    const sure = await confirmDialog({
-      title: "Replace all?",
-      message: `Replace ${total === 1 ? "the 1 match" : `all ${total.toLocaleString()} matches`} of “${needle}” with “${replacement}” in this chapter? `
-        + "The chapter as it is now is kept in its version history first, and one Undo puts it back.",
-      confirmLabel: "Replace all", danger: false,
-    });
-    if (!sure) return;
-    const { editor, session } = this.view;
-    try {
-      await session.flush();
-      if (session.base?.exists) {
-        await api.post(`${session.url}/snapshot`, { note: `Before replacing “${needle}” with “${replacement}”` });
-      }
-    } catch (failure) {
-      this.view.say(`Not replaced: the chapter couldn't be kept in history first. ${failure.message}`);
-      return;
-    }
-    const text = readText(editor);
     const pattern = new RegExp(escapeRegExp(needle), this.matchCase.checked ? "gu" : "giu");
-    const changed = text.replace(pattern, () => replacement);
-    editor.focus({ preventScroll: true });
-    select(editor, 0, text.length);
-    insertText(changed);  // one undoable edit
-    const message = `Replaced ${total.toLocaleString()} ${total === 1 ? "match" : "matches"}.`;
-    this.view.say(message);
-    offerUndo(this.view.ctx.notify, message, () => {
-      editor.focus();
-      document.execCommand("undo");
+    const changed = await bulkEdit(this.view, {
+      title: "Replace all?",
+      message: `Replace ${total === 1 ? "the 1 match" : `all ${total.toLocaleString()} matches`} of “${needle}” with “${replacement}” in this chapter?`,
+      confirmLabel: "Replace all",
+      note: `Before replacing “${needle}” with “${replacement}”`,
+      transform: (text) => text.replace(pattern, () => replacement),
+      done: `Replaced ${total.toLocaleString()} ${total === 1 ? "match" : "matches"}.`,
     });
-    this.search({ keep: false });
+    if (changed) this.search({ keep: false });
   }
 
   destroy() {
