@@ -529,10 +529,8 @@ def _restore_world(source: Source, choice: Choice, job: Path) -> dict:
         files["world.json"] = json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8")
     else:
         world_id = choice.world
-    for rel, data in files.items():
-        target = staging / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        atomic.write_bytes(target, data)
+    # Straight to disk: the staging folder isn't live (its rename is the swap).
+    atomic.write_staged({staging / rel: data for rel, data in files.items()})
     live = paths.worlds_dir() / world_id
     if choice.mode == "new":
         try:

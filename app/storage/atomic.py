@@ -145,6 +145,34 @@ def _changed(path: Path) -> None:
     changes.bump(path)
 
 
+def write_staged(files: dict[Path, bytes]) -> None:
+    """New files in a folder nothing reads yet (a restore's staging folder): each
+    written straight to its place and flushed to disk, its folder made once. No
+    temp file, rename or change tracking, as nothing live is touched until the
+    folder itself is renamed into place. A file already there is an error, never
+    overwritten; one that fails part-way is removed before trying again."""
+    made: set[Path] = set()
+    for path, data in files.items():
+        if path.parent not in made:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            made.add(path.parent)
+
+        def write(path=path, data=data):
+            handle = open(path, "xb")  # refused if it's there: nothing is created, so nothing to remove
+            try:
+                with handle:
+                    handle.write(data)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            except BaseException:
+                try:
+                    path.unlink()  # only the file this call created
+                except OSError:
+                    pass
+                raise
+        _retrying(write)
+
+
 def write_bytes(path: Path, data: bytes) -> None:
     """Binary twin of write_json (uploaded fonts and icons): temp file, fsync, rename."""
     _write(path, "wb", lambda handle: handle.write(data))

@@ -277,3 +277,36 @@ def test_a_read_during_a_brief_hold_by_a_writer_is_retried(saved):
         results.append(atomic.read_json(saved))
         t.join()
     assert all(r in (ORIGINAL, {"title": "new"}) for r in results)
+
+
+# --- a restore's staging folder (write_staged) ---
+
+def test_staged_files_are_written_exactly_and_tracked_by_nothing(tmp_path, monkeypatch):
+    bumped = []
+    monkeypatch.setattr(atomic, "_changed", bumped.append)
+    files = {tmp_path / "staged" / "cards" / "a.json": b'{"id": "a"}',
+             tmp_path / "staged" / "images" / "a" / "p.png": bytes(range(256)),
+             tmp_path / "staged" / "world.json": b"{}"}
+    atomic.write_staged(files)
+    assert {p: p.read_bytes() for p in files} == files
+    assert not [p for p in (tmp_path / "staged").rglob("*.tmp")] and bumped == []
+
+
+def test_a_staged_file_already_there_is_refused_and_left_as_it_was(tmp_path):
+    there = tmp_path / "a.json"
+    there.write_bytes(b"before")
+    with pytest.raises(FileExistsError):
+        atomic.write_staged({there: b"after"})
+    assert there.read_bytes() == b"before"
+
+
+def test_a_staged_file_that_fails_part_way_is_removed(tmp_path, monkeypatch):
+    real_fsync = os.fsync
+
+    def failing(fd):
+        raise OSError("disk full")
+    monkeypatch.setattr(os, "fsync", failing)
+    with pytest.raises(OSError, match="disk full"):
+        atomic.write_staged({tmp_path / "a.json": b"x"})
+    monkeypatch.setattr(os, "fsync", real_fsync)
+    assert list(tmp_path.iterdir()) == []

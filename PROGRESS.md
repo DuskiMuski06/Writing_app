@@ -3331,7 +3331,7 @@ It could also happen without a question about that size. After "Show anyway" for
 
 Backups, restore and recovery, a trash with Undo, version history, and export. Requested 2026-10-15 with a written brief (B1–B5), built one phase at a time with the user's go-ahead between phases. Branch `safety` from `master` after `story` was merged (`35047ca`); one commit per phase.
 
-> **Status (2026-10-15):** B1 done (its speed fix applied after the user's "continue"). B2 done; a whole restore is slow (14–51 s on the 2,000-card world), with the cause and a fix reported, not applied (still open). B3 built, waiting for the user.
+> **Status (2026-10-15):** B1 done (its speed fix applied after the user's "continue"). B2 done; its restore speed fix applied on 2026-10-16 (a first restore 12.5 s → about 4 s). B3 built, waiting for the user.
 
 ### Confirmed decisions (from the brief)
 - **Safety beats speed and cleverness.** Nothing here may change the user's text.
@@ -3349,7 +3349,7 @@ Backups, restore and recovery, a trash with Undo, version history, and export. R
 | Step | Commit | Status |
 |---|---|---|
 | B1. Backups: verified zips, automatic with a keeping policy, a second location, the Data dialog | ff0f29a, speed fix: (next commit) | done |
-| B2. Restore and recover | a92c066 | done (the restore speed fix still open) |
+| B2. Restore and recover | a92c066, speed fix: (next commit) | done |
 | B3. Trash and Undo | (this commit) | built, waiting for the user |
 | B4. Version history | | |
 | B5. Export | | |
@@ -3612,6 +3612,20 @@ Backups, restore and recovery, a trash with Undo, version history, and export. R
     - opening files: 1.5 s.
   - **About 2 s** checking the files against the models; the safety backup, about 0.5 s on its own.
 - **A fix, not applied:** write the staged files straight to disk, with no temp file, rename or change tracking (the staging folder isn't live; the folder rename is the swap), creating each folder once and still flushing each file. Expected: about 5 s for this world. The brief set no target for restoring.
+- **The fix, applied (2026-10-16, at the user's request):**
+  - **`atomic.write_staged`** writes each staged file straight to its place. It uses exclusive create, so a file that's already there is refused, never overwritten, and a file that fails part-way is removed. Each file is still flushed to disk, and each folder is made once.
+  - **No temp file, rename or change tracking:** nothing live is touched until the world folder's own rename.
+  - **The tests' write guard covers it too.**
+  - **A bug its tests caught before commit:** the first version's clean-up also removed a file that was already there when the exclusive create refused it. The clean-up now runs only for a file this call created.
+  - **Tests:** 3 new in `tests/test_atomic.py` (written exactly with nothing tracked, a file already there refused and left as it was, a failed write removed); `test_restore` (25) and Edge `b2_restore` (23) pass.
+
+  | Restore the synthetic world as a new world | Before the fix (re-measured 2026-10-16) | After |
+  |---|---|---|
+  | First restore (safety backup included) | 12.5 s | **3.8 s, 4.4 s** |
+  | A second restore straight after | 30.5 s | 27.3 s, 31.2 s |
+
+  - **Why the second is still slow (profiled):** its safety backup is the first thing to read the first restored world's 2,387 new files. On this machine, the first open of a newly written file takes about 10 ms: 22.4 s of a 24.1 s backup was spent opening files, and the same backup again took 1.8 s. Most likely the virus scanner (real-time protection is on) checking new files; this wasn't proven by turning it off.
+  - **The same cost falls on anything that reads a restored world first:** opening it in the app, or the next backup. That's about 20 s for 2,000 cards, once. It isn't in the app's code and wasn't worked around.
 
 **Not verified:**
 - **A real second computer:** moving a world was tested as download, upload and restore on one machine.

@@ -17,6 +17,14 @@ def pytest_configure(config):
             raise RuntimeError(f"A test tried to write outside the temp folder: {path}")
         return real_write(path, *args, **kwargs)
     atomic._write = guarded
+    real_staged = atomic.write_staged
+
+    def guarded_staged(files):
+        for path in files:
+            if not os.path.normcase(os.path.realpath(path)).startswith(temp):
+                raise RuntimeError(f"A test tried to write outside the temp folder: {path}")
+        return real_staged(files)
+    atomic.write_staged = guarded_staged
 from fastapi.testclient import TestClient
 
 from app.storage import paths
