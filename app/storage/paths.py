@@ -88,6 +88,19 @@ def language_files_dir(world_id: str, language_id: str) -> Path:
     return language_dir(world_id, language_id) / "files"
 
 
+def manuscript_dir(world_id: str) -> Path:
+    """Story plans' written chapters: <world>/manuscript/<plan id>/<chapter id>.json."""
+    return world_dir(world_id) / "manuscript"
+
+
+def plan_manuscript_dir(world_id: str, plan_id: str) -> Path:
+    return manuscript_dir(world_id) / check_id(plan_id)
+
+
+def chapter_text_file(world_id: str, plan_id: str, chapter_id: str) -> Path:
+    return plan_manuscript_dir(world_id, plan_id) / f"{check_id(chapter_id)}.json"
+
+
 _LANGUAGE_FILE = re.compile(
     r"^[a-f0-9]{12}(\.thumb\.webp|\.chars\.json|\.(png|jpg|webp|gif|ttf|otf|woff|woff2))$"
 )

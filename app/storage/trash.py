@@ -42,7 +42,7 @@ PURGE_DAYS = 60
 LOG_KEEP = 200
 # Restoring and deleting for good take turns, so one entry is never used twice at once.
 _lock = threading.RLock()
-_ENTRY = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}-(card|doc|word|world)-[a-z0-9][a-z0-9_-]{0,80}$")
+_ENTRY = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}-(card|doc|word|world|chapter)-[a-z0-9][a-z0-9_-]{0,80}$")
 
 
 class TrashError(Exception):
@@ -107,7 +107,7 @@ def open_entry(world_id: str | None, kind: str, item_id: str, title: str, **extr
     """A new entry in the world's trash (or, for a world, the global one). The
     record is written first, so even an entry a crash stopped half-way says what
     it holds."""
-    short = {"card": "card", "document": "doc", "word": "word", "world": "world"}[kind]
+    short = {"card": "card", "document": "doc", "word": "word", "world": "world", "chapter": "chapter"}[kind]
     name = f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}-{short}-{paths.check_id(item_id)}"
     folder = (world_trash(world_id) if world_id else global_trash()) / name
     folder.mkdir(parents=True)
@@ -214,7 +214,10 @@ def _history_of(folder: Path, record: dict) -> list[tuple[str, str]]:
         return [("word", item_id)]
     if kind == "document":
         words = folder / "languages" / item_id / "words"
-        return [("document", item_id)] + ([("word", p.stem) for p in words.glob("*.json")] if words.is_dir() else [])
+        return ([("document", item_id)] + ([("word", p.stem) for p in words.glob("*.json")] if words.is_dir() else [])
+                + ([("plan-chapters", item_id)] if record.get("doc_kind") == "plan" else []))
+    if kind == "chapter":
+        return [("chapter", f"{record.get('plan_id', '')}/{item_id}")]
     return []
 
 
@@ -224,7 +227,10 @@ def _forget_history(world_id: str | None, kind: str, item_id: str) -> None:
         return
     from app.storage import history
     try:
-        history.forget(world_id, kind, item_id)
+        if kind == "plan-chapters":  # a plan's chapters' text history (manuscript)
+            history.forget_plan_chapters(world_id, item_id)
+        else:
+            history.forget(world_id, kind, item_id)
     except (OSError, paths.InvalidId) as error:
         log.warning("Couldn't remove the history of %s %s: %s", kind, item_id, error)
 
@@ -310,6 +316,8 @@ def _restore(world_id: str, name: str) -> dict:
         result = _restore_doc(world_id, folder, record)
     elif kind == "word":
         result = _restore_word(world_id, folder, record)
+    elif kind == "chapter":
+        result = _restore_chapter(world_id, folder, record)
     else:
         raise TrashError("That can't be restored here.")
     from app.storage import history
@@ -381,11 +389,120 @@ def _restore_doc(world_id: str, folder: Path, record: dict) -> dict:
     path = paths.document_file(world_id, doc_id)
     data = _rewrite(path, id=doc_id) if as_copy else json.loads(path.read_text(encoding="utf-8"))
     changes.bump(path)
+    notes = ["Its id was taken meanwhile, so it came back as a copy under a new id."] if as_copy else []
+    # A plan's written chapters (manuscript) went with it.
+    if (folder / "manuscript" / old).is_dir():
+        target = paths.plan_manuscript_dir(world_id, doc_id)
+        if target.exists():
+            notes.append("Its chapters' text couldn't go back: there's already text under that plan. It's still in the trash.")
+        else:
+            _take_back(folder, root, f"manuscript/{old}", f"manuscript/{doc_id}")
+            if as_copy:
+                from app.storage import history, manuscript
+                manuscript.retarget_plan(world_id, old, doc_id)
+                history.follow_plan_chapters(world_id, old, doc_id, old_in_use=True)
     if as_copy:
         _history_follows(world_id, "document", old, doc_id)
-    notes = ["Its id was taken meanwhile, so it came back as a copy under a new id."] if as_copy else []
     return {"kind": "document", "doc_kind": data.get("kind", ""), "id": doc_id, "title": data.get("title", ""),
             "as_copy": as_copy, "notes": notes}
+
+
+def delete_chapter(world_id: str, plan_id: str, chapter_id: str) -> tuple[Any, dict, str, int]:
+    """A chapter with written text (manuscript): the text and the chapter (with its
+    scenes) go to the trash together, and come back together. The text moves in
+    first; if the chapter can't then be taken out of the plan, the text goes back
+    and nothing changes. Returns (plan, chapter removed, entry, words)."""
+    from app import plans
+    from app.storage import docs, manuscript
+    from app.storage.worlds import NotFound
+    with manuscript.chapter_lock(world_id, plan_id, chapter_id):
+        text = manuscript.get(world_id, plan_id, chapter_id)
+        doc = docs.get_doc(world_id, plan_id)
+        at = plans.find_chapter(doc.data, chapter_id)
+        if at is None:
+            raise NotFound("That chapter isn't in this plan.")
+        chapter = doc.data["chapters"][at]
+        count = manuscript.words(text.text) if text else 0
+        entry = open_entry(world_id, "chapter", chapter_id, plans.chapter_label(chapter, at),
+                           plan_id=plan_id, plan_title=doc.title, words=count)
+        rel = f"manuscript/{plan_id}/{chapter_id}.json"
+        entry.move_in(rel)
+        try:
+            def remove(data):
+                chapters = list(data.get("chapters", []))
+                index = plans.find_chapter(data, chapter_id)
+                removed = chapters.pop(index)
+                data["chapters"] = chapters
+                return removed, index
+            doc, (removed, index) = docs.edit_data(world_id, plan_id, remove)
+        except Exception:
+            _take_back(entry.folder, paths.world_dir(world_id), rel)
+            _remove(entry.folder)
+            raise
+        entry.record.update(chapter=removed, index=index)
+        name = entry.close([])
+    return doc, removed, name, count
+
+
+def _restore_chapter(world_id: str, folder: Path, record: dict) -> dict:
+    """The chapter back in its plan at its place (with its scenes), and its text.
+    If the plan is gone the text still comes back, listed as without a chapter."""
+    from app import plans
+    from app.models import ChapterText
+    from app.schema_upgrade import new_section_id
+    from app.storage import cards, docs, history, manuscript
+    from app.storage.worlds import NotFound
+    plan_id, old = record.get("plan_id", ""), record["id"]
+    chapter = dict(record.get("chapter") or {"id": old, "title": "", "note": "", "scenes": []})
+    root = paths.world_dir(world_id)
+    notes: list[str] = []
+    doc = None
+    try:
+        doc = docs.get_doc(world_id, plan_id)
+        plan_here = doc.kind == "plan"
+    except (NotFound, paths.InvalidId):
+        plan_here = False
+    chapter_id, as_copy = old, False
+    if plan_here and (plans.find_chapter(doc.data, old) is not None or paths.chapter_text_file(world_id, plan_id, old).exists()):
+        as_copy, chapter_id = True, new_section_id()
+        notes.append("Its id was taken meanwhile, so it came back as a copy under a new id.")
+    if plan_here:
+        live = {c.id for c in cards.all_cards(world_id)}
+        taken = {s["id"] for c in doc.data.get("chapters", []) for s in c.get("scenes", [])}
+        scenes = []
+        for scene in chapter.get("scenes", []):
+            scene = dict(scene)
+            if scene.get("id") in taken:
+                scene["id"] = new_section_id()
+            gone = [c for c in [scene.get("pov"), scene.get("place"), *(scene.get("cards") or [])] if c and c not in live]
+            for card_id in gone:
+                plans.drop_card({"chapters": [{"scenes": [scene]}]}, card_id)
+            if gone:
+                notes.append("Cards deleted since were left out of its scenes.")
+            scenes.append(scene)
+        chapter.update(id=chapter_id, scenes=scenes)
+
+        def put_back(data):
+            chapters = list(data.get("chapters", []))
+            plans.insert_at(chapters, min(int(record.get("index") or 0), len(chapters)), chapter)
+            data["chapters"] = chapters
+
+        with history.forced("restore"):
+            docs.edit_data(world_id, plan_id, put_back)
+    else:
+        notes.append("Its plan isn't in this world now: the text is back, listed under \"Chapter text without a chapter\" in Trash….")
+    rel = f"manuscript/{plan_id}/{old}.json"
+    if (folder / rel).exists():
+        _take_back(folder, root, rel, f"manuscript/{plan_id}/{chapter_id}.json")
+        if as_copy:
+            path = paths.chapter_text_file(world_id, plan_id, chapter_id)
+            data = ChapterText.model_validate(json.loads(path.read_text(encoding="utf-8")))
+            data.chapter_id = chapter_id
+            atomic.write_json(path, data.model_dump(mode="json"))
+            history.follow(world_id, "chapter", manuscript.key(plan_id, old), manuscript.key(plan_id, chapter_id), old_in_use=True)
+    title = record.get("title") or "Chapter"
+    return {"kind": "chapter", "id": chapter_id, "plan_id": plan_id, "title": title, "as_copy": as_copy,
+            "notes": list(dict.fromkeys(notes)), "words": record.get("words", 0)}
 
 
 def _restore_language(world_id: str, folder: Path, record: dict) -> dict:

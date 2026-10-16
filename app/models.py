@@ -236,6 +236,22 @@ class Word(BaseModel):
     updated_at: str = Field(default_factory=utcnow)
 
 
+class ChapterText(BaseModel):
+    """The written text of one story-plan chapter (manuscript, M1). Kept in its own
+    file, never inside the plan, so saving the plan never rewrites it and a long
+    chapter never slows the planner. A chapter has text when this file exists."""
+    format: int = 1
+    plan_id: str
+    chapter_id: str
+    text: str = ""          # exactly as typed (Markdown-style), never altered
+    revision: int = 0       # bumped on every save; a save based on an older one is refused
+    language: str = ""      # BCP 47 tag for spellcheck; "" = the world's default
+    target: int | None = Field(default=None, ge=1, le=10_000_000)  # an optional word target
+    note: str = ""          # only on copies kept in version history: why it was kept
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)
+
+
 class Folder(BaseModel):
     """A named group of documents in the sidebar. One level deep."""
     id: str = Field(default_factory=lambda: uuid.uuid4().hex[:10])
@@ -279,6 +295,9 @@ class World(BaseModel):
     relation_types: list[RelationType] = Field(default_factory=list)
     calendar: Calendar = Field(default_factory=lambda: Calendar.model_validate(schema_upgrade.DEFAULT_CALENDAR))
     style: str = "classic"   # one of schema_upgrade.STYLES; new worlds get NEW_WORLD_STYLE
+    # The language chapters are written in unless one says otherwise (spellcheck);
+    # "" = the browser's own. Optional: older world files load unchanged.
+    manuscript_language: str = ""
     created_at: str = Field(default_factory=utcnow)
     updated_at: str = Field(default_factory=utcnow)
 

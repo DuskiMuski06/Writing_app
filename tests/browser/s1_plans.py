@@ -137,8 +137,14 @@ try:
         confirm = page.locator("dialog.dialog")
         check("Delete asks first and says the cards stay", "the cards they name stay" in confirm.inner_text(), confirm.inner_text())
         confirm.locator("button", has_text="Delete story plan").click()
-        page.wait_for_timeout(1000)
-        check("the copy is deleted and its tab closes", len(plans()) == 1 and page.locator("[role=tab]", has_text="Copy of").count() == 0)
+        # Wait for the tab to close rather than a fixed second (the delete, then the
+        # documents refresh, can take longer on a busy machine).
+        try:
+            page.wait_for_function("![...document.querySelectorAll('[role=tab]')].some((t) => t.textContent.includes('Copy of'))", timeout=10000)
+        except Exception:
+            pass
+        check("the copy is deleted and its tab closes", len(plans()) == 1 and page.locator("[role=tab]", has_text="Copy of").count() == 0,
+              f"plans {len(plans())}, tabs still open {page.locator('[role=tab]', has_text='Copy of').count()}")
 
         # --- search ---
         page.keyboard.press("Control+k")

@@ -82,7 +82,7 @@ def create_world(name: str, description: str = "") -> World:
 
 
 def update_world(world_id: str, name: str | None = None, description: str | None = None,
-                 style: str | None = None) -> World:
+                 style: str | None = None, manuscript_language: str | None = None) -> World:
     with world_lock(world_id):
         world = get_world(world_id)
         if name is not None and name.strip():
@@ -91,6 +91,8 @@ def update_world(world_id: str, name: str | None = None, description: str | None
             world.description = description.strip()
         if style is not None:
             world.style = check_style(style)
+        if manuscript_language is not None:
+            world.manuscript_language = manuscript_language.strip()
         world.updated_at = utcnow()
         return _save(world)
 

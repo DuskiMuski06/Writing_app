@@ -18,6 +18,10 @@ What it holds (the sizes the finding-and-connecting brief asks for):
 - for the timeline overlays: a "Person" type with Born and Died (World dates),
   12 people, and a timeline of 2,000 entries, 30% about one of them and at a
   place (one of the plans' places), 20% spans
+- with --manuscript <world id> (added to a world already built, and kept there
+  like the rest): written text for the 100-chapter plan, exactly
+  MANUSCRIPT_WORDS words a chapter, and one chapter of LONG_CHAPTER_WORDS words
+  in the other plan
 
 Section text now and then repeats another card's title or alias, or a dictionary
 word, so mention and detection scans have something to find.
@@ -40,6 +44,8 @@ PEOPLE = 12
 BIG_TIMELINE = 2000
 STATUSES = ["Idea", "Outlined", "Drafted", "Revised", "Done"]
 PROSE_BYTES = 1_000_000
+MANUSCRIPT_WORDS = 3_000      # each of the 100-chapter plan's chapters
+LONG_CHAPTER_WORDS = 30_000   # the other plan's first chapter
 
 SYLLABLES = ("ka", "ve", "ro", "li", "sen", "tor", "ma", "qu", "ith", "dal", "ne", "os", "ur", "bri", "an",
              "el", "zo", "fen", "gar", "hu", "ys", "mor", "tha", "pel", "cri", "wa", "lo", "dun", "esh", "ri")
@@ -261,11 +267,61 @@ def build(data_dir: Path, seed: int = 7, cards: int = CARDS) -> str:
     return w
 
 
+def _exact_words(rng: random.Random, count: int, names: list[str], spellings: list[str]) -> str:
+    """Filler of exactly `count` words, in paragraphs, now and then naming a card."""
+    paragraphs: list[str] = []
+    total = 0
+    while total < count:
+        paragraph = " ".join(_sentence(rng, names, spellings) for _ in range(rng.randint(2, 6)))
+        words = paragraph.split()
+        if total + len(words) > count:
+            words = words[: count - total]
+            paragraph = " ".join(words) + "."
+        paragraphs.append(paragraph)
+        total += len(words)
+    return "\n\n".join(paragraphs)
+
+
+def add_manuscript(data_dir: Path, world_id: str, seed: int = 7) -> dict[str, int]:
+    """Written text for the world's plans: the 100-chapter plan's chapters get
+    MANUSCRIPT_WORDS words each, the other plan's first chapter LONG_CHAPTER_WORDS.
+    Saved through the app's own path. Returns {chapter key: words}."""
+    from app.storage import cards as card_store
+    from app.storage import docs as doc_store
+    from app.storage import lexicon as lexicon_store
+    from app.storage import manuscript, paths
+
+    paths.DATA_DIR = Path(data_dir).resolve()
+    rng = random.Random(seed * 1000 + 3)
+    names = [c.title for c in card_store.all_cards(world_id)[:400]]
+    spellings = [w.spelling for w in lexicon_store.all_words(world_id)[:100]]
+    plan_docs = sorted((d for d in doc_store.all_docs(world_id) if d.kind == "plan"),
+                       key=lambda d: -len(d.data.get("chapters", [])))
+    written: dict[str, int] = {}
+    big, other = plan_docs[0], plan_docs[1]
+    for chapter in big.data["chapters"]:
+        current = manuscript.get(world_id, big.id, chapter["id"])
+        text = _exact_words(rng, MANUSCRIPT_WORDS, names, spellings)
+        manuscript.save(world_id, big.id, chapter["id"], text, current.revision if current else 0)
+        written[manuscript.key(big.id, chapter["id"])] = MANUSCRIPT_WORDS
+    long_chapter = other.data["chapters"][0]["id"]
+    current = manuscript.get(world_id, other.id, long_chapter)
+    manuscript.save(world_id, other.id, long_chapter, _exact_words(rng, LONG_CHAPTER_WORDS, names, spellings),
+                    current.revision if current else 0)
+    written[manuscript.key(other.id, long_chapter)] = LONG_CHAPTER_WORDS
+    return written
+
+
 def main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("data_dir", type=Path, help="a scratch data/worlds folder (never the real data)")
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--manuscript", metavar="WORLD_ID", help="add the written chapters to a world already built")
     args = parser.parse_args(argv)
+    if args.manuscript:
+        written = add_manuscript(args.data_dir, args.manuscript, args.seed)
+        print(f"{len(written)} chapters, {sum(written.values()):,} words")
+        return
     print(build(args.data_dir, args.seed))
 
 

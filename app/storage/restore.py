@@ -57,7 +57,7 @@ from pydantic import ValidationError
 
 from app import doc_kinds
 from app.lexicon import new_word_id
-from app.models import Card, Document, Word, World, new_id, utcnow
+from app.models import Card, ChapterText, Document, Word, World, new_id, utcnow
 from app.storage import atomic, backups, changes, history, paths, snapshot
 
 log = logging.getLogger("worldbuilder.restore")
@@ -77,6 +77,8 @@ _IMAGE = re.compile(r"^images/([^/]+)/([^/]+)$")
 _WORD = re.compile(r"^languages/([^/]+)/words/([^/]+)\.json$")
 _LANG_FILE = re.compile(r"^languages/([^/]+)/files/([^/]+)$")
 _HISTORY = re.compile(r"^history/(card|document|word|world)/([^/]+)/([^/]+)$")  # B4
+_CHAPTER_TEXT = re.compile(r"^manuscript/([^/]+)/([^/]+)\.json$")  # a chapter's written text (manuscript)
+_CHAPTER_HISTORY = re.compile(r"^history/chapter/([^/]+)/([^/]+)/([^/]+)$")
 _UPLOAD = re.compile(r"^upload-([0-9a-f]{16})$")
 
 
@@ -385,6 +387,16 @@ def _check_file(rel: str, data: bytes) -> None:
             raise ValueError("its id or language isn't its folder and file name")
     elif m := _LANG_FILE.match(rel):
         paths.language_file("w", paths.check_id(m.group(1)), m.group(2))
+    elif m := _CHAPTER_TEXT.match(rel):
+        text = ChapterText.model_validate_json(data)
+        if text.plan_id != paths.check_id(m.group(1)) or text.chapter_id != paths.check_id(m.group(2)):
+            raise ValueError("its plan or chapter isn't its folder and file name")
+    elif m := _CHAPTER_HISTORY.match(rel):
+        paths.check_id(m.group(1))
+        paths.check_id(m.group(2))
+        if not history.NAME.match(m.group(3)):
+            raise ValueError("not a version's name")
+        ChapterText.model_validate_json(data)
     elif m := _HISTORY.match(rel):
         # An earlier version (B4): its name, and the model of its kind.
         kind, item_id, name = m.groups()

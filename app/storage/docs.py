@@ -202,7 +202,9 @@ def sweep_card(world_id: str, card_id: str) -> list[dict]:
     return removed
 
 
-def duplicate_doc(world_id: str, doc_id: str) -> Document:
+def duplicate_doc(world_id: str, doc_id: str, copy_text: bool = False) -> Document:
+    """A copy titled "Copy of …". A plan's chapters' written text (manuscript) is
+    copied only when asked (`copy_text`)."""
     source = get_doc(world_id, doc_id)
     if source.kind == "language":
         # Word ids are unique across the world (links name only the id), so a
@@ -213,6 +215,9 @@ def duplicate_doc(world_id: str, doc_id: str) -> Document:
         "id": new_id(title), "title": title, "created_at": utcnow(), "revision": 0,
     })
     save_doc(world_id, copy)
+    if copy_text and source.kind == "plan":
+        from app.storage import manuscript  # manuscript builds on this module
+        manuscript.copy_plan_text(world_id, source.id, copy.id)
     worlds.touch(world_id)
     return copy
 
@@ -232,5 +237,7 @@ def delete_doc(world_id: str, doc_id: str) -> str:
     with doc_lock(world_id, doc_id):
         entry = trash.open_entry(world_id, "document", doc_id, doc.title, doc_kind=doc.kind)
         entry.move_in(f"documents/{doc_id}.json")
+        if doc.kind == "plan":
+            entry.move_in(f"manuscript/{doc_id}")  # its chapters' written text goes with it
     worlds.touch(world_id)
     return entry.close([])

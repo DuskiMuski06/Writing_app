@@ -16,7 +16,7 @@ from fastapi import APIRouter, Body, HTTPException
 from app import plans
 from app.models import Document
 from app.storage import docs as doc_store
-from app.storage import paths
+from app.storage import manuscript, paths, trash
 from app.storage import worlds as world_store
 
 router = APIRouter(prefix="/api/worlds/{world_id}/documents/{doc_id}", tags=["plans"])
@@ -117,8 +117,13 @@ def update_chapter(world_id: str, doc_id: str, chapter_id: str, payload: dict[st
 
 @router.delete("/chapters/{chapter_id}")
 def delete_chapter(world_id: str, doc_id: str, chapter_id: str):
-    """Delete a chapter and its scenes. Returns {document, removed, problems}."""
+    """Delete a chapter and its scenes. Returns {document, removed, problems}.
+    A chapter with written text (manuscript) goes to the trash with its text,
+    so Undo brings both back: then also {trash, words}."""
     _plan_or_404(world_id, doc_id)
+    if paths.chapter_text_file(world_id, doc_id, chapter_id).exists():
+        doc, removed, entry, words = trash.delete_chapter(world_id, doc_id, chapter_id)
+        return _answer(world_id, doc, removed=removed, trash=entry, words=words)
 
     def remove(data):
         chapters = _chapters(data)

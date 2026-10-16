@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import migrations
-from app.routes import api, backups as backup_routes, export as export_routes, history as history_routes, images, lexicon, pages, plans, trash as trash_routes, types
+from app.routes import api, backups as backup_routes, export as export_routes, history as history_routes, images, manuscript as manuscript_routes, lexicon, pages, plans, trash as trash_routes, types
 from app.storage import atomic, backups, paths, restore
 from app.storage.paths import InvalidId
 from app.storage.worlds import NotFound
@@ -83,6 +83,7 @@ app.include_router(plans.router)
 app.include_router(backup_routes.router)
 app.include_router(backup_routes.recover_router)
 app.include_router(trash_routes.router)
+app.include_router(manuscript_routes.router)  # before history: its /history/chapter/{plan}/{chapter}
 app.include_router(history_routes.router)
 app.include_router(export_routes.router)
 

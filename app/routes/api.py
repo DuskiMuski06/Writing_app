@@ -36,6 +36,8 @@ class WorldUpdate(BaseModel):
     name: str | None = None
     description: str | None = None
     style: str | None = None
+    # The language chapters are written in by default (spellcheck): a BCP 47 tag, "" for the browser's.
+    manuscript_language: str | None = Field(default=None, max_length=35, pattern=r"^[A-Za-z0-9-]*$")
 
     @field_validator("style")
     @classmethod
@@ -144,7 +146,8 @@ async def workspace_payload(world_id: str):
 
 @router.patch("/worlds/{world_id}", response_model=World)
 async def update_world(world_id: str, payload: WorldUpdate):
-    return world_store.update_world(world_id, payload.name, payload.description, payload.style)
+    return world_store.update_world(world_id, payload.name, payload.description, payload.style,
+                                    manuscript_language=payload.manuscript_language)
 
 
 @router.delete("/worlds/{world_id}")
@@ -532,9 +535,10 @@ def run_filter(world_id: str, payload: dict[str, Any] = Body(...)):
 
 
 @router.post("/worlds/{world_id}/documents/{doc_id}/duplicate", response_model=Document, status_code=201)
-async def duplicate_document(world_id: str, doc_id: str):
+def duplicate_document(world_id: str, doc_id: str, copy_text: bool = False):
+    """`copy_text`: a plan's chapters' written text is copied too."""
     try:
-        return doc_store.duplicate_doc(world_id, doc_id)
+        return doc_store.duplicate_doc(world_id, doc_id, copy_text=copy_text)
     except doc_store.NotDuplicable as exc:
         raise HTTPException(422, {"errors": {"kind": str(exc)}})
 

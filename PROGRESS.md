@@ -4153,3 +4153,154 @@ Most of a card's delete is the sweep reading every card, as it did before B3.
 9. **A second location:** set it to a folder outside OneDrive (for example `C:\WB-scratch\second`), back up, and check the zip appears there too.
 10. **Export:** **Export as Markdown…**, unzip it, and open a few cards and the plan in a Markdown reader.
 11. **Afterwards:** stop the scratch app (Ctrl+C) and check your real `data\worlds` folder's files still show their old modified times. Only when all of that looks right, use restore on the real data. A restore always takes its own safety backup first.
+
+---
+
+## 16. Manuscript writing page (branch `manuscript`)
+
+The written text of a story plan's chapters, written in a pane with an Obsidian-like feel: plain Markdown-style text, `[[links]]`, card names marked as you write, and backlinks both ways. Requested 2026-10-16 with a written brief (M0–M5), built one phase at a time with the user's go-ahead between phases. Branch `manuscript` from `master` after `safety` was merged (`339186c`); one commit per phase; never merged by me.
+
+> **Status (2026-10-16):** M0 (the proposal) accepted with the answers below. M1 built (storage, API and safety, no UI), waiting for the user.
+
+### Confirmed decisions (from the brief and the M0 answers)
+- **A chapter is not a card.** Scenes and everything else in the planner stay planning-only; only chapters have written text. No card type, not in the card list or counts, not in the graph, no tags.
+- **Never contribute writing.** No suggestions, generated or "improved" content, no AI. Test text is synthetic filler only; never text from the user's worlds.
+- **Storage:** one JSON file per chapter, `<world>/manuscript/<plan id>/<chapter id>.json`, through the hardened writer, with a revision. A chapter has text when its file exists; nothing is added to plan files.
+- **Size cap:** 1,000,000 characters a chapter (answer 3), refused with a clear message, never cut.
+- **Never lose a word:** autosave with flushes, a local draft copy, conflicts keep both texts (the losing one labelled in history, then a choice), backups include the text, history keeps versions, the trash keeps deleted chapters' text with Undo, text without a chapter is listed and never deleted by the app.
+- **Deleting a chapter:** only a chapter with text goes to the trash, with its text (answer 2). One without text is deleted as before.
+- **Editor technique (M0, measured):** `contenteditable="true"` with one `<div>` per line, formatting refused, pastes inserted as escaped blocks in one undoable step; no windowing; marks, links and find highlights are display-only (the Highlight API).
+- **Card names in chapters:** matched case-sensitively, in chapters only (answer 1, option (b)).
+- **Links:** `[[Name]]`, `[[Name|shown text]]`, `[[card:Name]]`, `[[chapter:Name]]`, `[[#tag]]`, and the `@id` forms the picker inserts when a name is ambiguous or a chapter is untitled (answer 4). Renames never rewrite text; "update links" is offered, off by default, with a history snapshot and one Undo.
+- **History cap:** stays 200 MB a world, shared with cards (answer 5).
+- **Default chapter language:** an optional `manuscript_language` key in `world.json`; older world files load unchanged (answer 6).
+- **Text without a chapter** is listed in Trash… ("Chapter text without a chapter") (answer 7).
+- **No "duplicate world" feature** is added: restoring a backup as a new world already copies the manuscript (answer 8).
+- **Ctrl+F** inside the editor opens the chapter's own find and replace (answer 9).
+- **No new dependencies** (no CodeMirror, ProseMirror, TipTap or the like) without asking. Hex colours only in `theme.css`, all four styles, no new hues; the known contrast exceptions (§5) not made worse.
+- **Tests:** the fast tier (`pytest -m "not slow"`) after each edit, the full tier (all of pytest and every Edge check) before every report, saying which ran and how long.
+- **Targets (brief section F):** open 3,000 words ≤ 400 ms and 30,000 ≤ 1 s; typing in the 30,000-word chapter with marks median ≤ 30 ms and p95 ≤ 100 ms (against a bare editor, alternated, with the ratio); no main-thread task over 50 ms from saving; a 200 KB server write ≤ 50 ms; re-indexing one chapter ≤ 50 ms (and the full build for 100 chapters); Ctrl+K full text ≤ 200 ms; a backup within the B1 target.
+
+### Baseline (before any change, 2026-10-16)
+- **Fast tier** (`pytest -m "not slow"`): 344 passed in 91 s.
+- **Full tier** (all of pytest and every Edge check): 1,642 s; pytest 349, every Edge check passing except `s1_plans` 21 of 22 (an intermittent timing check, see M1's Verified; it passed 22 of 22 twice alone).
+
+### Steps
+| Step | Commit | Status |
+|---|---|---|
+| M0. Proposal (no code committed; throwaway measurements) | — | accepted 2026-10-16 |
+| M1. Storage, API and safety (sections A and B), no UI | (this commit) | built, waiting for the user |
+| M2. The writing page | | |
+| M3. Links and marks in the editor | | |
+| M4. Backlinks, Ctrl+K full text, the rename policy | | |
+| M5. Planner integration, compile and export, docs | | |
+
+### M0 measurements (throwaway scripts, not in the app)
+On the 2,000-card synthetic world with generated filler:
+
+| Measured | Result |
+|---|---|
+| Card-name scan of a 3,500-word chapter / a 35,000-word one | 2.3 ms / 23 ms |
+| Full build over 100 chapters of 3,500 words | 231 ms |
+| Full-text search over 101 chapters | 0–1.4 ms |
+| A 211 KB chapter file through the safe writer | 1.9 ms median |
+| Typing in 35,000 words, `contenteditable="true"`, a block per line: bare / with marks | 14 / 14 ms median (p95 14 / 17; ratio 1.00) |
+| The same text in one block (with `<br>` or line breaks) | 31–35 ms median, even bare |
+| Showing 35,000 words with marks | about 140 ms |
+| Pasting 50,000 words: the app's existing paste (`execCommand('insertText')`) | 667 s (unusable) |
+| Pasting 50,000 words as escaped blocks: no marks / with marks | 42 ms / 267 ms (longest task 182–246 ms, the marks' rescan); exact, one Ctrl+Z |
+| IME composition and Spanish (é, ¿ ¡, ñ) | exact |
+
+### M1 as built (storage, API and safety; no UI)
+- **`app/models.py`:**
+  - **`ChapterText`:** `format`, `plan_id`, `chapter_id`, `text` (exactly as sent), `revision`, `language` ("" = the world's default), `target` (optional words, 1–10,000,000), `note` (only on copies kept in history: why it was kept), `created_at`, `updated_at`.
+  - **`World.manuscript_language`:** optional, "".
+- **`app/storage/paths.py`:** `manuscript_dir`, `plan_manuscript_dir`, `chapter_text_file` (both ids checked).
+- **`app/storage/manuscript.py`** (new):
+  - **`save`:** under a lock per chapter; the plan and chapter must exist (404). A save must name the revision it's based on (0 for no text yet); a stale one is refused with the current text (`TextConflict`, 409) and changes nothing. Over 1,000,000 characters: 413, "Nothing was saved, and the text is still on the page." Language and target are checked. Then the history rules, then the hardened writer.
+  - **`replacing`** ("keep mine" after a conflict): the text there now is kept in history first, labelled "Replaced by a save from another window".
+  - **`set_aside`:** the losing text of a conflict, kept in history labelled "Your text, set aside after a change in another window", never made current.
+  - **`snapshot`:** the chapter as it is, kept in history with a label, before a replace-all or another bulk edit.
+  - **`plan_summary`:** each chapter with text: words, characters, revision, language, target.
+  - **`orphans`:** text whose plan is gone (or isn't a plan) or whose chapter isn't in the plan any more, with why; never deleted by the app (the trash's purge doesn't see them).
+  - **`attach_orphan`:** a new, untitled chapter at the end of a chosen plan holding the text (its own id when free); the new file is written before the old one goes; history follows.
+  - **`copy_plan_text`** (a plan duplicated with `copy_text`), **`retarget_plan`** (a plan back from the trash under a new id), **`restore_version`** (history restore).
+- **`app/storage/history.py`:**
+  - **A new kind, `chapter`,** id `<plan id>/<chapter id>`, kept at `history/chapter/<plan>/<chapter>/`, under the B4 rules; the world's size cap counts it.
+  - **`keep(world, kind, id, data, note)`:** a labelled version now, whatever the rules (retention applies).
+  - **Labels** are read from the end of each version file with its time, and listed as `note`.
+  - **A chapter's one-line summary** says how many words were added or removed, and whether the language or target changed.
+  - **`forget_plan_chapters`, `follow_plan_chapters`** for a whole plan's text.
+- **`app/storage/trash.py`:**
+  - **`delete_chapter`:** the text moves into a `chapter` entry first, then the chapter (with its scenes) is taken out of the plan; if that fails, the text goes back and nothing changes. The record keeps the chapter, its place and its word count.
+  - **Restoring a chapter:** back at its place with its scenes (scene ids taken meanwhile get new ones; cards deleted since are left out, and said) and its text; as a copy under a new id if its id is taken; if the plan is gone, the text still comes back, listed as without a chapter, and said.
+  - **A plan** goes to the trash with its whole `manuscript/<plan>/` folder and comes back with it (a copy's files name their new plan, and their history follows).
+  - **Deleting for good** removes a chapter's or a plan's text history too.
+- **`app/storage/docs.py`:** deleting a plan moves its text with it; `duplicate_doc(..., copy_text=False)` copies the text only when asked (the copies start at revision 1).
+- **`app/storage/restore.py`:** backups' `manuscript/<plan>/<chapter>.json` (validated against `ChapterText`, its plan and chapter matching its path) and `history/chapter/<plan>/<chapter>/<version>` are accepted and checked; a damaged one is named and refused.
+- **API:**
+
+  | Endpoint | What it does |
+  |---|---|
+  | `GET /api/worlds/{w}/documents/{plan}/chapters/{chapter}/text` | the text (an empty one, revision 0, `exists: false`, when there's none yet), with `words` |
+  | `PUT …/text {text, base_revision, language?, target?, replacing?}` | saved; 409 `{detail, current}` when stale; 413 over the cap |
+  | `POST …/text/set-aside {text, note?}` | kept in history, labelled (201) |
+  | `POST …/text/snapshot {note}` | the current text kept in history, labelled (201) |
+  | `GET /api/worlds/{w}/documents/{plan}/manuscript` | each chapter with text: words and more |
+  | `GET /api/worlds/{w}/manuscript/orphans` | text without a chapter |
+  | `POST /api/worlds/{w}/manuscript/orphans/{plan}/{chapter}/attach {plan_id}` | a new chapter for it |
+  | `GET /api/worlds/{w}/history/chapter/{plan}/{chapter}[/{name}]`, `POST …/{name}/restore` | a chapter's version history (registered before the general history routes) |
+  | `DELETE …/documents/{plan}/chapters/{chapter}` | a chapter with text: to the trash with its text, answering also `{trash, words}` |
+  | `POST …/documents/{id}/duplicate?copy_text=true` | a plan's copy with its text |
+  | `PATCH /api/worlds/{w} {manuscript_language}` | the world's default chapter language |
+
+- **`tests/synthetic_world.py --manuscript <world id>`:** adds the written chapters to a synthetic world already built, through the app's own save: exactly 3,000 words for each of the 100-chapter plan's chapters and 30,000 for the other plan's first chapter (101 chapters, 330,000 words, 2.2 MB; the long chapter is a 181 KB file), kept in the world like the rest.
+
+**Defaults applied in M1:**
+1. **Paths:** `manuscript/<plan id>/<chapter id>.json` inside the world folder, so backups, world deletes and restores carry it with no change of their own.
+2. **Status codes:** 409 with the current text for a stale save, 413 for text over the cap, 404 for a chapter that isn't in the plan.
+3. **A duplicated plan's text** starts at revision 1 (it exists, as if saved once).
+4. **Text without a chapter** gets a new untitled chapter at the end of the chosen plan; it keeps its own chapter id when that's free.
+5. **Labels on history versions** are kept in the version file itself (a `note` key that only history copies carry).
+6. **The trash keeps deleted chapters' text 60 days** like everything else (B3); text without a chapter isn't in the trash and is never purged.
+
+**Found while testing (fixed):**
+- **Attaching text without a chapter back into its own plan** saw its own file as "taken" and gave it a new id; it now keeps its id.
+- **An edit** had dropped the escapes from the pattern that reads version labels, which stopped the app from starting; found at once by the import check.
+- **Test faults:** the relations answer has `edges`, not `nodes`; `s1_plans`'s fixed one-second wait after deleting a plan (see Verified).
+
+**Verified:**
+- **pytest:** 371 (349 before), the slow ones included. `tests/test_manuscript.py`, 22 new:
+  - **storage:** the text in its own file, byte for byte as sent (`\r\n`, tabs, ¿ ¡ ñ « »), and the plan file unchanged by text saves; saving the plan (a note, a scene) never touches the text file (bytes and time); "has text" from the file; chapter ids stable under rename, reorder and a scene moved between chapters;
+  - **limits and refusals:** over the cap refused (413) and the text unchanged, exactly the cap accepted; a chapter or plan that isn't there (404); bad text, revision or target (422); language and target saved;
+  - **not a card:** no card in the lists, counts, relations or search;
+  - **the world's default language** (and an older world with none);
+  - **conflicts:** a stale save refused with the current text; the losing text set aside, labelled; "keep mine" with the other text kept, labelled; 8 writers at once from the same revision: exactly one saved, seven told, none applied;
+  - **a snapshot before a bulk edit** (refused when there's no text);
+  - **history:** versions kept and listed with summaries; restoring one, refused against a stale revision, and itself undoable;
+  - **history growth:** 1,000 autosaves of a 100 KB chapter (typing for 50 minutes, a save every 3 s, a paragraph cut every 100 saves) keep **11 versions, 0.98 MB**, not 1,000 copies (100 MB);
+  - **the trash:** a chapter with text and its scenes: both in the trash (the confirmation's word count in the answer), the plan without it; Undo puts it back at its place, scenes and all, text byte for byte; a chapter without text deleted as before; a plan with its text; deleting for good removes the text history of a chapter, and of a whole plan;
+  - **text without a chapter:** an older plan version restored without a chapter leaves its text listed with why; the purge doesn't touch it; attaching gives it its chapter back; a plan removed by hand leaves its text listed;
+  - **duplicating a plan:** the text only when asked, and the copy's text its own;
+  - **a world** deleted and restored with its manuscript;
+  - **backup, wipe, restore:** the manuscript and its history in the zip, wiped, restored in place, byte for byte; a damaged chapter file in a backup is named and refused.
+  - **Mutations** (each made tests fail): no revision check: 2; text unlinked instead of moved to the trash: 1; no chapter history: 2; the backup check skipped: 1; a deleted plan leaving its text behind: 1.
+- **Edge:** nothing visible changed in M1; the full tier's Edge checks ran as regressions: the full tier (pytest and every Edge check) ran in **1,616 s**, on the scratch copy with the synthetic world and its manuscript:
+  - `s2_planner` 59, `s3_appears` 35, `s4_timeline` 30, `s5_overlays` 36, `s5_echo` 6;
+  - `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f6_limit` 46, `f7_click` 41;
+  - `d1smoke` 18, `d2regress` (no errors), `d3` 72, `d4` 50, `d5` 54, `d6` 31, `d6_layout` 5, `keyboard` 23;
+  - `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `styles_check` 16, `styles_extremes` 12, `styles_colour` 17;
+  - `b1_backups` 26, `b2_restore` 23, `b3_trash` 23, `b4_history` 25, `b5_export` 17.
+  - **`s1_plans`** 21 of 22, as in the baseline on master before any change: "the copy is deleted and its tab closes" waited a fixed second after deleting a plan, and the tab sometimes took longer to close on a busy machine (alone it failed 1 run of 3). The check now waits up to 10 s for the tab to close and says which part failed: 22 of 22, 5 runs of 5.
+- **Speed** (on the scratch synthetic world with its manuscript):
+
+  | Measured | Result | Target |
+  |---|---|---|
+  | Saving a 200 KB chapter, server side (lock, revision, history rules, safe write) | 19.7 ms median, 28.4 ms slowest | ≤ 50 ms |
+  | The same over HTTP | 22.7 ms median, 30.0 ms slowest | |
+  | A backup of every world, the manuscript included | 3.7 s (3.1 MB, verified) | B1: 2.7–3.8 s |
+  | History of 1,000 autosaves of a 100 KB chapter | 11 versions, 0.98 MB | not 1,000 copies |
+
+**Not verified:**
+- **Killing the server mid-typing:** M2 (the editor's draft and recovery); M1's part, that a save either lands whole or not at all, rests on the hardened writer's tests (B1).
+- **A real second device:** conflicts were tested as concurrent requests, not two machines over OneDrive.

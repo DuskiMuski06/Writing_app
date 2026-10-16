@@ -44,7 +44,7 @@ from app.storage import atomic, paths
 
 log = logging.getLogger("worldbuilder.history")
 
-KINDS = ("card", "document", "word", "world")
+KINDS = ("card", "document", "word", "world", "chapter")  # a chapter's id is "<plan id>/<chapter id>"
 EVERY = 5 * 60            # s
 REMOVED_CHARS = 200
 REMOVED_SHARE = 0.30
@@ -95,6 +95,9 @@ def item_dir(world_id: str, kind: str, item_id: str) -> Path:
         raise VersionNotFound(f"There's no history of {kind!r}.")
     if kind == "world" and item_id != "world":
         raise VersionNotFound("A world's own history is under the id \"world\".")
+    if kind == "chapter":
+        plan_id, _, chapter_id = str(item_id).partition("/")
+        return history_dir(world_id) / "chapter" / paths.check_id(plan_id) / paths.check_id(chapter_id)
     return history_dir(world_id) / kind / paths.check_id(item_id)
 
 
@@ -254,6 +257,28 @@ def _keep(world_id: str, kind: str, item_id: str, data: bytes, revision: int, no
     _cap_world(world_id)
 
 
+def keep(world_id: str, kind: str, item_id: str, data: dict, note: str) -> str:
+    """Keep `data` as a version now, labelled with `note`, whatever the rules say
+    (text set aside after a conflict, the state before a replace-all or a link
+    update). Retention applies as for any version. Returns its name."""
+    now = _clock()
+    copy = {**data, "note": note}
+    raw = json.dumps(copy, indent=2, ensure_ascii=False).encode("utf-8")
+    folder = item_dir(world_id, kind, item_id)
+    versions = _versions(folder)
+    name = _name(now, int(copy.get("revision") or 0), {v[0] for v in versions})
+    atomic.write_bytes(folder / name, raw)
+    _size_changed(world_id, len(raw))
+    versions.append((name, now, len(raw)))
+    _prune_item(world_id, folder, versions, now)
+    _cap_world(world_id)
+    with _lock:
+        state = _state.get((world_id, kind, item_id))
+        if state is not None:
+            state["newest"] = now
+    return name
+
+
 def _failed(world_id: str, kind: str, item_id: str, error: Exception) -> None:
     log.warning("Couldn't keep the earlier version of %s %s in %s: %s", kind, item_id, world_id, error)
     with _lock:
@@ -310,8 +335,15 @@ def _all_versions(world_id: str) -> list[tuple[Path, float, int]]:
             continue
         with os.scandir(base) as items:
             for item in items:
-                if item.is_dir():
+                if not item.is_dir():
+                    continue
+                if kind != "chapter":
                     out.extend((Path(item.path) / name, when, size) for name, when, size in _versions(Path(item.path)))
+                    continue
+                with os.scandir(item.path) as chapters:  # history/chapter/<plan>/<chapter>/
+                    for chapter in chapters:
+                        if chapter.is_dir():
+                            out.extend((Path(chapter.path) / name, when, size) for name, when, size in _versions(Path(chapter.path)))
     return out
 
 
@@ -359,6 +391,35 @@ def forget(world_id: str, kind: str, item_id: str) -> None:
     _size_changed(world_id, -size)
     with _lock:
         _state.pop((world_id, kind, item_id), None)
+
+
+def forget_plan_chapters(world_id: str, plan_id: str) -> None:
+    """A plan removed for good: the history of its chapters' text goes too."""
+    folder = history_dir(world_id) / "chapter" / paths.check_id(plan_id)
+    if not folder.is_dir():
+        return
+    size = sum(p.stat().st_size for p in folder.rglob("*.json"))
+    atomic._retrying(lambda: shutil.rmtree(folder))
+    _size_changed(world_id, -size)
+    with _lock:
+        for key in [k for k in _state if k[0] == world_id and k[1] == "chapter" and k[2].startswith(f"{plan_id}/")]:
+            _state.pop(key, None)
+
+
+def follow_plan_chapters(world_id: str, old_plan: str, new_plan: str, old_in_use: bool) -> None:
+    """A plan back under a new id: its chapters' text history follows (moved when
+    the old id is free, copied while it's in use)."""
+    old = history_dir(world_id) / "chapter" / paths.check_id(old_plan)
+    new = history_dir(world_id) / "chapter" / paths.check_id(new_plan)
+    if not old.is_dir() or new.exists():
+        return
+    if not old_in_use:
+        new.parent.mkdir(parents=True, exist_ok=True)
+        atomic._retrying(lambda: os.rename(old, new))
+        return
+    files = {new / p.relative_to(old): atomic.read_bytes(p) for p in old.rglob("*.json")}
+    atomic.write_staged(files)
+    _size_changed(world_id, sum(len(b) for b in files.values()))
 
 
 def follow(world_id: str, kind: str, old_id: str, new_id: str, old_in_use: bool) -> None:
@@ -433,6 +494,7 @@ def listing(world_id: str, kind: str, item_id: str, current: dict | None) -> dic
         rows.append({
             "name": name, "replaced_at": datetime.fromtimestamp(when, timezone.utc).isoformat(timespec="seconds"),
             "saved_at": saved, "revision": int(NAME.match(name).group(5)), "size": size, "summary": summary,
+            "note": _notes.get(str(folder / name), ""),
         })
     now_summary = ""
     if current is not None:
@@ -443,7 +505,9 @@ def listing(world_id: str, kind: str, item_id: str, current: dict | None) -> dic
 
 
 _SAVED_AT = re.compile(rb'"updated_at":\s*"([^"]*)"')
+_NOTE = re.compile(rb'"note":\s*("(?:[^"\\]|\\.)*")')
 _saved_times: dict[str, str] = {}
+_notes: dict[str, str] = {}   # a version's own label ("Your text, set aside…"), read with its time
 
 
 def _saved_at(path: Path, read: bool = True) -> str | None:
@@ -461,12 +525,20 @@ def _saved_at(path: Path, read: bool = True) -> str | None:
             tail = handle.read()
         found = _SAVED_AT.findall(tail)
         value = found[-1].decode("utf-8") if found else ""
+        noted = _NOTE.findall(tail)
+        try:
+            note = json.loads(noted[-1]) if noted else ""
+        except ValueError:
+            note = ""
     except OSError:
         return ""
     with _lock:
         if len(_saved_times) > _SUMMARY_CACHE:
             _saved_times.clear()
+            _notes.clear()
         _saved_times[key] = value
+        if note:
+            _notes[key] = note
     return value
 
 
@@ -564,9 +636,30 @@ def _compare(old: Any, new: Any, noun: str, out: list[str]) -> None:
     out.append(f"{noun} changed")
 
 
+def _word_count(text: Any) -> int:
+    return len(str(text or "").split())
+
+
 def summarise(kind: str, old: dict | None, new: dict | None) -> str:
     if old is None or new is None:
         return ""
+    if kind == "chapter":
+        before, after = _word_count(old.get("text")), _word_count(new.get("text"))
+        out = []
+        if after > before:
+            out.append(f"{after - before:,} words added")
+        elif before > after:
+            out.append(f"{before - after:,} words removed")
+        elif old.get("text") != new.get("text"):
+            out.append("text changed")
+        if old.get("language", "") != new.get("language", ""):
+            out.append("language changed")
+        if old.get("target") != new.get("target"):
+            out.append("word target changed")
+        if not out:
+            return "No visible change."
+        text = ", ".join(out)
+        return f"{text[0].upper()}{text[1:]} ({after:,} words)."
     out: list[str] = []
     for key, noun in _NOUNS.get(kind, []):
         _compare(old.get(key), new.get(key), noun, out)
@@ -600,6 +693,10 @@ def restore(world_id: str, kind: str, item_id: str, name: str, base_revision: in
     first. Returns the item as saved now and notes on anything that couldn't
     come back as it was."""
     old = version(world_id, kind, item_id, name)
+    if kind == "chapter":
+        from app.storage import manuscript
+        plan_id, _, chapter_id = item_id.partition("/")
+        return manuscript.restore_version(world_id, plan_id, chapter_id, old, base_revision)
     if kind == "card":
         return _restore_card(world_id, item_id, old, base_revision)
     if kind == "word":
@@ -758,4 +855,5 @@ def reset() -> None:
         _sizes.clear()
         _summaries.clear()
         _saved_times.clear()
+        _notes.clear()
         _failures.update(count=0, last=None)
