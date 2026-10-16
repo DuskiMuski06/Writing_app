@@ -3331,7 +3331,7 @@ It could also happen without a question about that size. After "Show anyway" for
 
 Backups, restore and recovery, a trash with Undo, version history, and export. Requested 2026-10-15 with a written brief (B1–B5), built one phase at a time with the user's go-ahead between phases. Branch `safety` from `master` after `story` was merged (`35047ca`); one commit per phase.
 
-> **Status (2026-10-15):** B1 done (its speed fix applied after the user's "continue"). B2 done; its restore speed fix applied on 2026-10-16 (a first restore 12.5 s → about 4 s). B3 done (a save-race fix found after it, `f181c20`). B4 done. B5 built; the final report is at the end of this section. Nothing is merged.
+> **Status (2026-10-15):** B1 done (its speed fix applied after the user's "continue"). B2 done; its restore speed fix applied on 2026-10-16 (a first restore 12.5 s → about 4 s). B3 done (a save-race fix found after it, `f181c20`). B4 done. B5 done; the final report is at the end of this section. At the user's "merge", `safety` was merged into `master` on 2026-10-16 (fast-forward to `87ce944`).
 
 ### Confirmed decisions (from the brief)
 - **Safety beats speed and cleverness.** Nothing here may change the user's text.
@@ -3352,7 +3352,7 @@ Backups, restore and recovery, a trash with Undo, version history, and export. R
 | B2. Restore and recover | a92c066, speed fix 62fa608 | done |
 | B3. Trash and Undo | e55fd81, save-race fix f181c20 | done |
 | B4. Version history | 82c4d99 | done |
-| B5. Export | (this commit) | built; final report below |
+| B5. Export | 87ce944 | done; final report below |
 
 ### B1 as built
 - **`app/storage/backups.py`:**
