@@ -121,6 +121,9 @@ def test_the_worlds_default_chapter_language(client, world):
     assert client.get(api(world)).json()["manuscript_language"] == ""  # older worlds load with the default
     assert client.patch(api(world), json={"manuscript_language": "es-MX"}).json()["manuscript_language"] == "es-MX"
     assert client.patch(api(world), json={"manuscript_language": "<bad>"}).status_code == 422
+    # The world page hands it to the writing page with the rest of the world.
+    page = client.get(f"/worlds/{world['id']}").text
+    assert '"manuscript_language": "es-MX"' in page or '"manuscript_language":"es-MX"' in page
 
 
 # --- B. conflicts ---
@@ -129,7 +132,7 @@ def test_a_stale_save_is_refused_with_the_current_text_and_both_texts_are_kept(c
     plan, (one, *_) = plan_with_chapters(client, world)
     save(client, world, plan, one, "Window A's text", 0)          # revision 1
     stale = save(client, world, plan, one, "Window B's text", 0)  # based on 0
-    assert stale.status_code == 409 and stale.json()["current"]["text"] == "Window A's text"
+    assert stale.status_code == 409 and stale.json()["detail"]["current"]["text"] == "Window A's text"
     assert client.get(text_url(world, plan, one)).json()["text"] == "Window A's text"
     # B keeps its text: set aside, labelled, never current.
     kept = client.post(text_url(world, plan, one) + "/set-aside", json={"text": "Window B's text"})

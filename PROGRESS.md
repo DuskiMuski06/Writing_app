@@ -327,7 +327,7 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 - **Cheaper drawing for big graphs** (F6 (c): fewer elements per card, or drawing in slices so Cancel works while drawing): a real world of about 1,000 cards where you use the mentions layer. Until then a drawing over 25,000 elements asks first and says it may freeze the tab (§14, "The graph's size question"); an approved one is an accepted known limit.
 - **F6 (b), a faster layout:** only if the mentions layer is slow on a real world, and only with a check that saved trees keep their look or an explicit decision from the user.
 - **F6 (d), limits on the mentions layer:** when you see the size question in normal use on a real world. Until then the size question covers it (§14, "The graph's size question").
-- **S2 (b) and (c), sidebar redraws** (saving a view's selection without re-rendering the sidebar; no re-render when a non-card document is saved): a real world of about 1,000 cards where saving feels slow.
+- **S2 (b) and (c), sidebar redraws** (saving a view's selection without re-rendering the sidebar; no re-render when a non-card document is saved): a real world of about 1,000 cards where saving feels slow. Partly done in M2 (§16): a workspace change (a tab opened, closed or switched) no longer redraws the list; saving a non-card document still does.
 - **S5 (c), drawing only the timeline entries in view:** a real timeline with a few hundred entries that feels slow on the real screen.
 - **S5, redrawing overlays only after a pan stops:** a real timeline with overlays and more than about 300 entries that feels slow.
 - **World styles' contrast shortfalls** (placeholder text and input borders, above): when you approve changing those colour values.
@@ -4160,7 +4160,7 @@ Most of a card's delete is the sweep reading every card, as it did before B3.
 
 The written text of a story plan's chapters, written in a pane with an Obsidian-like feel: plain Markdown-style text, `[[links]]`, card names marked as you write, and backlinks both ways. Requested 2026-10-16 with a written brief (M0–M5), built one phase at a time with the user's go-ahead between phases. Branch `manuscript` from `master` after `safety` was merged (`339186c`); one commit per phase; never merged by me.
 
-> **Status (2026-10-16):** M0 (the proposal) accepted with the answers below. M1 built (storage, API and safety, no UI), waiting for the user.
+> **Status (2026-10-16):** M0 (the proposal) accepted with the answers below. M1 built (storage, API and safety, no UI). M2 built (the writing page), waiting for the user.
 
 ### Confirmed decisions (from the brief and the M0 answers)
 - **A chapter is not a card.** Scenes and everything else in the planner stay planning-only; only chapters have written text. No card type, not in the card list or counts, not in the graph, no tags.
@@ -4189,8 +4189,8 @@ The written text of a story plan's chapters, written in a pane with an Obsidian-
 | Step | Commit | Status |
 |---|---|---|
 | M0. Proposal (no code committed; throwaway measurements) | — | accepted 2026-10-16 |
-| M1. Storage, API and safety (sections A and B), no UI | (this commit) | built, waiting for the user |
-| M2. The writing page | | |
+| M1. Storage, API and safety (sections A and B), no UI | `9d3294b` | built, accepted |
+| M2. The writing page | (this commit) | built, waiting for the user |
 | M3. Links and marks in the editor | | |
 | M4. Backlinks, Ctrl+K full text, the rename policy | | |
 | M5. Planner integration, compile and export, docs | | |
@@ -4304,3 +4304,79 @@ On the 2,000-card synthetic world with generated filler:
 **Not verified:**
 - **Killing the server mid-typing:** M2 (the editor's draft and recovery); M1's part, that a save either lands whole or not at all, rests on the hardened writer's tests (B1).
 - **A real second device:** conflicts were tested as concurrent requests, not two machines over OneDrive.
+
+### M2 as built (the writing page)
+- **Opening it:** "Write" on a chapter in the planner (the chapter's menu, and the inspector when a chapter is selected) opens its writing page as a pane, so it can sit beside a card, the planner or a timeline. The tab is named after the chapter ("Chapter 3: Title") and is saved with the layout like any tab. A chapter isn't listed in the sidebar (it isn't a document). Ctrl+K and backlinks open chapters from M4.
+- **`app/static/js/kinds/chapter.js`** (a new kind, `chapter`, id `<plan id>~<chapter id>`):
+  - **Header:** the plan (opens it in the planner), the chapter's title, Previous and Next (off at the ends).
+  - **Toolbar:** Write / Read; Find; Display (text size, line width, line spacing); Language; Word target…; Scenes; Focus. The pane menu adds Version history… and Open in the planner.
+  - **The editor:** `contenteditable`, one block per line, a named text box, `spellcheck` on, `autocorrect` and `autocapitalize` off, `lang` from the chapter or the world's default. No smart quotes or auto-pairing (the app adds none). Bold, italic and other formatting commands are refused; Enter and Shift+Enter both start a new line; paste and drop are plain text, exact, one undoable step; dragging text out is off, so nothing comes back as markup. A save waits for an IME composition to end.
+  - **Footer:** words and characters, live (redone 0.4 s after typing stops); with a target, "1,200 / 3,000 words" and a bar described in words ("1,200 of 3,000 words"), with a check mark and "Target reached" when it is; the save state in words; Retry when a save failed.
+  - **Reading mode:** the text formatted (headings `#`, lists, quotes, `---` as a break, `**bold**`, `*italic*` and `_italic_`; `[[Name|shown]]` shows its shown text). A view of the text, never stored.
+  - **The scenes panel** (shown by default; a button hides it): the chapter's planned scenes, read-only: number, title, status, point of view, place, cards present, note. Clicking one opens the planner with it selected.
+  - **Focus mode** hides the sidebar and the scenes panel and maximizes the pane; the same button leaves it (and closing the pane does).
+  - **Display settings** (size, width, spacing, scenes panel, focus) are this viewer's own, kept in `localStorage` (`worldbuilder:writing`).
+  - **Language:** common tags, "Other…" (any tag) and "The world's default"; saved with the chapter. The world's default (`manuscript_language`) comes to the page with the world.
+  - **Word target…:** a number of words, or none; saved with the chapter.
+- **`app/static/js/manuscript/session.js`** (saving):
+  - **Autosave** 1 s after typing stops; **at once** on Ctrl+S, when the text loses focus, when the window is hidden, and before a history restore (the store's flushers). When the page is closed (`pagehide`) the last text goes with a `keepalive` request when it's under the browsers' 64 KB limit; otherwise the local copy below is offered when the chapter is opened again.
+  - **The state in words:** "Saved 14:32", "Not saved yet", "Saving…", "Not saved, retrying in 5 s. Can't reach the server. Your text is still here." with Retry, "Nothing written yet", "Not saved: changed in another window.", and "Not saved. …" for text over the cap. Problems, and the save after one, are also said aloud.
+  - **Retries** after 2, 5, 15, 30, then every 60 s, the text staying on the page.
+  - **The local copy:** 0.8 s after typing, the text is kept in `localStorage` with the revision it's based on, and cleared once saved. Opening a chapter whose copy differs from what's saved offers it: "Text from … that wasn't saved was kept on this computer (N words)." **Recover it** saves it (if the chapter was saved elsewhere since, that version is kept in history first); **Discard it** keeps it in the chapter's history, labelled, before letting it go.
+  - **A conflict** (another window saved first): this window's text is kept in history at once, labelled; then **Keep mine** (saved on top, theirs kept in history, labelled), **Use theirs** (shown here as one undoable edit) or **Compare…** (the version history).
+  - **Too long** (over 1,000,000 characters): "Not saved. …"; the text stays on the page and in the local copy.
+  - **Saves from another window** show here when nothing is unsaved here, as one undoable edit that keeps the caret; with unsaved text here, the next save meets the conflict above.
+- **`app/static/js/manuscript/find.js`** (Ctrl+F, or Find): Match case, "2 of 5", Enter / Shift+Enter, Replace, and **Replace all…**, which asks first with the count, keeps the chapter as it was in its version history (labelled "Before replacing “x” with “y”"), replaces in one step and offers Undo (one Ctrl+Z, too). Matches are shown with the Highlight API (an underline: shape, not a new hue), so the text and its undo history are untouched.
+- **`app/static/js/manuscript/text.js`:** the block-per-line text (set and read back exactly), positions, minimal-diff edits that keep the caret and the undo stack, and the paste as escaped blocks.
+- **`app/static/js/manuscript/reading.js`:** Reading mode.
+- **Elsewhere:**
+  - **`history.js`:** a chapter's version history (text, language, target), with labels on their versions; restoring saves what's unsaved first.
+  - **`sync.js`:** saved chapters go to the other windows.
+  - **`plan.js`, `plan/inspector.js`:** Write.
+  - **`documents.py`:** the world sent to the page includes `manuscript_language`.
+  - **`routes/manuscript.py`:** a stale save's 409 carries the current text inside `detail` (`{message, current}`), which the page's error handling keeps.
+  - **`workspace.js`, `persist.js`, `sidebar.js`, `app.js` (speed; found by the open-time measurement):**
+    - A tab's own state (a chapter's title or mode) updates its tab and pane bar and is saved with the layout, without the workspace's full "change".
+    - The sidebar no longer redraws every item on each workspace change. It compares which of its documents are open and which is active, and marks the ones that changed in place. Opening a chapter used to redraw the 2,000-card list (about 0.5 s of style and layout, which also held back the chapter's text) twice; now it redraws nothing. This covers part of §5's "S2 (b) and (c), sidebar redraws" (the workspace's changes); saving a non-card document still redraws it through the store.
+- **Chapters have no status** in the planner (only scenes do), so there was nothing to reuse; none was added.
+
+**Defaults applied in M2:**
+1. **Line endings:** the page writes `\n`; a text saved with `\r\n` by other means keeps its `\r` characters through edits here.
+2. **Text sizes** 16, 18 (default), 20, 23 px; **line widths** 32, 38 (default), 46 em or full; **spacing** 1.4, 1.6 (default), 1.8, 2.
+3. **Timings:** autosave 1 s after typing, the local copy 0.8 s, the count 0.4 s; retries 2, 5, 15, 30, 60 s.
+4. **The scenes panel** is shown by default; the page opens in Writing mode, and each tab remembers its mode.
+5. **Find** highlights at most 2,000 matches at once (the count is always exact).
+
+**Found while testing (fixed):**
+- **A stale save's current text was lost** on its way to the page (the error keeps only `detail`): moved inside `detail`.
+- **The footer was cut off** in a normal pane: the kind is now full-bleed, like the planner.
+- **Opening a chapter took 1.5–1.8 s** on the 2,000-card world: the sidebar's full redraw (above). Now 91–162 ms.
+- **Test faults:** undo granularity (the check undoes until the typing is gone), find's case-insensitive replace, an inexact locator, the target's size, the remote-save wait (polled from Python), a word count.
+
+**Verified:**
+- **pytest:** 371, the slow ones included (the same count as M1: M2's server change is checked inside an existing test). `test_the_worlds_default_chapter_language` now also checks that the world page hands `manuscript_language` to the writing page; the 409's new shape is checked in `test_a_stale_save_is_refused_with_the_current_text_and_both_texts_are_kept`.
+- **Edge, `tests/browser/m2_writing.py`, 47 of 47** (a fixture world on the scratch server, removed at the end): Write opens the page in a pane with its text exactly, the count in words, the editor named, spellchecked, no autocorrect or capitals, names and contrast; the save state in words, autosave, "Saved HH:MM", Ctrl+S, saving on blur; Ctrl+Z after an autosave still undoes the typing, Ctrl+Y redoes; Enter and Shift+Enter, Ctrl+B refused; paste plain, exact, one Ctrl+Z; IME composition and ¿ ¡ ñ exact and saved; Ctrl+F, Enter to the next match, Replace, Replace all… (asks with the count, the history copy labelled, one Undo), Escape back in the text; Display remembered after a reload; focus mode on and off; the language (the editor's `lang`, saved); the word target (in words, the bar described, the reached mark); **all four styles**, writing (find open) and reading: names and contrast, the target mark shown; Previous and Next; the scenes panel, a scene opening in the planner; Reading mode; a save from another window arriving; a conflict (both texts kept in history, labelled, Keep mine); the server unreachable (the state in words, the local copy) and the text offered back when reopened; no page or console errors.
+- **Edge, `tests/browser/m2_crash.py`, 8 of 8** (its own server on port 8767 and its own empty data folder, never the scratch copy's server): the server **killed mid-typing**: "Not saved, retrying…", the text on the page and kept on this computer; the server back: every word saved, "Saved …"; killed again and the page closed before it came back: nothing lost, the text offered back with its word count when the chapter is opened, Recover it saves every word.
+- **The full tier** (pytest and every Edge check, the three M2 scripts added to it) ran in **1,765 s**: pytest 371; every Edge check passing except two:
+  - **`m2_writing`** stopped at the new four-style step: its locator for the find box also matched the Replace box (both share a class), a fault in the check. Fixed (it names the search box) and run again alone: 47 of 47.
+  - **`d6`** 30 of 31: typing in a 65,000-character card section, median 25 ms against a limit under 25, the borderline already noted in B4. Compared on the same machine, two runs each: the committed M1 code 21 and 26 ms; M2 without its sidebar change 26 and 27 ms; M2 as built 21 and 24 ms. So M2 doesn't cause it (the sidebar change, if anything, helps); the check sits at its limit under load and stays worth watching.
+- **Speed** (`tests/browser/m2_perf.py`, on the scratch synthetic world: 2,000 cards, a 100-chapter plan of 3,000-word chapters, and a 33,348-word, 199,986-character chapter; the full tier's run):
+
+  | Measured (section F) | Result | Target | |
+  |---|---|---|---|
+  | Open a 3,000-word chapter (text shown and counted), from a blank tab | 87 ms median (first 115) | ≤ 400 ms | met |
+  | The same with the planner's Write (the plan's tab active) | 126 ms median (first 139) | ≤ 400 ms | met |
+  | Open the 33,348-word chapter | 132 ms median (first 146) | ≤ 1 s | met |
+  | Typing in the 33,348-word chapter (no marks yet: M3) against a bare editor, alternated, 90 keys each | 14 ms median, p95 14; bare 14 / 17; ratio 1.00 | median ≤ 30 ms, p95 ≤ 100 ms | met (with marks: M3) |
+  | Longest main-thread task while the long chapter is read, saved and answered | 0 ms (none over 50 ms); reading the text back 1.5 ms; the save answered in 40 ms | no task > 50 ms | met |
+  | Pasting 50,000 words into an empty chapter | shown after 208 ms, longest task 183 ms, exact | must not freeze | met (one task of 0.18 s) |
+  | A 200 KB server write; a backup | unchanged since M1: 19.7 ms; 3.7 s | ≤ 50 ms; B1 | met (M1) |
+  | Re-indexing one chapter; Ctrl+K full text | — | ≤ 50 ms; ≤ 200 ms | M3, M4 |
+
+  Before the sidebar change the opens took 1,534 ms (3,000 words) and 1,854 ms (the long chapter).
+
+**Not verified:**
+- **A real IME and a real Spanish keyboard:** composition was driven through Edge's protocol (`insertText` during composition events), not a physical keyboard or the Windows IME.
+- **Closing the window with more than 64 KB unsaved:** the `keepalive` request isn't sent (the browsers' limit); the local copy covers it, and that path is checked by the server-kill check, not by closing a real window mid-save.
+- **Screen readers:** the names, the live region and the described bar were checked by probes, not with Narrator.
+- **A real second device over OneDrive:** two windows were tested, not two machines.

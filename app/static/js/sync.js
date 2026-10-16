@@ -42,6 +42,12 @@ export function startSync(store) {
   store.addEventListener("document", (event) => {
     if (event.detail.origin !== "broadcast" && event.detail.doc) post({ type: "document", doc: event.detail.doc });
   });
+  // A chapter's written text saved here: other windows showing it follow, or meet
+  // it as a conflict at their next save (manuscript/session.js).
+  store.addEventListener("chapter", (event) => {
+    const { planId, chapterId, chapter, origin } = event.detail;
+    if (origin !== "broadcast" && chapter) post({ type: "chapter", planId, chapterId, chapter });
+  });
 
   channel.addEventListener("message", ({ data }) => {
     if (data?.type === "card" && data.card?.id) {
@@ -54,6 +60,8 @@ export function startSync(store) {
       store.refreshDocuments({ remote: true }).catch(() => {});
     } else if (data?.type === "document" && data.doc?.id) {
       if (store.getDoc(data.doc.kind, data.doc.id)) store.setDocument(data.doc, "broadcast");
+    } else if (data?.type === "chapter" && data.chapter && data.planId && data.chapterId) {
+      store.emit("chapter", { planId: data.planId, chapterId: data.chapterId, chapter: data.chapter, origin: "broadcast" });
     } else if (data?.type === "word" && data.word?.id) {
       store.setWord(data.word, "broadcast");
     } else if (data?.type === "lexicon" && data.languageId) {

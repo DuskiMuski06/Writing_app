@@ -492,6 +492,13 @@ class PlanView {
     }))], { label: "Move to" });
   }
 
+  // The chapter's written text (manuscript): its writing page, in a pane.
+  write(chapterId) {
+    const entry = this.index.chapters.get(chapterId);
+    const title = entry ? chapterLabel(entry.chapter, entry.c) : "Chapter";
+    this.ctx.open("chapter", `${this.id}~${chapterId}`, { focus: true, state: { title } });
+  }
+
   // --- menus ---
 
   openMenu(anchor, { kind, id }) {
@@ -509,6 +516,7 @@ class PlanView {
       const { c } = this.index.chapters.get(id) || {};
       const last = this.doc.data.chapters.length - 1;
       openMenu(anchor, [
+        { label: "Write", icon: "pen", onSelect: () => this.write(id) },
         { label: "Edit details", icon: "pen", hint: "Enter", onSelect: () => this.select({ kind, id }, { edit: true }) },
         { label: "Add scene", icon: "plus", onSelect: () => this.addScene(id) },
         { label: "Move chapter earlier", icon: "arrow-left", disabled: c === 0, onSelect: () => this.moveChapterBy(id, -1) },

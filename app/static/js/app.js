@@ -8,6 +8,7 @@ import "./kinds/canvas.js";
 import "./kinds/language.js";
 import "./kinds/filter.js";
 import "./kinds/plan.js";
+import "./kinds/chapter.js";
 import "./kinds/newtab.js";
 import { api, urls } from "./api.js";
 import { openDataDialog } from "./backups.js";
@@ -204,7 +205,7 @@ if (!store.world) {
   const sidebar = new Sidebar({ store, workspace, root: document.getElementById("sidebar"), notify });
   // Clicking a tag chip anywhere filters the sidebar to it (Ctrl adds it).
   workspace.ctx.filterByTag = (tag, options) => sidebar.filterByTag(tag, options);
-  workspace.addEventListener("change", () => sidebar.render());
+  workspace.addEventListener("change", () => sidebar.workspaceChanged());
   offerWorldUndo();
 
   // This world was replaced from a backup (here or in another window): what's on

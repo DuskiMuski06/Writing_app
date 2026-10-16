@@ -41,6 +41,7 @@ export function startPersistence({ worldId, workspace, sidebar, prefs = null }) 
     timer = setTimeout(write, 250);
   };
   workspace.addEventListener("change", schedule);
+  workspace.addEventListener("tab-state", schedule);
   workspace.addEventListener("layout", schedule);
   sidebar.addEventListener("change", schedule);
   // Don't lose the last change to the debounce when the page goes away.

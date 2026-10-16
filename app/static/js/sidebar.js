@@ -34,6 +34,7 @@ const TAG_MODES = { any: "Any of these tags", all: "All of these tags" };
 export class Sidebar extends EventTarget {
   constructor({ store, workspace, root, notify }) {
     super();
+    this.buttons = new Map();  // key → its item button, as last drawn
     this.store = store;
     this.workspace = workspace;
     this.root = root;
@@ -516,6 +517,34 @@ export class Sidebar extends EventTarget {
     this.focusKey = target ? this.itemKey(target) : null;
   }
 
+  // Of the workspace, the list shows only which of its documents are open and which
+  // is active; everything else it shows comes with the store's own events.
+  viewSignature() {
+    const listed = (key) => this.drawnKeys?.has(key);
+    const active = this.workspace.activeKey();
+    return [listed(active) ? active : "", ...[...this.workspace.shownKeys()].filter(listed).sort()].join("\n");
+  }
+
+  // The workspace changed (a tab opened, closed or moved, a pane split…). The
+  // items that became or stopped being open or active are marked in place: a
+  // redraw of 2,000 cards costs about half a second of the browser's time.
+  workspaceChanged() {
+    const view = this.viewSignature();
+    if (view === this.drawnView) return;
+    this.drawnView = view;
+    const activeKey = this.workspace.activeKey();
+    const shown = this.workspace.shownKeys();
+    for (const [key, button] of this.buttons) {
+      const current = key === activeKey ? "true" : null;
+      if (button.getAttribute("aria-current") !== current) {
+        if (current) button.setAttribute("aria-current", current);
+        else button.removeAttribute("aria-current");
+      }
+      const isShown = shown.has(key) && key !== activeKey;
+      if (button.classList.contains("is-shown") !== isShown) button.classList.toggle("is-shown", isShown);
+    }
+  }
+
   render() {
     const activeKey = this.workspace.activeKey();
     const shown = this.workspace.shownKeys();
@@ -523,6 +552,9 @@ export class Sidebar extends EventTarget {
     const all = [...this.store.documents.values()];
     const docs = all.filter((doc) => this.matches(doc));
     const groups = [];
+    this.drawnKeys = new Set(docs.map((doc) => docKey(doc.kind, doc.id)));
+    this.drawnView = this.viewSignature();
+    this.buttons = new Map();
 
     if (this.filtered) {
       const clear = h("button", { type: "button", class: "link-button" }, "Clear");
@@ -660,7 +692,7 @@ export class Sidebar extends EventTarget {
     const classes = ["doc-item"];
     if (shown.has(key) && key !== activeKey) classes.push("is-shown");
     if (doc.visible === false) classes.push("is-hidden-doc");
-    return h("button", {
+    const button = h("button", {
       type: "button",
       class: classes.join(" "),
       dataset: { kind: doc.kind, id: doc.id, folderId },
@@ -670,6 +702,8 @@ export class Sidebar extends EventTarget {
       tabindex: "-1",
     }, thumb, h("span", { class: "doc-title" }, doc.title),
       doc.visible === false ? h("span", { class: "doc-hidden", title: "Hidden", "aria-label": "hidden" }, icon("eye-off", "icon small")) : null);
+    this.buttons.set(key, button);
+    return button;
   }
 
   renderQuickCreate() {

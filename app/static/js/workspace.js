@@ -222,6 +222,15 @@ export class Workspace extends EventTarget {
   }
 
   // A view changed its tab's own settings (`tab.state`) or what its title shows.
+  // A tab's own state changed (a chapter's title or mode): its label and pane bar
+  // follow and the layout is saved, without the full "change", which redraws the
+  // sidebar (about half a second with 2,000 cards).
+  tabStateChanged(key) {
+    this.renderTabs();
+    for (const pane of this.panes.filter((p) => p.tabKey === key)) this.renderPaneBar(pane);
+    this.dispatchEvent(new CustomEvent("tab-state"));
+  }
+
   tabChanged(key) {
     this.renderTabs();
     for (const pane of this.panes.filter((p) => p.tabKey === key)) this.renderPaneBar(pane);

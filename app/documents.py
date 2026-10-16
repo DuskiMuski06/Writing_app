@@ -31,6 +31,7 @@ def world_payload(world: World) -> dict[str, Any]:
         "relation_types": [r.model_dump(mode="json") for r in world.relation_types],
         "calendar": world.calendar.model_dump(mode="json"),
         "style": world.style,
+        "manuscript_language": world.manuscript_language,  # chapters' default (spellcheck)
     }
 
 

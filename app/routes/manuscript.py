@@ -37,7 +37,7 @@ def get_text(world_id: str, plan_id: str, chapter_id: str):
 @router.put("/documents/{plan_id}/chapters/{chapter_id}/text")
 def put_text(world_id: str, plan_id: str, chapter_id: str, payload: dict[str, Any] = Body(...)):
     """{text, base_revision, language?, target?, replacing?}. A save based on an
-    older revision answers 409 with the current text and changes nothing.
+    older revision answers 409 {detail: {message, current}} and changes nothing.
     `replacing` (keep mine, after that): the text there now is kept in history
     first, labelled."""
     base = _revision(payload)
@@ -47,7 +47,8 @@ def put_text(world_id: str, plan_id: str, chapter_id: str, payload: dict[str, An
                                 target=payload["target"] if "target" in payload else ...,
                                 replacing=bool(payload.get("replacing")))
     except manuscript.TextConflict as error:
-        return JSONResponse({"detail": str(error), "current": error.current}, status_code=409)
+        # Inside `detail`, where the page's API helper keeps it (js/api.js).
+        return JSONResponse({"detail": {"message": str(error), "current": error.current}}, status_code=409)
     except manuscript.ManuscriptError as error:
         _fail(error)
     data = saved.model_dump(mode="json")

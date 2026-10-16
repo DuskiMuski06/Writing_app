@@ -12,7 +12,7 @@ import { watch as markText } from "./detect.js";
 import { announce, h, icon, iconButton, uid } from "./dom.js";
 import { confirmDialog, dialogShell } from "./dialogs.js";
 
-const NOUNS = { card: "card", document: "document", word: "word", world: "world's settings" };
+const NOUNS = { card: "card", document: "document", word: "word", world: "world's settings", chapter: "chapter" };
 const META = new Set(["id", "revision", "updated_at", "created_at", "schema_version", "kind", "language_id"]);
 const LABELS = {
   title: "Title", name: "Name", heading: "Heading", body: "Text", description: "Description", summary: "Summary",
@@ -127,6 +127,13 @@ function entries(store, kind, item) {
     (item.sections || []).forEach((section, index) => put(`section:${section.id}`, section.heading || `Section ${index + 1}`, section.body, true));
     return out;
   }
+  if (kind === "chapter") {
+    // A chapter's written text (manuscript): the text, compared word by word.
+    put("text", "Text", item.text, true);
+    put("language", "Language", item.language || "The world's default");
+    put("target", "Word target", item.target ? item.target.toLocaleString() : "");
+    return out;
+  }
   if (kind === "word") {
     put("spelling", "Spelling", item.spelling);
     put("pronunciation", "Pronunciation", item.pronunciation);
@@ -169,7 +176,10 @@ function entries(store, kind, item) {
 
 export function openHistory(ctx, { kind, id, title }) {
   const { store } = ctx;
-  const base = `${urls.world(store.worldId)}/history/${kind}/${encodeURIComponent(id)}`;
+  // A chapter's id is "<plan id>~<chapter id>"; its history lives under both.
+  const base = kind === "chapter"
+    ? `${urls.world(store.worldId)}/history/chapter/${id.split("~").map(encodeURIComponent).join("/")}`
+    : `${urls.world(store.worldId)}/history/${kind}/${encodeURIComponent(id)}`;
   const intro = uid("hs-");
   const dialog = dialogShell(`Version history: ${title || NOUNS[kind]}`, intro);
   dialog.classList.add("bk-dialog", "hs-dialog");
@@ -234,7 +244,8 @@ export function openHistory(ctx, { kind, id, title }) {
     const name = isNow ? "" : entry.name;
     const node = h("li", { role: "option", id: uid("hs-v-"), class: "hs-option", tabindex: "-1", dataset: { name } },
       h("span", { class: "hs-when" }, isNow ? "Now" : when(entry.saved_at || entry.replaced_at)),
-      h("span", { class: "hs-summary" }, isNow ? data.current.summary || "" : entry.summary ?? WORKING));
+      h("span", { class: "hs-summary" }, isNow ? data.current.summary || "" : entry.summary ?? WORKING),
+      !isNow && entry.note ? h("span", { class: "hs-note" }, entry.note) : null);
     node.setAttribute("aria-selected", "false");
     node.addEventListener("click", () => select(name, { focus: true }));
     node.addEventListener("keydown", (event) => {
@@ -400,7 +411,8 @@ export function openHistory(ctx, { kind, id, title }) {
     try {
       // Typing not saved yet goes first, so it's in the version kept before the restore.
       await store.flushAll().catch(() => {});
-      const session = kind === "card" ? store.sessions.get(id) : kind === "word" ? store.wordSessions.get(id) : store.docSessions?.get(id);
+      const session = kind === "card" ? store.sessions.get(id) : kind === "word" ? store.wordSessions.get(id)
+        : kind === "chapter" ? { hasUnsaved: store.hasUnsaved } : store.docSessions?.get(id);
       if (session && (session.hasUnsaved || session.status === "conflict" || session.status === "error")) {
         throw new Error(`Your latest changes to this ${NOUNS[kind]} aren't saved yet, so nothing was restored. Let them save (or sort out the problem shown) and try again.`);
       }
@@ -422,7 +434,11 @@ export function openHistory(ctx, { kind, id, title }) {
   });
 
   async function publish(item) {
-    if (kind === "card") {
+    if (kind === "chapter") {
+      // Open editors take it as one undoable edit (manuscript/session.js).
+      const [planId, chapterId] = id.split("~");
+      store.emit("chapter", { planId, chapterId, chapter: item, origin: "server" });
+    } else if (kind === "card") {
       store.setCard(item, "server");
     } else if (kind === "word") {
       await store.refreshWord(item.language_id, item.id).catch(() => store.setWord(item, "server"));

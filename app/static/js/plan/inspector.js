@@ -115,6 +115,7 @@ export class Inspector {
         this.action("trash", "Delete scene…", () => this.view.deleteScene(this.target.id), true));
     } else {
       actions.append(
+        this.action("pen", "Write", () => this.view.write(this.target.id)),
         this.action("plus", "Add scene", () => this.view.addScene(this.target.id)),
         this.action("trash", "Delete chapter…", () => this.view.deleteChapter(this.target.id), true));
     }
