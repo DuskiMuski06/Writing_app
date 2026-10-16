@@ -9,7 +9,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import migrations
 from app.routes import api, backups as backup_routes, images, lexicon, pages, plans, trash as trash_routes, types
-from app.storage import backups, paths, restore
+from app.storage import atomic, backups, paths, restore
 from app.storage.paths import InvalidId
 from app.storage.worlds import NotFound
 from app.templating import templates
@@ -104,6 +104,11 @@ async def handle_http_error(request: Request, exc: StarletteHTTPException):
 
 @app.exception_handler(NotFound)
 async def handle_not_found(request: Request, exc: NotFound):
+    return _error(request, str(exc), 404)
+
+
+@app.exception_handler(atomic.WorldGone)
+async def handle_world_gone(request: Request, exc: atomic.WorldGone):
     return _error(request, str(exc), 404)
 
 

@@ -112,12 +112,42 @@ def read_bytes(path: Path) -> bytes:
         return _retrying(read)
 
 
+class WorldGone(FileNotFoundError):
+    """A save into a world whose folder is gone (the world was deleted meanwhile)."""
+
+
+def _make_folders(folder: Path) -> None:
+    """The folders a file goes in. Inside the worlds folder, a world's own folder
+    is never made here (create_world makes it): a save racing the world's delete
+    fails, rather than bringing back a folder holding part of a world."""
+    if folder.is_dir():
+        return
+    from app.storage import paths  # paths builds on nothing here; imported late like changes
+    root = paths.worlds_dir()
+    try:
+        parts = folder.relative_to(root).parts
+    except ValueError:
+        parts = ()
+    if not parts:
+        folder.mkdir(parents=True, exist_ok=True)
+        return
+    current = root / parts[0]
+    if not current.is_dir():
+        raise WorldGone(f"The world {parts[0]!r} isn't there any more; it may have been deleted.")
+    for part in parts[1:]:
+        current = current / part
+        try:
+            current.mkdir()  # fails if the world went meanwhile: never made again
+        except FileExistsError:
+            pass
+
+
 def _write(path: Path, mode: str, fill, encoding: str | None = None) -> None:
     # Write to a sibling temp file and rename: os.replace is atomic, so a crash
     # mid-write leaves the previous version intact rather than a truncated file.
     # The temp name is unique per write, and removed if anything fails before the
     # rename, so a failed save leaves the folder as it was.
-    path.parent.mkdir(parents=True, exist_ok=True)
+    _make_folders(path.parent)
     tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:12]}.tmp")
     with _lock_for(path).writing_turn():
         try:
@@ -154,7 +184,7 @@ def write_staged(files: dict[Path, bytes]) -> None:
     made: set[Path] = set()
     for path, data in files.items():
         if path.parent not in made:
-            path.parent.mkdir(parents=True, exist_ok=True)
+            _make_folders(path.parent)
             made.add(path.parent)
 
         def write(path=path, data=data):

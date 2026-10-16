@@ -375,3 +375,32 @@ def test_with_no_world_left_the_deleted_ones_are_listed_on_their_own(client, wor
     assert listed["items"] == [] and [w["entry"] for w in listed["worlds"]] == [entry] and listed["purge_days"] == 60
     assert client.post(f"/api/trash/worlds/{entry}/restore").json()["id"] == world["id"]
     assert client.get("/api/trash/worlds").json()["worlds"] == []
+
+
+def test_a_save_landing_after_its_world_was_deleted_never_brings_the_folder_back(client, world, data_dir):
+    import pytest
+    from app.storage import cards, lexicon
+    card_ids = seed(client, world)
+    card = cards.get_card(world["id"], card_ids[0])  # read just before the delete...
+    lang = next(d for d in client.get(api(world, "/documents")).json() if d["kind"] == "language")
+    word = lexicon.language_words(world["id"], lang["id"])[0]
+    entry = client.delete(api(world)).json()["trash"]
+    for late_save in (lambda: cards.save_card(world["id"], card), lambda: lexicon.save_word(world["id"], word)):
+        with pytest.raises(atomic.WorldGone):
+            late_save()  # ...saved just after it
+    assert not (data_dir / world["id"]).exists()
+    assert client.patch(api(world, f"/cards/{card_ids[0]}"), json={"title": "Late"}).status_code == 404
+    assert client.post(f"/api/trash/worlds/{entry}/restore").json()["id"] == world["id"]  # the world as it was deleted
+    assert client.get(api(world, f"/cards/{card_ids[0]}")).json()["card"]["title"] == "Card 0"
+
+
+def test_saves_still_make_the_folders_a_live_world_needs(client, world, data_dir):
+    import shutil
+    card_ids = seed(client, world)
+    shutil.rmtree(data_dir / world["id"] / "cards")  # a folder inside the world, not the world's own
+    assert client.patch(api(world, f"/cards/{card_ids[1]}"), json={"title": "Placeholder"}).status_code in (200, 404)
+    card = client.post(api(world, "/cards"), json={"type": "character", "title": "Fresh"}).json()
+    assert (data_dir / world["id"] / "cards" / f"{card['id']}.json").is_file()
+    picture = client.post(api(world, f"/cards/{card['id']}/images"), files={"file": ("p.png", build_png(), "image/png")})
+    assert picture.status_code in (200, 201), picture.text
+    assert (data_dir / world["id"] / "images" / card["id"]).is_dir()

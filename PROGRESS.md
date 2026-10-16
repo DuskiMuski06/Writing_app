@@ -3790,3 +3790,15 @@ Most of a card's delete is the sweep reading every card, as it did before B3.
 - **The purge on a real 60-day-old entry:** tested by back-dating an entry's record.
 - **OneDrive holding a file during a delete's rename:** the bounded retry covers a short lock, as for every write. A longer lock fails the delete with nothing moved, which isn't tested.
 - **Alt+Z with every keyboard layout:** tested on this machine's layout only.
+
+**Found after B3 (2026-10-16): a save could bring back a deleted world's folder.**
+- **How it was found:** a stray `limit-check-09e932/cards/` folder holding one card, with no `world.json`, was left in the scratch data. During the overlapping test runs (see Verified above), a card was saved into a world in the same second the world went to the trash. The writer made every missing folder on the way, so it re-created the world's folder for that one card. The app didn't list it; backups included it; and that card's newest version was cut off from its world. A save from another window racing a world's delete could do the same in normal use, before B3 as well as after.
+- **Fix:**
+  - **`atomic._make_folders`:** inside the worlds folder, the writer now makes only folders within a world that's there. A world's own folder is made only by `create_world`. A save into a world that's gone raises `atomic.WorldGone` (404 "The world … isn't there any more"), and nothing is written.
+  - The folders inside a world are made one level at a time, so a world moved away mid-save makes that save fail rather than coming back.
+- **Tests** (2 in `tests/test_trash.py`):
+  - a card and a word saved just after their world was deleted are refused, no folder comes back, and the world restores as it was deleted;
+  - saves still make the folders a live world needs.
+  - **Mutation:** with the old folder-making put back, the first test failed.
+- **pytest:** 299 passed.
+- The stray folder in the scratch copy was left as it was, as evidence. It holds a test card only.
