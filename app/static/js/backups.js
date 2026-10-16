@@ -7,6 +7,7 @@
 import { api } from "./api.js";
 import { h, icon, uid } from "./dom.js";
 import { confirmDialog, dialogShell } from "./dialogs.js";
+import { openExportDialog } from "./export.js";
 import { browseDialog, pickUpload, restoreDialog } from "./restore.js";
 
 const KIND_LABELS = {
@@ -50,6 +51,8 @@ export function openDataDialog(ctx) {
       say(message);
     },
   }));
+  const exportButton = h("button", { type: "button", class: "button ghost" }, icon("download", "icon small"), "Export as Markdown…");
+  exportButton.addEventListener("click", () => openExportDialog(ctx));
   const automatic = h("div", { class: "bk-auto" });
   const location = h("div", { class: "bk-location" });
   const list = h("div", { class: "bk-list" });
@@ -66,6 +69,9 @@ export function openDataDialog(ctx) {
       progress, status),
     h("section", { class: "bk-section" }, h("h3", {}, "Automatic backups"), automatic),
     h("section", { class: "bk-section" }, h("h3", {}, "A second copy"), location),
+    h("section", { class: "bk-section" }, h("h3", {}, "Export"),
+      h("p", { class: "bk-note" }, "Your worlds as Markdown files, to read or keep elsewhere. A backup is what restores; an export doesn't."),
+      h("div", { class: "bk-actions" }, exportButton)),
     h("section", { class: "bk-section" }, list),
     folder, live));
 

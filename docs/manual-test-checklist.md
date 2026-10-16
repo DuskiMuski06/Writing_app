@@ -749,3 +749,22 @@ Try these on a scratch copy of your data first.
 **Where history goes**
 - [ ] **35.13** Back up, then restore that backup as a new world: its items' histories come with it.
 - [ ] **35.14** An item deleted for good from the trash loses its history; one still in the trash keeps it.
+
+## 36. Export and print (B5)
+Exporting and printing only read; nothing in the app changes.
+
+**Export as Markdown**
+- [ ] **36.1** ⌨ World menu → **Export as Markdown…** (or Data and backups → Export as Markdown…): the open world is ticked, **Include cards hidden from readers** is ticked, and **Export (.zip)** has focus. Exporting downloads a zip and says so.
+- [ ] **36.2** Unzip it somewhere with a short path. A folder for the world holds `README.md` (a link to every file), `Reference.md` (calendar, card types, relation types), `Cards/`, `Plans/`, `Timelines/`, `Dictionaries/` (each sorted into your folders) and `images/`.
+- [ ] **36.3** Open the folder in a Markdown reader (VS Code's preview, Obsidian, or GitHub). A card shows its properties as a table, its sections in order, its pictures, **Links**, **Linked from** and **Appears in**; clicking a link opens the other card, the plan at that scene, or the timeline entry.
+- [ ] **36.4** A plan reads as an outline (chapters, scenes with status, dates, point of view, place, cards present, notes); a timeline as a dated table, with undated entries after it; a dictionary as its words in order, with senses, examples and links.
+- [ ] **36.5** Untick **Include cards hidden from readers** and export again: hidden cards are gone, with every link, property, scene and entry naming them. Text you wrote that mentions them is unchanged.
+- [ ] **36.6** A card with a very long title, a name like "CON" or one with `:` or `?`: the files still unzip on Windows and their links work.
+
+**One item**
+- [ ] **36.7** A card's, a plan's or a language's ⋯ menu → **Export as Markdown** downloads one `.md`. Other items are named in plain text (no links), and pictures are named but not included.
+- [ ] **36.8** Type in a card and export it straight away: the typing is in the file.
+
+**Printing**
+- [ ] **36.9** **Print…** on a card, a plan (its outline), a timeline (as a list) and a language (**Print the dictionary…**) opens the browser's print dialog. The preview is ink on white in the world's own fonts, with no marks or tooltips; headings stay with what follows; table headings repeat on each page.
+- [ ] **36.10** **Save as PDF** from that dialog gives a readable PDF.

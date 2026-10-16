@@ -5,6 +5,7 @@ import { api, urls } from "./api.js";
 import { confirmDialog, formDialog } from "./dialogs.js";
 import { announce } from "./dom.js";
 import { moveToFolderMenu } from "./folders.js";
+import { exportItem, printItem } from "./export.js";
 import { openHistory } from "./history.js";
 import { restoreFromTrash } from "./trash.js";
 import { offerUndo } from "./undo.js";
@@ -79,6 +80,9 @@ export function docMenuItems(kind, id, ctx, { noun, deleteMessage }) {
     { label: `Duplicate ${noun}`, icon: "copy", onSelect: () => duplicateDoc(ctx, kind, id, noun) },
     { label: "Move to folder…", icon: "folder", onSelect: () => moveToFolderMenu(kind, id, ctx) },
     { label: "Version history…", icon: "restore", onSelect: () => openHistory(ctx, { kind: "document", id, title: docTitle(ctx, kind, id) }) },
+    // B5: a plan exports and prints (as its outline), a timeline prints (as a list).
+    ...(kind === "plan" ? [{ label: "Export as Markdown", icon: "download", onSelect: () => exportItem(ctx, kind, id, docTitle(ctx, kind, id)) }] : []),
+    ...(kind === "plan" || kind === "timeline" ? [{ label: "Print…", icon: "file", onSelect: () => printItem(ctx, kind, id, docTitle(ctx, kind, id)) }] : []),
     { separator: true },
     { label: `Delete ${noun}…`, icon: "trash", danger: true, onSelect: () => deleteDoc(ctx, kind, id, { noun, message: deleteMessage }) },
   ];

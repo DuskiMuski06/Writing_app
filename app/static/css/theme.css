@@ -521,3 +521,12 @@
 }
 
 ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--text); }
+
+/* Print (B5, print.css): ink on white in every style, which keeps its own fonts.
+   On --print-paper: --print-ink 17.2:1, --print-muted 9.2:1, --print-rule 2.1:1 (lines only, never text). */
+:root {
+  --print-paper: #ffffff;
+  --print-ink: #1c1b1a;
+  --print-muted: #4a4744;
+  --print-rule: #b9b4ae;
+}

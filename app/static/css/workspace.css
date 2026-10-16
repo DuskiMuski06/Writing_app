@@ -615,6 +615,13 @@ body.is-resizing .pane { pointer-events: none; }
 .hs-table td { overflow-wrap: anywhere; }
 .hs-table tbody th { width: 30%; }
 .hs-actions { justify-content: flex-start; }
+
+/* Export (B5) */
+.ex-worlds { margin: 0; padding: 0; border: 0; display: grid; gap: 6px; }
+.ex-worlds legend { padding: 0; margin-bottom: 4px; font-weight: 500; color: var(--text); }
+.ex-worlds li, .ex-option { display: flex; align-items: center; gap: 8px; }
+.ex-dialog { width: min(640px, calc(100vw - 32px)); }
+.print-frame { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; }
 @media (max-width: 720px) { .hs-columns { grid-template-columns: 1fr; } .hs-list { max-height: 30vh; } }
 .tr-footer { display: grid; gap: 6px; }
 .tr-footer ul { margin: 4px 0 0; padding-left: 18px; color: var(--text-muted); font-size: var(--text-ui); }
@@ -2221,3 +2228,9 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 .tl-ov-rows { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .tl-ov-card { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .tl-ov-field { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--text-sm); }
+
+/* Printing the app's own page (Ctrl+P) rather than Print…: no marks or tooltips. */
+@media print {
+  ::highlight(mention), ::highlight(mention-hover), ::highlight(lexicon), ::highlight(lexicon-hover) { background-color: transparent; color: inherit; text-decoration: none; }
+  .lx-tip, .toasts, .toast { display: none !important; }
+}

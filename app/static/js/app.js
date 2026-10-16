@@ -11,6 +11,7 @@ import "./kinds/plan.js";
 import "./kinds/newtab.js";
 import { api, urls } from "./api.js";
 import { openDataDialog } from "./backups.js";
+import { openExportDialog } from "./export.js";
 import { openHistory } from "./history.js";
 import { openTrash } from "./trash.js";
 import { offerUndo } from "./undo.js";
@@ -236,6 +237,7 @@ if (!store.world) {
     { label: "Relation types…", icon: "link", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/relation-types`; } },
     { label: "Calendar…", icon: "timeline", onSelect: () => { window.location.href = `${worldUrl(store.worldId)}/calendar`; } },
     { label: "Data and backups…", icon: "archive", onSelect: () => openDataDialog({ store, open: (kind, id) => workspace.open(kind, id, { focus: true }) }) },
+    { label: "Export as Markdown…", icon: "download", onSelect: () => openExportDialog({ store, notify }) },
     { label: "Trash…", icon: "trash", onSelect: () => openTrash({ store, notify, open: (kind, id, options = {}) => workspace.open(kind, id, { focus: true, ...options }) }) },
     { separator: true },
     {

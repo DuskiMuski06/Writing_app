@@ -14,6 +14,7 @@ import { api, urls } from "../api.js";
 import { announce, h, icon } from "../dom.js";
 import { deleteDoc, renameDoc } from "../docactions.js";
 import { moveToFolderMenu } from "../folders.js";
+import { exportItem, printItem } from "../export.js";
 import { openHistory } from "../history.js";
 import { newLanguage } from "../lexicon/create.js";
 import { pasteDialog } from "../lexicon/paste.js";
@@ -367,6 +368,8 @@ function menuItems(id, ctx) {
     { label: "Move to folder…", icon: "folder", onSelect: () => moveToFolderMenu("language", id, ctx) },
     { label: "Version history…", icon: "restore",
       onSelect: () => openHistory(ctx, { kind: "document", id, title: ctx.store.getDoc("language", id)?.title }) },
+    { label: "Export as Markdown", icon: "download", onSelect: () => exportItem(ctx, "language", id, ctx.store.getDoc("language", id)?.title || "language") },
+    { label: "Print the dictionary…", icon: "file", onSelect: () => printItem(ctx, "language", id, ctx.store.getDoc("language", id)?.title || "language") },
     { separator: true },
     { label: "Delete language…", icon: "trash", danger: true, onSelect: () => deleteDoc(ctx, "language", id, {
       noun: "language", message: deleteMessage(count),

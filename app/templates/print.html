@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en" data-style="{{ world.style }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} · {{ world.name }}</title>
+  <link rel="stylesheet" href="/static/css/fonts.css">
+  <link rel="stylesheet" href="/static/css/theme.css">
+  <link rel="stylesheet" href="/static/css/print.css">
+</head>
+<body class="print-page">
+  {# Built in app/export.py, where every value is escaped. #}
+  <main class="pr-page">{{ body | safe }}</main>
+</body>
+</html>

@@ -3331,7 +3331,7 @@ It could also happen without a question about that size. After "Show anyway" for
 
 Backups, restore and recovery, a trash with Undo, version history, and export. Requested 2026-10-15 with a written brief (B1–B5), built one phase at a time with the user's go-ahead between phases. Branch `safety` from `master` after `story` was merged (`35047ca`); one commit per phase.
 
-> **Status (2026-10-15):** B1 done (its speed fix applied after the user's "continue"). B2 done; its restore speed fix applied on 2026-10-16 (a first restore 12.5 s → about 4 s). B3 done (a save-race fix found after it, `f181c20`). B4 built, waiting for the user.
+> **Status (2026-10-15):** B1 done (its speed fix applied after the user's "continue"). B2 done; its restore speed fix applied on 2026-10-16 (a first restore 12.5 s → about 4 s). B3 done (a save-race fix found after it, `f181c20`). B4 done. B5 built; the final report is at the end of this section. Nothing is merged.
 
 ### Confirmed decisions (from the brief)
 - **Safety beats speed and cleverness.** Nothing here may change the user's text.
@@ -3351,8 +3351,8 @@ Backups, restore and recovery, a trash with Undo, version history, and export. R
 | B1. Backups: verified zips, automatic with a keeping policy, a second location, the Data dialog | ff0f29a, speed fix: (next commit) | done |
 | B2. Restore and recover | a92c066, speed fix 62fa608 | done |
 | B3. Trash and Undo | e55fd81, save-race fix f181c20 | done |
-| B4. Version history | (this commit) | built, waiting for the user |
-| B5. Export | | |
+| B4. Version history | 82c4d99 | done |
+| B5. Export | (this commit) | built; final report below |
 
 ### B1 as built
 - **`app/storage/backups.py`:**
@@ -3957,3 +3957,199 @@ Most of a card's delete is the sweep reading every card, as it did before B3.
 - **Backup and restore times with a large history:** history makes backups bigger and gives a restore more files to check. Not measured.
 - **The 200 MB cap in real use:** tested with a small cap.
 - **A capture failing in the app:** tested in pytest by making it fail. The Data dialog's warning wasn't seen in Edge with a real failure.
+
+### B5 as built (export and print)
+- **`app/export.py`** (new; read-only, writes nothing to the data folder):
+  - **The zip** (`world_zip`): a folder per world.
+
+    | Path | What it holds |
+    |---|---|
+    | `README.md` | the world's description, a link to every file, whether hidden cards were included, and anything that couldn't be exported |
+    | `Reference.md` | the calendar's eras and months, every card type with its properties, and the relation types |
+    | `Cards/<folder>/<title>.md` | one file per card |
+    | `Plans/<folder>/<title>.md` | outlines |
+    | `Timelines/<folder>/<title>.md` | dated tables |
+    | `Dictionaries/<folder>/<title>.md` | one per language |
+    | `images/<card>/<picture>` | each card's pictures, as stored (not thumbnails) |
+
+    The folders are the world's own.
+  - **A card:**
+    - front matter: `id`, `type` (its name), `tags`, `aliases`, and `hidden_from_readers: true` for a hidden card;
+    - the main picture under the title;
+    - its properties as a table (card properties as links, world dates written out, own properties too);
+    - its sections in order, the text exactly as typed;
+    - **Links**: its own, read from its side;
+    - **Linked from**: links and card properties on other cards, read from this side;
+    - **Appears in**: scenes, by number and role, and timeline entries, by date and role, each a link to that scene or entry;
+    - any other pictures.
+  - **A plan:** chapters (with notes), then scenes numbered "1.2", each with status, when, point of view, place, cards present (as links) and its note.
+  - **A timeline:** a dated table in date order (sequence timelines: in their order), with columns Date, Until, Entry, Card, Place, Note, and the undated entries in a table of their own.
+  - **A dictionary:** words in order, each with pronunciation, part of speech, numbered senses with examples and sub-senses, its sections, and its links to other words.
+  - **Links:** relative, so the folder can be moved. Scenes, entries and words carry `<a id="…">` anchors that links point at.
+  - **Not exported:** canvases, relation trees and saved filters (they're views of cards); version history and the trash.
+  - **"Include cards hidden from readers"** (default on). Off, hidden cards are left out, and so is every reference to them: links, card properties, scenes' point of view, place and cards present, timeline entries' card and place, the README's lists. Text that mentions them is unchanged.
+  - **Names Windows accepts** (`safe_name`, `Names`):
+    - characters it refuses become spaces, runs of spaces close up, and trailing dots and spaces go;
+    - device names (CON, PRN, AUX, NUL, COM0–9, LPT0–9, with or without an extension) get a leading `_`;
+    - an empty name becomes "Untitled";
+    - names are unique in each folder ignoring case (" (2)" is added);
+    - every path inside the zip is at most **130 characters**: world folders at most 30, names at most 60, cut further when a path would be longer. The zip itself is named "<World> Markdown <date>.zip" (at most 50 characters before `.zip`), because Windows' Extract All makes a folder of that name. So even unzipped beside the project folder (67 characters deep) a path stays under 260;
+    - every name is built by the exporter and checked before it's written (no `..`, absolute paths, drive letters or backslashes).
+  - **Anything that can't be read** (a missing picture, an item that fails to render) is named in the world's `README.md` under "Not exported", and counted in the `X-Export-Problems` header, which the dialog reports.
+  - **One item** (`item_markdown`): a card, plan, timeline or language as one `.md`. Other items are named in plain text, and pictures are listed but not included.
+  - **Printable pages** (`print_page`, `templates/print.html`):
+    - a card;
+    - a plan as its outline;
+    - a timeline as a list (columns empty for every entry are left out);
+    - a dictionary.
+    - Every value is escaped in Python, and the template marks only that built body as safe.
+- **Speed:** the first version took **17–20 s** for the 2,000-card world. Its "Linked from" and "Appears in" scanned every card and every scene for each card, which grows with the square of the world's size. Both are now worked out once per world: **0.5–0.6 s** in-process; **1.3–2.0 s over HTTP** (a 1.5 MB zip of 2,022 files, the longest path 69 characters).
+- **API** (`app/routes/export.py`, plain functions):
+
+  | Endpoint | What it does |
+  |---|---|
+  | `GET /api/export/markdown?world=…&world=…&hidden=true` | the zip, streamed from a temp file outside the data folder (in memory up to 64 MB); `Content-Disposition` with the UTF-8 name; `X-Export-Problems` |
+  | `GET /api/worlds/{w}/export/{card,plan,timeline,language}/{id}` | one `.md` |
+  | `GET /worlds/{w}/print/{card,plan,timeline,language}/{id}` | the printable page |
+
+- **Client** (`js/export.js`, new):
+  - **Export as Markdown…** in the world menu and in the Data dialog's new Export section:
+    - each world with a tick box (the open one ticked) and **Include cards hidden from readers** (ticked), with what unticking leaves out;
+    - **Export (.zip)** saves typing first, downloads, and says what was exported and anything left out, in the dialog's own live region.
+  - **Export as Markdown** in a card's, a plan's and a language's ⋯ menu.
+  - **Print…** in a card's, a plan's and a timeline's ⋯ menu, and **Print the dictionary…** in a language's. It saves typing first, loads the printable page in a frame the page can't see or reach (`aria-hidden`, no size), and opens the browser's print dialog for it.
+- **Print stylesheet** (`static/css/print.css`):
+  - ink on white whatever the world's style; the style keeps its fonts (`--font-display` for headings, `--font-serif` for text);
+  - colours are new tokens in `theme.css`: `--print-paper`, `--print-ink` (17.2:1), `--print-muted` (9.2:1) and `--print-rule` (2.1:1, lines only);
+  - headings stay with what follows; scenes, words and table rows aren't split where they fit on a page; table headings repeat on each page; margins via `@page`.
+  - **Printing the app's own page** (Ctrl+P) drops the card-name and dictionary marks, their tooltips and the toasts (`workspace.css @media print`).
+- **Checklist:** section **36** (10 steps).
+
+**Defaults applied in B5:**
+1. **The export dialog chooses worlds:** the open one is ticked, and any others can be added. The world menu and the Data dialog open the same dialog.
+2. **Layout:** `Cards/`, `Plans/`, `Timelines/`, `Dictionaries/` and `images/` in each world's folder, each sorted into the world's folders, with `README.md` and `Reference.md` at the top.
+3. **Text is written exactly as typed.** Markdown readers may show characters like `*` or `#` as formatting and join single line breaks. Escaping them would change the text in the file.
+4. **Path limits:** at most 130 characters inside the zip (world folder 30, names 60), and the zip's name at most 50. Your project folder is 67 characters deep, and Extract All adds a folder named after the zip: 67 + 50 + 130 + 2 = 249, under Windows' 260. I first set 150 and 40, then counted the Extract All folder and tightened both before committing.
+5. **Hidden cards left out means every reference to them goes too**, not just their files. Names that only appear in your text stay.
+6. **"Appears in"** covers plans and timelines. Canvases, trees and saved filters aren't exported.
+7. **One item's export** names other items without links and doesn't include pictures.
+8. **Print opens the browser's own dialog** from a hidden frame. "Save as PDF" is the browser's.
+
+**Found while testing (fixed):**
+- **The export was slow** (17–20 s for 2,000 cards; see Speed).
+- **Empty timeline columns** squeezed their headings letter by letter in print; such columns are now left out of the printed list.
+- **Test faults:** a link to a word in the same dictionary is rightly `#w-…` (same file); a check looked for "history" and matched a timeline titled "History"; the Edge print spy collected only headings.
+
+**Verified:**
+- **pytest: 349 (324 before).** `tests/test_export.py`, 25 new:
+  - **names:** device names (`CON`, `con.md`, `Lpt1`, `COM9.txt`, `NUL `), forbidden characters, trailing dots and spaces, empty, tabs, combining accents, `..\..\escape`; unique ignoring case; cut short and still unique;
+  - **unsafe paths refused** before they reach the zip;
+  - **a world with pictures and languages:** every expected file, sorted by folder; the picture byte for byte (not a thumbnail); **every link and anchor resolves**; front matter; the text exactly as typed (with `*`, a line break and a `|`); Links, Linked from (a card property), Appears in (a scene and an entry); the plan's outline; the timeline's table and undated table; the dictionary in order with senses, examples and a link; the reference's card type;
+  - **hidden cards:** kept and marked by default; left out with every mention of them on request, links still resolving;
+  - **an empty world;**
+  - **a very long title and clashing names:** paths at most 130, unique ignoring case, `_CON.md`, `a b c.md`, links resolving;
+  - **from a deep folder:** a 120-character world name and a 300-character title, unzipped beside the project (67 deep) into a folder named after the zip, stay under 260;
+  - **two worlds of the same name** each get their own folder;
+  - **a missing picture is named**, not skipped (README "Not exported", the header);
+  - **exporting writes nothing in the data folder** (every file's time unchanged), and leaves out history and the trash;
+  - **one item** for each kind: no links; 422 for a canvas, 404 for an unknown card;
+  - **printable pages** for each kind, with a title of `<script>…` escaped.
+  - **Mutations** (each made tests fail): no device-name rule: 6; names unique only with case: 2; links not made relative: 3; hidden cards named by their real titles in references: 1.
+- **Edge `tests/browser/b5_export.py`, 17 of 17:**
+  - Export as Markdown… from the world menu: what's ticked, focus, names and contrast; the zip's files; every link resolving; announced; unticking hidden cards says what's left out, and the zip has no trace of the hidden card;
+  - the Data dialog's button;
+  - a card's Export as Markdown with typing done a moment before;
+  - Print… for a card (with that typing), a plan's outline, a timeline's list and a dictionary, each handed to the print dialog from a hidden frame;
+  - a plan's and a language's Export as Markdown;
+  - no page errors.
+  - **Print pages in Edge's print mode** (screenshots of each kind, in Ember Tide): white paper, ink 17.2:1, the style's fonts.
+- **Regressions:** on the scratch copy with the synthetic world, in one full run, every one passing in full:
+  - `s1_plans` 22, `s2_planner` 59, `s3_appears` 35, `s4_timeline` 30, `s5_overlays` 36, `s5_echo` 6;
+  - `f1_tags` 55, `f2_filters` 41, `f3_search` 30, `f4_mentions` 37, `f5_marks` 32, `f6_graph` 34, `f6_limit` 46, `f7_click` 41;
+  - `d1smoke` 18, `d2regress` (no errors), `d3` 72, `d4` 50, `d5` 54, `d6` 31, `d6_layout` 5, `keyboard` 23;
+  - `cards_regress` 18, `cards_fields` 7, `draft_echo` 3, `styles_check` 16, `styles_extremes` 12, `styles_colour` 17;
+  - `b1_backups` 26, `b2_restore` 23, `b3_trash` 23, `b4_history` 25.
+  - **`b5_export`** was 16 of 17 in that run: its zip-name check had been updated for the shorter name while the server still ran the code from before. With the server restarted: 17 of 17.
+  - **`b3_lastworld`** (own empty data folder): 8 of 8.
+- **Colours:** the four print tokens are in `theme.css`; no hex, `rgb()` or `hsl()` anywhere else.
+
+**Not verified:**
+- **Paper and real PDFs:** the print dialog was replaced in the checks; the pages were checked in Edge's print mode, not printed.
+- **Markdown readers:** links were checked by resolving every path and anchor in the zip, and the files were read by eye. They weren't opened in VS Code, Obsidian or GitHub.
+- **Unzipping on Windows** in a deep folder: the path limits are tested, but a zip wasn't unzipped by Explorer.
+- **A world with hundreds of megabytes of pictures:** the zip spools to a temp file past 64 MB. Not tried that large.
+
+### Data safety: final report (B1–B5)
+
+**Built** (branch `safety`; nothing merged):
+
+| Phase | Commits | What |
+|---|---|---|
+| B1 Backups | `ff0f29a`, `6cdce1c` | verified zips of every world with a manifest and checksums; automatic at start and every 6 hours if anything changed, kept 3 days / daily to 30 days / weekly to 6 months; manual, pre-restore and pre-migration never deleted; a second location; migrations write a verified zip first; the Data and backups dialog |
+| B2 Restore and recover | `a92c066`, speed `62fa608` | a world or a whole backup restored as a new world or in place (name typed to replace), always after a safety backup, staged and checked against the app's models, swapped with two renames and put back on failure; uploaded zips treated as untrusted; recovering single items as copies or with their ids |
+| B3 Trash and Undo | `e55fd81`, `f181c20` | deletes of cards, documents, languages, words and worlds go to a trash with what they took out of other items; restore puts back only what's still missing; Undo (Alt+Z) for 10 s; Trash…; purge after 60 days; a save can't bring back a deleted world |
+| B4 Version history | `82c4d99` | earlier versions of cards, documents, words and world settings; the dialog with comparison, preview, copy and restore (itself undoable); kept in backups |
+| B5 Export and print | (this commit) | Markdown zip, one item as Markdown, printable pages |
+
+**Verified:**
+- **pytest:** 349, all passing, the slow ones included.
+- **Every Edge check** against a scratch copy (port 8765) with the 2,000-card synthetic world. The data-safety checks:
+
+  | Check | Passed |
+  |---|---|
+  | `b1_backups` | 26 |
+  | `b2_restore` | 23 |
+  | `b3_trash` | 23 |
+  | `b3_lastworld` | 8, on its own empty data folder |
+  | `b4_history` | 25 |
+  | `b5_export` | 17 |
+
+  Plus the 30 earlier checks of the app, each listed with its count under each phase.
+- **Mutation checks** for each phase showed the tests catch the bugs they're meant to.
+- **Speed** on the 2,000-card world:
+
+  | | Measured |
+  |---|---|
+  | A backup | 2.7–3.8 s, other requests answered meanwhile |
+  | A first restore | about 4 s |
+  | A trash restore of a well-linked card | 0.2 s |
+  | History, per save | under 0.1 ms (cards) to about 2 ms (a 3,000-scene plan); 3–11 ms when a version is kept |
+  | An export | about half a second |
+
+- **Never on your real data:** every test and check ran on a scratch copy or in throwaway folders. Since B2, the test suite refuses any write outside the temp folder.
+
+**Not verified** (details under each phase):
+- **A real crash mid-restore or mid-delete:** both simulated.
+- **A second computer:** moving a world was tried as download, upload and restore on one machine.
+- **Other windows** updating after a version restore.
+- **A 1 GiB upload; history at its 200 MB cap in real use; backup and restore times with a large history.**
+- **Paper and real PDFs; the export in Markdown readers; unzipping on Windows** in a deep folder.
+- **OneDrive itself** holding files for longer than the writer's 1-second retry: short holds are tested, long ones fail cleanly with nothing changed, but the real OneDrive client wasn't in the loop.
+
+**Contrast exceptions:** none new. Every new dialog (Data and backups, Restore, Browse, Trash, Version history, Export) passed the contrast probe in Edge. The print palette's `--print-rule` is 2.1:1, used only for lines, never text. The existing `--text-faint` exception (placeholders only) is unchanged.
+
+**Different from the brief:**
+1. **B1:** a backup's first speed missed the target (35–43 s); after your "continue" it was fixed (2.7–3.8 s). A world still changing after 3 tries is kept, marked "taken during edits", rather than refused.
+2. **B2:** a restore straight after another (or anything reading a just-restored world first) pays about 10 ms per file once, most likely the virus scanner checking new files (about 20 s for 2,000 cards); not worked around.
+3. **B3:** Trash… is in the world menu, not the sidebar; the start page gains "Deleted worlds…" for when no world is left. Edits inside an item (a scene, an entry, a section) aren't trash deletes; version history covers them.
+4. **B3, found after:** a save racing a world's delete could re-create the world's folder; fixed (`f181c20`).
+5. **B4:** a word's Version history is a button in its entry (a word has no ⋯ menu); world settings' is in World settings. A card restore keeps its current pictures and folder.
+6. **B4:** the forced capture before a sweep is a second safeguard; the removal rule already keeps those versions.
+7. **B5:** the export dialog can include several worlds. One item's export is also offered by the API for a timeline (the menus offer card, plan and language, as the brief says). Canvases, trees and saved filters aren't exported.
+8. **Tests:** three older Edge checks were adjusted where they raced the app (`b1_backups`, `f6_limit`) or still expected the old delete answer (`d1smoke`); each change is described under its phase.
+
+**For the user: before trusting restore with your real data, try it on a scratch copy.**
+1. **Make the copy.** Close the app (the window running `run.py`). In PowerShell, copy the whole data folder somewhere short and outside OneDrive:
+   `Copy-Item -Recurse "C:\Users\joseo\OneDrive\Desktop\Creations\Book Creations\Claude App\data" "C:\WB-scratch\data"`
+2. **Run the app on the copy, on another port.** From the project folder:
+   `$env:WORLDBUILDER_DATA = "C:\WB-scratch\data\worlds"; .venv\Scripts\python -m uvicorn app.main:app --port 8765`
+   Then open http://127.0.0.1:8765. In **Data and backups…**, the line at the bottom must say backups are kept in `C:\WB-scratch\data\backups`; if it names the OneDrive folder, stop: it isn't the copy.
+3. **Back up:** Back up now, with a label; then **Verify** it.
+4. **Replace:** change a sentence in a card you know well, then **Restore…** that backup choosing **Replace "<world>"**, typing the world's name. The sentence is back as it was. **Browse…** the new "Before a restore" backup and find your change in it.
+5. **As a new world:** restore the same backup **As a new world**. Both worlds are there, the original untouched.
+6. **From a file:** **Download** a backup, then **Restore from a file…** with it, as a new world.
+7. **Recover one item:** delete a card that others link to, then **Browse…** a backup and **Restore with its original id**. Also try the trash: delete another linked card, **Undo** with Alt+Z, and check its links and scenes are back.
+8. **Version history:** edit a card for a few minutes, cut a paragraph, then **Version history… → Restore this version**, and restore the newest version to undo that.
+9. **A second location:** set it to a folder outside OneDrive (for example `C:\WB-scratch\second`), back up, and check the zip appears there too.
+10. **Export:** **Export as Markdown…**, unzip it, and open a few cards and the plan in a Markdown reader.
+11. **Afterwards:** stop the scratch app (Ctrl+C) and check your real `data\worlds` folder's files still show their old modified times. Only when all of that looks right, use restore on the real data. A restore always takes its own safety backup first.
