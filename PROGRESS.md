@@ -4160,7 +4160,7 @@ Most of a card's delete is the sweep reading every card, as it did before B3.
 
 The written text of a story plan's chapters, written in a pane with an Obsidian-like feel: plain Markdown-style text, `[[links]]`, card names marked as you write, and backlinks both ways. Requested 2026-10-16 with a written brief (M0–M5), built one phase at a time with the user's go-ahead between phases. Branch `manuscript` from `master` after `safety` was merged (`339186c`); one commit per phase; never merged by me.
 
-> **Status (2026-10-16):** M0 (the proposal) accepted with the answers below. M1 built (storage, API and safety, no UI). M2 built (the writing page). M3 built (links and marks), committed without the full tier at the user's request, waiting for the user.
+> **Status (2026-10-16):** M0 (the proposal) accepted with the answers below. M1 built (storage, API and safety, no UI). M2 built (the writing page). M3 built (links and marks; its full tier run at the start of M4). M4 built (backlinks, Ctrl+K full text, the rename policy), waiting for the user.
 
 ### Confirmed decisions (from the brief and the M0 answers)
 - **A chapter is not a card.** Scenes and everything else in the planner stay planning-only; only chapters have written text. No card type, not in the card list or counts, not in the graph, no tags.
@@ -4191,8 +4191,8 @@ The written text of a story plan's chapters, written in a pane with an Obsidian-
 | M0. Proposal (no code committed; throwaway measurements) | — | accepted 2026-10-16 |
 | M1. Storage, API and safety (sections A and B), no UI | `9d3294b` | built, accepted |
 | M2. The writing page | `0b64f13` | built, accepted |
-| M3. Links and marks in the editor | (this commit) | built; full tier not run (see M3, Not verified) |
-| M4. Backlinks, Ctrl+K full text, the rename policy | | |
+| M3. Links and marks in the editor | `ade9314` | built, accepted; full tier run at the start of M4 |
+| M4. Backlinks, Ctrl+K full text, the rename policy | (this commit) | built, waiting for the user |
 | M5. Planner integration, compile and export, docs | | |
 
 ### M0 measurements (throwaway scripts, not in the app)
@@ -4453,3 +4453,80 @@ On the 2,000-card synthetic world with generated filler:
 - **Screen readers** with the `[[` list: `aria-activedescendant` on a text box was checked as attributes, not with Narrator.
 - **A link to a renamed card in another window:** the rename was refreshed in the same window (as the F5 check does).
 - **`tests/browser/m2_perf.py`** stays in the tree; `m3_perf.py` measures what it did, with marks, and replaces it in the full-tier runner.
+
+### M4 as built (backlinks, Ctrl+K full text, the rename policy)
+- **`app/manuscript_index.py`** (new), the manuscript's own index, one per world:
+  - **Every chapter's text in memory** with the card names and `[[links]]` in it. Card names are found as the writing page marks them: titles and aliases of cards with "Find mentions" on, only as spelled on the card (option (b)), whole words, the longest first, at least 3 characters, never inside a link; the text is matched as stored, so positions are the page's. Links follow `manuscript_links.py`; an explicit link reaches any card.
+  - **Kept up to date chapter by chapter.** A question sweeps the manuscript folder's file times (about 5 ms; at most once a second when the app itself wrote nothing, at once after any of its writes) and reads again only the chapters whose file changed (a restore, a hand edit, another app: seen within a second); **a save re-indexes its own chapter at once**, in the save's request. New card names rescan every chapter's text from memory; plans and tags only change what links reach, worked out when asked. Kept apart from `mentions.py`, whose index scans every plan's notes again whenever any document is saved.
+  - **Answers:** where a card is written (by chapter, in plan and chapter order, the count split into links and names, the first 20 places as snippets with their position); what links to a chapter (the plan's other chapters, and planner notes with a `[[link]]` to it); chapters matching a search (all terms in the chapter's label or text, accents and case ignored; title matches first, then the most recently written); and the links a rename left behind.
+  - **Positions** sent to the page are UTF-16 code units (what the browser counts).
+- **API** (`routes/manuscript.py`):
+
+  | Endpoint | What it does |
+  |---|---|
+  | `GET /api/worlds/{w}/cards/{card}/written` | where the card is written in chapters |
+  | `GET …/documents/{plan}/chapters/{chapter}/linked-from` | chapters and planner notes linking to it |
+  | `POST /api/worlds/{w}/manuscript/renamed {kind, id, plan_id?, before}` | how many links reached it by an old name and no longer do; changes nothing |
+  | `POST …/manuscript/relink {same}` | points them at the new name, keeping their words; each chapter kept in history first; answers the chapters changed and an undo token |
+  | `POST …/manuscript/relink/undo {undo}` | puts those chapters back, except any written in since (counted, their earlier text in history); 410 when it can't any more |
+  | `GET /api/worlds/{w}/search` | now also `kind: "chapter"` hits, with a snippet and where the match is |
+
+- **On a card: "Written in chapters"** (`js/manuscript/written.js`), its own section right after "Appears in", never merged with it (planned and written stay apart): "Written in chapters (12 times in 3 chapters)", then each chapter ("A plan · Chapter 2: Title", "5 times (2 links, 3 by name)") with its first three places as snippets marked "Link" or "Name". A snippet opens the chapter at that place, selected, its line outlined for a moment (still, when the system asks for less motion); Ctrl+click opens it beside. Refreshed after a chapter is saved here or in another window. Hidden when no chapter names the card.
+- **In a chapter's side panel** (`js/manuscript/backlinks.js`), above Links and Planned scenes:
+  - **"Mentions here":** the cards named, by count, from the page itself (so it follows the text as typed), split into **Linked** (`[[links]]` reaching a card) and **By name** (marked names); each with Previous and Next, which select its uses in turn (round to the first), and Open beside. When the world's "Mark card names in writing" is off, it says names aren't counted.
+  - **"Linked from":** the plan's other chapters whose links reach this one (with how many and a snippet, opening that chapter at the link), and planner notes that link here (opening the planner at that chapter or scene). Refreshed when another chapter of the plan, or the plan, is saved.
+- **Ctrl+K** (`js/searchpalette.js`): a "Chapters" chip and kind; a hit shows the chapter, its plan and a snippet, and opens the chapter at the match. Chapters are left out when the search is narrowed to cards (a tag or a card type) or to a folder.
+- **Opening a chapter at a place** (`kinds/chapter.js`): `focus({ at, length })` selects it once the text is loaded, scrolls its line to the middle and outlines it for 1.6 s, drawn over the page, never inside the text.
+- **Renames never rewrite the text on their own** (`js/manuscript/relink.js`):
+  - **A card renamed** in its pane (title or aliases), once the change has settled (as for tags): if links in chapters reached it by an old name and no longer do (they now show "Missing target"), a message says how many and in how many chapters, and offers **Update links**. Nothing changes unless it's chosen; then it asks once more with the count. Updating saves what's being written first, keeps each chapter in its version history ("Before updating links to “Varno”"), points each link at the new name **keeping its words** (`[[Varn]]` becomes `[[Varno|Varn]]`, `[[Varn|him]]` becomes `[[Varno|him]]`, so every sentence reads as before), and offers one Undo for all of them. Open chapters, here and in other windows, follow as a save from elsewhere (one undoable edit, the caret kept).
+  - **A chapter renamed** in the planner's inspector: the same, for links in that plan's chapters.
+  - **Id forms** (`[[card:@id|…]]`) and links that still reach it (by an alias) are left alone. A new name others share gets the shortest form that reaches only it (`[[card:@id|Varn]]`).
+- **`app/manuscript_links.py`:** `LinkResolver.link_to`, the server's twin of the page's "shortest link that reaches only its target", checked on the same picks.
+
+**Defaults applied in M4:**
+1. **Updated links keep their words:** the old name becomes the link's shown text when it had none. (Rewriting `[[Varn]]` to `[[Varno]]` would change what the sentence says.)
+2. **Planner notes** are listed under "Linked from" but aren't changed by "Update links" (they're the plan's, not the manuscript's).
+3. **"Linked from" and chapter links** stay within a plan, as chapter links resolve within their plan.
+4. **The undo of a link update** lasts an hour and the 20 most recent per world, while the server runs; after that each chapter's earlier text is still in its version history.
+5. **Written in chapters** shows the first 10 chapters ("Show all" for more) and three places each; the server sends the first 20 places per chapter, the count always complete.
+6. **Ctrl+K:** a chapter matching in its title ranks as a title match; one matching in its text ranks with other text matches; ties go to the most recently written.
+
+**The M3 full tier, run at the start of M4** (M3 was committed without it, at the user's request): **1,894 s**, on the M3 code before any M4 change. pytest 376; every Edge check passing, `m2_writing` 47, `m2_crash` 8, `m3_links` 49, `m3_perf` (its numbers as in M3), except two, both looked at and neither from M3:
+- **`f2_filters`** 40 of 41: typing in a 2,000-card filter to its results on screen took 640 ms against a limit under 600 (250 ms of it the filter's deliberate pause). Alone, three runs each on the same machine: M3 479, 520 and 594 ms; the M2 code (a checkout served in its place) 531, 534 and 577 ms. The same spread: M3 doesn't touch filters, and the check sits near its limit under load, like `d6` (see M2).
+- **`f1_tags`** stopped on a timeout: loading the 2,000-card world page took over 30 s once, mid-run. Alone, twice: 55 of 55.
+
+**Found while testing M4 (fixed):**
+- **A rename's count took 2.1 s:** the resolver with the old names (2,000 cards) was built for every chapter; now once per plan, and chapters without links are skipped (49 ms with 1,004 links in a chapter).
+- **Every search got slower** (the first M4 full tier: `f3_search`'s 2,000-card search took 29–118 ms against its limit under 100): each search swept the manuscript folder and built a snippet for every matching chapter. Now the folder is swept at most once a second when the app wrote nothing, and snippets are built only for the hits shown. Measured on one server, alternating: every kind with chapters 41 ms median (p95 56), without chapters 28 ms (p95 45); `f3_search` 30 of 30 twice (38–81 ms).
+- **Test faults:** a heading read in capitals (the style's), the search check reading the "recently opened" list before the answer came, the mentions list's text read as one string; `f3_search`'s Tab check counted five kind chips (now six, with Chapters).
+
+**Verified:**
+- **pytest, fast tier:** 386 passed in 125 s (371 before). New: `tests/test_manuscript_index.py`, 14: a card written in chapters by name (as spelled, aliases, never inside a link, another card's longer name kept apart) and by link, split and counted, in plan order, with snippets and the page's positions (UTF-16, with 🌊 before); Find mentions off counting links only; **a save re-indexing only its chapter** (nothing read again) and a file changed by hand found by its time; a renamed card found by its new name; chapters out of their plan not listed; Linked from (chapters of the plan by title and by id, not another plan's, and a planner note); chapter search (snippet, position, accents folded, title matches first, left out for cards, for a tag); renames (the text untouched, the links left behind counted, id forms and aliases left alone; updating keeps the words, keeps each chapter in history, labelled; one Undo, skipping a chapter written in since; 410 after; a new name others share getting an id form; a chapter's rename in its own plan only; bad requests refused); and "inside a link" the same on the server and the page (marks.js, under Node, 32 positions). `test_manuscript_links.py`: the server's `link_to` writes the same 12 picks as the page's, and keeps a link's words.
+- **Edge, `tests/browser/m4_backlinks.py`, 33 of 33** (a fixture world on the scratch server, removed at the end):
+  - **a card:** Written in chapters with its count, by chapter, split into links and names (not "varn"), apart from Appears in; names and contrast; a snippet opening the chapter at that place, selected, the line outlined and then not; with less motion asked for, the outline still;
+  - **a chapter:** Mentions here (cards by count, Linked and By name; Next through the uses in order, round to the first, and Previous; links too; Open beside); Linked from (a chapter and a planner note; a chapter opening at its link; a new link typed elsewhere counted; a note opening the planner at its chapter);
+  - **Ctrl+K:** chapter text found with its plan and a snippet, the Chapters chip, names and contrast, Enter opening it at the match;
+  - **a card renamed in its pane:** the links left behind counted in a message, the text unchanged; Update links asking once more with the count; each link pointed at the new name with its words kept; each chapter in its history, labelled; one Undo putting every chapter back;
+  - **a chapter renamed in the planner:** the same for its plan, the chapter open beside following;
+  - **all four styles:** names and contrast in Written in chapters and the side panel; no page or console errors.
+- **The first full tier on M4** (before the search fix): pytest 391; every Edge check passing except `f3_search` 29 of 30 (the search slowdown above), in 1,804 s.
+- **Edge, regressions run alone after the change:** `f3_search` 30 of 30 (its Tab check now counts six chips), `f4_mentions` 37, `s3_appears` 35, `s2_planner` 59, `m2_writing` 47, `m3_links` 49.
+- **The full tier, on the final M4 code:** **1,780 s**. pytest 391; every Edge check passing (`m2_writing` 47, `m2_crash` 8, `m3_links` 49, `m3_perf`, `m4_backlinks` 33, `m4_perf`, `f2_filters` 41, `f3_search` 30 at 33–65 ms a search) except **`b1_backups`** 25 of 26: "the new backup on top, labelled, manual, verified, with its worlds" didn't find one of those in the row (the message was cut at 200 characters, so which isn't known). Alone, twice: 26 of 26. M4 doesn't touch backups; the check now prints the whole row if it fails again.
+- **Speed** (`tests/browser/m4_perf.py`, on the scratch synthetic world: 2,012 cards, 101 chapters, 333,348 words, 2.0 million characters):
+
+  | Measured (section F) | Result | Target | |
+  |---|---|---|---|
+  | Re-indexing one chapter after its save: the 33,348-word one / a 3,000-word one | 8.8–9.7 ms / 0.8–0.9 ms median (four runs) | ≤ 50 ms | met |
+  | The full build for the manuscript (101 chapters) | 173–242 ms | (measure it) | |
+  | Ctrl+K over HTTP, every kind (chapters with everything else) | 29–66 ms median, 75 ms slowest (four runs) | ≤ 200 ms | met |
+  | Ctrl+K in Edge, typing to results on screen | 196–220 ms median (five runs), of which 120 ms is the palette's deliberate pause (since F3): 76–100 ms searching and drawing | ≤ 200 ms | searching met; key to screen over 200 ms in four runs of five (see below) |
+  | A 200 KB save | unchanged since M1 (19.7 ms server side) plus 8.9 ms re-index | ≤ 50 ms | met |
+
+  Also measured: a question with nothing changed (the folder sweep) 5 ms; chapter search alone 6–7 ms; Written in chapters 7 ms (340 times in 95 chapters), 29 ms for a card with links; Linked from 5 ms; a rename's count 5 ms, 49 ms with 1,004 links in a chapter; opening a card until Written in chapters shows 322 ms (it waits until the card is on screen, as Appears in does); saving the long chapter over HTTP with a read before each 60 ms.
+
+  **On the Ctrl+K target:** the search and its drawing take 76–100 ms; on screen the result comes 196–220 ms after the key, because the palette waits 120 ms after the last key before asking (F3's choice, so a fast typist sends one request, not five). If the target is meant as key to screen, options: (a) keep it (search itself 76 ms); (b) ask on the first key at once and wait only between later keys (about 100 ms to the first results); (c) shorten the pause to 60 ms; (d) cache the last query's chapter hits for a following longer query. I haven't changed the pause.
+
+**Not verified:**
+- **A rename seen from a second window,** and an update of links while another window has unsaved text in an affected chapter (it would meet that chapter's conflict choice, as any save from elsewhere does); tested with one window and an open chapter.
+- **Screen readers** with Mentions here's Previous and Next (their names were checked as attributes).
+- **Undo of a link update after a server restart:** the undo is kept in memory; after a restart each chapter's earlier text is in its version history.

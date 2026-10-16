@@ -2334,6 +2334,25 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 /* On the chosen or hovered option the muted tint would fall under 4.5:1 on the hover background. */
 .ms-picker-option[aria-selected="true"] .ms-picker-hint, .ms-picker-option:hover .ms-picker-hint { color: var(--text); }
 .ms-picker-none { margin: 0; padding: 8px 10px; color: var(--text); font-size: var(--text-sm); }
+/* M4, backlinks. A line opened from a backlink or a search is outlined for a
+   moment, drawn over the page (never inside the text); it fades, or with less
+   motion asked for, simply goes. */
+.ms-page { position: relative; }
+.ms-flash { position: absolute; pointer-events: none; border: 2px solid var(--focus); border-radius: var(--radius-sm); animation: ms-flash 1.6s ease-out forwards; }
+@keyframes ms-flash { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ms-flash { animation: none; } }
+.ms-mentions, .ms-linked-from { margin-bottom: 20px; }
+.ms-side-sub { margin: 10px 0 4px; font-size: var(--text-xs); font-weight: 600; color: var(--text); }
+.ms-mentions-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.ms-mention-row { display: flex; align-items: center; gap: 6px; min-height: 30px; }
+.ms-mention-row .tone-icon .icon { color: inherit; }
+.ms-mention-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.ms-mention-tools { display: inline-flex; flex: none; }
+.ms-linked-snippet { grid-column: 1 / -1; margin: 0; font-size: var(--text-sm); color: var(--text); line-height: 1.4; overflow-wrap: anywhere; }
+/* A card's "Written in chapters": each snippet opens the chapter at that place. */
+.wr-snippet { display: block; width: 100%; padding: 2px 0; border: 0; background: none; color: var(--text); font-size: var(--text-sm); line-height: 1.45; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.wr-snippet:hover { text-decoration: underline; }
+.wr-snippet:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
 body.ms-focus { --sidebar-w: 0px; }
 body.ms-focus .sidebar { display: none; }
 .hs-note { color: var(--text); font-size: var(--text-xs); font-style: italic; }

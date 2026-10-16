@@ -664,7 +664,7 @@ def search_world(
     limit: int = Query(search.DEFAULT_LIMIT, ge=1, le=search.MAX_LIMIT),
 ):
     """Global search: {hits, total}. `kinds` is a comma list of card, word, event,
-    doc. A plain `def`, so FastAPI runs it in its threadpool: building a cold index
+    scene, chapter, doc. A plain `def`, so FastAPI runs it in its threadpool: building a cold index
     never holds up other requests."""
     world_store.get_world(world_id)
     wanted = [k for k in kinds.split(",") if k]

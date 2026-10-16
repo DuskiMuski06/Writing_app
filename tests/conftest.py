@@ -46,10 +46,11 @@ def data_dir(tmp_path, monkeypatch):
     from app.storage import changes, snapshot
     snapshot.reset()
     changes.reset()
-    from app import appearances, mentions, search
+    from app import appearances, manuscript_index, mentions, search
     search.reset()
     mentions.reset()
     appearances.reset()
+    manuscript_index.reset()
     return worlds
 
 

@@ -8,7 +8,10 @@ What's indexed:
 - timeline entries ("events"): title and note;
 - story plans' chapters and scenes ("scene"): title and note;
 - other documents (relation trees, timelines, canvases, languages, saved
-  filters, story plans): their titles.
+  filters, story plans): their titles;
+- chapters' written text ("chapter"), from the manuscript's own index
+  (app/manuscript_index.py, kept up to date chapter by chapter): the chapter's
+  label and its whole text; a title match ranks as a title, the rest as text.
 
 Matching folds case and accents (textmatch.fold). Every whitespace-separated
 term must occur somewhere in the item, as a word prefix or a substring; there is
@@ -29,13 +32,13 @@ import threading
 from dataclasses import dataclass, field as dc_field
 from typing import Any
 
-from app import plans, textmatch
+from app import manuscript_index, plans, textmatch
 from app.models import Card, Document, FieldKind, Word, World
 from app.storage import changes, docs as doc_store, lexicon as lexicon_store, paths, snapshot, worlds
 
 DEFAULT_LIMIT = 40
 MAX_LIMIT = 100
-KINDS = ("card", "word", "event", "scene", "doc")
+KINDS = ("card", "word", "event", "scene", "chapter", "doc")
 DOC_LABELS = {"tree": "Relation tree", "timeline": "Timeline", "canvas": "Canvas", "language": "Language", "filter": "Saved filter", "plan": "Story plan"}
 
 # Ranking tiers (lower is better).
@@ -288,10 +291,18 @@ def search(world_id: str, query: str, kinds: list[str] | None = None, type_id: s
             tier = TAG  # a tag filter alone
         found.append((tier, entry.updated, entry, where))
 
+    # Chapters' text: their own index, never a card filter or a folder.
+    if terms and "chapter" in wanted and not cards_only and not folder:
+        for hit in manuscript_index.search(world_id, terms):
+            tier = TITLE_SUB if hit.pop("tier") == "title" else BODY
+            found.append((tier, hit.pop("updated"), None, hit))
+
     found.sort(key=lambda item: item[1], reverse=True)  # recency breaks ties
     found.sort(key=lambda item: item[0])
     limit = max(1, min(int(limit or DEFAULT_LIMIT), MAX_LIMIT))
-    return {"hits": [_hit(index, world, entry, tier, where, terms) for tier, _, entry, where in found[:limit]],
+    return {"hits": [_hit(index, world, entry, tier, where, terms) if entry is not None
+                     else {**manuscript_index.finish(world_id, where, terms), "score": round(100 - tier * 10, 1), "tier": TIER_NAMES[tier]}
+                     for tier, _, entry, where in found[:limit]],
             "total": len(found)}
 
 

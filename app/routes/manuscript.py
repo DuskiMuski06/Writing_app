@@ -1,7 +1,8 @@
 """The manuscript's API (storage/manuscript.py): a chapter's written text, the
 safety paths around it (setting text aside after a conflict, a snapshot before a
 bulk edit), a plan's word counts, text without a chapter, and a chapter's
-version history.
+version history. M4 (app/manuscript_index.py): where a card is written in
+chapters, what links to a chapter, and links left behind by a rename.
 
 Plain functions, run in the threadpool: they read and write files. Registered
 before routes/history.py, whose general /history/{kind}/{id}/{name} would
@@ -13,6 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import JSONResponse
 
+from app import manuscript_index
 from app.storage import history, manuscript, worlds
 
 router = APIRouter(prefix="/api/worlds/{world_id}")
@@ -52,6 +54,7 @@ def put_text(world_id: str, plan_id: str, chapter_id: str, payload: dict[str, An
     except manuscript.ManuscriptError as error:
         _fail(error)
     data = saved.model_dump(mode="json")
+    manuscript_index.chapter_saved(world_id, plan_id, chapter_id, data)  # only this chapter is indexed again
     return {**data, "exists": True, "words": manuscript.words(data["text"])}
 
 
@@ -101,6 +104,69 @@ def attach(world_id: str, plan_id: str, chapter_id: str, payload: dict[str, Any]
     except manuscript.ManuscriptError as error:
         _fail(error)
     return {"document": doc.model_dump(mode="json"), "chapter_id": chapter}
+
+
+# --- backlinks and renames (app/manuscript_index.py) ---
+
+@router.get("/cards/{card_id}/written")
+def written_in(world_id: str, card_id: str):
+    """The chapters whose text names this card (as spelled) or links to it."""
+    worlds.get_world(world_id)
+    return manuscript_index.written_in(world_id, card_id)
+
+
+@router.get("/documents/{plan_id}/chapters/{chapter_id}/linked-from")
+def linked_from(world_id: str, plan_id: str, chapter_id: str):
+    """The plan's other chapters whose [[links]] reach this one, and planner notes that do."""
+    manuscript._plan(world_id, plan_id)
+    return manuscript_index.linked_from(world_id, plan_id, chapter_id)
+
+
+def _rename(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any], str]:
+    kind, target, before = payload.get("kind"), payload.get("id"), payload.get("before")
+    plan_id = payload.get("plan_id") or ""
+    errors = {}
+    if kind not in ("card", "chapter"):
+        errors["kind"] = "kind is card or chapter."
+    if not isinstance(target, str) or not target:
+        errors["id"] = "Name the renamed card or chapter."
+    if not isinstance(before, dict) or not isinstance(before.get("title", ""), str) \
+            or not all(isinstance(a, str) for a in before.get("aliases", [])):
+        errors["before"] = "before is {title, aliases}: the names it had."
+    if kind == "chapter" and not plan_id:
+        errors["plan_id"] = "A chapter's plan is needed."
+    if errors:
+        raise HTTPException(422, {"errors": errors})
+    return kind, target, before, plan_id
+
+
+@router.post("/manuscript/renamed")
+def renamed(world_id: str, payload: dict[str, Any] = Body(...)):
+    """{kind, id, plan_id?, before}: how many links in chapters reached it by an old
+    name and no longer do. Changes nothing."""
+    worlds.get_world(world_id)
+    return manuscript_index.renamed(world_id, *_rename(payload))
+
+
+@router.post("/manuscript/relink")
+def relink(world_id: str, payload: dict[str, Any] = Body(...)):
+    """Point those links at the new name, keeping their words; each chapter kept in
+    its version history first. Answers the chapters changed and an undo token."""
+    worlds.get_world(world_id)
+    try:
+        return manuscript_index.relink(world_id, *_rename(payload))
+    except manuscript.ManuscriptError as error:
+        _fail(error)
+
+
+@router.post("/manuscript/relink/undo")
+def relink_undo(world_id: str, payload: dict[str, Any] = Body(...)):
+    """{undo}: put back what that link update changed (chapters written in since are skipped)."""
+    worlds.get_world(world_id)
+    try:
+        return manuscript_index.undo_relink(world_id, str(payload.get("undo") or ""))
+    except (manuscript_index.UndoGone, manuscript.ManuscriptError) as error:
+        _fail(error)
 
 
 # --- a chapter's version history (history.py, kind "chapter") ---

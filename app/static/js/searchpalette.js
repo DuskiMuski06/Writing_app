@@ -22,8 +22,8 @@ import { tagCardMark } from "./tagcards.js";
 export const SEARCH_SHORTCUT = { key: "k", label: "Ctrl+K" };
 const SEARCH_DELAY = 120;  // ms
 const RECENT_SHOWN = 8;
-const KIND_CHIPS = [["card", "Cards"], ["word", "Words"], ["event", "Events"], ["scene", "Scenes"], ["doc", "Documents"]];
-const KIND_ICONS = { word: "language", event: "timeline", scene: "plan" };
+const KIND_CHIPS = [["card", "Cards"], ["word", "Words"], ["event", "Events"], ["scene", "Scenes"], ["chapter", "Chapters"], ["doc", "Documents"]];
+const KIND_ICONS = { word: "language", event: "timeline", scene: "plan", chapter: "pen" };
 
 // Remembered while the page is open, so reopening keeps the chosen narrowing.
 const memory = { kinds: new Set(KIND_CHIPS.map(([k]) => k)), type: "", tag: "" };
@@ -47,7 +47,7 @@ export function openSearch(ctx, { opener = document.activeElement } = {}) {
   const input = h("input", {
     type: "text", class: "sp-input", role: "combobox", autocomplete: "off", spellcheck: "false",
     "aria-autocomplete": "list", "aria-expanded": "true", "aria-controls": `${id}-list`,
-    "aria-label": "Search cards, words, events, scenes and documents", "aria-describedby": `${id}-hint`,
+    "aria-label": "Search cards, words, events, scenes, chapters and documents", "aria-describedby": `${id}-hint`,
     placeholder: "Search everything…  #tag narrows to a tag",
   });
   const list = h("ul", { class: "sp-list", id: `${id}-list`, role: "listbox", "aria-label": "Results" });
@@ -234,6 +234,10 @@ export function openSearch(ctx, { opener = document.activeElement } = {}) {
       ctx.open("timeline", item.doc_id, { beside, focus: { entry: item.id } });
     } else if (item.kind === "scene") {
       ctx.open("plan", item.doc_id, { beside, focus: { [item.target]: item.id } });
+    } else if (item.kind === "chapter") {
+      // The chapter's written text, opened at the first match (or the start).
+      ctx.open("chapter", `${item.doc_id}~${item.id}`, { beside, state: { title: item.title },
+        focus: item.at !== undefined ? { at: item.at, length: item.length } : true });
     } else {
       ctx.open(item.kind === "card" ? "card" : item.doc_kind, item.id, { beside, focus: true });
     }

@@ -104,7 +104,7 @@ try:
         newest = rows.first
         check("...the new backup on top, labelled, manual, verified, with its worlds",
               "placeholder label" in newest.inner_text() and "Manual" in newest.inner_text() and "Verified" in newest.inner_text()
-              and "Regression fixture: 2 cards" in newest.inner_text(), newest.inner_text()[:200])
+              and "Regression fixture: 2 cards" in newest.inner_text(), newest.inner_text().replace("\n", " | "))  # the whole row, to see what was missing
         name = newest.get_attribute("data-name")
         made.append(name)
         check("...the label field cleared", page.get_by_label("Label").input_value() == "")

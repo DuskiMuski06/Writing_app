@@ -11,9 +11,11 @@ import { worldDateInput } from "../dateinput.js";
 import { watch } from "../detect.js";
 import { h, icon, uid } from "../dom.js";
 import { makeEditable, setText } from "../editable.js";
+import { offerLinkUpdate } from "../manuscript/relink.js";
 import { chapterLabel, isKnownStatus, sceneNumber } from "./model.js";
 
 const SAVE_DELAY = 600;
+const RENAME_SETTLE = 1200;  // ms after a saved chapter title before offering to update links
 
 export class Inspector {
   constructor(view) {
@@ -178,6 +180,13 @@ export class Inspector {
 
   edit(key, value, { now = false } = {}) {
     if (!this.target) return;
+    // A chapter's title as it was saved before this edit began: once a new title
+    // has settled, links in chapters that reached it by the old one are offered an
+    // update (manuscript/relink.js).
+    if (key === "title" && this.target.kind === "chapter" && this.renaming?.id !== this.target.id) {
+      const saved = this.view.index.chapters.get(this.target.id)?.chapter.title;
+      if (saved) this.renaming = { id: this.target.id, from: saved };
+    }
     this.pending[key] = value;
     if (this.fields.errors[key]) this.fields.errors[key].textContent = "";
     clearTimeout(this.timer);
@@ -212,6 +221,7 @@ export class Inspector {
     if ("start" in changes || "end" in changes) for (const key of ["start", "end"]) delete this.errors?.[key];
     return this.view.request("patch", path, changes, { quiet: true }).then(() => {
       for (const key of Object.keys(changes)) if (this.fields?.errors[key] && !(key in this.pending)) this.fields.errors[key].textContent = "";
+      if (kind === "chapter" && "title" in changes && this.renaming?.id === id) this.settleRename();
     }, (error) => {
       const refused = error.detail?.errors;
       if (!refused) {
@@ -229,8 +239,21 @@ export class Inspector {
     });
   }
 
+  settleRename() {
+    clearTimeout(this.renameTimer);
+    this.renameTimer = setTimeout(() => {
+      const renaming = this.renaming;
+      this.renaming = null;
+      if (!renaming || "title" in this.pending) return;
+      const now = this.view.index.chapters.get(renaming.id)?.chapter.title;
+      if (now === undefined || now === renaming.from) return;
+      offerLinkUpdate(this.view.ctx, { kind: "chapter", id: renaming.id, planId: this.view.id, before: { title: renaming.from }, after: now || "the chapter" });
+    }, RENAME_SETTLE);
+  }
+
   destroy() {
     this.flush();
+    clearTimeout(this.renameTimer);
     this.clear();
     this.root.remove();
   }

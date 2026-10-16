@@ -25,6 +25,8 @@ import { renderStatus } from "../status.js";
 import { registerKind } from "./index.js";
 import { showRelations } from "./relations.js";
 import { AppearsIn } from "../plan/appears.js";
+import { offerLinkUpdate } from "../manuscript/relink.js";
+import { WrittenIn } from "../manuscript/written.js";
 
 // Same shape the server generates: 10 lowercase hex characters.
 const newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 10);
@@ -678,6 +680,8 @@ class CardView {
     this.links.back.after(this.mentions.root);
     this.appears = new AppearsIn(this);
     this.links.timelines.before(this.appears.root);
+    this.written = new WrittenIn(this);  // the manuscript: kept apart from the plan's "Appears in"
+    this.appears.root.after(this.written.root);
     this.sectionsEl = h("div", { class: "sections" });
     this.addSection = h("button", { type: "button", class: "button ghost add-section" }, icon("plus", "icon small"), "Add section");
     this.addSection.addEventListener("click", () => this.insertSection(this.card.sections.length));
@@ -702,6 +706,7 @@ class CardView {
     this.settled = this.names();
     this.mentions.schedule(0);  // after the card is on screen
     this.appears.schedule(0);
+    this.written.schedule(0);
   }
 
   // --- renaming: tags that named this card and no longer do ---
@@ -728,6 +733,8 @@ class CardView {
     this.namesEdited = false;
     this.settled = after;
     if (before.title === after.title && JSON.stringify(before.aliases) === JSON.stringify(after.aliases)) return;
+    // Links in chapters that reached the card by an old name: offered, never done on its own.
+    offerLinkUpdate(this.ctx, { kind: "card", id: this.id, before, after: after.title });
     const { store } = this.ctx;
     const cards = [...store.documents.values()].filter((doc) => doc.kind === "card");
     const was = new TagResolver(cards.map((doc) => (doc.id === this.id ? { ...doc, ...before } : doc)));
@@ -1003,6 +1010,7 @@ class CardView {
     this.ctx.store.removeEventListener("document", this.onDocument);
     this.mentions?.destroy();
     this.appears?.destroy();
+    this.written?.destroy();
     clearTimeout(this.renameTimer);
     if (this.session) {
       this.session.removeEventListener("change", this.onChange);

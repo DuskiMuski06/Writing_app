@@ -109,6 +109,45 @@ class LinkResolver:
         ids = self.chapter_titles.get(name_key(name), [])
         return [i for i in self.order if i in ids]
 
+    def link_to(self, kind: str, target_id: str, typed: str = "", label: str = "", words: str = "") -> str:
+        """The text of a link to this target: the shortest form that reaches only
+        it (LinkResolver.linkTo in links.js). With `words`, the link reads them
+        (its shown text) unless they're what it already says."""
+        base = self._link_to(kind, target_id, typed, label)
+        if not words:
+            return base
+        inner = base[2:-2]
+        reach = inner.split("|", 1)[0]
+        clean = _trim(re.sub(r"[\[\]|\n]", " ", words))
+        return f"[[{reach}|{clean}]]" if clean and clean != reach else f"[[{reach}]]"
+
+    def _link_to(self, kind: str, target_id: str, typed: str, label: str) -> str:
+        if kind == "tag":
+            return f"[[#{target_id}]]"
+        get = lambda item, key, default=None: item.get(key, default) if isinstance(item, dict) else getattr(item, key, default)  # noqa: E731
+        target = {"kind": kind, "id": target_id}
+
+        def reaches(inner: str) -> bool:
+            link = parse_inner(inner)
+            if link is None:
+                return False
+            found = self.resolve(link)
+            return found["state"] == "ok" and found["targets"][0] == target
+
+        item = (self.cards if kind == "card" else self.chapters).get(target_id)
+        title = _trim(str(get(item, "title", "") or "")) if item is not None else ""
+        names = [alias for alias in (get(item, "aliases", None) or []) if name_key(alias) == name_key(typed)] \
+            if typed and kind == "card" and name_key(typed) != name_key(title) else []
+        for name in [n for n in [*names, title] if n]:
+            if any(c in name for c in "|[]\n"):
+                continue
+            if reaches(name) and not _PREFIX.match(name) and not name.startswith("#") and not name.startswith("@"):
+                return f"[[{name}]]"
+            if reaches(f"{kind}:{name}") and not name.startswith("@"):
+                return f"[[{kind}:{name}]]"
+        shown = _trim(re.sub(r"[\[\]|\n]", " ", title or label or ""))
+        return f"[[{kind}:@{target_id}{'|' + shown if shown else ''}]]"
+
     def resolve(self, link: Link) -> dict[str, Any]:
         targets: list[dict[str, str]] = []
         if link.kind == "tag":

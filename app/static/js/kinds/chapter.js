@@ -18,12 +18,13 @@ import { formDialog } from "../dialogs.js";
 import { announce, h, icon, iconButton, uid } from "../dom.js";
 import { openHistory } from "../history.js";
 import { openMenu } from "../menu.js";
+import { LinkedFrom, MentionsHere } from "../manuscript/backlinks.js";
 import { FindBar } from "../manuscript/find.js";
 import { ChapterLinks } from "../manuscript/linking.js";
 import { LinkPicker } from "../manuscript/picker.js";
 import { renderReading } from "../manuscript/reading.js";
 import { ChapterSession, clearDraft, readDraft } from "../manuscript/session.js";
-import { applyText, countWords, insertText, readText, setLines } from "../manuscript/text.js";
+import { applyText, countWords, insertText, rangeFor, readText, setLines } from "../manuscript/text.js";
 import { registerKind } from "./index.js";
 
 export const chapterKey = (planId, chapterId) => `${planId}~${chapterId}`;
@@ -38,6 +39,7 @@ const WIDTHS = { narrow: ["Narrow", "32em"], medium: ["Medium", "38em"], wide: [
 const SPACINGS = { "1.4": "Tight", "1.6": "Normal", "1.8": "Relaxed", "2": "Double" };
 const LANGUAGES = ["en", "en-GB", "en-US", "es", "es-ES", "es-MX", "ca", "fr", "de", "it", "pt", "pt-BR", "nl"];
 const COUNT_DELAY = 400;  // ms after typing before the word count is redone
+const FLASH_MS = 1600;   // the outline around a line opened from a backlink or a search
 
 function loadPrefs() {
   const defaults = { size: "m", width: "medium", spacing: "1.6", scenes: true, focus: false };
@@ -118,8 +120,10 @@ class ChapterView {
     this.reading = h("article", { class: "ms-read", hidden: true, tabindex: "0", "aria-labelledby": `${this.uid}-title` });
     this.sideList = h("ol", { class: "ms-scenes" });
     this.links = new ChapterLinks(this);
+    this.mentions = new MentionsHere(this, this.links);
+    this.linkedFrom = new LinkedFrom(this);
     this.side = h("aside", { class: "ms-side", "aria-label": "Side panel" },
-      this.links.el,
+      this.mentions.el, this.links.el, this.linkedFrom.el,
       h("section", { class: "ms-side-scenes", "aria-labelledby": `${this.uid}-scenes` },
         h("h3", { class: "ms-side-title", id: `${this.uid}-scenes` }, "Planned scenes"), this.sideList));
     this.message = h("p", { class: "pane-message", hidden: true });
@@ -192,6 +196,7 @@ class ChapterView {
       this.renderPlan();
       // Marks: card names as spelled, dictionary words, and links by what they reach.
       this.unwatchMarks = watch(this.editor, { exactCase: true, links: true, linkContext: this.links.context });
+      this.linkedFrom.fetch();
       this.setMode(this.ctx.tab.state.mode || "write", { quiet: true });
       this.countSoon(0);
       this.renderStatus();
@@ -207,9 +212,48 @@ class ChapterView {
     }
   }
 
-  focus() {
+  // `target` ({ at, length } in the text, from a backlink or a search hit): that
+  // place selected and shown, once the text is here.
+  focus(target) {
+    if (target?.at !== undefined) this.pendingReveal = target;
     this.wantFocus = !this.session.base;
-    if (this.session.base) (this.mode === "read" ? this.reading : this.editor).focus({ preventScroll: true });
+    if (!this.session.base) return;
+    if (this.pendingReveal) {
+      const { at, length = 0 } = this.pendingReveal;
+      this.pendingReveal = null;
+      const size = readText(this.editor).length;
+      const from = Math.max(0, Math.min(at, size));
+      this.revealRange(rangeFor(this.editor, from, Math.min(size, from + length)));
+      return;
+    }
+    (this.mode === "read" ? this.reading : this.editor).focus({ preventScroll: true });
+  }
+
+  // Select a place in the text, bring its line into view and outline it for a
+  // moment (still, when the system asks for less motion).
+  revealRange(range) {
+    if (this.mode === "read") this.setMode("write", { quiet: true });
+    this.editor.focus({ preventScroll: true });
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    let line = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer;
+    while (line && line.parentElement !== this.editor) line = line.parentElement;
+    if (!line) return;
+    line.scrollIntoView({ block: "center" });
+    // Drawn over the page, never inside the text: the editor's content stays the user's.
+    const page = this.editor.parentElement;
+    const box = line.getBoundingClientRect();
+    const frame = page.getBoundingClientRect();
+    this.flash?.remove();
+    this.flash = h("div", { class: "ms-flash", "aria-hidden": "true" });
+    this.flash.style.setProperty("top", `${box.top - frame.top + page.scrollTop - 4}px`);
+    this.flash.style.setProperty("left", `${box.left - frame.left + page.scrollLeft - 8}px`);
+    this.flash.style.setProperty("width", `${box.width + 16}px`);
+    this.flash.style.setProperty("height", `${box.height + 8}px`);
+    page.append(this.flash);
+    clearTimeout(this.flashTimer);
+    this.flashTimer = setTimeout(() => { this.flash?.remove(); this.flash = null; }, FLASH_MS);
   }
 
   // --- the editor's events: only text goes in ---
@@ -306,6 +350,7 @@ class ChapterView {
       this.count.textContent = `${words.toLocaleString()} / ${target.toLocaleString()} words · ${text.length.toLocaleString()} characters`;
     }
     this.links.render(text);
+    this.mentions.render(text);
   }
 
   async editTarget() {
@@ -622,6 +667,8 @@ class ChapterView {
     this.find.destroy();
     this.picker.destroy();
     this.links.destroy();
+    this.linkedFrom.destroy();
+    clearTimeout(this.flashTimer);
     this.unwatchMarks?.();
     clearInterval(this.ticker);
     clearTimeout(this.countTimer);

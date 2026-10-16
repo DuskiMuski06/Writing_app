@@ -165,3 +165,14 @@ def test_the_picker_inserts_the_shortest_link_that_reaches_only_its_target():
     got = run_node(code)
     assert [g[0] for g in got] == [p[2] for p in picks]
     assert all(state == "ok" and found == pick[0]["id"] for (_, state, found), pick in zip(got, picks))  # each reaches its target
+    # The server's twin (used when a rename updates links) writes the same.
+    r = resolver()
+    assert [r.link_to(t["kind"], t["id"], typed, t.get("label", "")) for t, typed, _ in picks] == [p[2] for p in picks]
+
+
+def test_a_link_keeps_its_words_when_pointed_elsewhere():
+    r = resolver()
+    assert r.link_to("card", "c-varn", words="Varn") == "[[Varn]]"               # the same words: nothing added
+    assert r.link_to("card", "c-varn", words="the old one") == "[[Varn|the old one]]"
+    assert r.link_to("card", "c-kel-1", words="Kel") == "[[card:@c-kel-1|Kel]]"
+    assert r.link_to("card", "c-varn", words="a [b]|c") == "[[Varn|a  b  c]]"    # brackets and bars can't be in a link
