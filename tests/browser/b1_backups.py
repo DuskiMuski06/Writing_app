@@ -102,9 +102,15 @@ try:
         page.wait_for_function(f"document.querySelector('{DIALOG} [role=status]').textContent.includes('Backup made')", timeout=120000)
         check("Back up now: announced in the dialog", said(page).startswith("Backup made and verified"), said(page))
         newest = rows.first
+        # The row fills in as the list is redrawn after the backup: read it whole, once complete.
+        complete = lambda text: ("placeholder label" in text and "Manual" in text and "Verified" in text  # noqa: E731
+                                 and "Regression fixture: 2 cards" in text)
+        for _ in range(40):
+            if complete(newest.inner_text()):
+                break
+            page.wait_for_timeout(150)
         check("...the new backup on top, labelled, manual, verified, with its worlds",
-              "placeholder label" in newest.inner_text() and "Manual" in newest.inner_text() and "Verified" in newest.inner_text()
-              and "Regression fixture: 2 cards" in newest.inner_text(), newest.inner_text().replace("\n", " | "))  # the whole row, to see what was missing
+              complete(newest.inner_text()), newest.inner_text().replace("\n", " | "))  # the whole row, to see what was missing
         name = newest.get_attribute("data-name")
         made.append(name)
         check("...the label field cleared", page.get_by_label("Label").input_value() == "")

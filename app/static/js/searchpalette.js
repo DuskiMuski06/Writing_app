@@ -8,8 +8,9 @@
 // Documents) and Filter (card type and tag selects, shown in the dialog itself:
 // a popup menu would sit outside the modal, where it can't be reached) narrow
 // the search. With nothing
-// typed it lists the documents opened most recently. Requests wait SEARCH_DELAY
-// after typing, and an answer older than the newest request is dropped. The
+// typed it lists the documents opened most recently. A key after a pause asks at
+// once; keys in quick succession wait SEARCH_DELAY after the last one (M4, option
+// (b)); an answer older than the newest request is dropped. The
 // dialog has its own live region, since a modal hides the page's announcer.
 import { api, urls } from "./api.js";
 import { dialogShell } from "./dialogs.js";
@@ -85,6 +86,7 @@ export function openSearch(ctx, { opener = document.activeElement } = {}) {
   let active = -1;
   let seq = 0;
   let timer = null;
+  let lastKey = -Infinity;  // when the last key asked for a search
 
   // --- narrowing by card type and tag ---
 
@@ -203,6 +205,11 @@ export function openSearch(ctx, { opener = document.activeElement } = {}) {
       showRecent();
       return;
     }
+    // A key after a pause asks at once; keys in quick succession wait SEARCH_DELAY
+    // after the last one, so a fast typist still sends one request, not five.
+    const now = performance.now();
+    if (delay && now - lastKey >= SEARCH_DELAY) delay = 0;
+    lastKey = now;
     timer = setTimeout(async () => {
       const mine = ++seq;
       const params = new URLSearchParams({ q, kinds: [...memory.kinds].join(","), limit: "40" });

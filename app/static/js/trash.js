@@ -2,11 +2,18 @@
 // toast or from the Trash view (world menu → Trash…), and deleting it for good.
 // ctx: { store, open(kind, id), notify }. With no world open (the start page,
 // after the last one was deleted), the view shows only deleted worlds.
+//
+// The manuscript (M5): a deleted chapter with written text is one entry (the
+// chapter, its scenes and its text) and comes back into its plan. Text whose
+// chapter is gone (a plan restored to an older version, a plan removed by hand)
+// is listed apart, "Chapter text without a chapter": never deleted by the app,
+// it can be attached to a new chapter of a plan, or exported.
 import { api, urls } from "./api.js";
 import { announce, h, icon, uid } from "./dom.js";
-import { confirmDialog, dialogShell } from "./dialogs.js";
+import { confirmDialog, dialogShell, formDialog } from "./dialogs.js";
+import { download } from "./export.js";
 
-const KIND_NAMES = { card: "Card", word: "Word", world: "World" };
+const KIND_NAMES = { card: "Card", word: "Word", world: "World", chapter: "Chapter, with its written text" };
 const DOC_NAMES = { plan: "Story plan", timeline: "Timeline", canvas: "Canvas", tree: "Relation tree", filter: "Saved filter", language: "Language" };
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" }) : "");
@@ -20,17 +27,27 @@ export async function restoreFromTrash(ctx, entry) {
   if (result.kind === "word" || result.doc_kind === "language") ctx.store.lexiconChanged(result.language_id || result.id);
   if (result.kind === "card") ctx.open("card", result.id);
   else if (result.kind === "document") ctx.open(result.doc_kind, result.id);
+  else if (result.kind === "chapter") {
+    // Back in its plan: the plan as the server has it now, wherever it's shown.
+    try {
+      ctx.store.setDocument(await api.get(`${urls.world(ctx.store.worldId)}/documents/${encodeURIComponent(result.plan_id)}`));
+      ctx.open("plan", result.plan_id, { focus: { chapter: result.id } });
+    } catch {
+      // Its plan isn't in this world: the text is listed without a chapter (said in the notes).
+    }
+  }
   else if (result.kind === "word") {
     // The language view isn't imported here (it imports this module).
     const pane = ctx.open("language", result.language_id, { state: { word: result.id } });
     pane?.view?.wordRestored?.(result.id);
   }
-  const parts = [`Restored “${result.title}”.`, ...result.notes];
+  const missed = result.missed || [];
+  const parts = [`Restored “${result.title}”${result.kind === "chapter" && result.words ? ` and its written text (${result.words.toLocaleString()} words)` : ""}.`, ...(result.notes || [])];
   if (result.restored) parts.push(`${result.restored === 1 ? "One reference" : `${result.restored} references`} to it put back.`);
-  if (result.missed.length) parts.push(`Not put back: ${result.missed.join("; ")}.`);
+  if (missed.length) parts.push(`Not put back: ${missed.join("; ")}.`);
   const text = parts.join(" ");
   announce(text);
-  if (result.missed.length || result.as_copy) ctx.notify(text, { icon: "alert" });
+  if (missed.length || result.as_copy || (result.kind === "chapter" && result.notes?.length)) ctx.notify(text, { icon: "alert" });
   return result;
 }
 
@@ -44,6 +61,7 @@ export function openTrash(ctx) {
     setTimeout(() => { live.textContent = text; }, 30);
   };
   const list = h("div", { class: "bk-list" });
+  const orphans = h("div", { class: "bk-list" });
   const worlds = h("div", { class: "bk-list" });
   const footer = h("div", { class: "tr-footer" });
   const emptyButton = h("button", { type: "button", class: "button danger ghost" }, icon("trash", "icon small"), "Empty trash…");
@@ -54,15 +72,73 @@ export function openTrash(ctx) {
         "Deleted cards, documents, languages and words wait here before they're removed for good. "
         + "Restoring puts back what the delete took out of other items, unless something newer is there."),
       h("p", { class: "bk-note" }, "Changes made in the tag manager don't come here; undo them there, straight after."),
-      list, h("div", { class: "bk-actions" }, emptyButton),
+      list, h("div", { class: "bk-actions" }, emptyButton), orphans,
     ] : h("p", { id: intro, class: "dialog-message" }, "Deleted worlds wait here before they're removed for good."),
     worlds, footer, live));
 
   let state = null;
+  let unattached = [];
 
   async function refresh() {
     state = await api.get(inWorld ? `${urls.world(ctx.store.worldId)}/trash` : "/api/trash/worlds");
+    unattached = inWorld ? (await api.get(`${urls.world(ctx.store.worldId)}/manuscript/orphans`).catch(() => ({ orphans: [] }))).orphans : [];
     render();
+  }
+
+  // Text whose chapter is gone: listed, never deleted; attach it or export it.
+  function orphanTable() {
+    if (!unattached.length) return null;
+    const plans = [...ctx.store.documents.values()].filter((doc) => doc.kind === "plan").sort((a, b) => a.title.localeCompare(b.title));
+    return h("section", { class: "tr-orphans" },
+      h("table", { class: "bk-table" }, h("caption", {}, `Chapter text without a chapter (${unattached.length})`),
+        h("thead", {}, h("tr", {}, ["Was in", "Text", "Words", "Why", "Actions"].map((t) => h("th", { scope: "col" }, t)))),
+        h("tbody", {}, unattached.map((orphan) => {
+          const start = orphan.start.replace(/\s+/g, " ").trim();
+          const name = start ? `“${start.slice(0, 60)}${start.length > 60 ? "…" : ""}”` : "(empty)";
+          const attach = h("button", { type: "button", class: "button ghost small", "aria-label": `Attach ${name} to a chapter`, disabled: !plans.length },
+            icon("plus", "icon small"), "Attach to a chapter…");
+          attach.addEventListener("click", () => attachOrphan(orphan, plans, attach));
+          const keep = h("button", { type: "button", class: "button ghost small", "aria-label": `Export ${name}` }, icon("download", "icon small"), "Export");
+          keep.addEventListener("click", async () => {
+            try {
+              const file = await download(`${urls.world(ctx.store.worldId)}/manuscript/orphans/${encodeURIComponent(orphan.plan_id)}/${encodeURIComponent(orphan.chapter_id)}/text`, "Chapter text.md");
+              say(`Exported as ${file.name}.`);
+            } catch (failure) {
+              say(`Couldn't export it. ${failure.message}`);
+            }
+          });
+          return h("tr", {},
+            h("td", {}, orphan.plan_title || "A plan no longer here"),
+            h("th", { scope: "row" }, name),
+            h("td", {}, orphan.words.toLocaleString()),
+            h("td", {}, orphan.reason),
+            h("td", { class: "bk-row-actions" }, attach, keep));
+        }))),
+      h("p", { class: "bk-note" }, "This text is never deleted by the app. Attaching it gives it a new chapter at the end of the plan you choose."));
+  }
+
+  async function attachOrphan(orphan, plans, button) {
+    const id = uid("tr-p-");
+    const select = h("select", { id, name: "plan", class: "link-input" }, plans.map((plan) => h("option", { value: plan.id }, plan.title)));
+    if (plans.some((plan) => plan.id === orphan.plan_id)) select.value = orphan.plan_id;
+    const control = h("div", { class: "form-field" }, h("label", { for: id }, "Into the plan"), select);
+    let answer = null;
+    const chosen = await formDialog({
+      title: "Attach to a chapter",
+      submitLabel: "Attach",
+      fields: [{ control }],
+      onSubmit: async ({ plan }) => {
+        answer = await api.post(`${urls.world(ctx.store.worldId)}/manuscript/orphans/${encodeURIComponent(orphan.plan_id)}/${encodeURIComponent(orphan.chapter_id)}/attach`, { plan_id: plan });
+      },
+    });
+    if (!chosen || !answer) {
+      button.focus();
+      return;
+    }
+    ctx.store.setDocument(answer.document);
+    say(`Attached as a new chapter at the end of “${answer.document.title}”.`);
+    dialog.close("");
+    ctx.open("plan", answer.document.id, { focus: { chapter: answer.chapter_id } });
   }
 
   function table(items, caption, restoreItem, deleteItem) {
@@ -88,6 +164,7 @@ export function openTrash(ctx) {
 
   function render() {
     list.replaceChildren(table(state.items, "In this world", restoreItem, deleteItem));
+    orphans.replaceChildren(...[orphanTable()].filter(Boolean));
     emptyButton.disabled = !state.items.length;
     worlds.replaceChildren(table(state.worlds, "Deleted worlds", restoreWorld, deleteWorld));
     footer.replaceChildren(

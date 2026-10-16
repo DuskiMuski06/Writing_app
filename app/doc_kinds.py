@@ -180,6 +180,9 @@ class PlanData(BaseModel):
     matrix_filter: str = Field(default="", max_length=80)
     matrix_sort: Literal["first", "count", "title"] = "first"
     matrix_gaps: bool = False
+    # Whether the Matrix also shows where each card is written in the chapters'
+    # text (manuscript, M5). Optional: older plans read it as on.
+    matrix_written: bool = True
 
 
 class GlyphRow(BaseModel):

@@ -12,6 +12,11 @@
 // a time, in order. Moves show at once; the answer then goes through
 // store.setDocument when nothing else is waiting, so other panes and windows
 // follow. A refused or failed change puts the plan back as the server has it.
+//
+// The manuscript (M5): each chapter's written words, and which cards its text
+// names, come from GET …/manuscript?cards=1 once the plan is shown and again a
+// moment after one of its chapters is saved (here or in another window); the
+// outline and the board show the words, the Matrix shows written beside planned.
 import { api } from "../api.js";
 import { confirmDialog } from "../dialogs.js";
 import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
@@ -23,11 +28,15 @@ import { Matrix } from "../plan/matrix.js";
 import { chapterLabel, indexPlan, namedCards, sceneNumber, sceneTitle, statusKey } from "../plan/model.js";
 import { Outline } from "../plan/outline.js";
 import { editStatuses } from "../plan/statuses.js";
+import { duplicatePlan, openCompileDialog, planDeleteNote } from "../manuscript/planflows.js";
+import { restoreFromTrash } from "../trash.js";
+import { offerUndo } from "../undo.js";
 import { registerKind } from "./index.js";
 
 export { chapterLabel, namedCards, sceneNumber } from "../plan/model.js";
 
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const MANUSCRIPT_DELAY = 600;  // ms after a chapter of this plan is saved before its counts are asked for again
 
 const HELP = {
   board: "Arrow keys move between chapters and scenes. Enter edits, Space selects. Alt+arrows move a scene; Alt+Left or Right moves a chapter. Delete deletes. Shift+F10 opens the actions.",
@@ -50,6 +59,7 @@ class PlanView {
     this.uid = uid("pl-");
     ctx.tab.state ??= {};
     this.selected = ctx.tab.state.select || null;
+    this.manuscript = { chapters: {}, cards: {} };  // written words by chapter; cards each chapter's text names
 
     // --- the toolbar ---
     this.newChapter = h("button", { type: "button", class: "button primary small" }, icon("plus", "icon small"), "New chapter");
@@ -122,7 +132,30 @@ class PlanView {
     ctx.store.addEventListener("world", this.onWorld);
     ctx.store.addEventListener("documents-refreshed", this.onRefreshed);
     ctx.store.addEventListener("card-removed", this.onRefreshed);
+    this.onChapterSaved = (event) => { if (event.detail.planId === this.id) this.scheduleManuscript(); };
+    ctx.store.addEventListener("chapter", this.onChapterSaved);
+    this.onNamesChanged = () => this.scheduleManuscript(1500);  // cards renamed: what the text names may change
+    ctx.store.addEventListener("documents", this.onNamesChanged);
     this.load();
+  }
+
+  scheduleManuscript(delay = MANUSCRIPT_DELAY) {
+    clearTimeout(this.manuscriptTimer);
+    this.manuscriptTimer = setTimeout(() => this.loadManuscript(), delay);
+  }
+
+  async loadManuscript() {
+    try {
+      const answer = await api.get(`${this.url}/manuscript?cards=1`);
+      if (!this.root.isConnected) return;
+      const signature = JSON.stringify(answer);
+      if (signature === this.manuscriptSignature) return;
+      this.manuscriptSignature = signature;
+      this.manuscript = { chapters: answer.chapters || {}, cards: answer.cards || {} };
+      this.schedule();
+    } catch {
+      // The counts stay as they were; the next save asks again.
+    }
   }
 
   helpId(key) {
@@ -148,6 +181,7 @@ class PlanView {
       this.missing = new Set(namedCards(doc).filter((cardId) => !this.ctx.store.getDoc("card", cardId)));
       this.setDoc(doc);
       this.message.hidden = true;
+      this.loadManuscript();
       if (this.focusWhenReady) this.focus(this.focusWhenReady === true ? undefined : this.focusWhenReady);
     } catch (error) {
       this.message.hidden = false;
@@ -159,7 +193,7 @@ class PlanView {
   setDoc(doc) {
     // A plan saved before a setting existed (or edited by hand) reads with its default.
     const data = { statuses: [], chapters: [], view: "board", order: "telling", hidden_statuses: [],
-      matrix_type: "", matrix_tag: "", matrix_filter: "", matrix_sort: "first", matrix_gaps: false, ...doc.data };
+      matrix_type: "", matrix_tag: "", matrix_filter: "", matrix_sort: "first", matrix_gaps: false, matrix_written: true, ...doc.data };
     data.chapters = data.chapters.map((chapter) => ({ title: "", note: "", ...chapter,
       scenes: (chapter.scenes || []).map((scene) => ({ title: "", note: "", status: "", pov: "", place: "", cards: [], start: null, end: null, ...scene })) }));
     doc = { ...doc, data };
@@ -224,6 +258,8 @@ class PlanView {
   renderSummary() {
     const { data } = this.doc;
     const parts = [plural(data.chapters.length, "chapter"), plural(this.index.count, "scene")];
+    const written = data.chapters.reduce((sum, chapter) => sum + (this.manuscript.chapters[chapter.id]?.words || 0), 0);
+    if (written) parts.push(`${plural(written, "word")} written`);
     if (data.view === "board" && data.hidden_statuses.length) {
       const hidden = new Set(data.hidden_statuses);
       let count = 0;
@@ -374,9 +410,18 @@ class PlanView {
     if (!entry) return;
     const count = entry.chapter.scenes.length;
     const label = chapterLabel(entry.chapter, entry.c);
+    // With written text, the chapter and its text go to the trash together (M1),
+    // and come back together.
+    await this.ctx.store.flushAll().catch(() => {});
+    await this.loadManuscript();
+    const words = this.manuscript.chapters[id]?.words || 0;
+    const written = this.manuscript.chapters[id] !== undefined;
     const sure = await confirmDialog({
       title: "Delete chapter?",
-      message: `Delete ${label}${count ? ` and its ${plural(count, "scene")}` : ""}? This can't be undone. The cards they name stay.`,
+      message: written
+        ? `Delete ${label}${count ? ` and its ${plural(count, "scene")}` : ""}? Its written text (${plural(words, "word")}) goes to the trash with it; `
+          + "Undo, or Trash… for 60 days, brings both back. The cards they name stay."
+        : `Delete ${label}${count ? ` and its ${plural(count, "scene")}` : ""}? This can't be undone. The cards they name stay.`,
       confirmLabel: "Delete chapter",
     });
     if (!sure) return;
@@ -386,6 +431,11 @@ class PlanView {
       this.setDoc(answer.document);
       if (this.selected?.id === id) this.select(null);
       announce(`Deleted ${label}.`);
+      if (answer.trash) {
+        this.scheduleManuscript(0);
+        offerUndo(this.ctx.notify, `Moved ${label} and its written text (${plural(answer.words || 0, "word")}) to the trash.`,
+          () => restoreFromTrash(this.ctx, answer.trash).catch((error) => this.ctx.notify(`Couldn't restore it. ${error.message}`)));
+      }
       if (neighbour) this.layout.focusKey(`chapter:${neighbour.id}`);
       else this.newChapter.focus();
     } catch {
@@ -563,6 +613,9 @@ class PlanView {
     store.removeEventListener("world", this.onWorld);
     store.removeEventListener("documents-refreshed", this.onRefreshed);
     store.removeEventListener("card-removed", this.onRefreshed);
+    store.removeEventListener("chapter", this.onChapterSaved);
+    store.removeEventListener("documents", this.onNamesChanged);
+    clearTimeout(this.manuscriptTimer);
     this.root.remove();
   }
 }
@@ -576,6 +629,9 @@ registerKind("plan", {
   create: (ctx) => createDoc(ctx, "plan", { dialogTitle: "New story plan", placeholder: "Name of the book or part" }),
   menuItems: (id, ctx) => docMenuItems("plan", id, ctx, {
     noun: "story plan", deleteMessage: "Its chapters and scenes go with it; the cards they name stay.",
+    duplicate: () => duplicatePlan(ctx, id),
+    deleteNote: () => planDeleteNote(ctx, id),
+    extra: [{ label: "Compile manuscript…", icon: "book", onSelect: () => openCompileDialog(ctx, id) }],
   }),
   rename: (ctx, id) => renameDoc(ctx, "plan", id, "story plan"),
   docIcon: () => icon("plan", "icon small"),

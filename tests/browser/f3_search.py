@@ -214,7 +214,7 @@ try:
             .observe(list, { childList: true, subtree: true });
           t0 = performance.now(); input.value = 'rizo'; input.dispatchEvent(new Event('input', { bubbles: true }));
         })""")
-        check(f"typing to results on screen: {latency:.0f} ms, of which 120 ms is the deliberate pause", latency < 400, str(latency))
+        check(f"typing to results on screen: {latency:.0f} ms (a key after a pause asks at once, M4 option (b))", latency < 400, str(latency))
 
         check("no page or console errors", not errors, "; ".join(errors[:3]))
         browser.close()

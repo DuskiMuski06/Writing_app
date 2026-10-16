@@ -768,3 +768,45 @@ Exporting and printing only read; nothing in the app changes.
 **Printing**
 - [ ] **36.9** **Print…** on a card, a plan (its outline), a timeline (as a list) and a language (**Print the dictionary…**) opens the browser's print dialog. The preview is ink on white in the world's own fonts, with no marks or tooltips; headings stay with what follows; table headings repeat on each page.
 - [ ] **36.10** **Save as PDF** from that dialog gives a readable PDF.
+
+## 37. The manuscript (M1–M5)
+A chapter's written text, in its own page. Use a throwaway world and type only filler (the steps never need real writing).
+
+**Writing and saving**
+- [ ] **37.1** ⌨ In a plan, a chapter's ⋯ menu (or its details panel) → **Write** opens its writing page in a pane, with the chapter's title, the plan above it, and Previous and Next.
+- [ ] **37.2** Type: the footer says "Not saved yet", then "Saved HH:MM" a second after you stop. Ctrl+S saves at once and says so.
+- [ ] **37.3** Ctrl+B adds no bold; Enter and Shift+Enter each start a new line; pasting from a web page pastes plain text, and one Ctrl+Z takes the whole paste back.
+- [ ] **37.4** Type Spanish with a dead key and ¿ ¡ ñ: every character comes out as typed.
+- [ ] **37.5** Stop the app (Ctrl+C in its window) and keep typing: the footer says "Not saved, retrying…" and the text stays. Start the app again: it saves, and says "Saved …".
+- [ ] **37.6** Stop the app, type a few words, close the tab, start the app, open the chapter: it offers the text kept on this computer, with its word count; **Recover it** saves it.
+- [ ] **37.7** Open the same chapter in two windows and type in both: the second save shows "changed in another window" with **Keep mine**, **Use theirs** and **Compare…**; both texts are in Version history, labelled.
+- [ ] **37.8** **Display**: text size, line width and spacing change and are kept after a reload. **Focus** hides the sidebar and the side panel; again, shows them.
+- [ ] **37.9** **Language** → Spanish: the browser's spellcheck uses Spanish. **Word target…** 10: the footer shows the count against it and a bar; past it, "Target reached".
+- [ ] **37.10** ⌨ Ctrl+F finds in the chapter, Enter goes to the next, **Replace all…** asks with the count, keeps the chapter in Version history, and one Undo puts it back.
+- [ ] **37.11** **Read** shows the text formatted: headings, bold, italic, quotes, lists, and a line of `---` as a scene break.
+
+**Links and marks**
+- [ ] **37.12** A card's name typed as spelled on the card is underlined; the same word in lower case isn't. Hovering it shows the card's preview; a click opens it.
+- [ ] **37.13** ⌨ Type `[[`: a list of cards, this plan's chapters and tags appears; keep typing to filter it; Enter inserts the link. Nothing adds `]]` on its own.
+- [ ] **37.14** A link to something that doesn't exist has a dashed underline and its tooltip says **Missing target**; one to a name two cards share has a double underline and says **Ambiguous**. The side panel's **Links** lists both first, in words; choosing a card for the ambiguous one fixes it (one Ctrl+Z puts it back).
+
+**Backlinks and search**
+- [ ] **37.15** A card named in chapters shows **Written in chapters** (apart from **Appears in**), with snippets; a snippet opens the chapter at that place, outlined for a moment.
+- [ ] **37.16** In the chapter, the side panel's **Mentions here** lists the cards by count, Linked and By name; Next and Previous select each use in the text.
+- [ ] **37.17** Link to this chapter from another chapter of the plan: **Linked from** lists it; its row opens that chapter at the link.
+- [ ] **37.18** ⌨ Ctrl+K and a word from the chapter's text: a **Chapters** result with a snippet; Enter opens the chapter at the word.
+
+**Renaming and deleting**
+- [ ] **37.19** Rename a card that chapters link to: nothing in the text changes, and a message offers **Update links**. Choosing it asks with the count; afterwards the links reach the new name and still read as before; Undo puts every chapter back.
+- [ ] **37.20** Rename a chapter that another chapter links to: the same offer, for that plan.
+- [ ] **37.21** Delete a chapter that has text: the question gives its word count and says the text goes to the trash; **Undo** brings back the chapter, its scenes and its text. Delete one without text: it's gone as before.
+- [ ] **37.22** Delete a plan with written chapters: the question says how many words go with it; Trash… restores the plan with its text.
+- [ ] **37.23** Duplicate a plan with written chapters: it asks whether the copy takes the text (the plan only by default).
+- [ ] **37.24** Restore an older version of a plan from before a chapter was added: that chapter's text is listed in Trash… under **Chapter text without a chapter**, never deleted; **Attach to a chapter…** gives it a new chapter, **Export** saves it as a file.
+
+**The planner and compiling**
+- [ ] **37.25** The outline's and the board's chapter headings show the words written (and the target, when set); the plan's summary shows the total.
+- [ ] **37.26** The Matrix shows a bar under a cell where the chapter's text names the card; a card only written there gets a row; each cell says "planned and written", "planned only" or "written only". **Written** turns it off.
+- [ ] **37.27** ⌨ A plan's ⋯ menu → **Compile manuscript…**: it says how many chapters have text; **Export (.md)** downloads one file with the chapters in order, their titles, `* * *` for scene breaks and links written as words.
+- [ ] **37.28** **Print…** there: each chapter starts on a new page; scene breaks are centred. Untick **Chapter titles** or change the scene-break marker: the file and the print follow.
+- [ ] **37.29** **Export as Markdown…** (the world zip) holds `Manuscripts/` with each plan's compiled text, listed in README.md.

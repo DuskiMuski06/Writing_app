@@ -269,6 +269,38 @@ class ManuscriptIndex:
             })
         return {"card_id": card_id, "chapters": out, "count": total}
 
+    def plan_cards(self, plan_id: str) -> dict[str, dict[str, dict[str, Any]]]:
+        """For each chapter of the plan: the cards its text names or links to, with
+        how many times and where first ({chapter: {card: {count, links, names, at, length}}})."""
+        out: dict[str, dict[str, dict[str, Any]]] = {}
+        resolver = self.resolver(plan_id)
+        for chapter in self.listed():
+            if chapter.plan_id != plan_id:
+                continue
+            found: dict[str, dict[str, Any]] = {}
+
+            def add(card_id: str, start: int, end: int, via: str) -> None:
+                row = found.setdefault(card_id, {"count": 0, "links": 0, "names": 0, "start": start, "end": end})
+                row["count"] += 1
+                row["links" if via == "link" else "names"] += 1
+                if start < row["start"]:
+                    row["start"], row["end"] = start, end
+
+            for start, end, name in chapter.names:
+                for card_id in self.matcher.names.get(name, ()):
+                    add(card_id, start, end, "name")
+            for link in chapter.links:
+                hit = resolver.resolve(link)
+                if hit["state"] == "ok" and hit["targets"][0]["kind"] == "card":
+                    add(hit["targets"][0]["id"], link.start, link.end, "link")
+            for row in found.values():
+                start, end = row.pop("start"), row.pop("end")
+                row["at"] = _u16(chapter.text, start)
+                row["length"] = _u16(chapter.text, end) - row["at"]
+            if found:
+                out[chapter.chapter_id] = found
+        return out
+
     def linked_from(self, plan_id: str, chapter_id: str) -> dict[str, Any]:
         """The plan's chapters whose [[links]] reach this chapter, and planner notes
         that link to it."""
@@ -432,6 +464,13 @@ def linked_from(world_id: str, plan_id: str, chapter_id: str) -> dict[str, Any]:
     with lock:
         index.refresh()
         return index.linked_from(plan_id, chapter_id)
+
+
+def plan_cards(world_id: str, plan_id: str) -> dict[str, dict[str, dict[str, Any]]]:
+    index, lock = _get(world_id)
+    with lock:
+        index.refresh()
+        return index.plan_cards(plan_id)
 
 
 def search(world_id: str, terms: list[str]) -> list[dict[str, Any]]:

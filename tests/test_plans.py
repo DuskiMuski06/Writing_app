@@ -42,7 +42,8 @@ def test_a_plan_starts_empty_with_the_default_statuses(client, world):
     assert plan["kind"] == "plan"
     assert plan["data"] == {"statuses": ["Idea", "Outlined", "Drafted", "Revised", "Done"], "chapters": [],
                             "view": "board", "order": "telling", "hidden_statuses": [], "matrix_type": "", "matrix_tag": "",
-                            "matrix_filter": "", "matrix_sort": "first", "matrix_gaps": False}
+                            "matrix_filter": "", "matrix_sort": "first", "matrix_gaps": False,
+                            "matrix_written": True}
     # The planner's settings change through the ordinary PATCH.
     changed = client.patch(url, json={"data": {"view": "outline", "order": "story", "hidden_statuses": ["Done", ""]}})
     assert changed.status_code == 200 and changed.json()["data"]["order"] == "story"

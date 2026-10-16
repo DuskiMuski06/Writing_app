@@ -4160,7 +4160,7 @@ Most of a card's delete is the sweep reading every card, as it did before B3.
 
 The written text of a story plan's chapters, written in a pane with an Obsidian-like feel: plain Markdown-style text, `[[links]]`, card names marked as you write, and backlinks both ways. Requested 2026-10-16 with a written brief (M0–M5), built one phase at a time with the user's go-ahead between phases. Branch `manuscript` from `master` after `safety` was merged (`339186c`); one commit per phase; never merged by me.
 
-> **Status (2026-10-16):** M0 (the proposal) accepted with the answers below. M1 built (storage, API and safety, no UI). M2 built (the writing page). M3 built (links and marks; its full tier run at the start of M4). M4 built (backlinks, Ctrl+K full text, the rename policy), waiting for the user.
+> **Status (2026-10-17):** M0–M5 built: the proposal (with the answers below), storage and safety, the writing page, links and marks, backlinks and search, the planner and compiling. Ctrl+K's pause follows the user's choice (b) after M4. M5 was built to the end before its checks, at the user's request. The final report is at the end of this section. The branch is waiting for the user, never merged.
 
 ### Confirmed decisions (from the brief and the M0 answers)
 - **A chapter is not a card.** Scenes and everything else in the planner stay planning-only; only chapters have written text. No card type, not in the card list or counts, not in the graph, no tags.
@@ -4192,8 +4192,8 @@ The written text of a story plan's chapters, written in a pane with an Obsidian-
 | M1. Storage, API and safety (sections A and B), no UI | `9d3294b` | built, accepted |
 | M2. The writing page | `0b64f13` | built, accepted |
 | M3. Links and marks in the editor | `ade9314` | built, accepted; full tier run at the start of M4 |
-| M4. Backlinks, Ctrl+K full text, the rename policy | (this commit) | built, waiting for the user |
-| M5. Planner integration, compile and export, docs | | |
+| M4. Backlinks, Ctrl+K full text, the rename policy | `bed3183` | built, accepted (Ctrl+K: option (b)) |
+| M5. Planner integration, compile and export, docs | (this commit) | built, waiting for the user |
 
 ### M0 measurements (throwaway scripts, not in the app)
 On the 2,000-card synthetic world with generated filler:
@@ -4530,3 +4530,90 @@ On the 2,000-card synthetic world with generated filler:
 - **A rename seen from a second window,** and an update of links while another window has unsaved text in an affected chapter (it would meet that chapter's conflict choice, as any save from elsewhere does); tested with one window and an open chapter.
 - **Screen readers** with Mentions here's Previous and Next (their names were checked as attributes).
 - **Undo of a link update after a server restart:** the undo is kept in memory; after a restart each chapter's earlier text is in its version history.
+
+### After M4: Ctrl+K's pause (the user's choice, option (b))
+The palette asked 120 ms after the last key. Now **a key after a pause asks at once**, and keys in quick succession still wait 120 ms after the last one, so a fast typist still sends one request, not five (`js/searchpalette.js`). The other options ((a) as it was, (c) a shorter pause, (d) reusing the last answer) weren't taken.
+
+### M5 as built (the planner, deleting and renaming, compiling, docs)
+Built to the end before any check ran, at the user's request; then every check, below.
+- **Words in the planner** (`kinds/plan.js`, `plan/outline.js`, `plan/board.js`, `plan/model.js`): the plan view asks for its manuscript (`GET …/manuscript?cards=1`) when it opens and a moment after any chapter of the plan is saved (here or in another window). The outline's and the board's chapter headings add the words written ("1 scene · 1,234 words", or "· 1,234 / 3,000 words" with a target); the plan's summary adds the total ("17,000 words written").
+- **The Matrix: written beside planned** (`plan/matrix.js`, `plan/parts.js`): where a chapter's text names a card (by name or by link, as M4 counts it), its cell has a bar under the role's shape; every cell says it in words: "planned and written (5 times)", "planned only" (or "planned only (nothing written yet)"), "written only (2 times), not planned". Cards only written get their own rows (sorted with the rest; never a "gap"). A cell's details add how it's written ("Written 5 times (2 links, 3 by name)") and **Open the chapter there**, which opens the chapter at the first place, selected. **Written** (a toggle beside Highlight gaps, on by default) is the plan's setting `matrix_written`, optional: older plans load unchanged and the page reads a missing one as on. The legend adds the bar, "written in the text".
+- **Deleting a chapter with text** (`kinds/plan.js`): the question gives its word count and says the text goes to the trash with it ("Undo, or Trash… for 60 days, brings both back"); after it, Undo is offered; a chapter without text is deleted as before ("This can't be undone"). What's being typed in the chapter is saved first, so the count is what's on screen.
+- **Trash…** (`js/trash.js`): a deleted chapter is listed as "Chapter, with its written text · N words"; **Restore** (or the Undo) puts it back in its plan and opens the planner at it (the plan is fetched and set, so an open planner follows). **Chapter text without a chapter** is a new part of the dialog: where it was, its start, its words and why; never deleted by the app; **Attach to a chapter…** (choose the plan; a new untitled chapter at its end) and **Export** (the text as a `.md` file, `GET …/manuscript/orphans/{plan}/{chapter}/text`). A restore's result without a list of missed references (a chapter's) no longer breaks the message.
+- **A plan's ⋯ menu** (`js/manuscript/planflows.js`, `js/docactions.js`): **Delete story plan…** adds how much written text goes with it ("Its written text (17 words in 2 chapters) goes to the trash with it, and comes back with it"); **Duplicate story plan…** asks, when the plan has text, whether the copy takes it ("The plan only" by default; "The plan and its written text (…)"); **Compile manuscript…** is new.
+- **Compiling** (`app/compile.py`, routes in `routes/export.py`, the dialog in `planflows.js`):
+  - the chapters' text in the plan's order; **chapter titles** optional; **a line of `---` or `***` written as the chosen scene-break marker** (`* * *` by default, at most 20 characters); **links as their words**; chapters with no text left out, or included as their titles only;
+  - **Export (.md):** one file, `<plan> manuscript.md`, `# Plan`, `## Chapter 3: Title`, the text as typed (Markdown stays Markdown);
+  - **Print…:** the printable page (`print.css`): each chapter starts on a new page, headings, bold, italic, quotes and lists formatted, scene breaks centred, ink on white in the world's fonts; every value escaped on the server;
+  - the dialog says how many chapters have text and how many words, and offers both; nothing in the app changes;
+  - **the world's Markdown zip** (B5) now holds `Manuscripts/<plan>.md` for each plan with written chapters, compiled with the defaults, and README.md lists them.
+- **API:** `GET /api/worlds/{w}/export/manuscript/{plan}?titles=&scene_break=&empty=` (the `.md`), `…/summary` (chapters with text, words, chapters), `GET /worlds/{w}/print/manuscript/{plan}?…` (the printable page), `GET …/documents/{plan}/manuscript?cards=1` (each chapter's cards, for the Matrix), `GET …/manuscript/orphans/{plan}/{chapter}/text`.
+- **Docs:** this section, and `docs/manual-test-checklist.md` **37. The manuscript (M1–M5)**, 29 steps.
+
+**Defaults applied in M5:**
+1. **The scene-break marker** is `* * *`, any text up to 20 characters.
+2. **Compiling leaves out chapters with no text** unless asked; asked, they bring their titles only (nothing without titles).
+3. **Duplicating a plan** copies "the plan only" unless its text is chosen.
+4. **The Matrix's Written** is on by default and is the plan's own setting, like Highlight gaps.
+5. **Chapter titles** in the compile are the planner's labels ("Chapter 3: Title", "Chapter 3" for one without a title).
+6. **The world zip** compiles each plan with the defaults (titles on, `* * *`, empty chapters left out).
+
+**Found while checking (fixed):**
+- **A compile with empty chapters included and titles off** wrote stray blank lines for them; an empty chapter now adds only its title, or nothing.
+- **Test faults:** a plan's default settings listed without the new one; an older plan's file read back with the default filled in (it loads as it was; the page reads a missing value as on); a caption read in capitals (the style's); the scene-break line counted as a word in the check's expected totals.
+
+**Verified (M5, run once everything was built):**
+- **pytest:** 398 passed in the full tier (5 min 22 s), the slow ones included. New: `tests/test_manuscript_compile.py`, 7: a plan compiled in order with titles, the scene-break marker and links as words (`\r\n` read as lines), without titles, with empty chapters (their titles only, or nothing); refused when nothing is written, for a marker over 20 characters and for a timeline; the summary; the printed manuscript (a section per chapter, everything escaped, headings, bold, italic, quotes, lists, the marker as a separator); the world zip's `Manuscripts/` (a plan without text has none) and README; the cards each chapter names (counts, links and names, the first place in the page's positions); text without a chapter exported (and refused for text that has its chapter); an older plan loading unchanged and taking the new setting. `test_plans.py`'s default settings now include `matrix_written`.
+- **Edge, `tests/browser/m5_planner.py`, 31 of 31:** the outline's, the board's and the summary's words (and a target); the Matrix: planned and written, planned only (nothing written yet), written only, a card only written with its row, three bars and the legend, names and contrast, a written-only cell's details and **Open the chapter there** (selected), Written off and on (saved with the plan); deleting a chapter with text (its word count asked, gone, Undo bringing back the chapter and its text, the planner showing it), deleting again and **Restore** from Trash… (listed as "Chapter, with its written text · 10 words"; the planner at it); a plan's delete giving its words; duplicating with the text (the plan only by default); text without a chapter in Trash… (where, why, words, never deleted; names and contrast; Export; Attach); Compile manuscript… (its count, names and contrast, Export (.md) in order with titles and `* * *`, again without titles with another marker, Print with a section per chapter and the marker); no page or console errors.
+- **The full tier: 2,091 s**, on the final code, the laptop **on battery** (found after the run: discharging, 70%). pytest 398; every Edge check passing except:
+  - **`s3_appears`** 33 of 35 and **`m5_planner`** stopped: faults in the checks, fixed (the Matrix's cells now add whether they're written, and its count says "planned or written"; the trash row search also matched deleted test worlds named "…three…"). Alone: 35 of 35, 31 of 31.
+  - **`b1_backups`** 25 of 26, the intermittent one from M4: the whole row, printed this time, held everything asked for; the check read it before the list had been redrawn. It now waits for the row to be complete. Alone: 26 of 26.
+  - **`f2_filters`** 40 of 41 (650 ms), **`f3_search`** 29 of 30 (64–103 ms a search), **`d6`** 30 of 31 (31 ms a keystroke): timing checks. Alone, on battery: `f2_filters` 41 of 41, `f3_search` 30 of 30, `d6` 30 of 31 (40 ms; M5 doesn't touch card editing).
+  - **`m3_perf`** (no pass/fail of its own) measured typing in the long chapter at 28 ms (bare editor 21) and 43 ms with 1,000 links (bare 22), against 14 and 19–21 earlier. The committed M4 code, served in its place, measured the same on battery (28 / 21; 52 / 28): the machine, not M5. These numbers stay within the targets as measured on mains power (below); on battery the typing median with links (43–52 ms) is over 30 ms.
+- **Speed, `tests/browser/m4_perf.py` (now with M5's Ctrl+K), on battery:** a key after a pause to results on screen **55 ms** median (option (b): asked at once); the last of quick keys (40 ms apart) **190 ms**; the server's search 53–71 ms; re-indexing the long chapter 11.8 ms; the full build 264 ms.
+
+**Not verified (M5):**
+- **The printed manuscript on paper:** checked as the page handed to the print dialog (its sections, breaks and marker), not printed or saved as PDF.
+- **The compiled Markdown in other readers** (VS Code, Obsidian): only its text was checked.
+- **The full tier on mains power** for M5: the last run was on battery; the timing checks above passed alone, except `d6`.
+
+### Manuscript: final report (M0–M5)
+Written for the user, 2026-10-17. Branch `manuscript`, five commits (M1–M5) on `master` (`339186c`); never merged.
+
+**Built**
+- **M1, storage and safety:** each chapter's text in its own file (`manuscript/<plan>/<chapter>.json`), saved through the hardened writer with a revision; stale saves refused (409) with both texts kept; a 1,000,000-character cap; version history (1,000 autosaves of 100 KB keep 11 versions, 1 MB); a deleted chapter with text goes to the trash with it, Undo brings both back; a deleted plan takes its text; text without a chapter is listed, never deleted; backups carry it, byte for byte.
+- **M2, the writing page:** a chapter opens as a pane from the planner's **Write**; plain Markdown-style text, Writing and Reading modes; autosave with the state in words, a copy kept on this computer and offered back, conflicts with a choice; paste as plain text (50,000 words in a quarter of a second); find and replace with a history copy and one Undo; display settings, focus mode, language, word target, previous and next, the planned scenes.
+- **M3, links and marks:** card names marked as spelled, dictionary words as in card text; `[[links]]` to cards, chapters and tags, drawn by state (solid, dashed for a missing target, double for an ambiguous one) and said in words; the `[[` list; the Links list in the side panel with choices for ambiguous links.
+- **M4, backlinks, search, renames:** a manuscript index per world (one chapter re-indexed per save); **Written in chapters** on a card, apart from **Appears in**; **Mentions here** and **Linked from** in a chapter; Ctrl+K over the chapters' text; renames never rewrite the text, and offer **Update links** (asked with the count, the words kept, history first, one Undo).
+- **M5, the planner and the book:** words in the outline, the board and the summary; the Matrix's written beside planned; the complete delete, restore, duplicate and orphan flows; **Compile manuscript…** (Markdown and print, titles and scene breaks optional, links as words), and each plan's manuscript in the world zip; the manual checklist's section 37.
+
+**Verified** (details in each phase above): pytest 398 (349 before the manuscript, 49 new tests across `test_manuscript*.py`); Edge checks for each phase (`m2_writing` 47, `m2_crash` 8, `m3_links` 49, `m4_backlinks` 33, `m5_planner` 31) in all four styles, with names and contrast; the full tier before every report, the last in 2,091 s (see M5's Verified for its timing misses on battery).
+
+| Section F target | Measured (synthetic world: 2,012 cards, 101 chapters, 333,348 words; mains power unless said) | Result |
+|---|---|---|
+| Open a 3,000-word chapter, text painted, ≤ 400 ms | 87–101 ms (M3–M4); 146–150 ms on battery | met |
+| Open a 30,000-word chapter ≤ 1 s | 132–186 ms (33,348 words); 391–403 ms on battery | met |
+| Typing in the 30,000-word chapter with marks: median ≤ 30 ms, p95 ≤ 100 ms, against a bare editor, alternated, with the ratio | 14 ms, p95 14–16, ratio 0.99 (699 card names); with 1,000 links 19–21 ms, p95 21–22, ratio 0.92–0.93. On battery: 28 ms (ratio 1.33–1.36) and 43–52 ms with links (ratio 1.84–2.05), the M4 code the same | met on mains power; on battery the median with 1,000 links is over 30 ms |
+| No save-caused main-thread task over 50 ms | 0 ms (after the M3 fix); on battery 52–56 ms once | met on mains power; on battery just over |
+| A 200 KB server write ≤ 50 ms | 19.7 ms (M1) plus 9–12 ms re-indexing | met |
+| Re-index one chapter ≤ 50 ms; the full build for 100 chapters | 8.8–11.8 ms (33,348 words), 0.8–1.0 ms (3,000); the full build 173–264 ms for 101 | met |
+| Ctrl+K full text ≤ 200 ms | the server, every kind: 29–71 ms; in Edge, a key after a pause to results on screen 55 ms (option (b)); the last of quick keys 190 ms | met |
+| A backup with the manuscript within the B1 target | 3.7 s (M1; B1 measured 2.7–3.8 s) | met |
+| (Also) a 50,000-word paste must not freeze | 196–265 ms to show, one task of 0.17–0.28 s | met |
+
+**Not verified:** a real Windows IME and Spanish keyboard (composition was driven through Edge's protocol); screen readers (names and live regions were checked by probes); two machines over OneDrive (two windows were); closing a window with more than 64 KB unsaved (the local copy covers it); the printed manuscript on paper; the full tier on mains power after M5.
+
+**Contrast exceptions:** none new; every new surface was checked in all four styles. One shortfall was found and fixed in M3 (the `[[` list's hint on its chosen option, 3.71:1).
+
+**Different from the brief:**
+- **Card names in chapters are matched as spelled** (your M0 choice (b)); dictionary words as in card text.
+- **Tags aren't marked automatically in prose** (they aren't in card text either); `[[#tag]]` links to them.
+- **Updated links keep their words** (`[[Varn]]` → `[[Varno|Varn]]`), so a rename never changes how a sentence reads.
+- **Planner notes** are listed under Linked from but not changed by Update links.
+- **Chapters have no status** in the planner, so none was reused or added.
+- **Ctrl+K** asks at once on a key after a pause (your choice (b) after M4).
+
+**For the user:**
+- **Measure on mains power:** the last full run was on battery, where typing in a 33,000-word chapter with 1,000 links is about twice as slow as on mains (the M4 code too).
+- **Try it by hand:** `docs/manual-test-checklist.md` section 37 walks through every part with filler text in a throwaway world.
+- **The branch is ready for your review;** it hasn't been merged.

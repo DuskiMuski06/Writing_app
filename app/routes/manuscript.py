@@ -12,10 +12,10 @@ otherwise take /history/chapter/{plan}/{chapter}.
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from app import manuscript_index
-from app.storage import history, manuscript, worlds
+from app.storage import atomic, history, manuscript, paths, worlds
 
 router = APIRouter(prefix="/api/worlds/{world_id}")
 
@@ -80,10 +80,15 @@ def snapshot(world_id: str, plan_id: str, chapter_id: str, payload: dict[str, An
 
 
 @router.get("/documents/{plan_id}/manuscript")
-def plan_text(world_id: str, plan_id: str):
-    """Word counts and more for every chapter of the plan that has text."""
+def plan_text(world_id: str, plan_id: str, cards: bool = False):
+    """Word counts and more for every chapter of the plan that has text. With
+    `cards`, also which cards each chapter's text names or links to (the Matrix's
+    "written", app/manuscript_index.py)."""
     manuscript._plan(world_id, plan_id)
-    return {"chapters": manuscript.plan_summary(world_id, plan_id), "max_characters": manuscript.MAX_TEXT}
+    answer = {"chapters": manuscript.plan_summary(world_id, plan_id), "max_characters": manuscript.MAX_TEXT}
+    if cards:
+        answer["cards"] = manuscript_index.plan_cards(world_id, plan_id)
+    return answer
 
 
 @router.get("/manuscript/orphans")
@@ -91,6 +96,19 @@ def orphans(world_id: str):
     """Text whose chapter is gone. Never deleted by the app."""
     worlds.get_world(world_id)
     return {"orphans": manuscript.orphans(world_id)}
+
+
+@router.get("/manuscript/orphans/{plan_id}/{chapter_id}/text")
+def orphan_text(world_id: str, plan_id: str, chapter_id: str):
+    """Text without a chapter, as a Markdown file to keep (Trash… → Export)."""
+    worlds.get_world(world_id)
+    if not any(o["plan_id"] == plan_id and o["chapter_id"] == chapter_id for o in manuscript.orphans(world_id)):
+        raise HTTPException(404, detail="That text isn't listed as without a chapter.")
+    data = atomic.read_json(paths.chapter_text_file(world_id, plan_id, chapter_id)) or {}
+    text = str(data.get("text") or "")
+    name = f"Chapter text {chapter_id}.md"
+    return Response(text.encode("utf-8"), media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.post("/manuscript/orphans/{plan_id}/{chapter_id}/attach")

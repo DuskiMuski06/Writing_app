@@ -69,9 +69,11 @@ export function rolesText(roles) {
 }
 
 // A small key to the marks, for sighted readers (the cells say it in words).
-export function roleLegend({ gap = false } = {}) {
+export function roleLegend({ gap = false, written = false } = {}) {
   const item = (role, text) => h("span", { class: "ap-legend-item" }, h("span", { class: `ap-mark is-${role}`, "aria-hidden": "true" }), text);
   return h("p", { class: "ap-legend", "aria-hidden": "true" },
     item("pov", "POV"), item("present", "present"), item("place", "setting"), item("absent", "absent"),
-    gap ? item("absent is-gap", "gap") : null);
+    gap ? item("absent is-gap", "gap") : null,
+    // The Matrix's written (M5): a bar under the shape, in the chapter's text.
+    written ? h("span", { class: "ap-legend-item" }, h("span", { class: "ap-written", "aria-hidden": "true" }), "written in the text") : null);
 }

@@ -137,7 +137,7 @@ try:
         page.keyboard.press("ArrowRight")
         page.keyboard.press("ArrowDown")
         label = page.evaluate("document.activeElement.getAttribute('aria-label')")
-        check("one Tab stop; arrows move between cells", label == "Chapter 1: Arrival: present, 1 scene"
+        check("one Tab stop; arrows move between cells", label == "Chapter 1: Arrival: present, 1 scene; planned only (nothing written yet)"  # M5: written beside planned
               and page.locator(f"{PANE} [role=grid] [tabindex='0']").count() == 1, label)
         ring = page.evaluate("getComputedStyle(document.activeElement).outlineStyle")
         check("…with a focus ring", ring != "none")
@@ -160,7 +160,7 @@ try:
         controls = page.locator(f"{PANE} .mx-controls")
         controls.get_by_label("Card type").select_option(label="Place")
         page.wait_for_timeout(500)
-        check("the type filter narrows the rows, and the count says so", names() == ["Varn"] and "1 of 3 cards that appear" in controls.inner_text(), str(names()))
+        check("the type filter narrows the rows, and the count says so", names() == ["Varn"] and "1 of 3 cards planned or written" in controls.inner_text(), str(names()))
         controls.get_by_label("Card type").select_option("")
         controls.get_by_label("Tag").select_option(label="#Hero")
         page.wait_for_timeout(500)

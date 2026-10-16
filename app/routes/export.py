@@ -9,7 +9,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, Response, StreamingResponse
 
-from app import export
+from app import compile as compile_text, export
 from app.storage import worlds
 from app.storage.worlds import NotFound
 from app.templating import templates
@@ -43,6 +43,46 @@ def export_worlds(world: list[str] = Query(default=[]), hidden: bool = True):
         "Content-Disposition": _attachment(name),
         "X-Export-Problems": str(len(problems)),  # each is named in the world's README.md
     })
+
+
+def _compile_options(titles: bool, scene_break: str, empty: bool) -> dict:
+    try:
+        return compile_text.options(titles, scene_break, empty)
+    except compile_text.CompileError as error:
+        raise HTTPException(status_code=error.status, detail=str(error))
+
+
+@router.get("/api/worlds/{world_id}/export/manuscript/{plan_id}")
+def export_manuscript(world_id: str, plan_id: str, titles: bool = True, scene_break: str = Query(compile_text.DEFAULT_BREAK, max_length=60),
+                      empty: bool = False):
+    """A plan's manuscript as one Markdown file (app/compile.py)."""
+    opts = _compile_options(titles, scene_break, empty)
+    try:
+        name, text = compile_text.markdown(world_id, plan_id, opts)
+    except compile_text.CompileError as error:
+        raise HTTPException(status_code=error.status, detail=str(error))
+    return Response(text.encode("utf-8"), media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": _attachment(name)})
+
+
+@router.get("/api/worlds/{world_id}/export/manuscript/{plan_id}/summary")
+def manuscript_summary(world_id: str, plan_id: str):
+    """How many chapters have text, and words, for the compile dialog."""
+    try:
+        return compile_text.summary(world_id, plan_id)
+    except compile_text.CompileError as error:
+        raise HTTPException(status_code=error.status, detail=str(error))
+
+
+@router.get("/worlds/{world_id}/print/manuscript/{plan_id}", response_class=HTMLResponse)
+def print_manuscript(request: Request, world_id: str, plan_id: str, titles: bool = True,
+                     scene_break: str = Query(compile_text.DEFAULT_BREAK, max_length=60), empty: bool = False):
+    opts = _compile_options(titles, scene_break, empty)
+    try:
+        world, title, body = compile_text.print_page(world_id, plan_id, opts)
+    except compile_text.CompileError as error:
+        raise HTTPException(status_code=error.status, detail=str(error))
+    return templates.TemplateResponse(request, "print.html", {"world": world, "title": title, "body": body})
 
 
 @router.get("/api/worlds/{world_id}/export/{kind}/{item_id}")

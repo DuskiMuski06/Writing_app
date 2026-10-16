@@ -14,7 +14,7 @@
 // Pointer: drag a scene to move it within or across chapters; a marker shows
 // where it will land, and the board scrolls near its edges.
 import { h, icon } from "../dom.js";
-import { chapterLabel, indexPlan, sceneNumber, sceneSpoken, sceneTitle, statusKey } from "./model.js";
+import { chapterLabel, indexPlan, sceneNumber, sceneSpoken, sceneTitle, statusKey, writtenWords } from "./model.js";
 import { presentMarks, sceneChips, sceneSignature, sceneWhen } from "./parts.js";
 
 const DRAG_SLOP = 5;      // px the pointer moves before a press becomes a drag
@@ -61,9 +61,10 @@ export class Board {
       const column = this.column(chapter);
       const label = chapterLabel(chapter, c);
       const shown = chapter.scenes.filter((scene) => !hidden.has(statusKey(data, scene)) || scene.id === this.view.revealed);
-      const count = shown.length === chapter.scenes.length
+      const written = writtenWords(this.view.manuscript, chapter.id);
+      const count = (shown.length === chapter.scenes.length
         ? `${chapter.scenes.length} ${chapter.scenes.length === 1 ? "scene" : "scenes"}`
-        : `${shown.length} of ${chapter.scenes.length} scenes shown`;
+        : `${shown.length} of ${chapter.scenes.length} scenes shown`) + (written ? ` · ${written}` : "");
       const signature = JSON.stringify([label, count]);
       if (signature !== column.signature) {
         column.signature = signature;

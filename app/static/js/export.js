@@ -22,7 +22,7 @@ function fileName(response, fallback) {
 
 // Fetch a file and hand it to the browser to save. Resolves with its name and
 // how many things the server couldn't include.
-async function download(url, fallback) {
+export async function download(url, fallback) {
   const response = await fetch(url);
   if (!response.ok) {
     let detail = "";
@@ -56,12 +56,16 @@ export async function exportItem(ctx, kind, id, title) {
 
 // The printable page (light, ink on white: print.css) in a hidden frame, then the
 // browser's print dialog for it.
-export async function printItem(ctx, kind, id, title) {
+export function printItem(ctx, kind, id, title) {
+  return printPage(ctx, `/worlds/${encodeURIComponent(ctx.store.worldId)}/print/${kind}/${encodeURIComponent(id)}`, title);
+}
+
+// Any printable page (a plan's compiled manuscript too, M5).
+export async function printPage(ctx, src, title) {
   await ctx.store.flushAll().catch(() => {});
   document.querySelector("iframe.print-frame")?.remove();
   const frame = h("iframe", {
-    class: "print-frame", title: `Printing ${title}`, "aria-hidden": "true", tabindex: "-1",
-    src: `/worlds/${encodeURIComponent(ctx.store.worldId)}/print/${kind}/${encodeURIComponent(id)}`,
+    class: "print-frame", title: `Printing ${title}`, "aria-hidden": "true", tabindex: "-1", src,
   });
   frame.addEventListener("load", () => {
     try {

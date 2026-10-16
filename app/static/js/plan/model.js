@@ -8,6 +8,15 @@ export const sceneNumber = (chapterIndex, sceneIndex) => `${chapterIndex + 1}.${
 export const sceneTitle = (scene) => scene.title || "Untitled scene";
 export const PRESENT_SHOWN = 4;  // cards present shown as marks; the rest are "+n"
 
+// A chapter's written words (manuscript), for a heading: "" when it has none yet,
+// "1,234 words", or "1,234 / 3,000 words" with a target.
+export function writtenWords(manuscript, chapterId) {
+  const row = manuscript?.chapters?.[chapterId];
+  if (!row) return "";
+  const words = (row.words || 0).toLocaleString();
+  return row.target ? `${words} / ${row.target.toLocaleString()} words` : `${words} ${row.words === 1 ? "word" : "words"}`;
+}
+
 // Every card id a plan's scenes name, in any role (some may no longer exist).
 export function namedCards(doc) {
   const ids = new Set();

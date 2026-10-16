@@ -30,6 +30,13 @@ body.print-page { margin: 0; font-family: var(--font-serif); font-size: 11.5pt; 
 .pr-facts dd { margin: 0; }
 .pr-example { font-style: italic; color: var(--print-muted); }
 .print-page ul, .print-page ol { margin: 4px 0 8px; padding-left: 22px; }
+/* A plan's compiled manuscript (M5, app/compile.py): each chapter on a new page,
+   paragraphs as in a book, scene breaks as the chosen marker, centred. */
+.pr-ms-chapter { break-before: page; page-break-before: always; }
+.pr-ms-chapter:first-of-type { break-before: auto; page-break-before: auto; }
+.pr-ms-chapter p { margin: 0 0 0.6em; orphans: 3; widows: 3; overflow-wrap: anywhere; }
+.pr-ms-chapter blockquote { margin: 0 0 0.6em 1.5em; font-style: italic; }
+.pr-break { text-align: center; margin: 1em 0; letter-spacing: .2em; }
 @page { margin: 18mm 16mm; }
 @media print {
   .pr-page { max-width: none; padding: 0; }

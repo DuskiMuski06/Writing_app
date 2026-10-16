@@ -10,6 +10,8 @@ The zip holds a folder per world:
     <World>/Plans/<folder>/<title>.md        outlines
     <World>/Timelines/<folder>/<title>.md    dated tables
     <World>/Dictionaries/<folder>/<title>.md
+    <World>/Manuscripts/<plan title>.md      each plan's written chapters, compiled
+                                             (app/compile.py: titles, "* * *" breaks)
     <World>/images/<card>/<picture>
 
 organised by the world's folders. Links between files are relative, so the
@@ -39,6 +41,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Iterable
 
+from app import compile as compile_text
 from app import plans as plan_rules
 from app import relations as relation_rules
 from app import world_calendar
@@ -542,7 +545,7 @@ def reference_markdown(ex: WorldExport) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def readme_markdown(ex: WorldExport, when: str, files: list[Item]) -> str:
+def readme_markdown(ex: WorldExport, when: str, files: list[Item], manuscripts: list[tuple[str, str]] = ()) -> str:
     here = f"{ex.root}/README.md"
     lines = [f"# {_inline(ex.world.name)}", ""]
     if ex.world.description:
@@ -554,6 +557,9 @@ def readme_markdown(ex: WorldExport, when: str, files: list[Item]) -> str:
         listed = [i for i in files if i.kind == kind]
         if listed:
             lines += [f"## {heading} ({len(listed)})", ""] + [f"- {ex.link(here, kind, i.id, i.title)}" for i in listed] + [""]
+    if manuscripts:
+        lines += [f"## Manuscripts ({len(manuscripts)})", ""]
+        lines += [f"- [{_inline(title)}](<{posixpath.relpath(path, posixpath.dirname(here))}>)" for title, path in manuscripts] + [""]
     if ex.problems:
         lines += ["## Not exported", ""] + [f"- {p}" for p in ex.problems] + [""]
     return "\n".join(lines).rstrip() + "\n"
@@ -589,6 +595,20 @@ def world_zip(world_ids: list[str], include_hidden: bool = True) -> tuple[Any, l
                     _put(archive, item.path, render(ex, item))
                 except Exception as error:  # noqa: BLE001 - named in README, never silent
                     ex.problems.append(f"{item.kind} “{item.title}”: {error}")
+            # Each plan's manuscript, compiled (M5): its written chapters in order.
+            manuscripts: list[tuple[str, str]] = []
+            for item in files:
+                if item.kind != "plan":
+                    continue
+                try:
+                    text = compile_text.markdown_for(ex.world.id, item.obj, compile_text.options())
+                    if text is None:
+                        continue
+                    path = names.add(f"{ex.root}/Manuscripts", item.title, ".md")
+                    _put(archive, path, text)
+                    manuscripts.append((item.title, path))
+                except Exception as error:  # noqa: BLE001 - named in README, never silent
+                    ex.problems.append(f"the manuscript of “{item.title}”: {error}")
             for card_id, file, target in ex.images:
                 try:
                     data = atomic.read_bytes(paths.image_file(ex.world.id, card_id, file))
@@ -597,7 +617,7 @@ def world_zip(world_ids: list[str], include_hidden: bool = True) -> tuple[Any, l
                     continue
                 _put_bytes(archive, target, data)
             _put(archive, f"{ex.root}/Reference.md", reference_markdown(ex))
-            _put(archive, f"{ex.root}/README.md", readme_markdown(ex, when, files))
+            _put(archive, f"{ex.root}/README.md", readme_markdown(ex, when, files, manuscripts))
             problems += [f"{ex.world.name}: {p}" for p in ex.problems]
     out.seek(0)
     name = (exports[0].root if len(exports) == 1 else "Worlds") + f" Markdown {datetime.now():%Y-%m-%d}.zip"  # at most 50 before .zip

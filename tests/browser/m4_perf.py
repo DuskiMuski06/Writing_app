@@ -1,4 +1,4 @@
-"""M4 speed, on the scratch copy's synthetic world with its manuscript (2,012
+"""M4 speed (and M5 for Ctrl+K), on the scratch copy's synthetic world with its manuscript (2,012
 cards, 101 chapters, 330,000 words; tests/synthetic_world.py --manuscript):
 
 - in this process, reading the scratch copy (WORLDBUILDER_DATA is set to it
@@ -146,8 +146,37 @@ try:
             })""", query))
             page.keyboard.press("Escape")
         median = statistics.median(runs[1:])
-        print(f"Ctrl+K in Edge, typing to results on screen: median {median:.0f} ms, of which 120 ms is the palette's deliberate pause "
-              f"(so {median - 120:.0f} ms searching and drawing); first {runs[0]:.0f} ms")
+        print(f"Ctrl+K in Edge, a key after a pause to results on screen (asked at once, M4 option (b)): median {median:.0f} ms; first {runs[0]:.0f} ms")
+        # Quick typing: keys 40 ms apart; from the last key, the palette waits 120 ms before asking.
+        bursts = []
+        for query in ("dal", "bri", "kav", "dal", "tor"):
+            page.keyboard.press("Control+k")
+            page.wait_for_selector("dialog.search-palette .sp-input")
+            bursts.append(page.evaluate("""(q) => new Promise((done) => {
+              const input = document.querySelector('dialog.search-palette .sp-input');
+              const fetched = window.fetch;
+              let t0 = 0;
+              // The answer to the whole query, drawn: when its request settles, two frames on.
+              window.fetch = async (...args) => {
+                const answer = await fetched(...args);
+                if (String(args[0]).includes(`q=${encodeURIComponent(q)}&`)) {
+                  answer.clone().json().then(() => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+                    window.fetch = fetched;
+                    done(performance.now() - t0);
+                  })), 0));
+                }
+                return answer;
+              };
+              (async () => {
+                for (let i = 1; i <= q.length; i += 1) {
+                  if (i === q.length) t0 = performance.now();
+                  input.value = q.slice(0, i); input.dispatchEvent(new Event('input', { bubbles: true }));
+                  if (i < q.length) await new Promise((r) => setTimeout(r, 40));
+                }
+              })();
+            })""", query))
+            page.keyboard.press("Escape")
+        print(f"Ctrl+K in Edge, the last of quick keys to results on screen: median {statistics.median(bursts):.0f} ms")
         shown = []
         for _ in range(3):
             page.evaluate("for (const t of [...worldbuilder.workspace.tabs]) if (t.kind === 'card') worldbuilder.workspace.closeTab(t.key)")

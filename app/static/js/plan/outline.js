@@ -9,7 +9,7 @@
 // Rows are kept by id and redrawn only when they change, so a plan of 1,000
 // scenes doesn't rebuild its list on every save.
 import { h, icon } from "../dom.js";
-import { chapterLabel, sceneNumber, sceneSpoken, sceneTitle, storyOrder } from "./model.js";
+import { chapterLabel, sceneNumber, sceneSpoken, sceneTitle, storyOrder, writtenWords } from "./model.js";
 import { reorder } from "./board.js";
 import { presentMarks, sceneChips, sceneSignature, sceneWhen } from "./parts.js";
 
@@ -114,7 +114,8 @@ export class Outline {
           this.chapters.set(chapter.id, block);
         }
         const label = chapterLabel(chapter, c);
-        const count = `${chapter.scenes.length} ${chapter.scenes.length === 1 ? "scene" : "scenes"}`;
+        const written = writtenWords(view.manuscript, chapter.id);
+        const count = `${chapter.scenes.length} ${chapter.scenes.length === 1 ? "scene" : "scenes"}${written ? ` · ${written}` : ""}`;
         if (block.signature !== label + count) {
           block.signature = label + count;
           block.head.setAttribute("aria-label", `${label}, ${count}`);
