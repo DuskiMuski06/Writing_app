@@ -4193,7 +4193,7 @@ The written text of a story plan's chapters, written in a pane with an Obsidian-
 | M2. The writing page | `0b64f13` | built, accepted |
 | M3. Links and marks in the editor | `ade9314` | built, accepted; full tier run at the start of M4 |
 | M4. Backlinks, Ctrl+K full text, the rename policy | `bed3183` | built, accepted (Ctrl+K: option (b)) |
-| M5. Planner integration, compile and export, docs | (this commit) | built, waiting for the user |
+| M5. Planner integration, compile and export, docs | `c4df09e` | built, waiting for the user |
 
 ### M0 measurements (throwaway scripts, not in the app)
 On the 2,000-card synthetic world with generated filler:

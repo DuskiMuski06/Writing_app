@@ -114,6 +114,9 @@
 }
 :where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .tla-dot { box-shadow: 0 0 0 3px var(--bg), var(--accent-glow); }
 
+/* A select's open list in Mirage Dusk: dark ink on a light ground (theme.css). */
+:where(:root[data-style="mirage-dusk"]) select option { background-color: var(--option-bg); color: var(--option-ink); }
+
 /* Standalone pages (card types, calendar…): the page is the outside of the app, the
    content sits on a pane like the workspace's. */
 :where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .shell {

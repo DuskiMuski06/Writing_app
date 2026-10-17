@@ -340,6 +340,10 @@
   --link: #86C6E3;
   --link-line: var(--link);
   --field-bg: color-mix(in srgb, var(--surface) 70%, transparent);
+  /* A select's open list: the browser draws it on white over a translucent field,
+     so it gets its own ground and dark ink (16.4:1) instead of the light --text. */
+  --option-bg: #FFF8EE;
+  --option-ink: #2A1609;
   --edge: rgba(255,226,190,.44);
   --edge-dim: var(--edge);             /* a dimmer line would fall under 3:1; lit lines still stand out */
   --edge-axis: var(--edge);
