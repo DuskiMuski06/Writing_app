@@ -9,6 +9,7 @@ The zip holds a folder per world:
     <World>/Cards/<folder>/<title>.md
     <World>/Plans/<folder>/<title>.md        outlines
     <World>/Timelines/<folder>/<title>.md    dated tables
+    <World>/Canvases/<folder>/<title>.md     a canvas's notes, only if it has any
     <World>/Dictionaries/<folder>/<title>.md
     <World>/Manuscripts/<plan title>.md      each plan's written chapters, compiled
                                              (app/compile.py: titles, "* * *" breaks)
@@ -42,7 +43,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Iterable
 
-from app import compile as compile_text
+from app import canvases, compile as compile_text
 from app import plans as plan_rules
 from app import relations as relation_rules
 from app import world_calendar
@@ -60,7 +61,7 @@ MAX_WORLD = 30      # characters, for a world's folder (and the zip's name)
 RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(10)), *(f"LPT{i}" for i in range(10))}
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 EXPORTED_KINDS = ("plan", "timeline", "language")
-KIND_DIRS = {"card": "Cards", "plan": "Plans", "timeline": "Timelines", "language": "Dictionaries"}
+KIND_DIRS = {"card": "Cards", "plan": "Plans", "timeline": "Timelines", "language": "Dictionaries", "canvas": "Canvases"}
 ROLE_NAMES = {"pov": "point of view", "place": "place", "cards": "present", "card_id": "card", "place_id": "place"}
 
 
@@ -242,6 +243,11 @@ def plan_world(world_id: str, include_hidden: bool, names: Names, root_name: str
     for doc in sorted(out.docs, key=lambda d: (d.title.casefold(), d.id)):
         path = names.add(folder_of(doc.kind, doc.folder_id), doc.title, ".md")
         out.items[(doc.kind, doc.id)] = Item(doc.kind, doc.id, doc.title, path, doc)
+    # A canvas only if it has notes: without them it's a layout, which Markdown can't hold.
+    with_notes = [d for d in doc_store.all_docs(world_id) if d.kind == "canvas" and canvases.notes(d.data)]
+    for doc in sorted(with_notes, key=lambda d: (d.title.casefold(), d.id)):
+        path = names.add(folder_of("canvas", doc.folder_id), doc.title, ".md")
+        out.items[("canvas", doc.id)] = Item("canvas", doc.id, doc.title, path, doc)
     for word in lexicon.all_words(world_id):
         out.words[word.id] = word
     # Pictures: images/<card>/<name>, in the order the card lists them.
@@ -385,6 +391,24 @@ def card_markdown(ex: WorldExport, card: Card, here: str) -> str:
                 lines += [f"![{_inline(image.caption or image.original_name or card.title)}](<{rel}>)", ""] + _caption_line(image)
             else:
                 lines += [f"- {_inline(image.caption or image.original_name or image.file)} (picture not included)", ""]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def canvas_markdown(ex: WorldExport, doc: Document, here: str) -> str:
+    """A canvas's notes, as typed, in reading order, and the cards on it. Positions
+    aren't written: only the order they give. A card hidden and left out isn't
+    listed; a note's text is never changed, as with all other text."""
+    lines = [f"# {_inline(doc.title)}", "", "A canvas: its notes from top to bottom, then left to right.", ""]
+    written = canvases.notes(doc.data)
+    lines += [f"## Notes ({len(written)})", ""]
+    for index, note in enumerate(written):
+        if index:
+            lines += ["---", ""]
+        lines += [note["text"].strip("\n"), ""]
+    cards = [ex.cards[i["card_id"]] for i in doc.data.get("items", []) if i.get("card_id") in ex.cards]
+    if cards:
+        lines += [f"## Cards on it ({len(cards)})", ""]
+        lines += [f"- {ex.link(here, 'card', c.id, c.title)}" for c in sorted(cards, key=lambda c: (c.title.casefold(), c.id))] + [""]
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -559,9 +583,10 @@ def readme_markdown(ex: WorldExport, when: str, files: list[Item], manuscripts: 
     if ex.world.description:
         lines += [ex.world.description, ""]
     lines += [f"Exported from Worldbuilder on {when}. Cards hidden from readers: "
-              f"{'included' if ex.include_hidden else 'left out, with every reference to them'}.", ""]
+              f"{'included' if ex.include_hidden else 'left out, with every reference to them'}. "
+              "A canvas is exported only if it has notes.", ""]
     lines += ["- [Reference: calendar, card types, relation types](<Reference.md>)", ""]
-    for kind, heading in (("card", "Cards"), ("plan", "Plans"), ("timeline", "Timelines"), ("language", "Dictionaries")):
+    for kind, heading in (("card", "Cards"), ("plan", "Plans"), ("timeline", "Timelines"), ("canvas", "Canvases"), ("language", "Dictionaries")):
         listed = [i for i in files if i.kind == kind]
         if listed:
             lines += [f"## {heading} ({len(listed)})", ""] + [f"- {ex.link(here, kind, i.id, i.title)}" for i in listed] + [""]
@@ -580,6 +605,8 @@ def render(ex: WorldExport, item: Item) -> str:
         return plan_markdown(ex, item.obj, item.path)
     if item.kind == "timeline":
         return timeline_markdown(ex, item.obj, item.path)
+    if item.kind == "canvas":
+        return canvas_markdown(ex, item.obj, item.path)
     return dictionary_markdown(ex, item.obj, item.path)
 
 
@@ -694,7 +721,7 @@ def print_page(world_id: str, kind: str, item_id: str) -> tuple[World, str, str]
     ex = plan_world(world_id, True, names)
     ex.single = True
     item = ex.items.get((kind, item_id))
-    if item is None:
+    if item is None or kind == "canvas":  # a canvas is only in the zip
         from app.storage.worlds import NotFound
         raise NotFound(f"{kind} {item_id!r} not found")
     world = ex.world

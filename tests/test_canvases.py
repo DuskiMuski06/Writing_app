@@ -74,3 +74,158 @@ def test_item_endpoints_need_a_canvas(client, world):
     timeline = client.post(api(world, "/documents"), json={"kind": "timeline", "title": "History"}).json()
     response = client.post(api(world, f"/documents/{timeline['id']}/items"), json={"cards": [{"card_id": "a", "x": 0, "y": 0}]})
     assert response.status_code == 404
+
+
+# --- notes (P2): items with no card and their own text ---
+
+def _note(client, url, text="placeholder note", x=10, y=20, **extra):
+    answer = client.post(url + "/notes", json={"notes": [{"text": text, "x": x, "y": y, **extra}]})
+    assert answer.status_code == 201, answer.text
+    return answer.json()["item_ids"][0], answer.json()["document"]
+
+
+def _items(client, url):
+    return client.get(url).json()["data"]["items"]
+
+
+def test_a_note_is_an_item_with_no_card_and_a_cards_item_saves_as_it_always_did(client, world):
+    _, url, (varn, *_rest) = setup(client, world)
+    client.post(url + "/items", json={"cards": [{"card_id": varn, "x": 1, "y": 2}]})
+    note, doc = _note(client, url, "Line one\r\nLine two  ", x=10.6, y=-20)
+    card_item, note_item = doc["data"]["items"]
+    assert set(card_item) == {"id", "card_id", "x", "y"} and card_item["card_id"] == varn  # no "text": as before
+    assert note_item == {"id": note, "card_id": "", "text": "Line one\nLine two  ", "x": 11, "y": -20}  # as typed
+
+
+def test_a_note_over_the_limit_is_refused_with_nothing_changed(client, world):
+    _, url, _ = setup(client, world)
+    note, _ = _note(client, url)
+    exact = client.patch(f"{url}/notes/{note}", json={"text": "x" * 5000})
+    assert exact.status_code == 200
+    revision = client.get(url).json()["revision"]
+    refused = client.patch(f"{url}/notes/{note}", json={"text": "y" * 5001})
+    assert refused.status_code == 422 and "up to 5,000" in refused.json()["detail"]["errors"]["text"] and "5,001" in refused.json()["detail"]["errors"]["text"]
+    now = client.get(url).json()
+    assert now["data"]["items"][0]["text"] == "x" * 5000 and now["revision"] == revision  # never cut, nothing written
+    new = client.post(url + "/notes", json={"notes": [{"text": "y" * 5001, "x": 0, "y": 0}]})
+    assert new.status_code == 422 and len(_items(client, url)) == 1
+
+
+def test_a_new_note_needs_text_but_an_undo_can_bring_back_an_empty_one(client, world):
+    _, url, _ = setup(client, world)
+    for blank in ("", "   \n "):
+        assert client.post(url + "/notes", json={"notes": [{"text": blank, "x": 0, "y": 0}]}).status_code == 422
+    assert _items(client, url) == []
+    back = client.post(url + "/notes", json={"notes": [{"id": "kept-id", "text": "", "x": 3, "y": 4}]})
+    assert back.status_code == 201 and back.json()["item_ids"] == ["kept-id"]
+
+
+def test_clearing_a_notes_text_keeps_the_note_and_its_place_and_can_be_undone(client, world):
+    from app.storage import history
+    _, url, (varn, *_rest) = setup(client, world)
+    client.post(url + "/items", json={"cards": [{"card_id": varn, "x": 1, "y": 2}]})
+    note, doc = _note(client, url, "words to keep", x=100, y=200)
+    other, _ = _note(client, url, "another", x=5, y=5)
+    order = [i["id"] for i in _items(client, url)]
+
+    cleared = client.patch(f"{url}/notes/{note}", json={"text": ""})
+    assert cleared.status_code == 200
+    items = _items(client, url)
+    assert [i["id"] for i in items] == order  # still there, in its place in the drawing order
+    kept = next(i for i in items if i["id"] == note)
+    assert kept["text"] == "" and (kept["x"], kept["y"]) == (100, 200) and kept["card_id"] == ""
+
+    world_id = world["id"]
+    canvas_id = url.rsplit("/", 1)[1]
+    versions = client.get(f"/api/worlds/{world_id}/history/document/{canvas_id}").json()["versions"]
+    assert any(any(i.get("text") == "words to keep" for i in client.get(f"/api/worlds/{world_id}/history/document/{canvas_id}/{v['name']}").json()["version"]["data"]["items"]) for v in versions)
+
+    undone = client.patch(f"{url}/notes/{note}", json={"text": "words to keep"})  # what Undo sends
+    assert next(i for i in undone.json()["document"]["data"]["items"] if i["id"] == note)["text"] == "words to keep"
+
+
+def test_notes_move_and_come_off_like_cards_and_undo_keeps_their_id(client, world):
+    _, url, _ = setup(client, world)
+    note, _ = _note(client, url, "placeholder", x=1, y=1)
+    client.post(url + "/items/move", json={"moves": [{"id": note, "x": 50, "y": 60}]})
+    assert (_items(client, url)[0]["x"], _items(client, url)[0]["y"]) == (50, 60)
+    removed = client.post(url + "/items/remove", json={"ids": [note]}).json()["removed"]
+    assert _items(client, url) == [] and removed[0]["text"] == "placeholder"
+    item = removed[0]
+    back = client.post(url + "/notes", json={"notes": [{"id": item["id"], "text": item["text"], "x": item["x"], "y": item["y"]}]})
+    assert back.json()["item_ids"] == [note] and _items(client, url)[0]["text"] == "placeholder"
+
+
+def test_editing_a_note_removed_elsewhere_says_so_and_a_card_item_has_no_text_to_edit(client, world):
+    _, url, (varn, *_rest) = setup(client, world)
+    note, _ = _note(client, url)
+    client.post(url + "/items/remove", json={"ids": [note]})
+    assert client.patch(f"{url}/notes/{note}", json={"text": "more"}).status_code == 404
+    added = client.post(url + "/items", json={"cards": [{"card_id": varn, "x": 0, "y": 0}]}).json()
+    assert client.patch(f"{url}/notes/{added['item_ids'][0]}", json={"text": "more"}).status_code == 404
+    assert "text" not in _items(client, url)[0]
+
+
+def test_notes_count_towards_the_limit_of_a_canvas(client, world):
+    from app import canvases
+    _, url, _ = setup(client, world)
+    data = {"items": [{"id": f"i{n}", "card_id": "", "text": "x", "x": 0, "y": 0} for n in range(canvases.MAX_ITEMS)]}
+    added, errors = canvases.add_notes(data, [{"text": "one too many", "x": 0, "y": 0}])
+    assert "cards and notes" in errors["notes"] and len(data["items"]) == canvases.MAX_ITEMS  # nothing changed
+
+
+def test_notes_stay_when_a_card_on_the_canvas_is_deleted_and_with_the_canvas_in_the_trash(client, world):
+    _, url, (varn, *_rest) = setup(client, world)
+    client.post(url + "/items", json={"cards": [{"card_id": varn, "x": 0, "y": 0}]})
+    _note(client, url, "stays here")
+    entry = client.delete(api(world, f"/cards/{varn}")).json()["trash"]
+    assert [i["text"] for i in _items(client, url)] == ["stays here"]
+    client.post(api(world, f"/trash/{entry}/restore"))
+    assert len(_items(client, url)) == 2  # the card's place came back, beside the note
+
+    gone = client.delete(url).json()["trash"]
+    assert client.get(url).status_code == 404
+    client.post(api(world, f"/trash/{gone}/restore"))
+    assert "stays here" in [i.get("text") for i in _items(client, url)]
+
+
+def test_an_item_whose_card_is_missing_is_handled_exactly_as_before_now_that_notes_show(client, world, data_dir):
+    """Its card isn't in the world (a file removed by hand). It stays a card's item:
+    never taken for a note, never searched or exported, and kept in the file; the
+    page goes on not drawing it (checked in Edge, p2_notes)."""
+    import json
+    from app import canvases, export, search
+    canvas, url, (varn, *_rest) = setup(client, world)
+    client.post(url + "/items", json={"cards": [{"card_id": varn, "x": 0, "y": 0}]})
+    _note(client, url, "a real note")
+    path = data_dir / world["id"] / "documents" / f"{canvas['id']}.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    ghost = {"id": "ghost-item", "card_id": "no-such-card", "x": 7, "y": 8}
+    data["data"]["items"].insert(1, ghost)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert canvases.is_note(ghost) is False
+
+    items = _items(client, url)
+    assert next(i for i in items if i["id"] == "ghost-item") == ghost  # read as it is, no text added
+    assert [n["text"] for n in canvases.notes(client.get(url).json()["data"])] == ["a real note"]
+    assert client.patch(f"{url}/notes/ghost-item", json={"text": "typed over it"}).status_code == 404
+
+    # Moving or adding others leaves it alone; it can still be moved and removed by id.
+    client.post(url + "/items/move", json={"moves": [{"id": items[0]["id"], "x": 9, "y": 9}]})
+    assert next(i for i in _items(client, url) if i["id"] == "ghost-item") == ghost
+    _note(client, url, "another note")
+    assert next(i for i in _items(client, url) if i["id"] == "ghost-item") == ghost
+    assert client.post(url + "/items/move", json={"moves": [{"id": "ghost-item", "x": 70, "y": 80}]}).status_code == 200
+    assert next(i for i in _items(client, url) if i["id"] == "ghost-item")["x"] == 70
+
+    hits = search.search(world["id"], "ghost", None)
+    assert not [h for h in hits["hits"] if h["kind"] == "note"]
+    spool, _, _ = export.world_zip([world["id"]])
+    spool.seek(0)
+    import zipfile
+    with zipfile.ZipFile(spool) as archive:
+        text = next(archive.read(n).decode("utf-8") for n in archive.namelist() if "/Canvases/" in n)
+    assert "no-such-card" not in text and "Missing card" not in text and "Cards on it (1)" in text
+
+    removed = client.post(url + "/items/remove", json={"ids": ["ghost-item"]}).json()["removed"]
+    assert removed[0]["card_id"] == "no-such-card"

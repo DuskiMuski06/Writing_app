@@ -474,3 +474,20 @@ def test_restoring_brings_trashed_images_back_and_names_those_removed_for_good(c
 def test_an_older_version_with_no_images_key_leaves_the_images_as_they_are(client, world, clock):
     c = _with_images(client, world, ["a.png"])
     assert history._images_of_version(world["id"], c["id"], {}, __import__("app.models", fromlist=["Card"]).Card.model_validate(c), []) == (c["images"], c["hero_image"])
+
+
+# --- notes on a canvas (P2) ---
+
+def test_a_version_of_a_canvas_brings_its_notes_back(client, world, clock):
+    canvas = client.post(api(world, "/documents"), json={"kind": "canvas", "title": "Board"}).json()
+    url = api(world, f"/documents/{canvas['id']}")
+    item = client.post(url + "/notes", json={"notes": [{"text": "first words", "x": 1, "y": 2}]}).json()["item_ids"][0]
+    clock(400)
+    client.post(url + "/items/remove", json={"ids": [item]})  # removing keeps the version, whatever its age
+    now = client.get(url).json()
+    assert now["data"]["items"] == []
+    with_note = next(v for v in client.get(api(world, f"/history/document/{canvas['id']}")).json()["versions"]
+                     if client.get(api(world, f"/history/document/{canvas['id']}/{v['name']}")).json()["version"]["data"]["items"])
+    answer = client.post(api(world, f"/history/document/{canvas['id']}/{with_note['name']}/restore"), json={"base_revision": now["revision"]})
+    assert answer.status_code == 200, answer.text
+    assert [(i["text"], i["x"]) for i in answer.json()["item"]["data"]["items"]] == [("first words", 1)]

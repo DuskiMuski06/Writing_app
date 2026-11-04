@@ -2411,3 +2411,16 @@ body.ms-focus .sidebar { display: none; }
 .gallery-viewer-caption { margin: 0; max-width: 70ch; color: var(--text); line-height: 1.5; overflow-wrap: anywhere; }
 .gallery-viewer-foot { margin-top: 0; }
 @media (prefers-reduced-motion: no-preference) { .gallery-tile { transition: box-shadow 120ms ease; } }
+
+/* A note on a canvas (P2, kinds/canvasnotes.js): a card's tile, with its text. */
+.cv-note { width: 220px; }
+.cv-tile.cv-note { min-width: 0; max-width: none; padding: 9px 12px 10px; }
+.cv-note-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 10; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 1.45; }
+.cv-note.is-blank .cv-note-text { color: var(--text-muted); font-style: italic; }
+.cv-note-editor {
+  position: absolute; display: grid; gap: 6px; padding: 9px 12px 10px; z-index: 5;
+  border-radius: var(--radius); background: var(--surface-raised); color: var(--text);
+  box-shadow: 0 6px 18px -10px var(--shadow-color);
+}
+.cv-note-field { min-height: 3em; max-height: 340px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 1.45; }
+.cv-note-error { font-size: var(--text-sm); line-height: 1.4; }

@@ -259,3 +259,19 @@ def test_pair_counts_keep_tags_separate(client, world):
     store_tags(world, holder, ["Varn"])
     counts = mentions.index_for(world["id"]).pair_counts()
     assert counts[(holder["id"], target["id"])] == {"text": 2, "tag": 1}
+
+
+# --- notes on a canvas (P2) ---
+
+def test_a_card_named_in_a_note_lists_it_under_mentioned_in_and_a_cleared_note_goes(client, world):
+    card = client.post(f"/api/worlds/{world['id']}/cards", json={"type": "character", "title": "Varnholt"}).json()
+    canvas = client.post(f"/api/worlds/{world['id']}/documents", json={"kind": "canvas", "title": "Board"}).json()
+    url = f"/api/worlds/{world['id']}/documents/{canvas['id']}"
+    item = client.post(url + "/notes", json={"notes": [{"text": "Ask Varnholt twice. varnholt again.", "x": 0, "y": 0}]}).json()["item_ids"][0]
+    found = client.get(f"/api/worlds/{world['id']}/cards/{card['id']}/mentions").json()
+    source = next(s for s in found["text"] if s["source_kind"] == "note")
+    assert source["source_id"] == item and source["doc_id"] == canvas["id"] and source["count"] == 2
+    assert source["source_title"].startswith("Board · Ask Varnholt") and source["rows"][0]["where"] == "Note"
+
+    client.patch(f"{url}/notes/{item}", json={"text": ""})
+    assert not client.get(f"/api/worlds/{world['id']}/cards/{card['id']}/mentions").json()["text"]

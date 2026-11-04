@@ -1,4 +1,4 @@
-"""Canvases: cards placed freely on a 2D board.
+"""Canvases: cards and notes placed freely on a 2D board.
 
 A canvas document (doc_kinds.CanvasData) holds its own items, one per card, each
 with an (x, y) position in canvas units (px at 100% zoom). Positions belong to the
@@ -6,6 +6,11 @@ canvas, not the card: the same card can sit in different places on different
 canvases, and moving it never touches the card's own file. Items change through
 their own endpoints, so two windows moving different cards never overwrite each
 other.
+
+A note (P2) is an item with no card and its own text, in the same list: it moves,
+stacks and comes off the canvas like a card. An item that names a card no longer
+in the world is still a card's item, never a note. Clearing a note's text keeps
+the note, empty, where it is; only a removal takes it off.
 """
 
 import math
@@ -16,6 +21,34 @@ from app.schema_upgrade import new_section_id
 
 MAX_ITEMS = 1000
 MAX_BATCH = 200  # cards added, moved or removed in one request
+MAX_NOTE = 5000  # characters; a longer note is refused, never cut
+
+
+def is_note(item: dict[str, Any]) -> bool:
+    return not item.get("card_id")
+
+
+def notes(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The notes with something written in them, in reading order: top to bottom,
+    then left to right. For search, mentions and export; an emptied note holds nothing."""
+    written = [item for item in data.get("items", []) if is_note(item) and item.get("text", "").strip()]
+    return sorted(written, key=lambda item: (item["y"], item["x"]))
+
+
+def note_title(text: str, limit: int = 60) -> str:
+    """A note's first line with something on it, to name it in lists."""
+    line = next((part.strip() for part in text.splitlines() if part.strip()), "")
+    return line if len(line) <= limit else f"{line[:limit].rstrip()}…"
+
+
+def clean_note(value: Any) -> tuple[str, str]:
+    """(the text as typed, with \\r\\n read as \\n; the error, if it can't be saved)."""
+    if not isinstance(value, str):
+        return "", "A note's text must be text."
+    text = value.replace("\r\n", "\n").replace("\r", "\n")
+    if len(text) > MAX_NOTE:
+        return text, f"Notes can be up to {MAX_NOTE:,} characters, and this one has {len(text):,}. It wasn't saved."
+    return text, ""
 
 
 def clean_position(raw: dict[str, Any]) -> tuple[tuple[int, int] | None, dict[str, str]]:
@@ -71,10 +104,55 @@ def add_cards(data: dict[str, Any], cards: list[Any], card_ids: set[str]) -> tup
         items.append(item)
         added.append(item["id"])
     if not errors and len(items) > MAX_ITEMS:
-        errors["cards"] = f"A canvas holds at most {MAX_ITEMS} cards."
+        errors["cards"] = f"A canvas holds at most {MAX_ITEMS} cards and notes."
     if not errors:
         data["items"] = items
     return added, skipped, errors
+
+
+def add_notes(data: dict[str, Any], raw_notes: list[Any]) -> tuple[list[str], dict[str, str]]:
+    """Put notes on the canvas (in `data`, in place). Each is {text, x, y}, and an
+    Undo also sends the `id` it had, which is kept if it's free. Only an Undo may
+    bring back an empty note: a new one has something written in it. Returns (the
+    items' ids, errors); with errors nothing is changed."""
+    items = list(data.get("items", []))
+    taken = {item["id"] for item in items}
+    added, errors = [], {}
+    for index, raw in enumerate(raw_notes):
+        if not isinstance(raw, dict):
+            errors[f"notes.{index}"] = "Each note must be an object."
+            continue
+        text, problem = clean_note(raw.get("text", ""))
+        wanted = raw.get("id")
+        if not problem and not text.strip() and not isinstance(wanted, str):
+            problem = "A new note needs some text."
+        if problem:
+            errors[f"notes.{index}.text"] = problem
+        position, problems = clean_position(raw)
+        errors.update({f"notes.{index}.{k}": v for k, v in problems.items()})
+        if problem or problems:
+            continue
+        item_id = wanted if isinstance(wanted, str) and wanted and wanted not in taken else new_section_id()
+        taken.add(item_id)
+        items.append({"id": item_id, "card_id": "", "text": text, "x": position[0], "y": position[1]})
+        added.append(item_id)
+    if not errors and len(items) > MAX_ITEMS:
+        errors["notes"] = f"A canvas holds at most {MAX_ITEMS} cards and notes."
+    if not errors:
+        data["items"] = items
+    return added, errors
+
+
+def set_note_text(data: dict[str, Any], item_id: str, text: str) -> bool:
+    """Change a note's text (in `data`, in place), keeping its place. False when
+    there's no such note: it was removed in another window, or the item is a card's."""
+    items = list(data.get("items", []))
+    for index, item in enumerate(items):
+        if item["id"] == item_id and is_note(item):
+            items[index] = {**item, "text": text}
+            data["items"] = items
+            return True
+    return False
 
 
 def move_items(data: dict[str, Any], moves: list[Any]) -> dict[str, str]:

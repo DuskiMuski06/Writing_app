@@ -7,6 +7,7 @@ What's indexed:
   and sub-senses), sections, and the language's name;
 - timeline entries ("events"): title and note;
 - story plans' chapters and scenes ("scene"): title and note;
+- notes on canvases ("note"): their text, named by their first line;
 - other documents (relation trees, timelines, canvases, languages, saved
   filters, story plans): their titles;
 - chapters' written text ("chapter"), from the manuscript's own index
@@ -32,13 +33,13 @@ import threading
 from dataclasses import dataclass, field as dc_field
 from typing import Any
 
-from app import manuscript_index, plans, textmatch
+from app import canvases, manuscript_index, plans, textmatch
 from app.models import Card, Document, FieldKind, Word, World
 from app.storage import changes, docs as doc_store, lexicon as lexicon_store, paths, snapshot, worlds
 
 DEFAULT_LIMIT = 40
 MAX_LIMIT = 100
-KINDS = ("card", "word", "event", "scene", "chapter", "doc")
+KINDS = ("card", "word", "event", "scene", "chapter", "note", "doc")
 DOC_LABELS = {"tree": "Relation tree", "timeline": "Timeline", "canvas": "Canvas", "language": "Language", "filter": "Saved filter", "plan": "Story plan"}
 
 # Ranking tiers (lower is better).
@@ -123,6 +124,10 @@ def _doc_entries(doc: Document) -> list[Entry]:
         for item in plans.writing(doc.data):
             out.append(_entry("scene", item["id"], item["title"], [(BODY, "Note", item["note"])], doc.updated_at,
                               doc_id=doc.id, extra={"target": item["target"], "number": item["number"]}))
+    elif doc.kind == "canvas":
+        for item in canvases.notes(doc.data):
+            out.append(_entry("note", item["id"], canvases.note_title(item["text"]), [(BODY, "Note", item["text"])],
+                              doc.updated_at, doc_id=doc.id))
     return out
 
 
@@ -343,6 +348,8 @@ def _hit(index: WorldIndex, world: World, entry: Entry, tier: int, where: int, t
         plan = index.doc_titles.get(entry.doc_id, "Story plan")
         where = plan if entry.extra["target"] == "chapter" else f"{plan} · {entry.extra['number']}"
         hit.update(subtitle=where, doc_id=entry.doc_id, target=entry.extra["target"])
+    elif entry.kind == "note":
+        hit.update(subtitle=f"Note on the canvas “{index.doc_titles.get(entry.doc_id, 'Canvas')}”", doc_id=entry.doc_id)
     else:
         parts = [DOC_LABELS.get(entry.doc_kind, entry.doc_kind)]
         if entry.folder in folders:

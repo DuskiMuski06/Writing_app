@@ -23,8 +23,8 @@ import { tagCardMark } from "./tagcards.js";
 export const SEARCH_SHORTCUT = { key: "k", label: "Ctrl+K" };
 const SEARCH_DELAY = 120;  // ms
 const RECENT_SHOWN = 8;
-const KIND_CHIPS = [["card", "Cards"], ["word", "Words"], ["event", "Events"], ["scene", "Scenes"], ["chapter", "Chapters"], ["doc", "Documents"]];
-const KIND_ICONS = { word: "language", event: "timeline", scene: "plan", chapter: "pen" };
+const KIND_CHIPS = [["card", "Cards"], ["word", "Words"], ["event", "Events"], ["scene", "Scenes"], ["chapter", "Chapters"], ["note", "Notes"], ["doc", "Documents"]];
+const KIND_ICONS = { word: "language", event: "timeline", scene: "plan", chapter: "pen", note: "canvas" };
 
 // Remembered while the page is open, so reopening keeps the chosen narrowing.
 const memory = { kinds: new Set(KIND_CHIPS.map(([k]) => k)), type: "", tag: "" };
@@ -241,6 +241,8 @@ export function openSearch(ctx, { opener = document.activeElement } = {}) {
       ctx.open("timeline", item.doc_id, { beside, focus: { entry: item.id } });
     } else if (item.kind === "scene") {
       ctx.open("plan", item.doc_id, { beside, focus: { [item.target]: item.id } });
+    } else if (item.kind === "note") {
+      ctx.open("canvas", item.doc_id, { beside, focus: { item: item.id } });
     } else if (item.kind === "chapter") {
       // The chapter's written text, opened at the first match (or the start).
       ctx.open("chapter", `${item.doc_id}~${item.id}`, { beside, state: { title: item.title },

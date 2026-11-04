@@ -307,3 +307,64 @@ def test_a_printed_card_without_images_is_as_it_was(client, world):
     card = client.post(api(world, "/cards"), json={"type": "character", "title": "Plain"}).json()
     body = client.get(f"/worlds/{world['id']}/print/card/{card['id']}").text
     assert "pr-figure" not in body and "Pictures" not in body
+
+
+# --- notes on a canvas (P2) ---
+
+def _canvas(client, world, title, notes=(), folder=""):
+    canvas = client.post(api(world, "/documents"), json={"kind": "canvas", "title": title}).json()
+    url = api(world, f"/documents/{canvas['id']}")
+    if notes:
+        client.post(url + "/notes", json={"notes": [{"text": t, "x": x, "y": y} for t, x, y in notes]})
+    return canvas, url
+
+
+def test_a_canvas_is_exported_only_if_it_has_notes_and_the_readme_says_so(client, world):
+    _canvas(client, world, "Only cards")
+    emptied, url = _canvas(client, world, "Emptied", [("gone soon", 0, 0)])
+    item = client.get(url).json()["data"]["items"][0]["id"]
+    client.patch(f"{url}/notes/{item}", json={"text": "   "})
+    _canvas(client, world, "With notes", [("placeholder", 0, 0)])
+
+    archive, _ = download(client, [world])
+    names = archive.namelist()
+    canvases = [n for n in names if "/Canvases/" in n]
+    assert canvases == ["Testworld/Canvases/With notes.md"]
+    readme = texts(archive)["Testworld/README.md"]
+    assert "A canvas is exported only if it has notes." in readme
+    assert "## Canvases (1)" in readme and "With notes.md" in readme
+    assert not broken_links(archive)
+
+
+def test_a_world_with_no_canvas_notes_still_says_so_and_has_no_canvases_folder(client, world):
+    _canvas(client, world, "Only cards")
+    archive, _ = download(client, [world])
+    assert not [n for n in archive.namelist() if "/Canvases/" in n]
+    readme = texts(archive)["Testworld/README.md"]
+    assert "A canvas is exported only if it has notes." in readme and "## Canvases" not in readme
+
+
+def test_a_canvas_file_holds_its_notes_as_typed_in_reading_order_and_its_cards(client, world):
+    shown = client.post(api(world, "/cards"), json={"type": "character", "title": "Shown"}).json()
+    hidden = client.post(api(world, "/cards"), json={"type": "character", "title": "Hidden one"}).json()
+    client.patch(api(world, f"/cards/{hidden['id']}"), json={"visible": False})
+    canvas, url = _canvas(client, world, "Board", [
+        ("lowest", 0, 900), ("right of top", 500, 10), ("top *as typed*\n\n# not a heading\nHidden one", 10, 10)])
+    client.post(url + "/items", json={"cards": [{"card_id": shown["id"], "x": 0, "y": 0}, {"card_id": hidden["id"], "x": 200, "y": 0}]})
+
+    archive, _ = download(client, [world], hidden=False)
+    md = texts(archive)["Testworld/Canvases/Board.md"]
+    assert md.index("top *as typed*") < md.index("right of top") < md.index("lowest")
+    assert "top *as typed*\n\n# not a heading\nHidden one\n" in md  # the text is never changed
+    assert "## Notes (3)" in md and "## Cards on it (1)" in md and "Shown" in md
+    assert "Hidden one](" not in md and "- Hidden one" not in md and not broken_links(archive)
+    assert "\"x\"" not in md and "900" not in md  # positions give the order only
+
+    archive, _ = download(client, [world], hidden=True)
+    assert "## Cards on it (2)" in texts(archive)["Testworld/Canvases/Board.md"]
+
+
+def test_a_canvas_still_cant_be_printed_or_exported_on_its_own(client, world):
+    canvas, _ = _canvas(client, world, "Board", [("placeholder", 0, 0)])
+    assert client.get(api(world, f"/export/canvas/{canvas['id']}")).status_code == 422
+    assert client.get(f"/worlds/{world['id']}/print/canvas/{canvas['id']}").status_code == 404

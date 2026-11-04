@@ -463,3 +463,14 @@ def test_a_backup_holds_captions_and_order_but_never_an_images_trash_entry(clien
     pictures = [k for k in content if f"/images/{card['id']}/" in k]
     assert len(pictures) == 4 and not [k for k in pictures if c in k]
     assert not [k for k in content if "/trash/" in k]  # trash entries of every kind stay out, as since B1
+
+
+# --- notes on a canvas (P2) ---
+
+def test_a_backup_holds_a_canvass_notes_and_their_positions(client, world):
+    canvas = client.post(api(world, "/documents"), json={"kind": "canvas", "title": "Board"}).json()
+    url = api(world, f"/documents/{canvas['id']}")
+    client.post(url + "/notes", json={"notes": [{"text": "placeholder note", "x": 12, "y": 34}]})
+    content = zipped(backups.create("manual", "notes"))
+    held = json.loads(content[f"worlds/{world['id']}/documents/{canvas['id']}.json"])
+    assert [(i["text"], i["x"], i["y"], i["card_id"]) for i in held["data"]["items"]] == [("placeholder note", 12, 34, "")]

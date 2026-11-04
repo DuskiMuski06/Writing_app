@@ -8,7 +8,7 @@ canvas) register their model in KINDS.
 
 from typing import Any, Callable, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError, model_serializer
 
 from app import lexicon
 from app.filters import FilterSpec
@@ -115,13 +115,23 @@ class CanvasView(BaseModel):
 
 
 class CanvasItem(BaseModel):
-    """A card placed on a canvas. Checked in full by canvases.clean_position."""
+    """A card placed on a canvas, or a note: an item with no card, holding its own
+    text (P2). Checked in full by canvases.clean_position and canvases.clean_note.
+    `text` is left out of a card's item, so a canvas of cards saves as it always did."""
     model_config = ConfigDict(extra="ignore")
 
     id: str
-    card_id: str
+    card_id: str = ""
+    text: str = ""
     x: int = Field(ge=-MAX_COORD, le=MAX_COORD)
     y: int = Field(ge=-MAX_COORD, le=MAX_COORD)
+
+    @model_serializer(mode="wrap")
+    def _without_text_on_a_card(self, handler):
+        data = handler(self)
+        if self.card_id:
+            data.pop("text", None)
+        return data
 
 
 class CanvasData(BaseModel):

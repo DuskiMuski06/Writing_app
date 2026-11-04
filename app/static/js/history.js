@@ -158,7 +158,8 @@ function entries(store, kind, item) {
   const walk = (value, key, path) => {
     if (Array.isArray(value)) {
       if (value.length && value.every((v) => v && typeof v === "object" && "id" in v)) {
-        value.forEach((v, i) => walk(v, `${key}/${v.id}`, [...path, `“${v.title || v.name || v.heading || v.label || i + 1}”`]));
+        // A note on a canvas has no title: "Note", and its text is what's compared.
+        value.forEach((v, i) => walk(v, `${key}/${v.id}`, [...path, "text" in v && !v.card_id ? `Note ${i + 1}` : `“${v.title || v.name || v.heading || v.label || i + 1}”`]));
       } else if (value.every((v) => v === null || typeof v !== "object")) {
         put(key, path.join(" › "), value.map((v) => show(store, v)).join(", "));
       } else {

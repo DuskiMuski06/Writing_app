@@ -10,7 +10,7 @@ string first ("Varn City" claims its span before "Varn"). Strings shorter than
 MIN_LENGTH are ignored. If two cards share a string, both get the mention.
 Scanned: card sections (heading and body), text and long-text fields and custom
 property values; dictionary words' definitions, examples and sections; timeline
-entries' notes; story plans' chapter and scene notes. Never titles, aliases or
+entries' notes; story plans' chapter and scene notes; notes on canvases. Never titles, aliases or
 tags, and never a card's own text.
 
 Tag references (resolve_tag, mirrored exactly by static/js/tagrefs.js). A tag
@@ -35,7 +35,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-from app import plans, relations, textmatch
+from app import canvases, plans, relations, textmatch
 from app.models import Card, FieldKind, Word, World
 from app.storage import changes, docs as doc_store, lexicon as lexicon_store, paths, snapshot, worlds
 from app.tags import fold
@@ -152,11 +152,11 @@ class Matcher:
 
 @dataclass(slots=True)
 class Source:
-    kind: str            # card, word, event, scene (a plan's chapter or scene)
+    kind: str            # card, word, event, scene (a plan's chapter or scene), note (on a canvas)
     id: str
     title: str
     obj: Any = None      # the Card or Word scanned (reused while unchanged)
-    doc_id: str = ""     # an event's timeline, a scene's plan
+    doc_id: str = ""     # an event's timeline, a scene's plan, a note's canvas
     target: str = ""     # a scene source: "scene" or "chapter"
     language_id: str = ""
     places: list[tuple[str, str]] = field(default_factory=list)              # (where, NFC text)
@@ -275,6 +275,12 @@ class WorldMentions:
                             continue
                         source = Source("scene", item["id"], f"{doc.title} · {item['label']}", doc_id=doc.id,
                                         target=item["target"], places=[("Note", item["note"])])
+                        _scan(source, matcher)
+                        events.append(source)
+                if doc.kind == "canvas":
+                    for note in canvases.notes(doc.data):
+                        source = Source("note", note["id"], f"{doc.title} · {canvases.note_title(note['text'])}",
+                                        doc_id=doc.id, places=[("Note", note["text"])])
                         _scan(source, matcher)
                         events.append(source)
                 if doc.kind != "timeline":

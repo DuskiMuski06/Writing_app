@@ -474,6 +474,43 @@ async def add_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any] =
     return {"document": doc.model_dump(mode="json"), "item_ids": added, "skipped": skipped}
 
 
+@router.post("/worlds/{world_id}/documents/{doc_id}/notes", status_code=201)
+async def add_canvas_notes(world_id: str, doc_id: str, payload: dict[str, Any] = Body(...)):
+    """Put notes on a canvas: {notes: [{text, x, y}]}, with their `id` on an Undo.
+    Returns {document, item_ids}."""
+    _canvas_or_404(world_id, doc_id)
+    raw_notes = _batch_or_422(payload, "notes")
+
+    def add(data):
+        added, errors = canvases.add_notes(data, raw_notes)
+        if errors:
+            raise HTTPException(422, {"errors": errors})  # nothing is saved
+        return added
+
+    doc, added = doc_store.edit_data(world_id, doc_id, add)
+    return {"document": doc.model_dump(mode="json"), "item_ids": added}
+
+
+@router.patch("/worlds/{world_id}/documents/{doc_id}/notes/{item_id}")
+async def edit_canvas_note(world_id: str, doc_id: str, item_id: str, payload: dict[str, Any] = Body(...)):
+    """A note's text: {text}. Over the limit it's refused and nothing changes; empty
+    is allowed, and the note stays where it is. Returns {document}."""
+    doc = _canvas_or_404(world_id, doc_id)
+    text, problem = canvases.clean_note(payload.get("text"))
+    if problem:
+        raise HTTPException(422, {"errors": {"text": problem}})
+    current = next((i for i in doc.data.get("items", []) if i["id"] == item_id and canvases.is_note(i)), None)
+    if current is not None and current.get("text", "") == text:
+        return {"document": doc.model_dump(mode="json")}  # as it is: nothing to write
+
+    def change(data):
+        if not canvases.set_note_text(data, item_id, text):
+            raise HTTPException(404, "That note isn't on this canvas now.")
+
+    doc, _ = doc_store.edit_data(world_id, doc_id, change)
+    return {"document": doc.model_dump(mode="json")}
+
+
 @router.post("/worlds/{world_id}/documents/{doc_id}/items/move")
 async def move_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any] = Body(...)):
     """Move items and bring them to the front: {moves: [{id, x, y}]}."""

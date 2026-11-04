@@ -20,6 +20,10 @@
 // Relation lines (a toggle, saved with the canvas) join cards on it that are
 // related (GET /relations), drawn as in the relations view. Lines are pictures
 // only; each card's relations on this canvas are also in its description.
+//
+// Notes (P2, canvasnotes.js): items with no card and their own text, moved, stacked
+// and selected like cards. Add note or N starts one; Enter or a double-click edits
+// one. An item naming a card that isn't in the world is still not drawn.
 import { api, urls } from "../api.js";
 import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
 import { announce, fold, h, icon, iconButton, toneStyle, typeIcon, uid } from "../dom.js";
@@ -27,6 +31,9 @@ import { openMenu } from "../menu.js";
 import { DRAG_TYPE } from "../sidebar.js";
 import { registerKind } from "./index.js";
 import { boxExit, svg } from "./relations.js";
+import { isNote, NoteEditor, noteTitle } from "./canvasnotes.js";
+import { watch as markText } from "../detect.js";
+import { offerUndo } from "../undo.js";
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 3;
@@ -39,6 +46,7 @@ const DROP_OFFSET = { x: 60, y: 22 };  // a dropped card lands with the pointer 
 const NUDGE = 10;             // canvas units a Shift+arrow moves a card (Ctrl+Shift: 1)
 const NUDGE_SAVE_DELAY = 500; // ms; a run of nudges saves as one move
 const FAN = 32;               // px between relation lines that join the same two cards
+const NOTE_OFFSET = { x: 110, y: 40 };  // a new note lands with its middle near the middle of the view
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -154,6 +162,8 @@ class CanvasView {
     this.relations = null;       // GET /relations, loaded while lines are shown
     this.hover = "";             // card id under the pointer, for lighting its lines
     this.nudged = new Map();     // item id -> { x, y } moved by keyboard, not yet saved
+    this.editor = null;          // the note being written (canvasnotes.js)
+    this.noteMarks = [];         // stops the card-name marks on the notes drawn now
 
     this.build(container);
 
@@ -162,8 +172,9 @@ class CanvasView {
       flush: async () => {
         await view.flushNudge();
         await view.flushView();
+        await view.editor?.save();
       },
-      get pending() { return Boolean(view.pendingView) || view.nudged.size > 0; },
+      get pending() { return Boolean(view.pendingView) || view.nudged.size > 0 || Boolean(view.editor?.pending); },
     };
     ctx.store.flushers.add(this.flusher);
 
@@ -204,6 +215,8 @@ class CanvasView {
   build(container) {
     this.addButton = h("button", { type: "button", class: "button primary small" }, icon("plus", "icon small"), "Add cards…");
     this.addButton.addEventListener("click", () => this.addCards());
+    this.noteButton = h("button", { type: "button", class: "button ghost small", "aria-keyshortcuts": "N" }, icon("pen", "icon small"), "Add note");
+    this.noteButton.addEventListener("click", () => this.addNote());
     this.linesButton = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "true" },
       icon("tree", "icon small"), "Relation lines");
     this.linesButton.addEventListener("click", () => this.toggleRelations());
@@ -229,17 +242,17 @@ class CanvasView {
     this.band = h("div", { class: "cv-band", hidden: true, "aria-hidden": "true" });
     this.empty = h("div", { class: "cv-empty", hidden: true },
       h("p", {}, "This canvas is empty."),
-      h("p", {}, "Drag cards here from the sidebar, use ", h("strong", {}, "Add cards…"), ", or double-click anywhere."));
+      h("p", {}, "Drag cards here from the sidebar, use ", h("strong", {}, "Add cards…"), " or ", h("strong", {}, "Add note"), ", or double-click anywhere."));
     const helpId = `${this.uid}-help`;
     this.surface = h("div", { class: "rel-canvas cv-surface", role: "group", "aria-label": "Canvas", "aria-describedby": helpId },
       this.stage, this.band, this.empty, this.descriptions,
       h("p", { class: "visually-hidden", id: helpId },
-        "Arrow keys move between cards. Shift and an arrow moves the card, Control and Shift moves it a little. "
-        + "Enter opens the card, Space selects it, Delete takes the selected cards off the canvas. Plus and minus zoom, 0 fits everything in view."));
+        "Arrow keys move between cards and notes. Shift and an arrow moves one, Control and Shift moves it a little. "
+        + "Enter opens a card or edits a note, Space selects it, Delete takes the selected ones off the canvas. N adds a note. Plus and minus zoom, 0 fits everything in view."));
     this.message = h("p", { class: "pane-message" }, "Loading…");
 
     this.root = h("div", { class: "cv-view" },
-      h("div", { class: "rel-toolbar" }, this.addButton, this.linesButton, h("span", { class: "rel-spacer" }), this.zoomTools),
+      h("div", { class: "rel-toolbar" }, this.addButton, this.noteButton, this.linesButton, h("span", { class: "rel-spacer" }), this.zoomTools),
       this.summary, this.message, this.surface);
     container.append(this.root);
     this.bind();
@@ -258,7 +271,7 @@ class CanvasView {
     this.message.hidden = true;
     this.render();
     this.firstView();
-    if (this.focusWhenReady) this.focus();
+    if (this.focusWhenReady) this.focus(this.focusWhenReady === true ? undefined : this.focusWhenReady);
   }
 
   async reload() {
@@ -275,7 +288,7 @@ class CanvasView {
   }
 
   get items() {
-    return (this.doc?.data.items || []).filter((item) => this.ctx.store.getDoc("card", item.card_id));
+    return (this.doc?.data.items || []).filter((item) => isNote(item) || this.ctx.store.getDoc("card", item.card_id));
   }
 
   item(id) {
@@ -283,14 +296,20 @@ class CanvasView {
   }
 
   titleOf(item) {
+    if (isNote(item)) return `the note ${noteTitle(item.text) ? `“${noteTitle(item.text)}”` : "with no text"}`;
     return this.ctx.store.getDoc("card", item.card_id)?.title || "Missing card";
+  }
+
+  // "2 cards", or "2 items" once notes are among them.
+  count(items) {
+    return plural(items.length, items.some(isNote) ? "item" : "card");
   }
 
   // --- rendering ---
 
   // Render now, or once the drag in progress ends (don't yank cards from under the pointer).
   redraw() {
-    if (this.dragging || this.nudged.size) this.renderAfterDrag = true;
+    if (this.dragging || this.nudged.size || this.editor) this.renderAfterDrag = true;
     else this.render();
   }
 
@@ -304,7 +323,10 @@ class CanvasView {
 
     const { store } = this.ctx;
     this.itemEls = new Map();
+    for (const stop of this.noteMarks) stop();
+    this.noteMarks = [];
     this.layer.replaceChildren(...items.map((item) => {
+      if (isNote(item)) return this.noteTile(item);
       const doc = store.getDoc("card", item.card_id);
       const type = store.cardType(doc.type);
       const selected = this.selected.has(item.id);
@@ -329,6 +351,8 @@ class CanvasView {
       return tile;
     }));
     if (hadFocus) this.itemEls.get(hadFocus)?.focus({ preventScroll: true });
+    // Once they're in the page: the engine forgets what isn't connected.
+    this.noteMarks = [...this.layer.querySelectorAll(".cv-note:not(.is-blank) .cv-note-text")].map((text) => markText(text, {}));
 
     this.empty.hidden = items.length > 0;
     this.renderSummary();
@@ -339,9 +363,31 @@ class CanvasView {
     this.drawEdges();
   }
 
+  // A note on the board. Not a <button>: its text is marked, and a name in it opens
+  // its card, as in other writing. Keys are handled on the surface, as for cards.
+  noteTile(item) {
+    const selected = this.selected.has(item.id);
+    const title = noteTitle(item.text);
+    const text = h("span", { class: "cv-note-text" }, item.text.trim() ? item.text : "Empty note");
+    const tile = h("div", {
+      role: "button",
+      class: `cv-tile cv-note${item.text.trim() ? "" : " is-blank"}${selected ? " is-selected" : ""}`,
+      tabindex: item.id === this.current ? "0" : "-1",
+      dataset: { id: item.id },
+      style: { left: `${item.x}px`, top: `${item.y}px` },
+      "aria-describedby": `${this.uid}-rel-${item.id}`,
+      "aria-label": `${title ? `Note: ${title}` : "Empty note"}${selected ? ", selected" : ""}`,
+      "aria-pressed": String(selected),
+    }, text);
+    this.itemEls.set(item.id, tile);
+    return tile;
+  }
+
   renderSummary() {
-    const count = this.items.length;
+    const notes = this.items.filter(isNote).length;
+    const count = this.items.length - notes;
     const parts = [plural(count, "card")];
+    if (notes) parts.push(`, ${plural(notes, "note")}`);
     if (this.selected.size) {
       const remove = h("button", { type: "button", class: "link-button" }, "Remove from canvas");
       remove.addEventListener("click", () => this.remove([...this.selected]));
@@ -473,6 +519,8 @@ class CanvasView {
     const title = (cardId) => this.ctx.store.getDoc("card", cardId)?.title || "a missing card";
     this.descriptions.replaceChildren(...[...this.itemEls].map(([itemId, el]) => {
       const card = el.dataset.card;
+      // A note's whole text: the board shows its start, and its name only the first line.
+      if (!card) return h("span", { id: `${this.uid}-rel-${itemId}` }, this.item(itemId)?.text || "");
       const mine = edges.filter((e) => e.source === card || e.target === card);
       const text = mine.length
         ? `Related here: ${mine.map((e) => `${title(e.source)} ${this.typeOf(e).label} ${title(e.target)}`).join(". ")}.`
@@ -607,6 +655,7 @@ class CanvasView {
 
     surface.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || !this.view) return;
+      if (event.target.closest(".cv-note-editor")) return;  // its text, not the board
       const tile = event.target.closest(".cv-tile");
       if (tile) this.pressTile(event, tile);
       else if (event.shiftKey) this.pressBand(event);
@@ -635,7 +684,7 @@ class CanvasView {
       if (tile) this.openItem(tile.dataset.id);
     });
     surface.addEventListener("dblclick", (event) => {
-      if (event.target.closest(".cv-tile")) return;
+      if (event.target.closest(".cv-tile, .cv-note-editor")) return;
       const { sx, sy } = this.pointIn(event);
       this.addCards(this.toBoard(sx, sy));
     });
@@ -661,6 +710,7 @@ class CanvasView {
 
     surface.addEventListener("keydown", (event) => {
       if (event.altKey) return;
+      if (event.target.closest?.(".cv-note-editor")) return;  // typing, not the board's keys
       const id = event.target.closest?.(".cv-tile")?.dataset.id;
       const arrows = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
       if (id && arrows[event.key]) {
@@ -695,6 +745,9 @@ class CanvasView {
       } else if (event.key === "0") {
         event.preventDefault();
         this.fit({ announce: true });
+      } else if ((event.key === "n" || event.key === "N") && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        event.preventDefault();
+        this.addNote();
       }
     });
 
@@ -915,7 +968,7 @@ class CanvasView {
     try {
       this.apply((await api.post(`${this.url}/items/move`, { moves })).document);
       const item = moves.length === 1 ? this.item(moves[0].id) : null;
-      announce(item ? `Moved ${this.titleOf(item)}.` : `Moved ${plural(moves.length, "card")}.`);
+      announce(item ? `Moved ${this.titleOf(item)}.` : `Moved ${this.count(moves.map((m) => this.item(m.id) || {}))}.`);
     } catch (error) {
       this.ctx.notify(`Couldn't move ${moves.length === 1 ? "the card" : "the cards"}. ${error.message}`);
       this.render();  // back where they were
@@ -979,15 +1032,32 @@ class CanvasView {
       this.apply(result.document);
       const { removed } = result;
       if (hadFocus) (next && this.itemEls.get(next) || this.addButton).focus();
+      const notes = removed.filter(isNote);
+      const cards = removed.filter((item) => !isNote(item));
+      const undo = async () => {
+        const back = [];
+        if (cards.length) {
+          const answer = await api.post(`${this.url}/items`, { cards: cards.map(({ card_id, x, y }) => ({ card_id, x, y })) });
+          this.apply(answer.document);
+          back.push(...answer.item_ids);
+        }
+        if (notes.length) {
+          const answer = await api.post(`${this.url}/notes`, { notes: notes.map(({ id, text, x, y }) => ({ id, text, x, y })) });
+          this.apply(answer.document);
+          back.push(...answer.item_ids);
+        }
+        this.select(back);
+        if (back.length) this.setCurrent(back.at(-1));
+        announce(back.length === 1 ? "Put back on the canvas." : `${back.length} put back on the canvas.`);
+      };
+      if (notes.length) {
+        // The note's words live only on the canvas, so Alt+Z brings them back too.
+        const what = removed.length > 1 ? this.count(removed) : this.titleOf(notes[0]);
+        offerUndo(this.ctx.notify, `Took ${what} off the canvas.`, undo);
+        return;
+      }
       const what = removed.length === 1 ? `“${this.titleOf(removed[0])}”` : plural(removed.length, "card");
-      this.ctx.notify(`Took ${what} off the canvas.`, {
-        action: "Undo",
-        run: async () => {
-          const back = await api.post(`${this.url}/items`, { cards: removed.map(({ card_id, x, y }) => ({ card_id, x, y })) });
-          this.apply(back.document);
-          this.select(back.item_ids);
-        },
-      });
+      this.ctx.notify(`Took ${what} off the canvas.`, { action: "Undo", run: undo });
     } catch (error) {
       this.ctx.notify(`Couldn't take ${ids.length === 1 ? "the card" : "the cards"} off the canvas. ${error.message}`);
     }
@@ -995,14 +1065,67 @@ class CanvasView {
 
   openItem(id, { focus = false } = {}) {
     const item = this.item(id);
-    if (item) this.ctx.open("card", item.card_id, { beside: true, focus });
+    if (!item) return;
+    if (isNote(item)) this.editNote(item);
+    else this.ctx.open("card", item.card_id, { beside: true, focus });
+  }
+
+  // --- notes ---
+
+  // Starts one in the middle of the view. Nothing is saved until something's written.
+  async addNote() {
+    if (!this.doc || !this.view) return;
+    if (this.editor && !await this.editor.finish({ focus: true })) return;
+    const middle = this.toBoard(this.surface.clientWidth / 2, this.surface.clientHeight / 2);
+    this.openEditor(new NoteEditor(this, { x: Math.round(middle.x - NOTE_OFFSET.x), y: Math.round(middle.y - NOTE_OFFSET.y) }));
+    announce("New note. Type its text; Escape finishes.");
+  }
+
+  async editNote(item) {
+    if (this.editor && !await this.editor.finish({ focus: true })) return;
+    const tile = this.itemEls.get(item.id);
+    const editor = new NoteEditor(this, { id: item.id, x: item.x, y: item.y, text: item.text });
+    tile?.replaceWith(editor.el);
+    this.itemEls.delete(item.id);
+    this.openEditor(editor);
+  }
+
+  openEditor(editor) {
+    this.editor = editor;
+    this.empty.hidden = true;
+    if (!editor.el.isConnected) this.layer.append(editor.el);
+    editor.start();
+  }
+
+  // Back to a tile: what the canvas holds now is drawn again.
+  closeEditor(editor, { focusId = "" }) {
+    editor.stop();
+    this.editor = null;
+    if (editor.id) this.setCurrent(editor.id);
+    this.renderAfterDrag = false;
+    this.render();
+    if (focusId) this.itemEls.get(focusId)?.focus({ preventScroll: true });
+  }
+
+  // After a note left empty: the next item, or the button when there's none.
+  focusBoard() {
+    (this.itemEls.get(this.current) || this.noteButton).focus();
   }
 
   // --- pane hooks ---
 
-  focus() {
+  // `target.item`: go to that item (a note found by Ctrl+K or under a card's
+  // "Mentioned in"): on screen, selected and focused.
+  focus(target) {
     if (!this.doc) {
-      this.focusWhenReady = true;
+      this.focusWhenReady = target || true;
+      return;
+    }
+    if (target?.item && this.itemEls.has(target.item)) {
+      this.setCurrent(target.item);
+      this.select([target.item]);
+      this.reveal(target.item);
+      this.itemEls.get(target.item).focus({ preventScroll: true });
       return;
     }
     (this.itemEls.get(this.current) || this.addButton).focus();
@@ -1012,7 +1135,10 @@ class CanvasView {
     this.alive = false;
     clearTimeout(this.reloadTimer);
     clearTimeout(this.relationsTimer);
-    this.flusher.flush().finally(() => this.ctx.store.flushers.delete(this.flusher));
+    for (const stop of this.noteMarks) stop();
+    const flushed = this.flusher.flush();
+    this.editor?.stop();
+    flushed.finally(() => this.ctx.store.flushers.delete(this.flusher));
     this.resizeObserver.disconnect();
     const { store } = this.ctx;
     store.removeEventListener("document", this.onDocument);

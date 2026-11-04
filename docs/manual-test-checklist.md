@@ -840,3 +840,33 @@ A card's images, under its sections. Use a throwaway world and throwaway picture
 - [ ] **38.15** **Export as Markdown…:** each caption is a line of text under its picture, and the pictures are in the gallery's order, the main image first. Untick **Include cards hidden from readers**: a hidden card's images and captions are left out with it.
 - [ ] **38.16** **Print…** on a card with images: each one with its caption under it, none split across pages. A card without images prints as before.
 - [ ] **38.17** Check the gallery, the larger view and the **⋯** menu in all four styles.
+
+## 39. Notes on a canvas (P2)
+Free text on a canvas. Use a throwaway world and type only filler.
+
+**Writing**
+- [ ] **39.1** ⌨ On a canvas, **Add note** (or **N** with a card focused) opens a note in the middle of the view. Press **Escape** with nothing typed: nothing is left behind.
+- [ ] **39.2** ⌨ Type a few lines: they save by themselves, and **Enter** starts a new line. **Escape** finishes; focus is on the note. Reload: it's there.
+- [ ] **39.3** ⌨ **Enter** on a note, or a double-click, edits it. Click elsewhere: it saves and finishes.
+- [ ] **39.4** Paste more than 5,000 characters: a message says how many, the text stays, nothing is saved, and the note stays open until it's shortened.
+
+**Clearing and deleting**
+- [ ] **39.5** ⌨ Edit a note, select all its text and delete it, then finish: the note **stays where it was**, saying "Empty note", and the toast offers Undo. **Alt+Z** or **Undo** brings the words back.
+- [ ] **39.6** Reload with an empty note on the canvas: it's still there. Write in it again, or delete it.
+- [ ] **39.7** ⌨ **Delete** on a note: it's gone, with Undo (or Alt+Z), which brings it back in place. **Version history** also has it.
+
+**On the board**
+- [ ] **39.8** ⌨ Arrows step between cards and notes; **Shift+arrows** nudge a note; **Space** selects. Dragging moves a note, alone or with others selected.
+- [ ] **39.9** A note holding a very long text shows its start; editing shows all of it.
+- [ ] **39.10** Cards on the canvas work as before: Add cards…, relation lines, Enter opens one, and the summary counts both ("3 cards, 2 notes").
+
+**Reaching a note**
+- [ ] **39.11** Write a card's name in a note: it's marked. Click it: the card opens. **Ctrl+Enter** on the name while editing opens it beside.
+- [ ] **39.12** On that card, **Mentioned in** lists the note; its button opens the canvas at the note, selected.
+- [ ] **39.13** **Ctrl+K:** a word from a note finds it ("Note on the canvas “…”"), under **Notes** too; **Enter** goes there. An emptied note isn't found.
+
+**Export and safety**
+- [ ] **39.14** **Export as Markdown…:** a canvas **with notes** has a file under `Canvases/`, its notes as typed, top to bottom then left to right, and its cards listed. A canvas **without notes isn't exported**, and README.md says so.
+- [ ] **39.15** Untick **Include cards hidden from readers:** a hidden card isn't listed on the canvas's file; a note's text stays as typed, even if it names that card.
+- [ ] **39.16** Delete a canvas with notes, then restore it from **Trash…**: the notes are back. Delete a card on it: the notes stay.
+- [ ] **39.17** Check a note, an empty note and the editor (with the message showing) in all four styles.

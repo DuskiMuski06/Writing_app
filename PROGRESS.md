@@ -314,6 +314,7 @@ branch; `data/backups/worlds-20261001-210130/` holds the original files.
 
 Nothing in the spec is outstanding. These were deliberately left out of this pass:
 - **Alias mention-linking** (mentions of a card's title or aliases in other cards' text linking back to it). Aliases are stored trimmed and de-duplicated, ready for it.
+- **Free-text notes on a canvas:** done in P2, §17.
 - **Canvas, timeline and relation-tree documents.** They're registered as disabled placeholders in `kinds/placeholders.js`. A real one needs `mount` and `create`, plus a summary in `documents.list_documents`, and the sidebar, tabs, panes, persistence and quick-create pick it up.
 - **Ctrl/Cmd+W.** The browser reserves it.
 - **Further testing:** Firefox and Safari, and a real screen reader (see §6, "Not verified").
@@ -4624,7 +4625,7 @@ Written for the user, 2026-10-17. Branch `manuscript`, five commits (M1–M5) on
 
 Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P4), built one phase at a time with the user's go-ahead between phases. Branch `followups` from `master` at `e2cbb70`, after `manuscript` was merged; one commit per phase; never merged by me unless asked.
 
-> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 built; waiting for the user's go-ahead before proposing P2.
+> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 done (`7034016`). P2 built; waiting for the user's go-ahead before reporting on P3.
 
 ### Confirmed decisions (from the brief)
 - **Never contribute writing.** Planning interface only; test text is synthetic filler, never text from the user's worlds.
@@ -4639,8 +4640,8 @@ Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P
 | Step | Commit | Status |
 |---|---|---|
 | P0. Merge question | `8866e0a` | done: merged at the user's "yes merge now" |
-| P1. Attached-images gallery and captions | (this commit) | built, waiting for the user |
-| P2. Free-text notes on a Canvas | | not started |
+| P1. Attached-images gallery and captions | `7034016` | done |
+| P2. Free-text notes on a Canvas | (this commit) | built, waiting for the user |
 | P3. Alias mention-linking | | not started |
 | P4. Contrast fixes | | not started |
 
@@ -4651,6 +4652,9 @@ Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P
 ### Test map corrections (checked with one grep at first use)
 - **P1:** the pytest files all exist and all mention images, but `test_card_api` only checks that `images` can't be patched. **None of P1's nine Edge checks mentions images, a hero or a caption** (`grep -L -i 'image\|hero\|caption'`): they guard the code around the gallery, not the gallery, so `p1_gallery` has to carry all of it.
 - **How to run them:** `b1_backups` takes `<scratch data/worlds> <scratch dir>`, and `b5_export` and `keyboard` take `<scratch dir>`. `b1_backups` also needs the scratch server started with automatic backups on (the default), because it looks for the launch's backup. It now makes the backups folder itself: a brand-new scratch has none.
+- **P2:** no Edge check is about canvases. `grep canvas tests/browser` finds `d2regress` (a smoke check with `cv-tile`), `f2_filters` (one drag onto a canvas), `f3_search` (a title in Ctrl+K), and only incidental hits elsewhere (`getContext`, `.rel-canvas`). `p2_notes` has to be a new check. `test_documents` and `test_backups` don't mention canvases at all.
+- **`f3_search` and `f4_mentions`** take `<screenshot dir> <synthetic world id>`, and `f7_click` takes `<screenshot dir>`. The synthetic world is built once with `python -m tests.synthetic_world <dir>` (31 s) and copied in for each use.
+- **`f3_search` counts the kind chips,** so **Notes** changed its keyboard check (now seven chips).
 - **Ember Tide:** new worlds get `ember-tide` (`NEW_WORLD_STYLE`) and the fixture sets no style, so these checks already run in it.
 
 ### P1: the user's answers (2026-11-04)
@@ -4692,7 +4696,7 @@ Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P
 
 **Hidden cards:** the existing rule. In the card view a hidden card's gallery works like any other, as its hero does; there's no per-image hide. With "Include cards hidden from readers" off, its images and captions stay out of the zip along with the card (tested).
 
-**Backups and restore (no code changed; tested):** a backup holds captions, order and files. **It never holds a trash entry, of any kind, as since B1** (`WORLD_SKIP`). So an image in the trash isn't in a backup, and **replacing a world from a backup ends that world's current trash** (`_restore_world` moves the live folder aside and deletes it with the job; the safety backup leaves the trash out too). This isn't new and applies to every kind of item; `test_replacing_a_world_gives_the_backups_images_and_ends_its_current_trash` pins it. Left as it is, for the user to decide.
+**Backups and restore (no code changed; tested):** a backup holds captions, order and files. **It never holds a trash entry, of any kind, as since B1** (`WORLD_SKIP`). So an image in the trash isn't in a backup, and **replacing a world from a backup ends that world's current trash** (`_restore_world` moves the live folder aside and deletes it with the job; the safety backup leaves the trash out too). This isn't new and applies to every kind of item; `test_replacing_a_world_gives_the_backups_images_and_ends_its_current_trash` pins it. **The user's decision (2026-11-04): replacing a world should not keep its trash,** so this stays as it is.
 
 **Left out:**
 - **Captions in Ctrl+K search.** Not searched.
@@ -4738,3 +4742,81 @@ Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P
 | `b2_restore` | Your answer 4; restore code didn't change, and `test_restore` covers captions, order and files |
 | The whole Edge suite, slow pytest, speed and performance scripts | Policy: the full tier runs once, at the end of the job. Nothing here plausibly affects speed: the gallery draws only on a card with images, and only when they change |
 | Edge checks in other styles | Policy: only `p1_gallery`, the new surface, ran in all four |
+
+### P2: the user's answers (2026-11-04)
+1. **A note links to a card by naming it** (option A): no stored link. A card's name in a note is marked and clickable, and the note is listed under the card's "Mentioned in".
+2. **A note holds at most 5,000 characters:** a longer one is refused, with the text kept in the note, as captions do.
+3. **Clearing all the text of an existing note must not delete it silently.** It keeps the note and its position, and it can be undone (tested).
+4. **The README and this report say a canvas is exported only if it has notes.**
+5. **One test that an item whose card is missing is handled exactly as before** (one in pytest, and the page's side in Edge).
+
+### P2 as built
+**The data shape.** A note is an item in the canvas's `items`, with no card:
+```json
+{ "id": "a1b2c3d4e5", "card_id": "", "text": "…", "x": 120, "y": -40 }
+```
+`CanvasItem.card_id` and `text` both default to `""`. A card's item saves with no `text` key, so **a canvas of cards is written exactly as it always was**, and old canvases load unchanged with no migration. Positions and drawing order are the canvas's own, and notes share the 1,000-item limit with cards.
+
+- **`app/canvases.py`:** `is_note` (no `card_id`; an item naming a card that's gone isn't one), `notes` (the ones with something written, top to bottom then left to right), `note_title`, `clean_note` (over `MAX_NOTE`, 5,000, an error; never cut), `add_notes` (a new note needs text; an Undo may bring back an empty one, with its id if free), `set_note_text`.
+- **`app/routes/api.py`:** `POST …/documents/{id}/notes`, `PATCH …/documents/{id}/notes/{item}` (empty allowed; saving it as it is writes nothing; 404 for a card's item or one removed). Moving and removing use the existing item endpoints.
+- **`app/search.py`:** a new kind, `note`: found by its text, named by its first line, "Note on the canvas “…”". An emptied note isn't found.
+- **`app/mentions.py`:** a new source, `note`: a card's name in a note counts as in other notes, and the note is listed under "Mentioned in".
+- **`app/export.py`:** `Canvases/<folder>/<title>.md`, **only for a canvas with notes**. The notes as typed, in reading order; positions aren't written, only the order they give; then the cards on it, by name, leaving out a hidden card when asked (a note's text is never changed). **README.md says "A canvas is exported only if it has notes."** in every export, and lists those that are. Printing or exporting one canvas on its own stays unavailable.
+- **`js/kinds/canvasnotes.js`** (new, `NoteEditor`): what takes a tile's place while a note is written: plain text (`makeEditable`), card names marked, saved 700 ms after typing, on leaving and when the page goes. **A new note isn't on the server until something's written,** so one left empty leaves nothing. Over the limit nothing is sent, and the editor stays open with the text and a message until it's shortened. A note removed in another window while being written comes back with its text.
+- **`js/kinds/canvas.js`:**
+  - **Add note** and **N**; Enter or a double-click edits a note (a card still opens).
+  - A note on the board is a `div` with `role="button"`, so a name in its text can be marked and clicked. Its name is its first line, and its whole text is in its description. The text shows up to 10 lines.
+  - Notes step, nudge, drag and select like cards, and the summary says "3 cards, 2 notes" (with none, exactly as before).
+  - Redraws wait while a note is being written, so typing is never moved or lost.
+  - `focus({item})` goes to an item, bringing it on screen, for Ctrl+K and "Mentioned in".
+- **Others:** `js/searchpalette.js` (a **Notes** chip), `js/kinds/card.js` (a note in "Mentioned in"), `js/history.js` ("Note 2" in place of a number), `css/workspace.css` (existing tokens only).
+- **Docs:** `docs/manual-test-checklist.md` **39. Notes on a canvas**, 17 steps.
+
+**Clearing and deleting:**
+- **Clearing a note's text keeps the note,** empty, with its id and position, in its place in the drawing order; the tile says "Empty note". The toast says it stays and offers Undo or Alt+Z, which bring the words back. A version is also kept (a save that empties a value always keeps one). A clear reached by autosave while still typing is treated the same when the note is finished.
+- **Delete** on a note takes it off with Undo or Alt+Z, back in place with its id; a version is kept. A note has no trash entry of its own, because it lives inside the canvas. A deleted canvas takes its notes to the trash with it.
+
+**An item whose card is missing:** handled as before, not taken for a note. It isn't drawn or counted, it's kept in the file exactly as it was, it can't be edited as a note, it's left out of search and export, and moving other items leaves it alone. The canvas view's filter had to change to show notes, which is why this is tested in both pytest and Edge.
+
+**Defaults applied in P2:**
+1. **No colours or resizing for notes;** the same tile as cards, fixed width.
+2. **Double-clicking empty space still adds cards,** as before; a note comes from the button or N.
+3. **A note is plain text,** as typed; the board doesn't format it as Markdown.
+4. **Whitespace only counts as empty:** a new note of only spaces is left out; an existing one is kept and says "Empty note".
+
+**Found while checking (fixed):**
+- **Two copies of a new note:** a keepalive send on a merely hidden tab didn't record the new note's id, so the next save would have added a second one. Keepalive now runs only as the page goes; a hidden tab saves as usual. `p2_notes` checks it.
+- **Marks on a note didn't show:** they were started before the tile was in the page, and the engine forgets what isn't connected.
+- **Test faults:** a card made after the page loaded, so the picker didn't know it; a selected note's name; the expected 404's console message read too soon; a zoom left at 10% by the far-off step, which made the style screenshots useless; `f3_search`'s chip count.
+- **The synthetic world:** the folder left from an earlier session was an empty remnant (no `world.json`), so I said it could be reused too early. It was built once instead (31 s) and kept as a master in the scratchpad.
+
+**Verified (P2, on mains power):**
+- **pytest, fast tier:** 428 passed in 138 s (5 deselected as slow). New: 9 in `test_canvases`, 1 in `test_search`, 1 in `test_mentions`, 4 in `test_export`, 1 in `test_backups`, 1 in `test_history`.
+- **Edge, `tests/browser/p2_notes.py`, 63 of 63,** with all four styles once (names and contrast on the board, an empty note, the editor and its message; screenshots looked at at 100%), and covering cards on a canvas too, since no other check does.
+- **Listed Edge checks, in Ember Tide:** `d2regress` (no errors), `f3_search` 30 of 30 (after its chip count), `f4_mentions` 37 of 37, `f7_click` 41 of 41.
+
+**Not verified (P2):**
+- **A screen reader:** names, descriptions and announcements were checked by probes.
+- **Two people's windows typing in one note at once:** the last save wins. A note removed elsewhere is checked.
+- **A real paste of a very long text by hand:** it was inserted through the editor's own path in the check.
+
+**Test time (P2):**
+| What | Time | Result |
+|---|---|---|
+| Fast tier, once | 139 s | 428 passed |
+| `p2_notes` (four styles) | 25 s | 63 of 63 |
+| `d2regress` | 5 s | no errors |
+| `f3_search` | 12 s on its last run | 30 of 30 |
+| `f4_mentions` | 15 s on its last run | 37 of 37 |
+| `f7_click` | 25 s | 41 of 41 |
+| **Phase-end, passing runs** | **221 s (3 min 41 s)** | under the 5 minutes |
+| Tries that stopped or failed (no arguments given; an empty world; the chip count): `f3_search` 1 + 41 + 13 s, `f4_mentions` 0 + 14 s, `f7_click` 1 s | 70 s | |
+| Building the synthetic world, once | 31 s | kept for P3 and P4 |
+| While editing: the touched pytest files (about 21 s), `p2_notes` seven more times (about 178 s) | about 199 s | |
+| **Everything** | **about 520 s (8 min 40 s)** | over the 5 minutes, because of the failed tries and the check being built |
+
+| Deliberately not run | Why |
+|---|---|
+| `f2_filters` (one drag onto a canvas) | Not listed for P2, and adding a card to a canvas is covered by `p2_notes`; dragging from the sidebar wasn't changed |
+| The whole Edge suite, slow pytest, speed and performance scripts | Policy: the full tier runs once, at the end of the job. `f3_search` and `f4_mentions` do take their own small timings on the synthetic world, and they pass; notes add only a loop over canvases when the documents change |
+| Edge checks in other styles | Policy: only `p2_notes`, the new surface, ran in all four |

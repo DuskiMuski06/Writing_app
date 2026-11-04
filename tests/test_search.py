@@ -197,3 +197,19 @@ def test_unchanged_entries_are_reused(client, world):
     client.patch(f"/api/worlds/{world['id']}/cards/{other['id']}", json={"title": "Moved"})
     find(client, world, "moved")
     assert next(e for e in index.cards.values() if e.title == "Stable") is stable
+
+
+# --- notes on a canvas (P2) ---
+
+def test_a_notes_text_is_found_named_by_its_first_line_and_opens_its_canvas(client, world):
+    canvas = client.post(f"/api/worlds/{world['id']}/documents", json={"kind": "canvas", "title": "Board"}).json()
+    url = f"/api/worlds/{world['id']}/documents/{canvas['id']}"
+    item = client.post(url + "/notes", json={"notes": [{"text": "\nFirst line here\nthe zanthic word", "x": 0, "y": 0}]}).json()["item_ids"][0]
+    found = find(client, world, "zanthic")
+    hit = next(h for h in found["hits"] if h["kind"] == "note")
+    assert hit["id"] == item and hit["title"] == "First line here" and hit["doc_id"] == canvas["id"]
+    assert "Board" in hit["subtitle"]
+    assert not [h for h in client.get(f"/api/worlds/{world['id']}/search", params={"q": "zanthic", "kinds": "card"}).json()["hits"]]
+
+    client.patch(f"{url}/notes/{item}", json={"text": ""})  # an emptied note holds nothing to find
+    assert not find(client, world, "zanthic")["hits"]
