@@ -321,8 +321,7 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 - **The attached-images gallery and captions** (decision 4): done in P1, §17.
 
 **Known follow-ups from World styles (§12), not blockers.** Each needs an approved colour value changed, so they were left as found:
-- **Placeholder text** (`--text-faint`) is under 4.5:1 in all three new styles: Ember Tide 3.6 (inputs on panes) / 4.6 (dialogs), Mirage Dusk 3.7 / 4.7, Weathered Folio 4.4 / 3.8.
-- **Input and node borders** (`--hairline-strong`) are under 3:1 in Ember Tide (1.9) and Mirage Dusk (2.2), as in Classic (2.0). The control's fill and focus ring also mark it.
+- **Placeholder text and input and node borders:** both fixed in P4, §17, with the values the user approved.
 
 **Deferred from Finding (§13), Story planning (§14) and World styles (§12), each with its trigger:**
 - **Cheaper drawing for big graphs** (F6 (c): fewer elements per card, or drawing in slices so Cancel works while drawing): a real world of about 1,000 cards where you use the mentions layer. Until then a drawing over 25,000 elements asks first and says it may freeze the tab (§14, "The graph's size question"); an approved one is an accepted known limit.
@@ -331,7 +330,6 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 - **S2 (b) and (c), sidebar redraws** (saving a view's selection without re-rendering the sidebar; no re-render when a non-card document is saved): a real world of about 1,000 cards where saving feels slow. Partly done in M2 (§16): a workspace change (a tab opened, closed or switched) no longer redraws the list; saving a non-card document still does.
 - **S5 (c), drawing only the timeline entries in view:** a real timeline with a few hundred entries that feels slow on the real screen.
 - **S5, redrawing overlays only after a pan stops:** a real timeline with overlays and more than about 300 entries that feels slow.
-- **World styles' contrast shortfalls** (placeholder text and input borders, above): when you approve changing those colour values.
 - **The `prof` file in local git history** (removed from the tree in the S5 follow-up): only if you ever add a remote. Rewriting history would then keep it from being pushed.
 
 ---
@@ -4625,7 +4623,7 @@ Written for the user, 2026-10-17. Branch `manuscript`, five commits (M1–M5) on
 
 Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P4), built one phase at a time with the user's go-ahead between phases. Branch `followups` from `master` at `e2cbb70`, after `manuscript` was merged; one commit per phase; never merged by me unless asked.
 
-> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 done (`7034016`). P2 done (`92a115f`). P3 built; waiting for the user's go-ahead before proposing P4.
+> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 done (`7034016`). P2 done (`92a115f`). P3 done (`a490be5`). P4 built with the values the user approved. The job's one full tier follows it.
 
 ### Confirmed decisions (from the brief)
 - **Never contribute writing.** Planning interface only; test text is synthetic filler, never text from the user's worlds.
@@ -4642,8 +4640,8 @@ Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P
 | P0. Merge question | `8866e0a` | done: merged at the user's "yes merge now" |
 | P1. Attached-images gallery and captions | `7034016` | done |
 | P2. Free-text notes on a Canvas | `92a115f` | done |
-| P3. Alias mention-linking | (this commit) | built, waiting for the user |
-| P4. Contrast fixes | | not started |
+| P3. Alias mention-linking | `a490be5` | done |
+| P4. Contrast fixes | (this commit) | built; the full tier follows |
 
 ### P0
 - **Merged:** `manuscript` into `master`, fast-forward, 339186c to `e2cbb70` (six commits: M1–M5 and the Mirage Dusk select lists). `manuscript` stays as it was.
@@ -4894,3 +4892,64 @@ No data changes: marks are display only, and nothing is stored. JavaScript only.
 | `f5_speed` and every other speed script | You said not to |
 | `f1_tags`, `keyboard` and the rest of the Edge suite, slow pytest | Not in your list for P3; the full tier runs once, at the end of the job |
 | The listed checks in other styles | Policy: Ember Tide only; the three fields were looked at in all four by screenshot |
+
+### P4: the proposal (2026-11-04)
+**The method:** `contrast_table.py`, as in §12 (it reproduces §5's numbers), and rendered pixels on real controls in Edge at 100% zoom. Proposed colours were set on the page only.
+
+| `--text-faint` (target 4.5) | Old | Old ratio, panes / dialogs | New | New ratio |
+|---|---|---|---|---|
+| Ember Tide | `rgba(240,238,232,.5)` | 3.63 / 4.63 | `rgba(240,238,232,.61)` | 4.59 / 6.25 |
+| Mirage Dusk | `rgba(248,234,210,.52)` | 3.65 / 4.67 | `rgba(248,234,210,.63)` | 4.58 / 6.20 |
+| Weathered Folio | `#574128` | 4.40 / 3.80 | `#483621` | 5.29 / 4.57 |
+
+| `--hairline-strong`, option (a) (target 3) | Old | Old ratio | New | New ratio |
+|---|---|---|---|---|
+| Classic (page / surface) | `color-mix(in srgb, var(--border) 80%, transparent)` | 1.99 / 1.57 | `#767E8B` | 4.21 / 3.09 |
+| Ember Tide (side / main / raised) | `rgba(220,235,255,.22)` | 1.88 / 1.87 / 1.89 | `rgba(220,235,255,.4)` | 3.13 / 3.06 / 3.36 |
+| Mirage Dusk (side / main / raised) | `rgba(255,226,190,.28)` | 2.20 / 2.17 / 2.26 | `rgba(255,226,190,.41)` | 3.12 / 3.06 / 3.33 |
+
+**Option (b), keep them, measured:** border at rest 1.51–2.57; fill against what's around it 1.00–1.21; focus ring 4.69 (Classic), 10.08 (Ember Tide), 6.25 (Mirage Dusk), only while focused. So §5's "the control's fill and focus ring also mark it" holds for the focus ring only.
+
+**Found while measuring:**
+- **Most placeholders don't use `--text-faint`.** Only the sidebar search and empty editables do. Every other input, including dialogs and Ctrl+K, uses the browser's default `rgb(117,117,117)`: 2.07–3.43:1, in all four styles. A rule in `theme.css`, `::placeholder { color: var(--text-faint); opacity: 1; }`, brings them to 5.18–6.10. It needs approval.
+- **`--text-disabled` follows `--text-faint`** in the three styles, so disabled text gets easier to read too.
+- **`--hairline-strong` drives about 50 rules:** dialog and menu frames, chips, scrollbars, quote bars and more all move with it. Classic's cards have no outline, and the sidebar search uses `--hairline`, so neither option changes them.
+
+### P4: the user's answers (2026-11-04)
+1. **The three `--text-faint` values approved.**
+2. **The `::placeholder` line added.**
+3. **Disabled text follows the new value** (`--text-disabled` stays `var(--text-faint)`), as I recommended.
+4. **Borders: option (a), raised to 3:1.**
+
+### P4 as built
+- **`app/static/css/theme.css` only:** the values in the tables above; `::placeholder { color: var(--text-faint); opacity: 1; }`; and its header's table with the new ratios, no longer saying these fail. `--edge-dim` in Classic (3.0 / 2.6) is still below 3:1 on a card; it's documented there and wasn't part of this job.
+- **`tests/test_styles.py`:** the approved values and the rule stay as approved (4 new tests).
+- **`tests/browser/styles_check.py` and `styles_extremes.py`:** they make their own throwaway worlds now. `styles_extremes` had a world id and card ids from an old copy of the user's real data hard-coded, and `styles_check` used whichever two worlds came first; neither could run without such a copy.
+- **§5:** the two shortfalls and their deferred item are gone.
+- **The private review page** with the before and after screenshots: https://claude.ai/artifact/5g94pwvw6AqcMtwMW4c1qB
+
+**Verified (P4, on mains power):**
+- **pytest, fast tier:** 432 passed in 135 s.
+- **`contrast_table`:** `--text-faint` 4.6 / 6.3 (Ember Tide), 4.6 / 6.2 (Mirage Dusk), 5.3 / 4.6 (Weathered Folio), all over 4.5; `--hairline-strong` 4.2 / 3.1 (Classic), 3.1 / 3.1 / 3.4 (Ember Tide), 3.1 / 3.1 / 3.3 (Mirage Dusk), 3.1 / 3.7 / 3.7 (Weathered Folio, unchanged), all over 3. The only row below target is Classic's `--edge-dim`.
+- **`styles_check` 16 of 16, `styles_colour` 17 of 17, `styles_extremes` 12 of 12,** in all four styles.
+
+**Not verified (P4):**
+- **A person's eye on the real pages after the change:** the screenshots were made with the same values set in the browser, and looked at; the checks above then ran on `theme.css` itself.
+- **Firefox and Safari,** as before (§5).
+
+**Test time (P4):**
+| What | Time | Result |
+|---|---|---|
+| Fast tier, once | 136 s | 432 passed |
+| `contrast_table` | 38 s | all targets met |
+| `styles_check` | 6 s (and 0 s stopping at start-up) | 16 of 16 |
+| `styles_colour` | 2 s | 17 of 17 |
+| `styles_extremes` | 16 s (and 1 s stopping at start-up) | 12 of 12 |
+| **Phase-end total** | **199 s (3 min 19 s)** | under the 5 minutes |
+| While editing: `test_styles` | 5 s | 22 passed |
+| For the proposal: `contrast_table` 18 s, the pixel probes 34 + 37 + 27 + 25 s, the page's check 3 s | 144 s | |
+| **Everything** | **about 348 s (5 min 48 s)** | over the 5 minutes, with the proposal's measuring |
+
+| Deliberately not run | Why |
+|---|---|
+| The rest of the Edge suite, slow pytest, speed scripts | They're the full tier, which follows at once |

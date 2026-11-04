@@ -881,3 +881,9 @@ Names and aliases in short fields. Use a throwaway world.
 - [ ] **40.5** In a section's body nothing changed: a plain click on a name still opens the card.
 - [ ] **40.6** A dictionary word with detection on isn't marked in those three places, and still is in section bodies and long-text properties.
 - [ ] **40.7** A card's own name and aliases aren't marked in its own heading or properties.
+
+## 41. Contrast (P4)
+- [ ] **41.1** In each style, placeholder text is easy to read: **Search documents**, an empty section, an input in a dialog, and **Ctrl+K**. It's still fainter than typed text.
+- [ ] **41.2** In Classic, Ember Tide and Mirage Dusk, input borders stand out at rest, in a dialog and on a pane. In Ember Tide and Mirage Dusk, cards on a canvas have a clear outline.
+- [ ] **41.3** Disabled buttons and menu items still look disabled next to enabled ones.
+- [ ] **41.4** Dialog and menu frames, chips and scrollbars don't look too heavy, Classic especially.

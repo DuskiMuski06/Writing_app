@@ -29,35 +29,34 @@
     --edge         4.5 /  3.5   relation lines;  --edge-axis 4.0 / 3.3 timeline line
     --edge-dim     3.0 /  2.6   lines not in hand: 3:1 on the page, under it on cards
     --border       2.4 /  1.8   FAILS as text: hairlines and disabled states only.
-                                --hairline-strong (input and node borders) 2.0 / 1.6:
-                                under 3:1, the fill or focus ring marks the control.
+                                --hairline-strong (input and node borders) 4.2 / 3.1.
 
   Ember Tide, against side #342B20 / main #3B2E21 / surface #463C31 / raised #161B25:
     --text        12.3 / 11.6 /  9.5 / 15.3
     --text-muted   7.6 /  7.3 /  6.2 /  9.0
-    --text-faint   3.6 on surface, 4.6 on raised   FAILS 4.5: placeholders only (the label names the field)
+    --text-faint   4.6 on surface, 6.3 on raised   placeholders and disabled text
     --accent       7.4 main / 9.8 raised as text; 7.9 side as icons; --on-accent on it 10.5
     --select       6.5 /  6.2 /  5.1 (side / main / surface)
     --link         8.6 /  8.1 /  6.6 / 10.6
     --edge         3.0 on main (also --edge-dim, --edge-axis). Alpha .48, not the preview's .4:
                    at .4 no pane opacity reaches 3:1 over the amber glow.
-    --hairline-strong  1.9   under 3:1, as in Classic
+    --hairline-strong  3.1 /  3.1 /  3.4
 
   Mirage Dusk, against side #442713 / main #482A15 / surface #563922 / raised #311B0C:
     --text        11.4 / 10.9 /  8.8 / 13.7
     --text-muted   7.3 /  7.0 /  5.9 /  8.4
-    --text-faint   3.7 on surface, 4.7 on raised   FAILS 4.5: placeholders only
+    --text-faint   4.6 on surface, 6.2 on raised   placeholders and disabled text
     --accent       4.8 main / 6.0 raised as text; 5.0 side as icons; --on-accent on it 6.7
     --select       5.0 /  4.8 /  3.9 (side / main / surface)
     --link         7.2 /  6.9 /  5.6 /  8.7
     --edge         3.3 on main (also --edge-dim, --edge-axis)
-    --hairline-strong  2.2   under 3:1, as in Classic
+    --hairline-strong  3.1 /  3.1 /  3.3
 
   Weathered Folio, against the darkest washed paper: side #AD8F61 / main #BA9E70 /
   surface #C8AC7C / raised #BA9E75 (plain paper is far lighter, see --tone-grounds):
     --text         6.4 /  7.6 /  8.9 /  7.6
     --text-muted   4.6 /  5.5 /  6.5 /  5.5
-    --text-faint   4.4 on surface, 3.8 on raised   FAILS 4.5: placeholders only
+    --text-faint   5.3 on surface, 4.6 on raised   placeholders and disabled text
     --accent       4.5 main / 4.5 raised as text; 3.8 side as icons; --on-accent on it 9.2
     --select       3.8 /  4.5 /  5.3 (side / main / surface)
     --link         5.0 /  5.9 /  7.0 /  5.9
@@ -87,7 +86,7 @@
   --surface-soft: color-mix(in srgb, var(--surface) 40%, transparent);
   --surface-raised: var(--surface);   /* opaque: menus and modals that float over content */
   --hairline: color-mix(in srgb, var(--border) 45%, transparent);
-  --hairline-strong: color-mix(in srgb, var(--border) 80%, transparent);
+  --hairline-strong: #767E8B;          /* 3:1 on a surface (P4), so 4.2 on the page */
   --on-accent: var(--bg);
   --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
   --accent-2-soft: color-mix(in srgb, var(--accent-2) 14%, transparent);
@@ -197,10 +196,10 @@
   --surface-raised: rgba(17,24,37,.94);
   --border: rgba(220,235,255,.22);
   --hairline: rgba(220,235,255,.1);
-  --hairline-strong: rgba(220,235,255,.22);
+  --hairline-strong: rgba(220,235,255,.4);
   --text: #F4F1EA;
   --text-muted: rgba(240,238,232,.76);
-  --text-faint: rgba(240,238,232,.5);
+  --text-faint: rgba(240,238,232,.61);
   --text-disabled: var(--text-faint);
   --accent: #F5B942;
   --on-accent: #1A1206;
@@ -295,10 +294,10 @@
   --surface-raised: rgba(44,23,10,.95);
   --border: rgba(255,226,190,.28);
   --hairline: rgba(255,226,190,.12);
-  --hairline-strong: rgba(255,226,190,.28);
+  --hairline-strong: rgba(255,226,190,.41);
   --text: #F8EAD2;
   --text-muted: rgba(248,234,210,.76);
-  --text-faint: rgba(248,234,210,.52);
+  --text-faint: rgba(248,234,210,.63);
   --text-disabled: var(--text-faint);
   --accent: #E9823A;
   --on-accent: #250F04;
@@ -404,7 +403,7 @@
   --hairline-strong: #5A4224;
   --text: #130C06;
   --text-muted: #3A2817;
-  --text-faint: #574128;
+  --text-faint: #483621;
   --text-disabled: var(--text-faint);
   --accent: #6E1A10;
   --on-accent: #F3E4C4;
@@ -525,6 +524,10 @@
 }
 
 ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); color: var(--text); }
+
+/* Every placeholder takes the token, not the browser's grey (rgb(117,117,117), 2.1 to 3.4:1 on
+   these grounds). The opacity is for browsers that dim a placeholder by default. */
+::placeholder { color: var(--text-faint); opacity: 1; }
 
 /* Print (B5, print.css): ink on white in every style, which keeps its own fonts.
    On --print-paper: --print-ink 17.2:1, --print-muted 9.2:1, --print-rule 2.1:1 (lines only, never text). */

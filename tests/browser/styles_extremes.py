@@ -1,5 +1,6 @@
 """A very light and a very dark custom type colour stay readable in every style.
-Scratch server on 8765 only; the two types are put back at the end.
+Scratch server on 8765 only, never the real data, in a throwaway world of its own,
+deleted at the end. Placeholder text only.
 Usage: styles_extremes.py [screenshot dir]"""
 import sys
 import httpx
@@ -7,9 +8,12 @@ from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE)
-world = next(w for w in api.get("/api/worlds").json() if w["id"] == "hsad-1ddf2a")["id"]
+world = api.post("/api/worlds", json={"name": "Style extremes"}).json()["id"]
 types = {t["id"]: t for t in api.get(f"/api/worlds/{world}/card-types").json()}
 EXTREMES = {"faction": "#f5f0e0", "place": "#101010"}
+faction = api.post(f"/api/worlds/{world}/cards", json={"type": "faction", "title": "Placeholder faction"}).json()["id"]
+place = api.post(f"/api/worlds/{world}/cards", json={"type": "place", "title": "Placeholder place"}).json()["id"]
+api.post(f"/api/worlds/{world}/cards/{faction}/links", json={"target_card_id": place, "relation": "ally-of"})
 shots = sys.argv[1] if len(sys.argv) > 1 else None
 results = []
 
@@ -47,7 +51,7 @@ try:
         browser = p.chromium.launch(channel="msedge")
         page = browser.new_page(viewport={"width": 1400, "height": 860})
         for style in ("classic", "ember-tide", "mirage-dusk", "weathered-folio"):
-            for view, kind, doc in (("card", "card", "untitled-faction-687cad"), ("graph", "relations", "untitled-faction-687cad"), ("place", "card", "untitled-place-fc513b")):
+            for view, kind, doc in (("card", "card", faction), ("graph", "relations", "world"), ("place", "card", place)):
                 page.goto(f"{BASE}/worlds/{world}")
                 page.wait_for_function("window.worldbuilder")
                 page.evaluate(f"""() => {{ document.documentElement.dataset.style = {style!r};
@@ -63,5 +67,5 @@ try:
                     page.screenshot(path=f"{shots}/extremes-{style}-{view}.png")
         browser.close()
 finally:
-    put("faction", types["faction"].get("color")); put("place", types["place"].get("color"))
+    api.delete(f"/api/worlds/{world}")
 print(f"{sum(results)}/{len(results)} passed")

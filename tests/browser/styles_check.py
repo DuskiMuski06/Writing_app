@@ -1,6 +1,6 @@
 """World styles in Edge: the picker, no flash, offline fonts, readable floating layers,
-Folio's ruled lines. Scratch server on 8765 (a copy of the data, never the real one);
-worlds are put back to their style at the end, the test card is deleted.
+Folio's ruled lines. Scratch server on 8765, never the real data, in two throwaway
+worlds of its own, deleted at the end.
 Placeholder text only. Usage: styles_check.py [screenshot dir]"""
 import sys
 from pathlib import Path
@@ -13,9 +13,8 @@ from probes import CONTRAST  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE)
-worlds = api.get("/api/worlds").json()
-first, second = worlds[0]["id"], worlds[1]["id"]
-before = {w["id"]: api.get(f"/api/worlds/{w['id']}").json()["style"] for w in worlds[:2]}
+first = api.post("/api/worlds", json={"name": "Style check one"}).json()["id"]
+second = api.post("/api/worlds", json={"name": "Style check two"}).json()["id"]
 shots = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 results = []
 
@@ -143,7 +142,6 @@ try:
         page.close()
         browser.close()
 finally:
-    api.delete(f"/api/worlds/{first}/cards/{card['id']}")
-    for world, s in before.items():
-        api.patch(f"/api/worlds/{world}", json={"style": s})
+    api.delete(f"/api/worlds/{first}")
+    api.delete(f"/api/worlds/{second}")
 print(f"{sum(results)}/{len(results)} passed")

@@ -227,3 +227,32 @@ def test_extreme_custom_colours_read_in_every_style(style):
       }}
       console.log(JSON.stringify(out));""")
     assert all(r >= 1 for r in result), result
+
+# --- the contrast values approved in P4 ---
+
+def _block(style):
+    """A style's own block in theme.css."""
+    start = THEME.index(f':root[data-style="{style}"], [data-style-preview="{style}"] {{')
+    return THEME[start:THEME.index("}", start)]
+
+
+@pytest.mark.parametrize("style, faint, border", [
+    ("ember-tide", "rgba(240,238,232,.61)", "rgba(220,235,255,.4)"),
+    ("mirage-dusk", "rgba(248,234,210,.63)", "rgba(255,226,190,.41)"),
+])
+def test_the_glass_styles_keep_their_approved_contrast_values(style, faint, border):
+    block = _block(style)
+    assert f"--text-faint: {faint};" in block and f"--hairline-strong: {border};" in block
+    assert "--text-disabled: var(--text-faint);" in block  # disabled text follows, by the user's choice
+
+
+def test_weathered_folio_and_classic_keep_their_approved_contrast_values():
+    assert "--text-faint: #483621;" in _block("weathered-folio")
+    assert "--hairline-strong: #5A4224;" in _block("weathered-folio")  # already past 3:1; not changed
+    classic = THEME[THEME.index(':root, [data-style-preview="classic"] {'):]
+    assert "--hairline-strong: #767E8B;" in classic[:classic.index("}")]
+
+
+def test_every_placeholder_takes_the_token_not_the_browsers_grey():
+    assert "::placeholder { color: var(--text-faint); opacity: 1; }" in THEME
+
