@@ -4623,7 +4623,7 @@ Written for the user, 2026-10-17. Branch `manuscript`, five commits (M1–M5) on
 
 Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P4), built one phase at a time with the user's go-ahead between phases. Branch `followups` from `master` at `e2cbb70`, after `manuscript` was merged; one commit per phase; never merged by me unless asked.
 
-> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 done (`7034016`). P2 done (`92a115f`). P3 done (`a490be5`). P4 built with the values the user approved. The job's one full tier follows it.
+> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 done (`7034016`). P2 done (`92a115f`). P3 done (`a490be5`). P4 done (`bede588`). **The full tier is NOT finished:** the user paused it on 2026-11-04, to finish it the next day (below). The final report waits for it. Nothing is merged.
 
 ### Confirmed decisions (from the brief)
 - **Never contribute writing.** Planning interface only; test text is synthetic filler, never text from the user's worlds.
@@ -4641,7 +4641,9 @@ Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P
 | P1. Attached-images gallery and captions | `7034016` | done |
 | P2. Free-text notes on a Canvas | `92a115f` | done |
 | P3. Alias mention-linking | `a490be5` | done |
-| P4. Contrast fixes | (this commit) | built; the full tier follows |
+| P4. Contrast fixes | `bede588` | done |
+| Full tier, once, at the end of the job | | **missing: paused part-way on 2026-11-04, to finish on the next day** |
+| Final report | | waits for the full tier |
 
 ### P0
 - **Merged:** `manuscript` into `master`, fast-forward, 339186c to `e2cbb70` (six commits: M1–M5 and the Mirage Dusk select lists). `manuscript` stays as it was.
@@ -4953,3 +4955,36 @@ No data changes: marks are display only, and nothing is stored. JavaScript only.
 | Deliberately not run | Why |
 |---|---|
 | The rest of the Edge suite, slow pytest, speed scripts | They're the full tier, which follows at once |
+
+### The full tier: paused, still to do
+**Paused at the user's request on 2026-11-04, about 15 minutes in.** All of it ran on `bede588`, on mains power, on scratch data. Stopping it isn't a failure: nothing had failed when it stopped. `s4_timeline` was running and was cut off, so it counts as not run.
+
+**Done, all passing (864 s so far):**
+| What | Time | Result |
+|---|---|---|
+| Synthetic world copied, its manuscript added | 26 s | 101 chapters, 330,000 words |
+| Old drawings captured with the build before this job (`e2cbb70`) | 21 s | |
+| `f6_oldtree`, `s4_oldtimeline` | 7 + 9 s | identical |
+| `s5_toolbar`, against the build before S4 (`4acb214`) | 57 s | no failures |
+| **All of pytest, the slow ones included** | 305 s | **437 passed** |
+| `contrast_table` | 40 s | targets met, except Classic's `--edge-dim`, as documented |
+| `styles_check`, `styles_colour`, `styles_extremes` | 7 + 3 + 17 s | 16, 17, 12: all |
+| `cards_fields`, `cards_regress`, `draft_echo`, `keyboard` | 4 + 12 + 3 + 24 s | 7, 18, 3, 23: all |
+| `fidelity`, `d1smoke`, `d2regress` | 3 + 3 + 5 s | no failures; 18 of 18; no errors |
+| `d3`, `d4`, `d5`, `d6`, `d6_layout` | 9 + 17 + 36 + 23 + 4 s | 72, 50, 54, 31, 5: all |
+| `f1_tags`, `f2_filters`, `f3_search`, `f4_mentions`, `f5_marks` | 34 + 23 + 12 + 16 + 22 s | 55, 41, 30, 37, 39: all |
+| `f6_graph`, `f7_click` | 11 + 33 s | 34, 66: all |
+| `s1_plans`, `s2_planner`, `s3_appears` | 34 + 33 + 11 s | 22, 59, 35: all |
+
+**Still to run:**
+- **16 Edge checks:** `s4_timeline`, `s5_echo`, `s5_overlays`, `b1_backups`, `b2_restore`, `b3_trash`, `b3_lastworld`, `b4_history`, `b5_export`, `m2_writing`, `m2_crash`, `m3_links`, `m4_backlinks`, `m5_planner`, `p1_gallery`, `p2_notes`.
+- **All 17 speed scripts:** `f5_speed`, `f6_speed`, `f6_limit`, `s2_speed`, `s3_speed`, `s4_speed`, `s5_speed`, `m2_perf`, `m3_perf`, `m4_perf`, `perf_search`, `perf_mentions`, `perf_plans`, `perf_backups`, `perf_restore`, `perf_history`, `perf_reads`.
+
+**To finish it:**
+- **If no code has changed since `bede588`,** only the list above needs to run: the testing policy says not to re-run what passed with no change that could affect it. If code has changed, run the full tier again from the start.
+- **Run it on mains power,** in the background, with its output going to a file. Then write the final report here, with the real time of each run.
+- **The runner** is `run_full.sh` in the session's scratchpad, which may not survive. What it needs, if it has to be written again:
+  - **Servers:** the scratch server on 8765, with automatic backups on (`b1_backups` looks for the launch's backup), and an empty one on 8769 for `b3_lastworld`. `m2_crash` starts its own on 8767.
+  - **The synthetic world:** `python -m tests.synthetic_world <data/worlds>` (31 s), and `--manuscript <id>` on it (26 s). `m2_perf`, `m3_perf` and `m4_perf` have `synthetic-large-world-6e9b16` written in them, so the copy's folder and `world.json` take that id.
+  - **Arguments:** `s4_timeline`, `s5_overlays` `<shots>`; `b1_backups` `<data/worlds> <dir>`; `b2_restore` `<data/worlds> <dir>`; `b3_lastworld` `8769`; `b5_export`, `m2_crash`, `m4_perf` `<dir>` (`m4_perf`'s holds `data/worlds`); `m5_planner` `<data/worlds>`; `p1_gallery` `<shots>`; `p2_notes` `<data/worlds> <shots>`; `f5_speed` `<data/worlds> <label>`; `f6_speed` `<id> <label>`; `f6_limit`, `s2_speed`, `s3_speed`, `s4_speed`, `s5_speed` `<id>`.
+  - **`tests/perf_*`, run as modules:** `perf_search`, `perf_mentions` `<data/worlds> <id>`; `perf_plans`, `perf_restore` `<id>`; `perf_backups` `<id>`; `perf_history` `<dir> <world folder>`; `perf_reads` `<id>`, on a server just restarted so its first requests are cold.
