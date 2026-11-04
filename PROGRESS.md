@@ -4160,7 +4160,7 @@ Most of a card's delete is the sweep reading every card, as it did before B3.
 
 The written text of a story plan's chapters, written in a pane with an Obsidian-like feel: plain Markdown-style text, `[[links]]`, card names marked as you write, and backlinks both ways. Requested 2026-10-16 with a written brief (M0–M5), built one phase at a time with the user's go-ahead between phases. Branch `manuscript` from `master` after `safety` was merged (`339186c`); one commit per phase; never merged by me.
 
-> **Status (2026-10-17):** M0–M5 built: the proposal (with the answers below), storage and safety, the writing page, links and marks, backlinks and search, the planner and compiling. Ctrl+K's pause follows the user's choice (b) after M4. M5 was built to the end before its checks, at the user's request. The final report is at the end of this section. The branch is waiting for the user, never merged.
+> **Status (2026-10-17):** M0–M5 built: the proposal (with the answers below), storage and safety, the writing page, links and marks, backlinks and search, the planner and compiling. Ctrl+K's pause follows the user's choice (b) after M4. M5 was built to the end before its checks, at the user's request. The final report is at the end of this section. At the user's "yes merge now" (P0, §17), `manuscript` was merged into `master` on 2026-11-04 (fast-forward to `e2cbb70`).
 
 ### Confirmed decisions (from the brief and the M0 answers)
 - **A chapter is not a card.** Scenes and everything else in the planner stay planning-only; only chapters have written text. No card type, not in the card list or counts, not in the graph, no tags.
@@ -4193,7 +4193,7 @@ The written text of a story plan's chapters, written in a pane with an Obsidian-
 | M2. The writing page | `0b64f13` | built, accepted |
 | M3. Links and marks in the editor | `ade9314` | built, accepted; full tier run at the start of M4 |
 | M4. Backlinks, Ctrl+K full text, the rename policy | `bed3183` | built, accepted (Ctrl+K: option (b)) |
-| M5. Planner integration, compile and export, docs | `c4df09e` | built, waiting for the user |
+| M5. Planner integration, compile and export, docs | `c4df09e` | done; merged into `master` 2026-11-04 |
 
 ### M0 measurements (throwaway scripts, not in the app)
 On the 2,000-card synthetic world with generated filler:
@@ -4617,3 +4617,36 @@ Written for the user, 2026-10-17. Branch `manuscript`, five commits (M1–M5) on
 - **Measure on mains power:** the last full run was on battery, where typing in a 33,000-word chapter with 1,000 links is about twice as slow as on mains (the M4 code too).
 - **Try it by hand:** `docs/manual-test-checklist.md` section 37 walks through every part with filler text in a throwaway world.
 - **The branch is ready for your review;** it hasn't been merged.
+
+---
+
+## 17. Follow-ups: gallery, canvas notes, alias linking, contrast (branch `followups`)
+
+Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P4), built one phase at a time with the user's go-ahead between phases. Branch `followups` from `master` at `e2cbb70`, after `manuscript` was merged; one commit per phase; never merged by me unless asked.
+
+> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 proposed, waiting for the user's "go".
+
+### Confirmed decisions (from the brief)
+- **Never contribute writing.** Planning interface only; test text is synthetic filler, never text from the user's worlds.
+- **Never test against real data.** Scratch copies and the synthetic world only.
+- **No new dependencies** without asking. No hex, `rgb()` or `hsl()` outside `theme.css`; no new hues; existing tokens; every new surface checked in all four styles.
+- **Writes** go through `atomic.write_json`; card read-modify-writes stay inside `card_lock`. Old data loads unchanged: every new field has a default, and no migration unless approved.
+- **Everything new** is keyboard-usable, announced in words, and keeps the translucent, borderless look.
+- **Not part of this job:** Maps, performance work on the graph, timeline and sidebar, the `prof` file in git history, Ctrl/Cmd+W, and anything on the "not added" lists of earlier briefs.
+- **Testing policy (the brief's ten points):** while editing, only the touched module's pytest file(s) with `-x -q`; at a phase's end, the fast tier once plus only that phase's listed Edge checks, in Ember Tide (all four styles only in a new surface's own check, and for P4); the full tier once, at the end of the job or right before a merge; flaky checks (`s1_plans`, `d4`'s link-picker step) rerun alone, once, and noted; about 5 minutes of tests a phase, stopping to ask if more is expected; every phase report ends with what ran, how long, and what was deliberately not run.
+
+### Steps
+| Step | Commit | Status |
+|---|---|---|
+| P0. Merge question | (this commit) | done: merged at the user's "yes merge now" |
+| P1. Attached-images gallery and captions | | proposed, waiting for "go" |
+| P2. Free-text notes on a Canvas | | not started |
+| P3. Alias mention-linking | | not started |
+| P4. Contrast fixes | | not started |
+
+### P0
+- **Merged:** `manuscript` into `master`, fast-forward, 339186c to `e2cbb70` (six commits: M1–M5 and the Mirage Dusk select lists). `manuscript` stays as it was.
+- **No full tier before the merge,** at the user's choice (option 1 of 3). The last full run was on `c4df09e`, on battery (§16); only CSS for select lists changed after it. `d6`'s timing check still stood at 30 of 31 alone in that run. The job's one full-tier run is at the end.
+
+### Test map corrections (checked with one grep at first use)
+- **P1:** the pytest files all exist and all mention images, but `test_card_api` only checks that `images` can't be patched. **None of P1's nine Edge checks mentions images, a hero or a caption** (`grep -L -i 'image\|hero\|caption'`): they guard the code around the gallery, not the gallery, so `p1_gallery` has to carry all of it.
