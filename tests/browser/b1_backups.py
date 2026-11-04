@@ -23,6 +23,7 @@ from probes import CONTRAST, UNNAMED  # noqa: E402
 data = Path(sys.argv[1])
 scratch = Path(sys.argv[2])
 backups_dir = data.parent / "backups"
+backups_dir.mkdir(parents=True, exist_ok=True)  # a brand-new scratch folder has none yet
 second = scratch / "second-location-check"
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE, timeout=120)

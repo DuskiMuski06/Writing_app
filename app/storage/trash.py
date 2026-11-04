@@ -1,7 +1,7 @@
 """The trash (B3): deleting moves things here instead of removing them.
 
-- **Items** (a card, a document, a language with its words and files, a word) go
-  to `<world>/trash/<entry>/`, holding the item's files at their world-relative
+- **Items** (a card, a document, a language with its words and files, a word, one
+  image of a card) go to `<world>/trash/<entry>/`, holding the item's files at their world-relative
   paths (`cards/<id>.json`, `images/<id>/…`, `languages/<id>/…`) and `record.json`.
 - **A whole world** goes to `data/trash/<entry>/world/`, with `record.json` beside.
 - **Nothing in the trash is live:** every listing reads only the folders it knows
@@ -42,7 +42,7 @@ PURGE_DAYS = 60
 LOG_KEEP = 200
 # Restoring and deleting for good take turns, so one entry is never used twice at once.
 _lock = threading.RLock()
-_ENTRY = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}-(card|doc|word|world|chapter)-[a-z0-9][a-z0-9_-]{0,80}$")
+_ENTRY = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}-(card|doc|word|world|chapter|image)-[a-z0-9][a-z0-9_-]{0,80}$")
 
 
 class TrashError(Exception):
@@ -107,7 +107,7 @@ def open_entry(world_id: str | None, kind: str, item_id: str, title: str, **extr
     """A new entry in the world's trash (or, for a world, the global one). The
     record is written first, so even an entry a crash stopped half-way says what
     it holds."""
-    short = {"card": "card", "document": "doc", "word": "word", "world": "world", "chapter": "chapter"}[kind]
+    short = {"card": "card", "document": "doc", "word": "word", "world": "world", "chapter": "chapter", "image": "image"}[kind]
     name = f"{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}-{short}-{paths.check_id(item_id)}"
     folder = (world_trash(world_id) if world_id else global_trash()) / name
     folder.mkdir(parents=True)
@@ -145,6 +145,7 @@ def _summary(folder: Path, record: dict | None) -> dict:
         "purge_at": _purge_at(record), "fragments": len(record.get("fragments", [])),
         "words": record.get("words", 0), "complete": bool(record.get("complete")),
         "readable": bool(record), "left": record.get("left", []),
+        "card_id": record.get("card_id", ""), "card_title": record.get("card_title", ""),
     }
 
 
@@ -318,6 +319,8 @@ def _restore(world_id: str, name: str) -> dict:
         result = _restore_word(world_id, folder, record)
     elif kind == "chapter":
         result = _restore_chapter(world_id, folder, record)
+    elif kind == "image":
+        result = _restore_image(world_id, folder, record)
     else:
         raise TrashError("That can't be restored here.")
     from app.storage import history
@@ -442,6 +445,65 @@ def delete_chapter(world_id: str, plan_id: str, chapter_id: str) -> tuple[Any, d
         entry.record.update(chapter=removed, index=index)
         name = entry.close([])
     return doc, removed, name, count
+
+
+def undo_move_in(entry: Entry, rels: list[str]) -> None:
+    """A delete that couldn't finish: its files go back and the entry goes."""
+    for rel in rels:
+        _take_back(entry.folder, entry.root, rel)
+    _remove(entry.folder)
+
+
+def _restore_image(world_id: str, folder: Path, record: dict) -> dict:
+    """One image back on its card, at its place, with its caption. It comes back as
+    the hero only if the card has none now: a hero chosen since is newer. Its card
+    must be here; the entry stays until it is."""
+    from app.models import CardImage
+    from app.storage import cards, history
+    from app.storage.worlds import NotFound
+    card_id = record.get("card_id", "")
+    notes: list[str] = []
+    with cards.card_lock(world_id, card_id):
+        try:
+            card = cards.get_card(world_id, card_id)
+        except NotFound:
+            raise TrashError(f"Its card, “{record.get('card_title') or card_id}”, isn't in this world now. "
+                             "Restore the card first, then this image.")
+        image = CardImage.model_validate(record["image"])
+        root = paths.world_dir(world_id)
+        for rel in record.get("files", []):
+            _take_back(folder, root, rel)
+        if card.image(image.id) is None:
+            card.images.insert(min(int(record.get("index") or 0), len(card.images)), image)
+        if record.get("was_hero"):
+            if not card.hero_image:
+                card.hero_image = image.id
+            elif card.hero_image != image.id:
+                notes.append("It was the main image; the card has another one now, which stays.")
+        with history.forced("restore"):
+            cards.save_card(world_id, card)
+    return {"kind": "image", "id": image.id, "card_id": card_id, "title": record.get("title") or "Image",
+            "as_copy": False, "notes": notes}
+
+
+def take_image_back(world_id: str, card_id: str, image_id: str) -> dict | None:
+    """An image of `card_id` still in the trash, its files back in place and its entry
+    gone, for restoring a version that names it. Returns its record, or None when
+    there's none (it was purged or deleted for good). The caller writes the card, so
+    it holds `_lock` and then the card's lock, the order every restore takes them."""
+    trash_dir = world_trash(world_id)
+    if not trash_dir.is_dir():
+        return None
+    root = paths.world_dir(world_id)
+    for folder in sorted(trash_dir.glob(f"*-image-{image_id}"), reverse=True):
+        record = _read(folder)
+        if not record or record.get("card_id") != card_id or record.get("restored_at"):
+            continue
+        for rel in record.get("files", []):
+            _take_back(folder, root, rel)
+        _finish(folder, record, {"missed": []})
+        return record.get("image")
+    return None
 
 
 def _restore_chapter(world_id: str, folder: Path, record: dict) -> dict:

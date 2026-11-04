@@ -706,21 +706,50 @@ def restore(world_id: str, kind: str, item_id: str, name: str, base_revision: in
     return _restore_world(world_id, old)
 
 
+def _images_of_version(world_id: str, card_id: str, old: dict, current: Any, notes: list[str]) -> tuple[list[dict], str]:
+    """The images a restored card ends up with, and its hero. Image files aren't
+    versioned, but what a version says about them is: its captions, order and hero
+    come back for the images still here, and images deleted since come back from the
+    trash. One that isn't there either is named in a note. Images added since the
+    version stay, after the others: a restore never deletes a picture."""
+    from app.storage import trash
+    here = {i.id: i.model_dump(mode="json") for i in current.images}
+    images: list[dict] = []
+    gone: list[str] = []
+    for then in old.get("images") or []:
+        now = here.pop(then.get("id"), None)
+        if now is None:
+            now = trash.take_image_back(world_id, card_id, then.get("id", ""))
+        if now is None:
+            gone.append(then.get("caption") or then.get("original_name") or then.get("file") or "an image")
+            continue
+        images.append({**now, "caption": then.get("caption", "")})
+    if gone:
+        names = ", ".join(f"“{name}”" for name in gone)
+        notes.append(f"Not brought back, because they were removed from the trash for good: {names}." if len(gone) > 1
+                     else f"Not brought back, because it was removed from the trash for good: {names}.")
+    images += here.values()
+    hero = old.get("hero_image") or ""
+    if not any(i["id"] == hero for i in images):
+        hero = current.hero_image if any(i["id"] == current.hero_image for i in images) else ""
+    return images, hero
+
+
 def _restore_card(world_id: str, card_id: str, old: dict, base_revision: int | None) -> tuple[dict, list[str]]:
     from app.models import Card
-    from app.storage import cards, worlds
+    from app.storage import cards, trash, worlds
     notes: list[str] = []
-    with cards.card_lock(world_id, card_id):
+    with trash._lock, cards.card_lock(world_id, card_id):  # the order a trash restore takes them
         current = cards.get_card(world_id, card_id)
         if base_revision is not None and base_revision != current.revision:
             raise VersionConflict(current.model_dump(mode="json"))
         world = worlds.get_world(world_id)
         live = {c.id for c in cards.all_cards(world_id)}
         data = dict(old)
-        # Pictures aren't versioned, and the folder is where the card is kept now.
+        images, hero = _images_of_version(world_id, card_id, old, current, notes)
+        # The folder is where the card is kept now.
         data.update(id=card_id, revision=current.revision, created_at=current.created_at,
-                    images=[i.model_dump(mode="json") for i in current.images], hero_image=current.hero_image,
-                    folder_id=current.folder_id)
+                    images=images, hero_image=hero, folder_id=current.folder_id)
         if not world.card_type(data.get("type", "")):
             notes.append("Its type then isn't in this world now, so it keeps the type it has now.")
             data["type"] = current.type

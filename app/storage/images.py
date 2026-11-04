@@ -22,6 +22,7 @@ FORMAT_EXTENSIONS = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp", "GIF": "gif"}
 MEDIA_TYPES = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
 
 THUMB_SIZE = (320, 400)  # 4:5, the hero box shape
+MAX_CAPTION = 300  # characters; a longer one is refused, never cut
 
 
 class InvalidImage(ValueError):
@@ -30,6 +31,18 @@ class InvalidImage(ValueError):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+
+
+class CaptionTooLong(ValueError):
+    pass
+
+
+class OrderOutOfDate(Exception):
+    """A new order that doesn't list exactly the card's images: it changed meanwhile."""
+
+    def __init__(self, card: Card):
+        super().__init__("The card's images have changed.")
+        self.card = card
 
 
 def inspect_image(data: bytes) -> tuple[str, Image.Image]:
@@ -126,27 +139,61 @@ def set_hero(world_id: str, card_id: str, image_id: str) -> Card:
     return card
 
 
-def set_caption(world_id: str, card_id: str, image_id: str, caption: str) -> CardImage:
+def set_caption(world_id: str, card_id: str, image_id: str, caption: str) -> Card:
+    """A caption over MAX_CAPTION is refused and nothing changes: it's the writer's
+    text, so it's never cut. Saving a caption as it already is changes nothing either."""
+    text = caption.strip()
     with cards.card_lock(world_id, card_id):
         card = cards.get_card(world_id, card_id)
         record = _get_image(card, image_id)
-        record.caption = caption.strip()[:300]
+        if text == record.caption:
+            return card
+        if len(text) > MAX_CAPTION:
+            raise CaptionTooLong(f"Captions can be up to {MAX_CAPTION} characters, and this one has {len(text)}. It wasn't saved.")
+        record.caption = text
         _save(world_id, card)
-    return record
+    return card
 
 
-def delete_image(world_id: str, card_id: str, image_id: str) -> None:
+def set_order(world_id: str, card_id: str, image_ids: list[str]) -> Card:
+    with cards.card_lock(world_id, card_id):
+        card = cards.get_card(world_id, card_id)
+        if sorted(image_ids) != sorted(i.id for i in card.images):
+            raise OrderOutOfDate(card)
+        if image_ids != [i.id for i in card.images]:
+            by_id = {i.id: i for i in card.images}
+            card.images = [by_id[i] for i in image_ids]
+            _save(world_id, card)
+    return card
+
+
+def delete_image(world_id: str, card_id: str, image_id: str) -> tuple[Card, str]:
+    """To the trash: the image's files and what the card said about it (its caption,
+    place and whether it was the hero), for Undo and for the trash's retention. The
+    files move first, as a chapter's text does; if the card then can't be saved they
+    go back and nothing changes. Returns (card, trash entry's name)."""
+    from app.storage import history, trash
     with cards.card_lock(world_id, card_id):
         card = cards.get_card(world_id, card_id)
         record = _get_image(card, image_id)
-        card.images = [i for i in card.images if i.id != image_id]
-        if card.hero_image == image_id:
-            card.hero_image = ""
-        _save(world_id, card)
-    # Files go after the JSON no longer points at them, so a failure here leaves at
-    # worst an unused file rather than a card showing a broken image.
-    for name in (record.file, record.thumb_file):
-        paths.image_file(world_id, card_id, name).unlink(missing_ok=True)
+        entry = trash.open_entry(
+            world_id, "image", image_id, record.caption or record.original_name or "Image",
+            card_id=card_id, card_title=card.title, image=record.model_dump(mode="json"),
+            index=card.images.index(record), was_hero=card.hero_image == image_id)
+        rels = [f"images/{card_id}/{name}" for name in (record.file, record.thumb_file)]
+        try:
+            for rel in rels:
+                entry.move_in(rel)
+            card.images = [i for i in card.images if i.id != image_id]
+            if card.hero_image == image_id:
+                card.hero_image = ""
+            with history.forced("removed"):  # the version naming this image and its caption
+                _save(world_id, card)
+        except Exception:
+            trash.undo_move_in(entry, rels)
+            raise
+        name = entry.close([])
+    return card, name
 
 
 def file_for(world_id: str, card_id: str, image_id: str, thumb: bool = False):

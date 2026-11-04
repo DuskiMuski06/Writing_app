@@ -36,6 +36,7 @@ import re
 import tempfile
 import unicodedata
 import zipfile
+from urllib.parse import quote
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -343,6 +344,13 @@ def card_parts(ex: WorldExport, card: Card, here: str, *, md: bool) -> dict[str,
             "linked_from": linked_from, "appears": appears, "pictures": pictures}
 
 
+def _caption_line(image: Any) -> list[str]:
+    """A picture's caption as a line of its own under it: alt text alone isn't shown."""
+    if not image.caption:
+        return []
+    return ["*" + _inline(image.caption).replace("*", "\\*") + "*", ""]
+
+
 def card_markdown(ex: WorldExport, card: Card, here: str) -> str:
     parts = card_parts(ex, card, here, md=True)
     lines = ["---", f"id: {_quoted(card.id)}", f"type: {_quoted(parts['type'])}",
@@ -353,7 +361,7 @@ def card_markdown(ex: WorldExport, card: Card, here: str) -> str:
     pictures = parts["pictures"]
     if pictures and not ex.single and pictures[0][1]:
         image, rel = pictures[0]
-        lines += [f"![{_inline(image.caption or card.title)}](<{rel}>)", ""]
+        lines += [f"![{_inline(image.caption or card.title)}](<{rel}>)", ""] + _caption_line(image)
     if parts["fields"]:
         lines += _table(["Property", "Value"], [[_cell(label), value] for label, value in parts["fields"]]) + [""]
     for index, section in enumerate(card.sections):
@@ -374,7 +382,7 @@ def card_markdown(ex: WorldExport, card: Card, here: str) -> str:
         lines += ["## Pictures", ""]
         for image, rel in rest:
             if rel and not ex.single:
-                lines += [f"![{_inline(image.caption or image.original_name or card.title)}](<{rel}>)", ""]
+                lines += [f"![{_inline(image.caption or image.original_name or card.title)}](<{rel}>)", ""] + _caption_line(image)
             else:
                 lines += [f"- {_inline(image.caption or image.original_name or image.file)} (picture not included)", ""]
     return "\n".join(lines).rstrip() + "\n"
@@ -667,6 +675,18 @@ def _para(text: Any, cls: str = "pr-text") -> str:
     return f'<div class="{cls}">{_e(text)}</div>' if text else ""
 
 
+def _print_figure(world: World, card: Card, image: Any) -> str:
+    """A picture on a printed card: the original, with its caption under it, or its
+    name in words when the file is gone."""
+    if not paths.image_file(world.id, card.id, image.file).is_file():
+        return f'<p class="pr-note">{_e(image.caption or image.original_name or image.file)} (picture not available)</p>'
+    url = f"/worlds/{quote(world.id)}/cards/{quote(card.id)}/images/{quote(image.id)}"
+    size = f' width="{image.width}" height="{image.height}"' if image.width and image.height else ""
+    alt = image.caption or image.original_name or card.title
+    caption = f"<figcaption>{_e(image.caption)}</figcaption>" if image.caption else ""
+    return f'<figure class="pr-figure"><img src="{_e(url)}" alt="{_e(alt)}"{size}>{caption}</figure>'
+
+
 def print_page(world_id: str, kind: str, item_id: str) -> tuple[World, str, str]:
     """(world, title, body HTML) for printing a card, plan (outline), timeline (as a
     list) or dictionary. Every value is escaped here; nothing is taken as HTML."""
@@ -685,6 +705,9 @@ def print_page(world_id: str, kind: str, item_id: str) -> tuple[World, str, str]
         out.append(f'<p class="pr-meta">{_e(parts["type"])}'
                    + (f' · {_e(", ".join(card.tags))}' if card.tags else "")
                    + (f' · also {_e(", ".join(card.aliases))}' if card.aliases else "") + "</p>")
+        # As in the Markdown: the main picture under the title, any others at the end.
+        figures = [_print_figure(world, card, image) for image, _ in parts["pictures"]]
+        out += figures[:1]
         if parts["fields"]:
             out.append('<table class="pr-table"><tbody>' + "".join(
                 f'<tr><th scope="row">{_e(label)}</th><td>{_e(value)}</td></tr>' for label, value in parts["fields"]) + "</tbody></table>")
@@ -696,6 +719,8 @@ def print_page(world_id: str, kind: str, item_id: str) -> tuple[World, str, str]
                               ("Appears in", [f"{_e(t)}: {_e(w)}" for t, w in parts["appears"]])):
             if rows:
                 out.append(f'<section class="pr-section"><h2>{heading}</h2><ul>' + "".join(f"<li>{r}</li>" for r in rows) + "</ul></section>")
+        if figures[1:]:
+            out.append('<section class="pr-section"><h2>Pictures</h2>' + "".join(figures[1:]) + "</section>")
     elif kind == "plan":
         for chapter in plan_parts(ex, item.obj, item.path, md=False):
             out.append(f'<section class="pr-chapter"><h2>{_e(chapter["label"])}</h2>' + _para(chapter["note"]))

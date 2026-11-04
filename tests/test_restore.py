@@ -401,3 +401,42 @@ def test_recover_documents_languages_and_words(client, world):
     client.delete(api(world, f"/documents/{lang['id']}"))
     orphan = client.post(api(world, "/recover"), json={"source": record["name"], "world": world["id"], "kind": "word", "id": plok["id"], "mode": "copy"})
     assert orphan.status_code == 422 and "Its language isn't in this world now" in orphan.json()["detail"]
+
+
+# --- a card's images (P1) ---
+
+def _images_on_a_card(client, world):
+    card = client.post(api(world, "/cards"), json={"type": "character", "title": "Holder"}).json()
+    url = api(world, f"/cards/{card['id']}")
+    for name in ("a.png", "b.png"):
+        client.post(f"{url}/images", files={"file": (name, build_png(), "image/png")})
+    a, b = [i["id"] for i in client.get(url).json()["card"]["images"]]
+    client.patch(f"{url}/images/{a}", json={"caption": "placeholder caption"})
+    client.put(f"{url}/images/order", json={"ids": [b, a]})
+    return card, url, a, b
+
+
+def test_a_world_restored_as_new_keeps_captions_order_and_files(client, world):
+    card, url, a, b = _images_on_a_card(client, world)
+    record = backups.create("manual", "images")
+    job = run(record["name"], [{"world": world["id"], "mode": "new"}])
+    made = job.report["worlds"][0]["world_id"]
+    restored = client.get(f"/api/worlds/{made}/cards/{card['id']}").json()["card"]
+    assert [i["id"] for i in restored["images"]] == [b, a] and restored["images"][1]["caption"] == "placeholder caption"
+    assert client.get(f"/worlds/{made}/cards/{card['id']}/images/{a}?thumb=1").status_code == 200
+
+
+def test_replacing_a_world_gives_the_backups_images_and_ends_its_current_trash(client, world):
+    """A backup has no trash, so replacing a world leaves it with none. An image
+    deleted after the backup is back on its card; one deleted before it is gone."""
+    card, url, a, b = _images_on_a_card(client, world)
+    before = client.delete(f"{url}/images/{b}").json()["trash"]
+    record = backups.create("manual", "images")
+    after = client.delete(f"{url}/images/{a}").json()["trash"]
+    assert {i["entry"] for i in client.get(api(world, "/trash")).json()["items"]} == {before, after}
+
+    job = run(record["name"], [{"world": world["id"], "mode": "replace", "confirm": "Testworld"}])
+    assert job.report["worlds"][0]["ok"]
+    now = client.get(url).json()["card"]
+    assert [i["id"] for i in now["images"]] == [a] and now["images"][0]["caption"] == "placeholder caption"
+    assert client.get(api(world, "/trash")).json()["items"] == []

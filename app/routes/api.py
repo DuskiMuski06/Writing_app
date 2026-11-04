@@ -750,6 +750,10 @@ class ImageUpdate(BaseModel):
     caption: str
 
 
+class ImageOrder(BaseModel):
+    ids: list[str]  # every image of the card, in the new order
+
+
 class HeroUpdate(BaseModel):
     image_id: str  # empty clears the hero; the image stays attached
 
@@ -766,14 +770,27 @@ async def upload_image(
         raise HTTPException(422, str(exc))
 
 
-@router.patch("/worlds/{world_id}/cards/{card_id}/images/{image_id}", response_model=CardImage)
+@router.patch("/worlds/{world_id}/cards/{card_id}/images/{image_id}", response_model=Card)
 async def update_image(world_id: str, card_id: str, image_id: str, payload: ImageUpdate):
-    return image_store.set_caption(world_id, card_id, image_id, payload.caption)
+    try:
+        return image_store.set_caption(world_id, card_id, image_id, payload.caption)
+    except image_store.CaptionTooLong as exc:
+        raise HTTPException(422, {"errors": {"caption": str(exc)}})
 
 
-@router.delete("/worlds/{world_id}/cards/{card_id}/images/{image_id}", status_code=204)
+@router.put("/worlds/{world_id}/cards/{card_id}/images/order", response_model=Card)
+async def order_images(world_id: str, card_id: str, payload: ImageOrder):
+    try:
+        return image_store.set_order(world_id, card_id, payload.ids)
+    except image_store.OrderOutOfDate as exc:
+        raise HTTPException(409, {"message": str(exc), "card": exc.card.model_dump(mode="json")})
+
+
+@router.delete("/worlds/{world_id}/cards/{card_id}/images/{image_id}")
 async def delete_image(world_id: str, card_id: str, image_id: str):
-    image_store.delete_image(world_id, card_id, image_id)
+    """To the trash, with Undo; `trash` names the entry that brings it back."""
+    card, entry = image_store.delete_image(world_id, card_id, image_id)
+    return {"card": card.model_dump(mode="json"), "trash": entry}
 
 
 @router.put("/worlds/{world_id}/cards/{card_id}/hero", response_model=Card)

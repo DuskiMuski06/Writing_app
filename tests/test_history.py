@@ -402,3 +402,75 @@ def test_a_card_back_from_the_trash_as_a_copy_gets_a_copy_of_its_history(client,
     result = client.post(api(world, f"/trash/{entry}/restore")).json()
     assert result["as_copy"]
     assert versions(world, "card", result["id"]) == kept and versions(world, "card", c["id"]) == kept
+
+
+# --- what a version says about a card's images (P1) ---
+
+def _with_images(client, world, names=("a.png", "b.png", "c.png")):
+    from conftest import build_png
+    c = card(client, world)
+    for name in names:
+        client.post(api(world, f"/cards/{c['id']}/images"), files={"file": (name, build_png(), "image/png")})
+    return client.get(api(world, f"/cards/{c['id']}")).json()["card"]
+
+
+def _version_naming(client, world, card_id, test):
+    for v in client.get(api(world, f"/history/card/{card_id}")).json()["versions"]:
+        if test(client.get(api(world, f"/history/card/{card_id}/{v['name']}")).json()["version"]):
+            return v["name"]
+    raise AssertionError("no such version")
+
+
+def test_restoring_brings_back_captions_order_and_hero_and_keeps_images_added_since(client, world, clock):
+    from conftest import build_png
+    c = _with_images(client, world)
+    url = api(world, f"/cards/{c['id']}")
+    a, b, d = [i["id"] for i in c["images"]]
+    client.patch(f"{url}/images/{a}", json={"caption": "first words"})
+    client.put(f"{url}/hero", json={"image_id": b})
+    clock(400)
+    patch(client, world, c["id"], title="Next")  # keeps the version with that caption and hero
+    clock(400)
+    client.patch(f"{url}/images/{a}", json={"caption": "later words"})
+    client.put(f"{url}/images/order", json={"ids": [d, b, a]})
+    client.put(f"{url}/hero", json={"image_id": d})
+    client.post(f"{url}/images", files={"file": ("new.png", build_png(), "image/png")})
+    now = client.get(url).json()["card"]
+    added = now["images"][-1]["id"]
+
+    name = _version_naming(client, world, c["id"], lambda v: v["images"] and v["images"][0]["caption"] == "first words" and v["hero_image"] == b)
+    answer = client.post(api(world, f"/history/card/{c['id']}/{name}/restore"), json={"base_revision": now["revision"]}).json()
+    item = answer["item"]
+    assert [i["id"] for i in item["images"]] == [a, b, d, added]  # the version's order, then what's newer
+    assert item["images"][0]["caption"] == "first words" and item["hero_image"] == b
+    assert answer["notes"] == []
+    assert client.get(f"/worlds/{world['id']}/cards/{c['id']}/images/{added}").status_code == 200
+
+
+def test_restoring_brings_trashed_images_back_and_names_those_removed_for_good(client, world, clock):
+    from app.storage import trash
+    c = _with_images(client, world)
+    url = api(world, f"/cards/{c['id']}")
+    a, b, d = [i["id"] for i in c["images"]]
+    client.patch(f"{url}/images/{a}", json={"caption": "kept words"})
+    client.patch(f"{url}/images/{b}", json={"caption": "lost words"})
+    clock(400)
+    client.delete(f"{url}/images/{a}")  # keeps the version naming all three, whatever its age
+    second = client.delete(f"{url}/images/{b}").json()["trash"]
+    assert client.delete(api(world, f"/trash/{second}")).status_code == 204  # b is gone for good
+    now = client.get(url).json()["card"]
+    assert [i["id"] for i in now["images"]] == [d] and len(client.get(api(world, "/trash")).json()["items"]) == 1
+
+    name = _version_naming(client, world, c["id"], lambda v: len(v["images"]) == 3)
+    answer = client.post(api(world, f"/history/card/{c['id']}/{name}/restore"), json={"base_revision": now["revision"]}).json()
+    assert [i["id"] for i in answer["item"]["images"]] == [a, d]
+    assert answer["item"]["images"][0]["caption"] == "kept words"
+    assert len(answer["notes"]) == 1 and "lost words" in answer["notes"][0] and "for good" in answer["notes"][0]
+    assert client.get(f"/worlds/{world['id']}/cards/{c['id']}/images/{a}").status_code == 200  # the file is back
+    assert client.get(api(world, "/trash")).json()["items"] == []  # and its entry gone
+    assert trash.take_image_back(world["id"], c["id"], "no-such-image") is None
+
+
+def test_an_older_version_with_no_images_key_leaves_the_images_as_they_are(client, world, clock):
+    c = _with_images(client, world, ["a.png"])
+    assert history._images_of_version(world["id"], c["id"], {}, __import__("app.models", fromlist=["Card"]).Card.model_validate(c), []) == (c["images"], c["hero_image"])

@@ -125,6 +125,12 @@ function entries(store, kind, item) {
     (item.links || []).forEach((link) => put(`link:${link.relation}:${link.target_card_id}`, "Link",
       `${link.relation} ${cardTitle(store, link.target_card_id) || "(a card no longer here)"}`));
     (item.sections || []).forEach((section, index) => put(`section:${section.id}`, section.heading || `Section ${index + 1}`, section.body, true));
+    const images = item.images || [];
+    const imageName = (image) => image.original_name || image.file;
+    images.forEach((image) => put(`image:${image.id}`, `Image ${imageName(image)}`, image.caption || "(no caption)"));
+    if (images.length > 1) put("image-order", "Order of images", images.map(imageName).join(", "));
+    const main = images.find((image) => image.id === item.hero_image);
+    put("image-main", "Main image", main ? imageName(main) : "");
     return out;
   }
   if (kind === "chapter") {
@@ -201,7 +207,7 @@ export function openHistory(ctx, { kind, id, title }) {
     h("p", { id: intro, class: "dialog-message" },
       `Earlier versions of this ${NOUNS[kind]} are kept as you work: when you save after 5 minutes, whenever something is removed, `
       + "and before a restore, a sweep or a change made to many cards at once. Up to 60 are kept; after 30 days, one a day."),
-    kind === "card" ? h("p", { class: "bk-note" }, "Pictures aren't kept in history: restoring keeps the ones it has now, and its folder.") : null,
+    kind === "card" ? h("p", { class: "bk-note" }, "Image files aren't kept in history, but their captions, order and main image are. Restoring brings those back, with any images deleted since that are still in the trash. Images added since stay. Its folder stays as it is now.") : null,
     h("div", { class: "hs-columns" },
       h("div", { class: "hs-side" }, list),
       h("div", { class: "hs-main" }, heading, tabs, panel, h("div", { class: "bk-actions hs-actions" }, restoreButton, copyAll))),

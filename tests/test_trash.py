@@ -404,3 +404,66 @@ def test_saves_still_make_the_folders_a_live_world_needs(client, world, data_dir
     picture = client.post(api(world, f"/cards/{card['id']}/images"), files={"file": ("p.png", build_png(), "image/png")})
     assert picture.status_code in (200, 201), picture.text
     assert (data_dir / world["id"] / "images" / card["id"]).is_dir()
+
+
+# --- one image of a card (P1) ---
+
+def _card_with_images(client, world, count=2):
+    card = client.post(api(world, "/cards"), json={"type": "character", "title": "Holder"}).json()
+    for n in range(count):
+        client.post(api(world, f"/cards/{card['id']}/images"), files={"file": (f"p{n}.png", build_png(), "image/png")})
+    return client.get(api(world, f"/cards/{card['id']}")).json()["card"]
+
+
+def test_an_image_entry_uses_the_trash_retention_and_is_purged_with_the_rest(client, world):
+    card = _card_with_images(client, world)
+    image = card["images"][0]["id"]
+    entry = client.delete(api(world, f"/cards/{card['id']}/images/{image}")).json()["trash"]
+    listed = client.get(api(world, "/trash")).json()
+    item = listed["items"][0]
+    assert item["kind"] == "image" and item["entry"] == entry and listed["purge_days"] == trash.PURGE_DAYS
+    assert datetime.fromisoformat(item["purge_at"]) - datetime.fromisoformat(item["deleted_at"]) == timedelta(days=trash.PURGE_DAYS)
+    assert trash.purge() == []  # not yet
+
+    path = trash.world_trash(world["id"]) / entry / "record.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["deleted_at"] = (datetime.now().astimezone() - timedelta(days=trash.PURGE_DAYS + 1)).isoformat(timespec="seconds")
+    atomic.write_json(path, record)
+    assert [p["kind"] for p in trash.purge()] == ["image"]
+    assert not (trash.world_trash(world["id"]) / entry).exists()
+    assert client.get(api(world, "/trash")).json()["purged"][0]["kind"] == "image"
+
+
+def test_an_images_card_must_be_back_before_the_image_can_be(client, world):
+    card = _card_with_images(client, world)
+    image = card["images"][0]["id"]
+    entry = client.delete(api(world, f"/cards/{card['id']}/images/{image}")).json()["trash"]
+    card_entry = client.delete(api(world, f"/cards/{card['id']}")).json()["trash"]
+
+    refused = client.post(api(world, f"/trash/{entry}/restore"))
+    assert refused.status_code == 422 and "Holder" in refused.json()["detail"] and "Restore the card first" in refused.json()["detail"]
+    assert len(client.get(api(world, "/trash")).json()["items"]) == 2  # the entry stays
+
+    client.post(api(world, f"/trash/{card_entry}/restore"))
+    assert client.post(api(world, f"/trash/{entry}/restore")).status_code == 200
+    assert [i["id"] for i in client.get(api(world, f"/cards/{card['id']}")).json()["card"]["images"]] == [i["id"] for i in card["images"]]
+
+
+def test_an_image_deleted_for_good_is_gone_and_a_failed_delete_changes_nothing(client, world, monkeypatch):
+    card = _card_with_images(client, world)
+    first, second = [i["id"] for i in card["images"]]
+    entry = client.delete(api(world, f"/cards/{card['id']}/images/{first}")).json()["trash"]
+    assert client.delete(api(world, f"/trash/{entry}")).status_code == 204
+    assert client.post(api(world, f"/trash/{entry}/restore")).status_code == 404
+
+    from app.storage import images
+    folder = paths.card_images_dir(world["id"], card["id"])
+    files = sorted(p.name for p in folder.iterdir())
+    real = images._save
+    monkeypatch.setattr(images, "_save", lambda *a: (_ for _ in ()).throw(OSError("no room")))
+    with __import__("pytest").raises(OSError):
+        images.delete_image(world["id"], card["id"], second)
+    monkeypatch.setattr(images, "_save", real)
+    assert sorted(p.name for p in folder.iterdir()) == files
+    assert client.get(api(world, "/trash")).json()["items"] == []
+    assert [i["id"] for i in client.get(api(world, f"/cards/{card['id']}")).json()["card"]["images"]] == [second]

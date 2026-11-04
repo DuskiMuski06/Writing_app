@@ -810,3 +810,33 @@ A chapter's written text, in its own page. Use a throwaway world and type only f
 - [ ] **37.27** ⌨ A plan's ⋯ menu → **Compile manuscript…**: it says how many chapters have text; **Export (.md)** downloads one file with the chapters in order, their titles, `* * *` for scene breaks and links written as words.
 - [ ] **37.28** **Print…** there: each chapter starts on a new page; scene breaks are centred. Untick **Chapter titles** or change the scene-break marker: the file and the print follow.
 - [ ] **37.29** **Export as Markdown…** (the world zip) holds `Manuscripts/` with each plan's compiled text, listed in README.md.
+
+## 38. A card's images (P1)
+A card's images, under its sections. Use a throwaway world and throwaway pictures.
+
+**Adding and captions**
+- [ ] **38.1** ⌨ A card with no images shows only **Add images** under its sections. Choose several files: each appears, in order, and the first becomes the main image if the card has none. Dropping files on the gallery adds them too.
+- [ ] **38.2** Choose a file that isn't a picture: it's named in a message, and the others are still added.
+- [ ] **38.3** ⌨ Type in a caption: it saves by itself, and **Enter** saves at once without adding a line. Reload: it's there.
+- [ ] **38.4** Paste more than 300 characters into a caption: a message says how many, the text stays in the field, and nothing is saved. Shorten it: the message goes and it saves.
+
+**Moving, and the main image**
+- [ ] **38.5** ⌨ **By hand, in a normal Edge window (automated checks can't press the browser's own Back):** go to the app from another page, Tab to a tile and press **Alt+Left** and **Alt+Right**: the image moves, its position is announced, and the browser does **not** go Back, even with the first image at the start of the list.
+- [ ] **38.6** ⌨ Press **Alt+Left** with the cursor in a caption or in a section's text: no image moves, and the browser treats it as its usual Back (a question about leaving may appear; stay on the page).
+- [ ] **38.7** Drag a tile to another place: a marker shows where it lands, and it stays there after a reload. **Escape** during a drag cancels it.
+- [ ] **38.8** ⌨ A tile's **⋯** (or Shift+F10 on the tile): **Set as main image**; the picture at the top of the card and in the sidebar follows. **Move earlier** and **Move later** are off at the ends.
+
+**The larger view**
+- [ ] **38.9** ⌨ **Enter** on a tile opens the image larger, with "Image 2 of 5" and its caption. **Left** and **Right** go through them, **Escape** closes, and focus is on the tile last shown.
+
+**Deleting, the trash and history**
+- [ ] **38.10** ⌨ **Delete** on a tile (or the **⋯** menu): it's gone at once, with a toast offering Undo; **Alt+Z** or **Undo** brings it back at its place with its caption, as the main image if it was.
+- [ ] **38.11** Delete one again, and open **Trash…**: "Image from “the card”", with the date it's removed for good, the same as everything else. **Restore** puts it back.
+- [ ] **38.12** Delete a card that has an image in the trash, then restore that image: it says to restore the card first. Do that, and the image restores.
+- [ ] **38.13** **Version history:** change a caption, change the order, delete an image. Choose an earlier version: **Changes** lists them. **Restore this version**: the caption, order and main image come back, and the deleted image with them. An image added since stays.
+- [ ] **38.14** Delete an image, **Delete for good…** in Trash…, then restore a version that had it: the note names it.
+
+**Export and print**
+- [ ] **38.15** **Export as Markdown…:** each caption is a line of text under its picture, and the pictures are in the gallery's order, the main image first. Untick **Include cards hidden from readers**: a hidden card's images and captions are left out with it.
+- [ ] **38.16** **Print…** on a card with images: each one with its caption under it, none split across pages. A card without images prints as before.
+- [ ] **38.17** Check the gallery, the larger view and the **⋯** menu in all four styles.

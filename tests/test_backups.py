@@ -443,3 +443,23 @@ def test_the_migration_backs_up_first_and_refuses_without_a_backup(data_dir, mon
     assert len(migrations.migrate()) == 2
     zips = list(backups.backups_dir().glob("*-pre-migration.zip"))
     assert len(zips) == 1 and backups.verify_file(zips[0]) == []
+
+
+# --- a card's images: what a backup holds and what it doesn't (P1) ---
+
+def test_a_backup_holds_captions_and_order_but_never_an_images_trash_entry(client, world):
+    card = client.post(api(world, "/cards"), json={"type": "character", "title": "Holder"}).json()
+    url = api(world, f"/cards/{card['id']}")
+    for name in ("a.png", "b.png", "c.png"):
+        client.post(f"{url}/images", files={"file": (name, build_png(), "image/png")})
+    a, b, c = [i["id"] for i in client.get(url).json()["card"]["images"]]
+    client.patch(f"{url}/images/{a}", json={"caption": "placeholder caption"})
+    client.put(f"{url}/images/order", json={"ids": [b, a, c]})
+    client.delete(f"{url}/images/{c}")  # to the trash
+
+    content = zipped(backups.create("manual", "images"))
+    held = json.loads(content[f"worlds/{world['id']}/cards/{card['id']}.json"])
+    assert [i["id"] for i in held["images"]] == [b, a] and held["images"][1]["caption"] == "placeholder caption"
+    pictures = [k for k in content if f"/images/{card['id']}/" in k]
+    assert len(pictures) == 4 and not [k for k in pictures if c in k]
+    assert not [k for k in content if "/trash/" in k]  # trash entries of every kind stay out, as since B1

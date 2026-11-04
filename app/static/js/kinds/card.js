@@ -19,6 +19,7 @@ import { openHistory } from "../history.js";
 import { restoreFromTrash } from "../trash.js";
 import { offerUndo } from "../undo.js";
 import { PropertiesEditor } from "../properties.js";
+import { Gallery, IMAGE_TYPES } from "../gallery.js";
 import { DEFAULT_RELATION, reading, readingChoices, resolve } from "../relations.js";
 import { watch as detectWords } from "../detect.js";
 import { renderStatus } from "../status.js";
@@ -31,7 +32,6 @@ import { WrittenIn } from "../manuscript/written.js";
 // Same shape the server generates: 10 lowercase hex characters.
 const newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 10);
 
-const IMAGE_TYPES = "image/png,image/jpeg,image/webp,image/gif";
 const RENAME_SETTLE = 1200;  // ms after a saved title or alias change before offering to update tags
 
 function cardRef(ctx, cardId) {
@@ -675,6 +675,7 @@ class CardView {
     });
     this.properties = new PropertiesEditor(this);
     this.image = new HeroImage(this);
+    this.gallery = new Gallery(this);
     this.links = new LinksFooter(this);
     this.mentions = new MentionsSection(this);
     this.links.back.after(this.mentions.root);
@@ -698,6 +699,7 @@ class CardView {
         this.image.root),
       this.sectionsEl,
       this.addSection,
+      this.gallery.root,
       this.links.root,
       this.stamp,
     );
@@ -820,6 +822,7 @@ class CardView {
     this.tags.update(card.tags);
     this.properties.update(card, type, ownEcho);
     this.image.update(card, type);
+    this.gallery.update(card);
     const cached = this.ctx.store.cards.get(this.id);
     this.links.update(card, cached?.backlinks || [], cached?.timelines || []);
     this.stamp.textContent = `Updated ${card.updated_at.slice(0, 16).replace("T", " ")}`;
@@ -1011,6 +1014,7 @@ class CardView {
     this.mentions?.destroy();
     this.appears?.destroy();
     this.written?.destroy();
+    this.gallery?.destroy();
     clearTimeout(this.renameTimer);
     if (this.session) {
       this.session.removeEventListener("change", this.onChange);

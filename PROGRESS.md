@@ -317,7 +317,7 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 - **Canvas, timeline and relation-tree documents.** They're registered as disabled placeholders in `kinds/placeholders.js`. A real one needs `mount` and `create`, plus a summary in `documents.list_documents`, and the sidebar, tabs, panes, persistence and quick-create pick it up.
 - **Ctrl/Cmd+W.** The browser reserves it.
 - **Further testing:** Firefox and Safari, and a real screen reader (see §6, "Not verified").
-- **The attached-images gallery and captions** (decision 4). The data is kept, but there's no UI beyond the hero image.
+- **The attached-images gallery and captions** (decision 4): done in P1, §17.
 
 **Known follow-ups from World styles (§12), not blockers.** Each needs an approved colour value changed, so they were left as found:
 - **Placeholder text** (`--text-faint`) is under 4.5:1 in all three new styles: Ember Tide 3.6 (inputs on panes) / 4.6 (dialogs), Mirage Dusk 3.7 / 4.7, Weathered Folio 4.4 / 3.8.
@@ -4624,7 +4624,7 @@ Written for the user, 2026-10-17. Branch `manuscript`, five commits (M1–M5) on
 
 Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P4), built one phase at a time with the user's go-ahead between phases. Branch `followups` from `master` at `e2cbb70`, after `manuscript` was merged; one commit per phase; never merged by me unless asked.
 
-> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 proposed, waiting for the user's "go".
+> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 built; waiting for the user's go-ahead before proposing P2.
 
 ### Confirmed decisions (from the brief)
 - **Never contribute writing.** Planning interface only; test text is synthetic filler, never text from the user's worlds.
@@ -4638,8 +4638,8 @@ Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
-| P0. Merge question | (this commit) | done: merged at the user's "yes merge now" |
-| P1. Attached-images gallery and captions | | proposed, waiting for "go" |
+| P0. Merge question | `8866e0a` | done: merged at the user's "yes merge now" |
+| P1. Attached-images gallery and captions | (this commit) | built, waiting for the user |
 | P2. Free-text notes on a Canvas | | not started |
 | P3. Alias mention-linking | | not started |
 | P4. Contrast fixes | | not started |
@@ -4650,3 +4650,91 @@ Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P
 
 ### Test map corrections (checked with one grep at first use)
 - **P1:** the pytest files all exist and all mention images, but `test_card_api` only checks that `images` can't be patched. **None of P1's nine Edge checks mentions images, a hero or a caption** (`grep -L -i 'image\|hero\|caption'`): they guard the code around the gallery, not the gallery, so `p1_gallery` has to carry all of it.
+- **How to run them:** `b1_backups` takes `<scratch data/worlds> <scratch dir>`, and `b5_export` and `keyboard` take `<scratch dir>`. `b1_backups` also needs the scratch server started with automatic backups on (the default), because it looks for the launch's backup. It now makes the backups folder itself: a brand-new scratch has none.
+- **Ember Tide:** new worlds get `ember-tide` (`NEW_WORLD_STYLE`) and the fixture sets no style, so these checks already run in it.
+
+### P1: the user's answers (2026-11-04)
+1. **Printed cards show images with captions.**
+2. **Restoring a version also restores its trashed images,** with a note naming any already purged.
+3. **A caption over 300 characters is refused:** the text stays in the field, with a message.
+4. **`b2_restore` skipped, `b1_backups` conditional:** both could be skipped only if `test_backups` and `test_restore` proved that a backup and a restore carry image trash entries and captions; otherwise `b1_backups` runs once. They can't prove it, because no backup holds a trash entry (below), so **`b1_backups` ran**. `b2_restore` didn't.
+5. **Alt+Left and Alt+Right act only when an image tile has focus,** and block the browser's Back there, with a test.
+6. **Image entries use the trash's existing retention** (`PURGE_DAYS`); no second setting.
+
+### P1: the two checks asked for before building
+- **Replaced and removed images are already exported.** A throwaway run on temp data: after "Replace image…" and "Remove image", both pictures were in the zip and the Markdown (`plan_world` and `card_parts` walk every image a card lists). So P1 doesn't start exporting them. **The data can't separate them:** a card has only its image list and a hero id, with no flag or date for "replaced" or "removed", so "removed earlier" can't be shown in the gallery or left out of an export. **One new effect:** printed cards had no images before, so they now show these too, as the zip does. Deleting one in the gallery takes it out of both.
+- **Alt+Left and Alt+Right:** the handler is on the tile's button alone and always prevents the default, even at the ends of the list. `p1_gallery` checks that a caption, a section, the title, the ⋯ button and nothing focused neither move an image nor block the key.
+
+### P1 as built
+- **`app/storage/images.py`:**
+  - **`set_caption`** returns the card. Over `MAX_CAPTION` (300) it raises `CaptionTooLong` and writes nothing; it used to cut silently. A caption saved exactly as it is writes nothing, so an older, longer one is never refused or cut.
+  - **`set_order`** (new): must list exactly the card's images, or `OrderOutOfDate` with the current card.
+  - **`delete_image`** now moves the files to the trash, the way a chapter's text goes: files first, and if the card can't be saved they go back and the entry goes. It keeps a version naming the image (`forced("removed")`) and returns `(card, entry)`.
+- **`app/storage/trash.py`:**
+  - **A new kind, `image`:** the record holds the image's record, its index, whether it was the hero, and the card's id and title. Listing, purge and delete-for-good are the existing ones, at the existing `PURGE_DAYS`. A deleted image has no history of its own to forget.
+  - **`_restore_image`:** back at its place with its caption. It's the hero again only if the card has none; a hero chosen since stays, and the note says so. With its card gone it's refused, naming the card, and the entry stays.
+  - **`take_image_back`:** for a version restore: the files back, the entry gone, the record returned. The caller holds the trash's lock and then the card's, the order a trash restore takes them.
+- **`app/storage/history.py`, `_images_of_version`:** a restore brings back the version's captions, order and hero for images still here, and takes images deleted since out of the trash. One that's in neither place is named in a note. Images added since stay, after the others: a restore never deletes a picture. The version's hero wins if it's back; otherwise the current hero stays.
+- **`app/routes/api.py`:** `PATCH …/images/{id}` returns the card (422 with `errors.caption`); `PUT …/images/order` (409 with the card); `DELETE …/images/{id}` returns `{card, trash}`, no longer 204.
+- **`app/export.py`:** Markdown has each caption as a line of its own under its picture (it was alt text only). **Printed cards** show the first picture under the title and the others under "Pictures", the originals with captions under them, escaped; a missing file is named in words. A card with no images prints as before.
+- **`js/gallery.js`** (new, `Gallery`, built by `CardView`, between Add section and the links):
+  - **Tiles kept by id,** so a save never moves focus or the caret, redrawn only when the images, their captions or the hero change. A card with none shows only **Add images**.
+  - **A tile** is a button with its place and caption in its name; under it **Main image** on the hero, a **⋯** menu (Open larger, Set as main image, Move earlier, Move later, Delete image), and the caption.
+  - **Keys, on the tile only:** Enter opens; Alt+Left and Alt+Right move, one queue so quick presses all count; Delete deletes; Shift+F10 or the menu key opens the menu.
+  - **Captions:** 700 ms after typing, on blur, on Enter (no new line), and in a keepalive request when leaving the page. Over the limit nothing is sent; an alert says how many characters and that the text is still there, and the field is marked invalid. What's typed isn't replaced by news from elsewhere: two windows typing in one caption, the last save wins.
+  - **Dragging:** a ghost and a marker; Escape cancels; the press doesn't open the view.
+  - **The larger view:** the original, its place and caption; Left and Right step through; Escape returns to the tile last shown.
+  - **Adding:** several files, by the button or dropped; each failure is named; an image with no thumbnail falls back to its file, and one with no file says so in the tile and the view, and can still be deleted.
+  - **Deleting:** no question; the toast's Undo or Alt+Z (`offerUndo`) brings it back; focus goes to what takes its place.
+- **`js/trash.js`:** "Image from “the card”", and a restore opens the card. **`js/history.js`:** each image's caption, the order and the main image in Changes and the preview; the note says what's kept.
+- **`css/workspace.css`, `css/print.css`:** existing tokens only.
+- **Docs:** `docs/manual-test-checklist.md` **38. A card's images**, 17 steps.
+
+**Hidden cards:** the existing rule. In the card view a hidden card's gallery works like any other, as its hero does; there's no per-image hide. With "Include cards hidden from readers" off, its images and captions stay out of the zip along with the card (tested).
+
+**Backups and restore (no code changed; tested):** a backup holds captions, order and files. **It never holds a trash entry, of any kind, as since B1** (`WORLD_SKIP`). So an image in the trash isn't in a backup, and **replacing a world from a backup ends that world's current trash** (`_restore_world` moves the live folder aside and deletes it with the job; the safety backup leaves the trash out too). This isn't new and applies to every kind of item; `test_replacing_a_world_gives_the_backups_images_and_ends_its_current_trash` pins it. Left as it is, for the user to decide.
+
+**Left out:**
+- **Captions in Ctrl+K search.** Not searched.
+- **The "has picture" filter** looks only at the hero: a card with images but no main image counts as having none.
+
+**Defaults applied in P1:**
+1. **The UI says "image" and "main image"** (as the card view did), and exports keep "picture" (as they did).
+2. **Deleting has no question,** only Undo, as you asked.
+3. **A card's first image becomes the main image if it has none,** as before; that includes a card whose main image was removed earlier.
+4. **The hero's Replace and Remove are unchanged:** the old image stays attached and now shows in the gallery.
+
+**Found while checking (fixed):**
+- **Test faults:** a recorder placed after the tile's `stopPropagation`, so it never saw the key; the deliberately unreadable upload's 422 counted as a console error.
+- **Scratch faults:** a brand-new scratch had no backups folder, so `b1_backups` stopped at start-up and left its world behind, which then gave `b5_export` two worlds of one name; my scratch server had automatic backups off, which `b1_backups` needs on.
+
+**Verified (P1, on mains power):**
+- **pytest, fast tier:** 411 passed in 136 s (5 deselected as slow). New: 5 in `test_card_api`, 3 in `test_trash`, 3 in `test_history`, 4 in `test_export`, 1 in `test_backups`, 2 in `test_restore`.
+- **Edge, `tests/browser/p1_gallery.py`, 78 of 78,** with all four styles once (names and contrast, with the message, the larger view and the menu; screenshots looked at): adding several with a bad one named; captions saved beside typing in a section, no conflict; over the limit refused and kept; Alt+arrows on a tile and nowhere else; the menu by keyboard; the larger view; delete with Alt+Z and Undo, focus, the hero slot; Trash…; dragging and Escape; history (Changes, restore, a trashed image back, a purged one named); a printed card; a missing file; a hidden card; a narrow window.
+- **The listed Edge checks, in Ember Tide:** `cards_fields` 7, `cards_regress` 18, `draft_echo` 3, `b1_backups` 26, `b3_trash` 23, `b4_history` 25, `b5_export` 17, `keyboard` 23: all passing.
+
+**Not verified (P1):**
+- **A real Alt+Left going Back:** Playwright's key presses don't reach the browser's own shortcut. Neither headless nor a visible Edge went Back, even from a caption with nothing blocking it, so an unchanged URL proves nothing. The proof is that the key's default is prevented on a tile and only there. Checklist step 38.5 is the check by hand.
+- **Screen readers:** names and announcements were checked by probes.
+- **Printing on paper:** checked as the page given to the print dialog.
+- **Two windows typing in one caption.**
+
+**Test time (P1):**
+| What | Time | Result |
+|---|---|---|
+| Fast tier, once | 137 s | 411 passed |
+| `p1_gallery` (four styles) | 20 s | 78 of 78 |
+| `cards_fields`, `cards_regress`, `draft_echo` | 4 + 13 + 2 s | all pass |
+| `b1_backups` (run once as asked; three tries because of the scratch faults above) | 0 + 4 + 5 s | 26 of 26 on the last |
+| `b3_trash`, `b4_history` | 7 + 7 s | all pass |
+| `b5_export` (two tries) | 2 + 4 s | 17 of 17 on the last |
+| `keyboard` | 25 s | 23 of 23 |
+| **Phase-end total** | **231 s (3 min 51 s)** | under the 5 minutes |
+| While editing: the touched pytest files (30 s, 58 s, one that stopped in 1 s), `p1_gallery` twice more (46 s, 18 s), the visible-Edge try (about 15 s) | about 170 s | |
+| **Everything** | **about 400 s (6 min 40 s)** | over the 5 minutes, with the editing runs |
+
+| Deliberately not run | Why |
+|---|---|
+| `b2_restore` | Your answer 4; restore code didn't change, and `test_restore` covers captions, order and files |
+| The whole Edge suite, slow pytest, speed and performance scripts | Policy: the full tier runs once, at the end of the job. Nothing here plausibly affects speed: the gallery draws only on a card with images, and only when they change |
+| Edge checks in other styles | Policy: only `p1_gallery`, the new surface, ran in all four |

@@ -17,7 +17,10 @@ const KIND_NAMES = { card: "Card", word: "Word", world: "World", chapter: "Chapt
 const DOC_NAMES = { plan: "Story plan", timeline: "Timeline", canvas: "Canvas", tree: "Relation tree", filter: "Saved filter", language: "Language" };
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" }) : "");
-const kindName = (item) => (item.kind === "document" ? DOC_NAMES[item.doc_kind] || "Document" : KIND_NAMES[item.kind] || item.kind);
+const kindName = (item) => {
+  if (item.kind === "image") return item.card_title ? `Image from “${item.card_title}”` : "Image";
+  return item.kind === "document" ? DOC_NAMES[item.doc_kind] || "Document" : KIND_NAMES[item.kind] || item.kind;
+};
 
 // Put an item back, refresh what shows it, reopen it, and say what happened.
 export async function restoreFromTrash(ctx, entry) {
@@ -26,6 +29,7 @@ export async function restoreFromTrash(ctx, entry) {
   if (ctx.store.reloadCachedCards) await ctx.store.reloadCachedCards().catch(() => {});
   if (result.kind === "word" || result.doc_kind === "language") ctx.store.lexiconChanged(result.language_id || result.id);
   if (result.kind === "card") ctx.open("card", result.id);
+  else if (result.kind === "image") ctx.open("card", result.card_id);
   else if (result.kind === "document") ctx.open(result.doc_kind, result.id);
   else if (result.kind === "chapter") {
     // Back in its plan: the plan as the server has it now, wherever it's shown.
@@ -69,7 +73,7 @@ export function openTrash(ctx) {
   dialog.append(h("div", { class: "dialog-body bk-body" },
     inWorld ? [
       h("p", { id: intro, class: "dialog-message" },
-        "Deleted cards, documents, languages and words wait here before they're removed for good. "
+        "Deleted cards, images, documents, languages and words wait here before they're removed for good. "
         + "Restoring puts back what the delete took out of other items, unless something newer is there."),
       h("p", { class: "bk-note" }, "Changes made in the tag manager don't come here; undo them there, straight after."),
       list, h("div", { class: "bk-actions" }, emptyButton), orphans,

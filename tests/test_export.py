@@ -242,3 +242,68 @@ def test_printable_pages_for_each_kind_with_everything_escaped(client, world):
         printed = client.get(f"/worlds/{world['id']}/print/{kind}/{made[key]['id']}")
         assert printed.status_code == 200 and expect in printed.text, kind
     assert client.get(f"/worlds/{world['id']}/print/canvas/{made['a']['id']}").status_code == 404
+
+
+# --- captions and the order of images (P1) ---
+
+def _pictured(client, world, title="Holder", visible=True):
+    card = client.post(api(world, "/cards"), json={"type": "character", "title": title, "visible": visible}).json()
+    url = api(world, f"/cards/{card['id']}")
+    for name in ("one.png", "two.png", "three.png"):
+        client.post(f"{url}/images", files={"file": (name, build_png(), "image/png")})
+    ids = [i["id"] for i in client.get(url).json()["card"]["images"]]
+    client.patch(f"{url}/images/{ids[0]}", json={"caption": "first *caption* [x]"})
+    client.patch(f"{url}/images/{ids[2]}", json={"caption": "third caption"})
+    client.put(f"{url}/images/order", json={"ids": [ids[0], ids[2], ids[1]]})
+    return card, ids, url
+
+
+def test_markdown_shows_captions_as_text_in_the_cards_order(client, world):
+    card, ids, _ = _pictured(client, world)
+    archive, _ = download(client, [world])
+    md = next(t for n, t in texts(archive).items() if n.endswith("Holder.md"))
+    assert md.index("images/Holder/one.png") < md.index("images/Holder/three.png") < md.index("images/Holder/two.png")
+    assert "\n*first \\*caption\\* \\[x\\]*\n" in md and "\n*third caption*\n" in md
+    assert not broken_links(archive)
+
+
+def test_hidden_cards_images_and_captions_stay_out_when_hidden_cards_do(client, world):
+    hidden, _, _ = _pictured(client, world, "Secret", visible=False)
+    client.patch(api(world, f"/cards/{hidden['id']}"), json={"visible": False})
+    shown, ids, url = _pictured(client, world, "Open")
+    client.patch(f"{url}/images/{ids[1]}", json={"caption": "open words"})
+    secret = client.get(api(world, f"/cards/{hidden['id']}")).json()["card"]
+    client.patch(api(world, f"/cards/{hidden['id']}/images/{secret['images'][1]['id']}"), json={"caption": "secret words"})
+
+    archive, _ = download(client, [world], hidden=False)
+    names = archive.namelist()
+    assert not [n for n in names if "/images/Secret" in n] and [n for n in names if "/images/Open" in n]
+    all_text = "".join(texts(archive).values())
+    assert "open words" in all_text and "secret words" not in all_text
+
+    archive, _ = download(client, [world], hidden=True)
+    assert [n for n in archive.namelist() if "/images/Secret" in n]
+    assert "secret words" in "".join(texts(archive).values())
+
+
+def test_a_printed_card_shows_its_images_with_captions_escaped_and_names_a_missing_file(client, world):
+    card, ids, url = _pictured(client, world)
+    client.patch(f"{url}/images/{ids[1]}", json={"caption": "<b>not markup</b>"})
+    page = client.get(f"/worlds/{world['id']}/print/card/{card['id']}")
+    assert page.status_code == 200
+    body = page.text
+    for image in ids:
+        assert f'/cards/{card["id"]}/images/{image}"' in body
+    assert body.index(ids[0]) < body.index(ids[2]) < body.index(ids[1])  # the card's order, hero first
+    assert "<figcaption>first *caption* [x]</figcaption>" in body
+    assert "&lt;b&gt;not markup&lt;/b&gt;" in body and "<b>not markup" not in body
+
+    stored = client.get(url).json()["card"]["images"][1]
+    paths.image_file(world["id"], card["id"], stored["file"]).unlink()
+    assert "third caption (picture not available)" in client.get(f"/worlds/{world['id']}/print/card/{card['id']}").text
+
+
+def test_a_printed_card_without_images_is_as_it_was(client, world):
+    card = client.post(api(world, "/cards"), json={"type": "character", "title": "Plain"}).json()
+    body = client.get(f"/worlds/{world['id']}/print/card/{card['id']}").text
+    assert "pr-figure" not in body and "Pictures" not in body
