@@ -313,7 +313,7 @@ branch; `data/backups/worlds-20261001-210130/` holds the original files.
 ## 5. What's left for later
 
 Nothing in the spec is outstanding. These were deliberately left out of this pass:
-- **Alias mention-linking** (mentions of a card's title or aliases in other cards' text linking back to it). Aliases are stored trimmed and de-duplicated, ready for it.
+- **Alias mention-linking:** built in F4, F5 and F7; the last gap in the card editor closed in P3, §17.
 - **Free-text notes on a canvas:** done in P2, §17.
 - **Canvas, timeline and relation-tree documents.** They're registered as disabled placeholders in `kinds/placeholders.js`. A real one needs `mount` and `create`, plus a summary in `documents.list_documents`, and the sidebar, tabs, panes, persistence and quick-create pick it up.
 - **Ctrl/Cmd+W.** The browser reserves it.
@@ -4625,7 +4625,7 @@ Written for the user, 2026-10-17. Branch `manuscript`, five commits (M1–M5) on
 
 Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P4), built one phase at a time with the user's go-ahead between phases. Branch `followups` from `master` at `e2cbb70`, after `manuscript` was merged; one commit per phase; never merged by me unless asked.
 
-> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 done (`7034016`). P2 built; waiting for the user's go-ahead before reporting on P3.
+> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 done (`7034016`). P2 done (`92a115f`). P3 built; waiting for the user's go-ahead before proposing P4.
 
 ### Confirmed decisions (from the brief)
 - **Never contribute writing.** Planning interface only; test text is synthetic filler, never text from the user's worlds.
@@ -4641,8 +4641,8 @@ Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P
 |---|---|---|
 | P0. Merge question | `8866e0a` | done: merged at the user's "yes merge now" |
 | P1. Attached-images gallery and captions | `7034016` | done |
-| P2. Free-text notes on a Canvas | (this commit) | built, waiting for the user |
-| P3. Alias mention-linking | | not started |
+| P2. Free-text notes on a Canvas | `92a115f` | done |
+| P3. Alias mention-linking | (this commit) | built, waiting for the user |
 | P4. Contrast fixes | | not started |
 
 ### P0
@@ -4820,3 +4820,77 @@ Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P
 | `f2_filters` (one drag onto a canvas) | Not listed for P2, and adding a card to a canvas is covered by `p2_notes`; dragging from the sidebar wasn't changed |
 | The whole Edge suite, slow pytest, speed and performance scripts | Policy: the full tier runs once, at the end of the job. `f3_search` and `f4_mentions` do take their own small timings on the synthetic world, and they pass; notes add only a loop over canvases when the documents change |
 | Edge checks in other styles | Policy: only `p2_notes`, the new surface, ran in all four |
+
+### P3: what's still missing (reported 2026-11-04)
+**The spec:** §1 lists "Link-mentions (auto-linking alias text)" as deferred, and §5 says "mentions of a card's title or aliases in other cards' text linking back to it". The user's original wish adds dotted underlines, as on vvd.world.
+
+**Measured with a throwaway Edge probe on the current code** (a card with aliases, placeholder text in another card):
+
+| Asked for | Today |
+|---|---|
+| An alias in a section's text is marked (any case, whole words, multi-word) | Yes. "Docksideish" isn't; an alias under 3 characters isn't, by design |
+| Hover or Ctrl+. shows the card | Yes, with "Also called …" |
+| A click opens the card; Ctrl+click and Ctrl+Enter open it beside | Yes |
+| An alias two cards share | Yes: a menu asks which |
+| A card with mention-finding off | Not marked, as designed |
+| A card's own alias in its own text | Not marked, as designed |
+| The card lists where it's named (the link back) | Yes: "Mentioned in", with a button to the source |
+| A new alias | Marked at once |
+| **An alias in a section heading** | **Counted in "Mentioned in", but not marked in the editor** |
+| **An alias in a one-line text property** | **The same** |
+| **An alias in a custom property's value** | **The same** |
+
+**Not a gap:** the dotted underline. F5 gave card names a solid underline, confirmed by the user on 2026-10-10, because dotted is the dictionary's.
+
+**Outside P3 (the card editor), not proposed:** timeline entries' notes are also counted but not marked.
+
+### P3: the user's answers (2026-11-04)
+1. **Option 1:** mark names and aliases in section headings, one-line text properties and custom property values. A plain click edits; hover or Ctrl+. shows the preview; Ctrl+click and Ctrl+Enter open the card.
+2. **Stop if marking needs a conversion.** It didn't: all three were already editable elements (`makeEditable`), like section bodies.
+3. **The alias click test goes in `f7_click`, and one typing check in a marked property field in `f5_marks`.** No speed scripts.
+4. **Dictionary words stay out of those three fields,** as in F5.
+
+### P3 as built
+No data changes: marks are display only, and nothing is stored. JavaScript only.
+- **`js/marks.js`:** `watch(el, { shortField: true })`. Only the card-name source registers for such an element, so the dictionary never scans it. `clickOpensAt(hit)` is false there, so a plain click and the hand pointer stay out of it; Ctrl+click and Ctrl+Enter go on as they did.
+- **`js/mentionmarks.js`:** a short field's mark carries that, and its preview's hint says "Ctrl+click to open beside" rather than "Click to open".
+- **`js/kinds/card.js`:** a section's heading is watched once it's in the page. The engine forgets elements that aren't connected, and its body is watched first.
+- **`js/properties.js`:** one-line text properties and custom property values. A custom property's name isn't marked: mentions don't count it.
+- **A card's own names** aren't marked in its own heading or properties, as in its text.
+- **Docs:** `docs/manual-test-checklist.md` **40. Card names in headings and one-line properties**, 7 steps.
+
+**Found while checking (fixed):** a test fault: the fixture has a card named "Zub", so typing "zub" in a field correctly marked it. The check now types a word only in the dictionary.
+
+**Verified (P3, on mains power):**
+- **pytest, fast tier:** 428 passed in 141 s. No new pytest: no Python changed.
+- **`f7_click`, 66 of 66 (25 new):** an alias in section text opens its card by a click and by Ctrl+click. In each of the three fields: the right names marked (own name and dictionary words not); hover's preview and hint; no hand pointer; a plain click opens nothing and places the cursor; Ctrl+click and Ctrl+Enter open the card beside; Ctrl+. shows the preview; none of it changes the text.
+- **`f5_marks`, 39 of 39 (7 new):** typing in a marked one-line property, read through the highlights as this check reads them: no mark until the name is whole, then names and aliases marked as they're typed, no dictionary word, the text exact with no markup, the caret kept, a mark following its name when typing before it, and saved as typed.
+- **`f4_mentions` 37 of 37, `d6_layout` 5 of 5:** unchanged.
+- **All four styles:** a heading, a one-line property and a custom value, by screenshots (a throwaway script, not a check): the underline reads in each, including Mirage Dusk's capitals and Weathered Folio's ruled lines.
+
+**Not verified (P3):**
+- **Typing speed in these fields:** no speed scripts, as asked. They're short, and `f4_mentions`' own timing still passes.
+- **A real Windows IME in these fields;** a screen reader.
+
+**Left out:**
+- **Timeline entries' notes** are also counted and not marked; they're outside the card editor.
+- **Clicking "Mentioned in"** opens the source card, not the place in it.
+
+**Test time (P3):**
+| What | Time | Result |
+|---|---|---|
+| Fast tier, once | 143 s | 428 passed |
+| `f7_click` | 34 s | 66 of 66 |
+| `f5_marks` | 24 s | 39 of 39 |
+| `f4_mentions` | 17 s | 37 of 37 |
+| `d6_layout` | 4 s | 5 of 5 |
+| **Phase-end total** | **222 s (3 min 42 s)** | under the 5 minutes |
+| Before it: `f7_click` 35 s, `f5_marks` 17 s (stopped on the test fault) | 52 s | |
+| The gap's probe (2 runs, about 15 s), the style screenshots (2 runs, about 10 s) | about 25 s | |
+| **Everything** | **about 300 s (5 min)** | at the 5 minutes |
+
+| Deliberately not run | Why |
+|---|---|
+| `f5_speed` and every other speed script | You said not to |
+| `f1_tags`, `keyboard` and the rest of the Edge suite, slow pytest | Not in your list for P3; the full tier runs once, at the end of the job |
+| The listed checks in other styles | Policy: Ember Tide only; the three fields were looked at in all four by screenshot |

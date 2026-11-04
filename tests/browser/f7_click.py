@@ -37,15 +37,26 @@ api.patch(f"{W}/documents/{language['id']}", json={"data": {"detect": True}})
 zub = api.post(f"{W}/languages/{language['id']}/words", json={
     "spelling": "zub", "senses": [{"definition": "a river stone", "example": "They met at Kalud today."}]}).json()["word"]
 
-kalud = card("Kalud", "place", sections=[{"heading": "Overview", "body": "A windy coast."}])
+kalud = card("Kalud", "place", aliases=["The Reach"], sections=[{"heading": "Overview", "body": "A windy coast."}])
 keep_a = card("Keep", "place")
 keep_b = card("Keep", "item")
 BODY = "Kalud stands by the sea.\nKeep the light here.\nPlain words follow and a zub too.\nThe last word is Kalud"
 writer = card("Writer", "place", sections=[{"heading": "", "body": BODY}], fields={"features": "Seen from Kalud at dawn."})
 api.patch(f"{W}/cards/{writer['id']}", json={"properties": ["features"]})
 
+# P3: an alias in section text, and names and aliases in the three short fields.
+ctype = next(t for t in api.get(f"{W}/card-types").json() if t["id"] == "character")
+TEXT_KEY = next(f["key"] for f in ctype["fields"] if f["kind"] == "text")
+fielded = card("Fielded", "character",
+               sections=[{"heading": "Kalud and Fielded and a zub", "body": "We sailed past the reach today."}],
+               properties=[TEXT_KEY], fields={TEXT_KEY: "Guard of the reach and a zub"},
+               custom_properties=[{"id": "p1", "label": "Own", "value": "Kalud"}])
+
 PANE = ".pane.is-active"
 BODY_SEL = ".section-body"
+HEADING_SEL = ".section-heading-text"
+LINE_SEL = ".prop:not(.is-custom) .prop-text:not(.is-multiline)"
+CUSTOM_SEL = ".prop.is-custom dd .prop-text"
 PROP_SEL = ".prop-text.is-multiline"
 EXAMPLE_SEL = ".lx-example"
 
@@ -240,6 +251,87 @@ try:
         page.wait_for_timeout(1500)
         body = api.get(f"{W}/cards/{writer['id']}").json()["card"]["sections"][0]["body"]
         check("text typed in the section just before the click is saved", body == "Typed now. " + BODY, repr(body[:40]))
+
+        # --- an alias: marked, and a click opens its card (P3) ---
+        fielded_key = f"card:{fielded['id']}"
+
+        def open_fielded():
+            page.evaluate(f"worldbuilder.workspace.open('card', '{fielded['id']}', {{ focus: true }})")
+            page.wait_for_function(f"worldbuilder.workspace.activePane.tabKey === '{fielded_key}'")
+            page.wait_for_selector(f"{PANE} {BODY_SEL}")
+            page.wait_for_function("[...CSS.highlights.get('mention'), ...CSS.highlights.get('mention-hover')].some((r) => r.startContainer.parentElement.closest('.pane.is-active .section-body'))", timeout=8000)
+
+        def caret_in_field(sel, text, offset=1):
+            page.evaluate("""([sel, t, k]) => { const el = document.querySelector(sel); const node = el.firstChild;
+              const at = node.data.indexOf(t) + k; el.focus(); const r = document.createRange(); r.setStart(node, at); r.collapse(true);
+              getSelection().removeAllRanges(); getSelection().addRange(r); }""", [f"{PANE} {sel}", text, offset])
+
+        def marked_in(sel):
+            return page.evaluate("""(sel) => [...CSS.highlights.get('mention'), ...CSS.highlights.get('mention-hover')]
+              .filter((r) => r.startContainer.parentElement.closest(sel)).map((r) => r.toString())""", f"{PANE} {sel}")
+
+        open_fielded()
+        x, y, *_ = mark_point(page, "the reach", BODY_SEL)
+        page.mouse.click(x, y)
+        page.wait_for_function(f"worldbuilder.workspace.activePane.tabKey === '{kalud_key}'", timeout=3000)
+        check("a click on an alias in section text opens its card", True)
+        open_fielded()
+        x, y, *_ = mark_point(page, "the reach", BODY_SEL)
+        page.keyboard.down("Control")
+        page.mouse.click(x, y)
+        page.keyboard.up("Control")
+        page.wait_for_function("worldbuilder.workspace.panes.length === 2", timeout=3000)
+        check("Ctrl+click on an alias opens its card beside", active() == kalud_key, active())
+        page.evaluate("worldbuilder.workspace.closePane(worldbuilder.workspace.activePane)")
+        page.wait_for_timeout(300)
+
+        # --- section headings, one-line properties, custom values: marked, a plain click edits (P3) ---
+        open_fielded()
+        check("a section heading: names and aliases marked, the card's own name and dictionary words not",
+              marked_in(HEADING_SEL) == ["Kalud"], str(marked_in(HEADING_SEL)))
+        check("a one-line property: an alias marked, a dictionary word not", marked_in(LINE_SEL) == ["the reach"], str(marked_in(LINE_SEL)))
+        check("a custom property's value: marked", marked_in(CUSTOM_SEL) == ["Kalud"], str(marked_in(CUSTOM_SEL)))
+        check("no dictionary marks in any of the three", not page.evaluate("""(pane) => [...CSS.highlights.get('lexicon')]
+              .some((r) => r.startContainer.parentElement.closest(pane + ' .section-heading-text, ' + pane + ' .prop-text'))""", PANE))
+
+        for label, sel, name in (("a heading", HEADING_SEL, "Kalud"), ("a one-line property", LINE_SEL, "the reach"), ("a custom value", CUSTOM_SEL, "Kalud")):
+            x, y, *_ = mark_point(page, name, sel)
+            page.mouse.move(x, y)
+            page.wait_for_selector(".lx-tip:not([hidden]) .mp-hint", timeout=4000)
+            hint = page.locator(".lx-tip .mp-hint").inner_text()
+            check(f"{label}: hover shows the preview and says how it opens", hint == "Ctrl+click to open beside" and "Kalud" in page.locator(".lx-tip").inner_text(), hint)
+            check(f"{label}: no hand pointer", page.evaluate(f"getComputedStyle(document.querySelector('{PANE} {sel}')).cursor") != "pointer")
+            page.mouse.click(x, y)
+            page.wait_for_timeout(WAIT)
+            where = page.evaluate(f"document.activeElement === document.querySelector('{PANE} {sel}')")
+            check(f"{label}: a plain click opens nothing and places the cursor there", active() == fielded_key and panes() == 1 and where and page.evaluate("getSelection().isCollapsed"),
+                  f"{active()} {panes()} {where}")
+            page.keyboard.press("Escape")
+            page.mouse.move(5, 5)
+
+            page.keyboard.down("Control")
+            page.mouse.click(x, y)
+            page.keyboard.up("Control")
+            page.wait_for_function("worldbuilder.workspace.panes.length === 2", timeout=3000)
+            check(f"{label}: Ctrl+click opens the card beside", active() == kalud_key, active())
+            page.evaluate("worldbuilder.workspace.closePane(worldbuilder.workspace.activePane)")
+            page.wait_for_timeout(300)
+
+            caret_in_field(sel, name, 2)
+            page.keyboard.press("Control+.")
+            page.wait_for_selector(".lx-tip:not([hidden]) .mp-card", timeout=3000)
+            check(f"{label}: Ctrl+. shows the preview", "Kalud" in page.locator(".lx-tip").inner_text())
+            page.keyboard.press("Escape")
+            caret_in_field(sel, name, 2)
+            page.keyboard.press("Control+Enter")
+            page.wait_for_function("worldbuilder.workspace.panes.length === 2", timeout=3000)
+            check(f"{label}: Ctrl+Enter opens the card beside", active() == kalud_key, active())
+            page.evaluate("worldbuilder.workspace.closePane(worldbuilder.workspace.activePane)")
+            page.wait_for_timeout(300)
+        saved = api.get(f"{W}/cards/{fielded['id']}").json()["card"]
+        check("none of that changed the text", saved["sections"][0]["heading"] == "Kalud and Fielded and a zub"
+              and saved["fields"][TEXT_KEY] == "Guard of the reach and a zub" and saved["custom_properties"][0]["value"] == "Kalud")
+        open_writer(page)
 
         # --- the switch ---
         open_writer(page)

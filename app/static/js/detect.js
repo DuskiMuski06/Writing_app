@@ -135,7 +135,8 @@ export const detector = new Dictionary();
 engine.add(detector);
 
 /** Mark detected words (and card names) in an editable element; returns a function that stops.
- *  Options: skip() (a spelling not to mark there), card (the card whose own names aren't marked there). */
+ *  Options: skip() (a spelling not to mark there), card (the card whose own names aren't marked there),
+ *  shortField (card names only, and a plain click edits instead of opening). */
 export function watch(el, options) {
   return engine.watch(el, options);
 }

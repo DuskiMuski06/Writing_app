@@ -47,6 +47,9 @@ keep_b = card("Keep", "item")
 quiet = card("Rose", track_mentions=False)
 secret = card("Hidden Vale", "place", visible=False, sections=[{"heading": "", "body": "Nobody goes there."}])
 short = card("Al")
+ctype = next(t for t in api.get(f"{W}/card-types").json() if t["id"] == "character")
+TEXT_KEY = next(f["key"] for f in ctype["fields"] if f["kind"] == "text")
+typed_in = card("Typed in", "character", properties=[TEXT_KEY], fields={TEXT_KEY: ""})
 BODY = ("Kalud and the reach. A zub, the Zub River, taln ar and Taln. Old Varn hold. Red Bay kip. "
         "Keep. A rose. Hidden Vale. Al went. Kaludian.")
 writer = card("Writer", sections=[{"heading": "", "body": BODY}])
@@ -222,6 +225,31 @@ try:
         page.evaluate(f"worldbuilder.store.setCard({{...worldbuilder.store.cachedCard('{taln['id']}') || {{}}, id: '{taln['id']}', type: 'character', title: 'Taln', aliases: ['went'], tags: [], revision: 99, updated_at: 'x'}}, 'server')")
         page.wait_for_function("[...CSS.highlights.get('mention')].some((r) => r.toString() === 'went')", timeout=5000)
         check("a new alias is marked at once (from the store's summaries)", True)
+
+        # --- typing in a marked one-line property (P3) ---
+        page.evaluate(f"worldbuilder.workspace.open('card', '{typed_in['id']}', {{ focus: true }})")
+        field = f"{pane} .prop-text:not(.is-multiline)"
+        page.wait_for_selector(field)
+        page.locator(field).first.click()
+        in_field = lambda: sorted(page.evaluate("""(sel) => [...CSS.highlights.get('mention')].filter((r) => r.startContainer.parentElement.closest(sel)).map((r) => r.toString())""", field))  # noqa: E731
+        page.keyboard.type("Guard of Kalu")
+        check("typing in a one-line property: not marked until the name is whole", in_field() == [], str(in_field()))
+        page.keyboard.type("d and the reach, a bay kip")
+        page.wait_for_function("(sel) => [...CSS.highlights.get('mention')].filter((r) => r.startContainer.parentElement.closest(sel)).length === 2", arg=field, timeout=3000)
+        check("...then names and aliases mark as they're typed", in_field() == ["Kalud", "the reach"], str(in_field()))
+        check("...and no dictionary word", not page.evaluate("""(sel) => [...CSS.highlights.get('lexicon')].some((r) => r.startContainer.parentElement.closest(sel))""", field))
+        text = "Guard of Kalud and the reach, a bay kip"
+        check("...the text is exactly as typed, with no markup added", page.locator(field).first.inner_text() == text and page.evaluate("(sel) => document.querySelector(sel).children.length", field) == 0, page.locator(field).first.inner_text())
+        check("...the caret stays at the end, in the field", page.evaluate("""(sel) => { const s = getSelection(); return document.querySelector(sel).contains(s.focusNode) && s.isCollapsed && s.focusOffset === s.focusNode.data.length; }""", field))
+        page.keyboard.press("Home")
+        page.keyboard.type("Old ")
+        page.wait_for_timeout(100)
+        check("...typing before a mark moves it, still on the name", in_field() == ["Kalud", "the reach"], str(in_field()))
+        page.wait_for_timeout(1500)
+        check("...and it's saved as typed", api.get(f"{W}/cards/{typed_in['id']}").json()["card"]["fields"][TEXT_KEY] == f"Old {text}")
+        page.evaluate(f"worldbuilder.workspace.open('card', '{writer['id']}', {{ focus: true }})")
+        page.wait_for_selector(f"{pane} .section-body")
+        page.wait_for_timeout(300)
 
         # --- tag chips reuse the preview ---
         api.patch(f"{W}/cards/{writer['id']}", json={"tags": ["Kalud"]})

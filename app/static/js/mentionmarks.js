@@ -19,6 +19,10 @@
 // inside a name, or Ctrl/Cmd+click on it, opens the card beside (a menu when the
 // name belongs to several). A switch in the world menu turns the marks off.
 //
+// P3: section headings, one-line text properties and custom property values are
+// marked too (watch(el, { shortField: true })), with names only and no dictionary
+// words. A plain click there edits; Ctrl/Cmd+click and Ctrl/Cmd+Enter open the card.
+//
 // F7: a plain click on a name opens the card in place, as the sidebar does (the
 // engine decides what counts as a click, marks.js). A second switch in the world
 // menu turns that off; then a click just places the caret, as before.
@@ -103,37 +107,37 @@ class CardNames extends MarkSource {
     if (engine.supported) engine.rescan(this);
   }
 
-  editorState({ card = "", exactCase = false } = {}) {
-    return { card, exactCase };
+  editorState({ card = "", exactCase = false, shortField = false } = {}) {
+    return { card, exactCase, shortField };
   }
 
   scanContext(editor) {
-    return { self: editor.card, exactCase: editor.exactCase };
+    return { self: editor.card, exactCase: editor.exactCase, shortField: editor.shortField };
   }
 
   patternFor(editor) {
     return editor.exactCase ? this.exactPattern : this.pattern;
   }
 
-  mark(node, match, { self, exactCase }) {
+  mark(node, match, { self, exactCase, shortField }) {
     const found = exactCase ? this.exact.get(match[0]) : this.names.get(keyOf(match[0]));
     const ids = (found || []).filter((id) => id !== self);
     if (!ids.length) return null;
     const range = new Range();
     range.setStart(node, match.index);
     range.setEnd(node, match.index + match[0].length);
-    return { range, cards: ids };
+    return { range, cards: ids, shortField };
   }
 
   // --- the preview ---
 
   render(mark, hidden = []) {
     this.showing = { ids: mark.cards, hidden, mark };
-    return this.previewContents(mark.cards, hidden, { hint: true });
+    return this.previewContents(mark.cards, hidden, { hint: true, clickEdits: mark.shortField });
   }
 
   // `hint`: how the name opens, for a name in the text (not a tag chip's button).
-  previewContents(ids, hidden = [], { hint = false } = {}) {
+  previewContents(ids, hidden = [], { hint = false, clickEdits = false } = {}) {
     const out = ids.map((id) => this.cardPreview(id)).filter(Boolean);
     // Dictionary words this name hides (overlap.js): "Also in Testlang: …".
     for (const { mark } of hidden) {
@@ -142,7 +146,7 @@ class CardNames extends MarkSource {
           wordEntry(entry, this.store.worldId)));
       }
     }
-    if (hint && out.length) out.push(h("p", { class: "mp-hint" }, this.clickOpens ? HINT_CLICK : HINT_CTRL));
+    if (hint && out.length) out.push(h("p", { class: "mp-hint" }, this.clickOpens && !clickEdits ? HINT_CLICK : HINT_CTRL));
     return out;
   }
 

@@ -870,3 +870,14 @@ Free text on a canvas. Use a throwaway world and type only filler.
 - [ ] **39.15** Untick **Include cards hidden from readers:** a hidden card isn't listed on the canvas's file; a note's text stays as typed, even if it names that card.
 - [ ] **39.16** Delete a canvas with notes, then restore it from **Trash…**: the notes are back. Delete a card on it: the notes stay.
 - [ ] **39.17** Check a note, an empty note and the editor (with the message showing) in all four styles.
+
+## 40. Card names in headings and one-line properties (P3)
+Names and aliases in short fields. Use a throwaway world.
+
+- [ ] **40.1** Give a card an alias. In another card, type that alias in a **section heading**, in a **one-line text property** and in a **custom property's value**: each is underlined as you finish the word (any case, whole words).
+- [ ] **40.2** Rest the pointer on one: the preview shows the card, and its hint says "Ctrl+click to open beside". The pointer stays a text cursor there.
+- [ ] **40.3** A **plain click** on it opens nothing: the cursor goes there, ready to edit. Do it in a property whose whole value is the name.
+- [ ] **40.4** ⌨ **Ctrl+click**, or the cursor in the name and **Ctrl+Enter**, opens the card beside. **Ctrl+.** shows the preview.
+- [ ] **40.5** In a section's body nothing changed: a plain click on a name still opens the card.
+- [ ] **40.6** A dictionary word with detection on isn't marked in those three places, and still is in section bodies and long-text properties.
+- [ ] **40.7** A card's own name and aliases aren't marked in its own heading or properties.

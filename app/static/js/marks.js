@@ -169,6 +169,8 @@ class MarkEngine {
     state.observer.observe(el, { characterData: true, characterDataOldValue: true, childList: true, subtree: true });
     this.elements.set(el, state);
     for (const source of this.sources) {
+      // A short field (a heading, a one-line property): card names only, as chosen in P3.
+      if (options.shortField && source.kind !== "name") continue;
       source.editors.set(el, { ranges: [], shown: new Set(), links: Boolean(options.links), ...source.editorState(options) });
     }
     this.scan(el, state);
@@ -551,7 +553,7 @@ class MarkEngine {
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= CLICK_SLOP) return;  // a drag
     if (!window.getSelection()?.isCollapsed) return;  // something was selected
     const hit = this.hitAt(event.clientX, event.clientY);
-    if (!hit?.source.open || !hit.source.clickOpens) return;
+    if (!hit?.source.open || !this.clickOpensAt(hit)) return;
     const x = event.clientX;
     const y = event.clientY;
     this.pending = setTimeout(() => {
@@ -560,6 +562,11 @@ class MarkEngine {
       this.hide();
       hit.source.open(hit.mark, { beside: false, x, y });
     }, OPEN_DELAY);
+  }
+
+  // In a short field a plain click edits: there's little else in it to click on.
+  clickOpensAt(hit) {
+    return hit.source.clickOpens && !this.elements.get(hit.el)?.options.shortField;
   }
 
   cancelOpen() {
@@ -577,7 +584,7 @@ class MarkEngine {
 
   hoverAt(x, y) {
     const hit = this.hitAt(x, y);
-    this.setHand(hit?.source.open && hit.source.clickOpens ? hit.el : null);
+    this.setHand(hit?.source.open && this.clickOpensAt(hit) ? hit.el : null);
     if (hit?.mark.range === this.hover?.mark.range) return;
     this.setHover(hit);
     clearTimeout(this.hoverTimer);

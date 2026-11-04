@@ -28,7 +28,8 @@ function textEditor(field, onValue, multiline, cardId = "") {
     multiline, label: field.label, placeholder: "Empty", onChange: onValue,
   });
   // Long text: dictionary words with detection on, and other cards' names, are marked.
-  if (multiline) detectWords(el, { card: cardId });
+  // One line: card names only, and a plain click edits (P3).
+  detectWords(el, multiline ? { card: cardId } : { card: cardId, shortField: true });
   return { el, set: (value) => setText(el, value ?? ""), focus: () => el.focus() };
 }
 
@@ -156,7 +157,7 @@ function editorFor(field, handlers, ctx, selfId) {
     case "multiselect": return multiselectEditor(field, handlers.onValue);
     case "card_ref": return cardRefEditor(field, handlers.onValue, ctx, selfId);
     case "world_date": return worldDateEditor(field, handlers.onValue, handlers.onInvalid, ctx);
-    default: return textEditor(field, handlers.onValue, false);
+    default: return textEditor(field, handlers.onValue, false, selfId);
   }
 }
 
@@ -221,6 +222,7 @@ export class PropertiesEditor {
       label: "Property value", placeholder: "Empty",
       onChange: (text) => this.editCustom(prop.id, { value: text }),
     });
+    detectWords(value, { card: view.id, shortField: true });
     const remove = iconButton("x", "Remove custom property", { class: "icon-button prop-remove" });
     remove.addEventListener("click", () => this.removeCustom(prop.id));
     const row = h("div", { class: "prop is-custom" }, h("dt", {}, label), h("dd", {}, value, remove));

@@ -922,6 +922,12 @@ class CardView {
       if (this.sectionsEl.children[index] !== parts.root) {
         this.sectionsEl.insertBefore(parts.root, this.sectionsEl.children[index] || null);
       }
+      // Once it's in the page: the engine forgets what isn't connected, and the
+      // section's body has just been watched, which would have forgotten this.
+      if (!parts.headingWatched) {
+        parts.headingWatched = true;
+        detectWords(parts.heading, { card: this.id, shortField: true });
+      }
       parts.up.disabled = index === 0;
       parts.down.disabled = index === sections.length - 1;
     });
