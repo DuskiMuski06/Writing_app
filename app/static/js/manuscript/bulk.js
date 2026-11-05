@@ -4,7 +4,7 @@
 import { api } from "../api.js";
 import { confirmDialog } from "../dialogs.js";
 import { offerUndo } from "../undo.js";
-import { insertText, readText, select } from "./text.js";
+import { historyStep, insertText, readText, select } from "./text.js";
 
 // view: { editor, session, ctx, say }. transform(text) -> the new text.
 export async function bulkEdit(view, { title, message, confirmLabel, note, transform, done }) {
@@ -31,7 +31,7 @@ export async function bulkEdit(view, { title, message, confirmLabel, note, trans
   view.say(done);
   offerUndo(view.ctx.notify, done, () => {
     editor.focus();
-    document.execCommand("undo");
+    historyStep(editor, "undo");
   });
   return true;
 }

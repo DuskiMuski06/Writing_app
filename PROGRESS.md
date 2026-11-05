@@ -5074,13 +5074,13 @@ Written for the user, 2026-11-05. Branch `followups`, from `master` at `e2cbb70`
 
 Formatting on the chapter writing page, by buttons and shortcuts, visible while writing. The text stays plain Markdown-style text on disk; formatting is markers in the text. Requested 2026-11-05 with a written brief (P0–P5), one phase at a time with the user's go-ahead between phases. Branch `expression` from `master` at `5b2eeb2`; one commit per phase; merged only when the user says so.
 
-> **Status (2026-11-05):** P0 sent, waiting for the user's choice. Nothing is built: no app code changed, and every measurement below was throwaway.
+> **Status (2026-11-06):** P0 and P1 built and committed; P1's acceptance limits met. Waiting for the go-ahead on P2's approach.
 
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
-| P0. Proposal | this commit | sent, waiting for the user's choice |
-| P1. Inline formatting and the toolbar row | | not started |
+| P0. Proposal | `51c5aad` | answered 2026-11-05 |
+| P1. Inline formatting and the toolbar row | this commit | built, waiting for the user |
 | P2. Alignment and indentation | | not started |
 | P3. Blocks and page layout | | not started |
 | P4. Write in a script | | not started |
@@ -5173,6 +5173,53 @@ Beyond the brief's list: hiding markers (always shown, faded); markers across li
 6. May I run a read-only count of markers in the real worlds (numbers only, no text)?
 7. Finding a phrase across a marker fails (`very bold word` in `very **bold** word`), and a card name split by a marker isn't matched. Accept?
 
+### P0: the user's answers (2026-11-05)
+1. **Option 1,** on conditions: in P1, first measure the lighter variant (one element per run, markers faded by the Highlight API) and a 1% density, and build with whichever is faster. Acceptance, in an alternated run: a chapter without markers shows no measurable difference from today; at 1% the median stays at or under 30 ms even in the slow state; at 4% up to 35 ms is acceptable. All three are reported. A line's spans are never rebuilt during a composition (between compositionstart and compositionend, or while `event.isComposing`); the user types Spanish accents with dead keys, so there's a test and a manual item with a real Spanish keyboard.
+2. **`{center} line`** in place of `->line<-`.
+3. **Every renderer follows print's rule.** The three disagreements are fixed in P1 with the parity test, and listed in the report as the only change to existing Reading mode.
+4. **Word count:** markup-only tokens stop counting (`---`, `***`, `#`, `>`, list bullets and numbers, fence lines, `{…}` line markers, `{pagebreak}`); words inside formatted text count. Section 18 records how much the synthetic manuscript's count drops.
+5. **Smart punctuation:** off for chapters already written, on for new ones (P5).
+6. **Read-only count of the real worlds:** yes, numbers only, no text shown, no file written.
+7. **Both limits accepted,** and listed in the manual checklist.
+
+**Markdown export, added by the user:** a blank line after every opening `<div>` and before its closing tag, since CommonMark doesn't read Markdown directly inside an HTML block. Inside a single-line wrapper (`<p align="center">`), inline formatting is written as `<strong>`, `<em>` and `<u>`. A test that `**bold**` inside a centred line and a centred passage comes out bold.
+
+**Testing, from the user:** P0 went over budget, and rule 9 says to stop and tell the user before that happens. The fixed measuring step and the rebuilt synthetic world are kept for P1.
+
+### The read-only count (2026-11-05)
+Run once over the real `data/worlds`: totals across all worlds, no names or text, no file written, nothing changed. **2 chapter files with text, 263 words. Every marker counted 0:** bold, both italics, underline, `***word***`, `**[[Name]]**`, a star or underscore inside a word, line markers, fences, page breaks, script spans, scene breaks, headings, quotes, bullets and numbers. So no existing chapter changes, and answer 4 drops the real count by 0 words.
+
+### P1: the approach (sent 2026-11-05)
+**Two corrections to the P0 proposal, both found against the code:**
+- **Bold has no hug rule in print's code:** `** word **` and `wo**rd**` are bold in both renderers today. Answer 3 says print's rule, so bold stays as it is; only italic and underline hug.
+- **`**a *b* c**` is a fourth change to existing display:** both renderers leave the outer stars showing today. The buttons can produce it, so the proposal is to nest it, in Reading and print too, and list it in the report beside the three. The real count of it is 0.
+
+**Order of work:**
+1. **Decide first.** The fixed step goes into the repo as `tests/browser/e_speed.py`, and "today" is served from `master`. Spans against the lighter variant, at 1% and 4%, alternated. The faster one is built; within 1 ms of each other is a tie, and the tie goes to spans, the simpler one with no highlight repaints.
+2. **One rule set, two twins.** `static/js/manuscript/format.js` (pure, no DOM) and `app/manuscript_format.py`: the inline parser, the block tree and the word count, as `links.js` and `manuscript_links.py` are. One case table, `tests/fixtures/format_cases.json`, run in both by `tests/test_manuscript_format.py` under Node: the parity test. `reading.js` and `compile.py` both draw from the tree. A `[[link]]` is one atom, so markers inside it never format.
+3. **Writing mode.** `text.js` builds lines from the parser, and after each input checks only the lines touched, with a fast path for a line holding no `*`, `_` or `+`. A rebuild goes through `insertHTML`, keeps the caret, and runs only when a line's markers changed.
+4. **Composition.** No check or rebuild while `session.composing` or `event.isComposing`, nor shortcuts or buttons; the check runs once at `compositionend`.
+5. **Undo.** Ctrl+Z, Ctrl+Y and the menu's Undo go through one step that skips steps where the text didn't change. `bulk.js`'s Undo uses it too. No rebuild after undo, which would wipe redo.
+6. **The toolbar row.** `role="toolbar"`, arrow keys inside, `aria-pressed`, `aria-keyshortcuts`, tooltips with the shortcut. Changes announced in words. Write mode only, quiet in Focus. Markers faded with `--text-muted`.
+7. **The word count** in both twins, used by the footer, target, plan summary, history summaries, compile and the trash. The characters figure stays the raw count.
+8. **Elsewhere.** Markdown: `++word++` becomes `<u>word</u>`. Snippets in backlinks and Ctrl+K leave out complete inline markers.
+
+**What a button or shortcut does:**
+| Where | Result |
+|---|---|
+| Selection, not formatted that way | markers added hugging the text, spaces left outside; one Ctrl+Z |
+| Selection inside a formatted run | that run's markers removed; the selection stays on the same letters |
+| Selection partly formatted | one run over the whole selection |
+| Selection across lines | each line wrapped on its own, as markers never cross a line; one Ctrl+Z |
+| Caret inside a word | that word; the caret stays on its letter |
+| Caret inside a formatted run | that run's markers removed |
+| Caret anywhere else | an empty pair with the caret between; pressing again removes it |
+| Touching a `[[link]]` | the whole link is wrapped, never inside its brackets |
+
+**New files:** `format.js`, `manuscript_format.py`, `format_cases.json`, `test_manuscript_format.py`, `tests/browser/e1_format.py` (the row and markers, all four styles once, dead keys simulated with no rebuild during composition), `e_speed.py`, and checklist section 42 (real Spanish dead keys, Ctrl+U by hand, both limits). The `m2_writing` line "Ctrl+B adds no bold" changes.
+
+**If acceptance fails:** stop before committing and report the numbers. A speed miss isn't patched by raising the limit.
+
 ### P0: time
 | Run | Time | Why |
 |---|---|---|
@@ -5188,3 +5235,97 @@ Beyond the brief's list: hiding markers (always shown, faded); markers across li
 Not run: pytest and every Edge check (no app code changed); `m3_perf` (no marks code changed); options 2 and 3 for speed (only the recommended option was asked for).
 
 **For whoever continues:** a world kept in a session's scratchpad isn't found by the next session reliably, and the speed scripts hard-code the id `synthetic-large-world-6e9b16`, so a new build's folder and the `id` in its `world.json` were renamed to match.
+
+### P1: the user's answers (2026-11-05)
+About 7 minutes of tests approved, with the cuts proposed. `**a *b* c**` nests in every renderer, and is listed as a fourth change.
+
+### P1: choosing between spans and the lighter variant
+Spans in each run (three elements a run) against one element a run with markers faded by the Highlight API. Alternated, 2 rounds, with the CPU slowed.
+
+| Run | Density | Spans, median / p95 | Lighter, median / p95 | Today |
+|---|---|---|---|---|
+| CPU 2x | 1% | 34.0 / 52.1 ms | 30.8 / 41.7 ms | |
+| CPU 2x | 4% | 39.1 / 73.5 ms | 41.0 / 89.8 ms | |
+| CPU 1.5x | 1% | 33.1 / 51.5 ms | 37.6 / 54.1 ms | 35.8 / 48.8 ms |
+| CPU 1.5x | 4% | 40.9 / 50.2 ms | 39.6 / 60.7 ms | 37.3 / 48.5 ms |
+
+**A tie, so spans, by the rule sent with the approach:** the two runs' averages are within 1 ms at both densities (33.6 and 34.2 ms; 40.0 and 40.3 ms). Spans also had the better p95 at 4% in both runs.
+
+**A fault in P0's measure:** Chromium refuses a command inside another, so the rebuild didn't really run in P0's "closing key" numbers (33.0 ms). Measured properly it's the 43–58 ms below. The build runs the check after the command returns.
+
+### P1 as built
+- **`app/static/js/manuscript/format.js`** and its twin **`app/manuscript_format.py`:** the inline parser in print's rules and order, the block tree, the word count. `format.js` also holds what the buttons do; `manuscript_format.py` holds the Markdown line and the snippets. Pure, checked on one table.
+- **`reading.js`, `compile.py`:** both draw from the tree, so a link stays one object in print too.
+- **`text.js`:** lines built from the parser; `syncLines` (the lines an edit touched, rebuilt through `insertHTML` only when their markers changed); `historyStep` (undo and redo skip steps that changed no text); `toggleFormat`; the selection put back on the same letters on undo and redo.
+- **`formatbar.js`:** the row, `role="toolbar"`, one tab stop with arrow keys, Home and End; `aria-pressed`, `aria-keyshortcuts`, tooltips with the shortcut; changes announced ("Bold on."). Only the caret's line is read as the caret moves.
+- **`chapter.js`, `bulk.js`:** the wiring. Replace all's Undo uses `historyStep`.
+- **`workspace.css`:** tokens only. Bold is weight 600, the heaviest most faces have. Markers use `--text-muted`, not `opacity` (36.5 ms against 32.0 ms in P0).
+- **Word count:** one rule in both twins, used by the footer, target, plan summary, history summaries, compile and the trash. The characters figure stays the raw count.
+- **Markdown:** `++word++` is written `<u>word</u>`; the rest as typed.
+- **Snippets** in backlinks and Ctrl+K leave out complete inline markers, with their ranges on the same words.
+
+**Only these change how existing text is shown (Reading and print):**
+| Text | Reading before | Print before | Now, both |
+|---|---|---|---|
+| `2*3*4`, `snake_case_word` | wrongly italic | plain | plain |
+| `***word***` | stars left around bold | bold italic | bold italic |
+| `**[[Name]]**` | brackets showing | bold name | bold name |
+| `**a *b* c**` (the fourth, approved) | outer stars showing | outer stars showing | bold, with italic inside |
+
+The real worlds hold none of them (the count above). Writing mode now shows `**x**`, `*x*`, `_x_` formatted, which is the job.
+
+**Decisions made while building:**
+1. **Fence and line-marker forms stop counting as words now,** though they only format from P2: the count doesn't change again later. A fence line never counts, paired or not, so the total doesn't jump while a passage is being typed. An unknown form (`::: other`, `{other}`) is plain text and counts.
+2. **Tokens that are only `**` or `++`, such as `** word **`'s markers or an empty `****`, don't count.** A lone `*` does.
+3. **Italic or underline on part of a word takes the whole word,** since they can't open or close inside one. Bold can (`wo**rd**s`), as print's rule allows.
+4. **A selection that takes in a run's markers counts as inside it.** Otherwise a selection left by a multi-line button press wouldn't turn off with the next press.
+
+**Found while testing (fixed):**
+- **Pasting into an empty line lost every line break after a rebuild.** The browser nests pasted blocks when an insert replaces whole lines; the rebuild read the wrapper as one line. The 50,000-word paste check caught it, in a working tree only: nothing was committed, and no real data was involved. Now the innermost blocks are the lines everywhere, and **a rebuild that would change one character is taken back**.
+- **A paste starting or ending in a blank line gained another line** (for example `L1` and a blank line, in the middle of a line). The nesting probes show the browser doing this with the same command today's code uses. Every multi-line insert is now checked against the exact expected text. If it's wrong it's undone and redone as a whole-chapter replacement, still one Ctrl+Z. Tested in 70 combinations of position and text. If even that fails, nothing changes and it says so.
+- **Offsets after a nested paste:** by reading the code, today's `positionAt` and `offsetOf` count a nested block as one line, so find highlights and jumps after such a paste would be off until the chapter is reopened. Not measured on the old code; fixed by the same change.
+- **Undoing a button press left the whole line selected;** the selection now goes back. **Redo moved the caret to the line's end;** kept now. **A save from elsewhere** didn't get its spans; the insert now names the lines it touched.
+- **Test faults:** several offsets, a comparison merging a tag with its text, a test that never saved its text, a `flat` probe that counted the editor itself, a route handler Playwright called with two arguments.
+
+**Not caused by this job:** in automation, Ctrl+Z after typing takes back one character at a time. The old code does the same, measured side by side. Why isn't known, and real typing may differ.
+
+### P1: acceptance (`tests/browser/e_speed.py`, alternated, 2 rounds, 60 keys each side)
+The machine was in its slow state by itself, so no CPU slowing was used (the old code read 21.8 ms).
+
+| Chapter | Old code, median / p95 | Now, median / p95 | Limit | Result |
+|---|---|---|---|---|
+| No markers | 21.6 / 28.6 ms | 22.5 / 28.0 ms | within 2 ms | **met** |
+| 1% marked | 19.6 / 27.9 ms | 23.5 / 29.9 ms | median ≤ 30 ms | **met** |
+| 4% marked | 22.1 / 27.8 ms | 30.4 / 36.0 ms | median ≤ 35 ms | **met** |
+
+| Also measured | 1% | 4% |
+|---|---|---|
+| The key that closes a marker, median / slowest | 43.2 / 51.7 ms | 57.7 / 75.1 ms |
+| Ctrl+Z, median / slowest | 48.5 / 58.6 ms | 72.0 / 89.7 ms |
+| Open the long chapter, old / now | 188 / 209 ms | 195 / 241 ms |
+
+- **Pasting 50,000 words, 4% marked:** 540 ms, exact. Before the fixes above it wasn't exact.
+- **These typing numbers are from before the paste fixes.** Those changed the insert path and how a line is found, not the check on each key, so typing wasn't measured again.
+- **Word count on the synthetic manuscript:** 330,000 words by the old count and by the new, a drop of 0: its filler has no markup. The real worlds also drop 0 (263 words).
+
+### P1: verified
+- **`tests/test_manuscript_format.py`, 87:** 37 parity cases against the server's parser, print's HTML and the page's parser under Node; the four display changes named; 42 word-count cases in both twins; 33 button cases (markers and selection); Markdown; snippets.
+- **`tests/browser/e1_format.py`, 69 of 69,** in Edge: the row; each shortcut and button; one Ctrl+Z with the selection back, Ctrl+Y, pressing again; the buttons following the caret; several lines; typing markers by hand with faded markers; undo and redo through spans; Enter and deleting in a run; pasting in 14 places with 5 texts; a nested line; composition (rebuilds counted: none during, one after; Ctrl+B and the button refused during); card names and links inside bold, Ctrl+click on one; the link picker; find, Replace and Replace all inside runs; a save from elsewhere; the count on page and server; Reading mode against all 37 cases; export and print; Focus mode; all four styles, once (names and contrast, screenshots looked at).
+- **Test map:** one grep confirmed it (the manuscript's pytest files, plus the new parity file).
+
+**Not verified:** real Spanish dead keys and real Ctrl+U (`docs/manual-test-checklist.md` section 42, by hand); a screen reader; printing on paper; Firefox and Safari.
+
+### P1: time
+| Run | Time | Note |
+|---|---|---|
+| Choosing the variant | 146 s | planned 40; one failed run (33 s), one tie-break (66 s) |
+| `e_speed` acceptance | 95 s | planned 65 |
+| `e_speed`, the paste alone | 21 s | after the paste fixes |
+| Probes for the paste bug and undo | about 45 s | not planned |
+| `e1_format`, four runs | 84 s | planned one (about 30 s) |
+| `m2_writing`, `m3_links`, `b4_history`, `b5_export` | 51 s | all passing |
+| pytest while editing | about 8 s | planned 60 |
+| **Fast tier** | **132 s** | **519 passed** |
+| **Total** | **about 582 s** | **about 160 s over the 420 s approved** |
+
+**Deliberately not run:** `m2_perf`, replaced by the acceptance run, as approved. `m4_backlinks` and `f5_marks`, moved to the full tier to make room for the variant runs, with marks inside bold in `e1_format` and snippets in pytest. `f7_click` and `m5_planner`, cut as approved. `f4_mentions` and `m2_crash`: this code isn't theirs. The acceptance run wasn't repeated after the paste fixes (above). `m3_perf`: marks and links code didn't change. All of these run in the full tier.

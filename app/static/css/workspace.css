@@ -2247,6 +2247,22 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 .ms-title { margin: 0; font-family: var(--font-display); font-weight: var(--display-weight); letter-spacing: var(--display-track); text-transform: var(--display-case); font-size: 1.35rem; color: var(--text); overflow-wrap: anywhere; }
 .ms-nav { display: flex; gap: 4px; }
 .ms-toolbar { padding: 0 20px 8px; flex-wrap: wrap; }
+.ms-format { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 0 20px 8px; }
+.ms-format[hidden] { display: none; }
+.ms-format-group { display: inline-flex; padding: 2px; gap: 2px; border-radius: calc(var(--radius-control) + 1px); background: var(--surface-soft); }
+.ms-format-button { min-width: 28px; height: 26px; padding: 0 6px; border: 0; border-radius: calc(var(--radius-sm) + 1px); background: none; color: var(--text-muted); font-family: var(--font-serif); font-size: var(--text-sm); line-height: 1; cursor: pointer; }
+.ms-format-button:hover { color: var(--text); }
+.ms-format-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ms-format-button[aria-pressed="true"] { color: var(--text); background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+.ms-format-b { font-weight: 700; }
+.ms-format-i { font-style: italic; }
+.ms-format-u { text-decoration: underline; }
+.ms-view.is-focus .ms-format { opacity: 0.55; }
+.ms-view.is-focus .ms-format:hover, .ms-view.is-focus .ms-format:focus-within { opacity: 1; }
+.ms-b { font-weight: 600; }
+.ms-i { font-style: italic; }
+.ms-u { text-decoration: underline; text-underline-offset: 2px; }
+.ms-mk { color: var(--text-muted); font-weight: 400; font-style: normal; }
 .ms-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 20px 8px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--surface-soft); color: var(--text); }
 .ms-banner > .icon { color: var(--accent); flex: none; }
 .ms-banner p { margin: 0; flex: 1 1 320px; line-height: 1.45; }

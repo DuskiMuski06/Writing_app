@@ -40,6 +40,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from app.manuscript_format import count_words
 from app.storage import atomic, paths
 
 log = logging.getLogger("worldbuilder.history")
@@ -637,7 +638,7 @@ def _compare(old: Any, new: Any, noun: str, out: list[str]) -> None:
 
 
 def _word_count(text: Any) -> int:
-    return len(str(text or "").split())
+    return count_words(text)
 
 
 def summarise(kind: str, old: dict | None, new: dict | None) -> str:

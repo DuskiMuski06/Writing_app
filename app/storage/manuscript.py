@@ -22,6 +22,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from typing import Any
 
+from app.manuscript_format import count_words
 from app import plans
 from app.models import ChapterText, Document, utcnow
 from app.schema_upgrade import new_section_id
@@ -68,7 +69,7 @@ def key(plan_id: str, chapter_id: str) -> str:
 
 
 def words(text: str) -> int:
-    return len(str(text or "").split())
+    return count_words(text)
 
 
 def _plan(world_id: str, plan_id: str) -> Document:

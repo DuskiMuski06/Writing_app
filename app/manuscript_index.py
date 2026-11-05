@@ -30,7 +30,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-from app import manuscript_links, plans, textmatch
+from app import manuscript_format, manuscript_links, plans, textmatch
 from app.mentions import MIN_LENGTH, _WORDCHAR, _trie_pattern
 from app.storage import changes, docs as doc_store, history, manuscript, paths, snapshot
 
@@ -241,7 +241,7 @@ class ManuscriptIndex:
     # --- answers ---
 
     def _row(self, text: str, start: int, end: int, via: str) -> dict[str, Any]:
-        piece = textmatch.snippet(text, start, end)
+        piece = manuscript_format.plain_snippet(textmatch.snippet(text, start, end), textmatch.utf16)
         at = _u16(text, start)
         return {"via": via, "at": at, "length": _u16(text, end) - at, "snippet": piece["text"], "ranges": piece["ranges"]}
 
@@ -354,7 +354,7 @@ class ManuscriptIndex:
         chapter = self.chapters.get((hit["doc_id"], hit["id"]))
         span = _first(chapter, terms) if chapter else None
         if span:
-            piece = textmatch.snippet(chapter.text, *span)
+            piece = manuscript_format.plain_snippet(textmatch.snippet(chapter.text, *span), textmatch.utf16)
             piece["ranges"] = textmatch.all_ranges(piece["text"], terms)
             at = _u16(chapter.text, span[0])
             hit.update(snippet=piece, field="Text", at=at, length=_u16(chapter.text, span[1]) - at)

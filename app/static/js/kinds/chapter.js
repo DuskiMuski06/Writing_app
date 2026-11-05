@@ -12,6 +12,10 @@
 // names only as spelled on their card; [[links]] are marked by what they reach
 // (linkmarks.js, linking.js), typing "[[" lists what to link (picker.js), and the
 // side panel lists the chapter's links, problems first.
+//
+// Formatting (expression, §18): markers in the text, shown formatted with the markers
+// faded (format.js, text.js), put there by the formatting row or its shortcuts
+// (formatbar.js). The stored text is still exactly what's on the page.
 import { api, urls } from "../api.js";
 import { watch } from "../detect.js";
 import { formDialog } from "../dialogs.js";
@@ -20,11 +24,12 @@ import { openHistory } from "../history.js";
 import { openMenu } from "../menu.js";
 import { LinkedFrom, MentionsHere } from "../manuscript/backlinks.js";
 import { FindBar } from "../manuscript/find.js";
+import { FormatBar } from "../manuscript/formatbar.js";
 import { ChapterLinks } from "../manuscript/linking.js";
 import { LinkPicker } from "../manuscript/picker.js";
 import { renderReading } from "../manuscript/reading.js";
 import { ChapterSession, clearDraft, readDraft } from "../manuscript/session.js";
-import { applyText, countWords, insertText, rangeFor, readText, setLines } from "../manuscript/text.js";
+import { applyText, countWords, historyStep, insertText, rangeFor, readText, setLines, syncLines } from "../manuscript/text.js";
 import { registerKind } from "./index.js";
 
 export const chapterKey = (planId, chapterId) => `${planId}~${chapterId}`;
@@ -141,6 +146,7 @@ class ChapterView {
     this.session = new ChapterSession(ctx.store, this.planId, this.chapterId, () => readText(this.editor));
     this.find = new FindBar(this);
     this.picker = new LinkPicker(this, this.links);
+    this.formatBar = new FormatBar(this);
 
     this.root = h("div", { class: "ms-view" },
       h("div", { class: "ms-head" },
@@ -149,7 +155,7 @@ class ChapterView {
       h("div", { class: "rel-toolbar ms-toolbar" },
         h("div", { class: "rel-modes", role: "group", "aria-label": "Mode" }, this.modeButtons),
         this.findButton, this.displayButton, this.languageButton, this.targetButton, this.scenesButton, this.focusButton),
-      this.find.el, this.banner, this.message,
+      this.formatBar.el, this.find.el, this.banner, this.message,
       h("div", { class: "ms-body" }, h("div", { class: "ms-page" }, this.editor, this.reading), this.side),
       h("div", { class: "ms-foot" }, this.count, this.targetBar, this.targetDone, h("span", { class: "ms-spacer" }), this.statusText, this.retryButton),
       this.live);
@@ -261,7 +267,10 @@ class ChapterView {
   bindEditor() {
     const editor = this.editor;
     editor.addEventListener("beforeinput", (event) => {
-      if (/^format/.test(event.inputType) || event.inputType === "insertFromDrop" || event.inputType === "deleteByDrag") {
+      if ((event.inputType === "historyUndo" || event.inputType === "historyRedo") && !this.session.composing) {
+        event.preventDefault();  // one press, one change of text: see text.js historyStep
+        historyStep(editor, event.inputType === "historyUndo" ? "undo" : "redo");
+      } else if (/^format/.test(event.inputType) || event.inputType === "insertFromDrop" || event.inputType === "deleteByDrag") {
         event.preventDefault();  // no bold, links or dragged markup: the text stays text
       } else if (event.inputType === "insertLineBreak") {
         event.preventDefault();  // Shift+Enter: a new line is a new block, as Enter
@@ -270,7 +279,8 @@ class ChapterView {
     });
     editor.addEventListener("paste", (event) => {
       event.preventDefault();
-      insertText(event.clipboardData?.getData("text/plain") || "");  // exact, one undoable edit
+      // Exact, one undoable edit, or nothing at all.
+      if (!insertText(event.clipboardData?.getData("text/plain") || "")) this.say("That paste couldn't go in exactly, so nothing was changed.");
     });
     editor.addEventListener("dragstart", (event) => event.preventDefault());
     editor.addEventListener("drop", (event) => {
@@ -288,11 +298,15 @@ class ChapterView {
       this.session.touched();
       this.countSoon();
       this.picker.onInput(event);
+      // After the edit's command has returned (the browser refuses a command inside
+      // another), and never in a composition or after undo, which would wipe redo.
+      if (!event.isComposing && !this.session.composing && !/^history/.test(event.inputType || "")) queueMicrotask(() => this.syncFormat());
     });
     editor.addEventListener("compositionstart", () => { this.session.composing = true; });
     editor.addEventListener("compositionend", () => {
       this.session.composing = false;
       this.session.touched();
+      queueMicrotask(() => this.syncFormat());
     });
     editor.addEventListener("blur", () => {
       this.picker.close();
@@ -300,6 +314,7 @@ class ChapterView {
     });
     editor.addEventListener("keydown", (event) => {
       if (this.picker.onKey(event)) return;
+      if (this.formatBar.onEditorKey(event)) return;
       const mod = event.ctrlKey || event.metaKey;
       if (mod && !event.altKey && event.key.toLowerCase() === "s") {
         event.preventDefault();
@@ -312,6 +327,10 @@ class ChapterView {
     this.reading.addEventListener("keydown", (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") event.preventDefault();
     });
+  }
+
+  syncFormat() {
+    if (this.alive && !this.session.composing) syncLines(this.editor);
   }
 
   async saveNow() {
@@ -648,6 +667,7 @@ class ChapterView {
       if (this.find.open) this.find.close();
     }
     this.editor.hidden = reading;
+    this.formatBar.setHidden(reading);
     this.reading.hidden = !reading;
     this.findButton.disabled = reading;
     if (this.ctx.tab.state.mode !== mode) {
@@ -666,6 +686,7 @@ class ChapterView {
     if (this.focusing) this.leaveFocus();
     this.find.destroy();
     this.picker.destroy();
+    this.formatBar.destroy();
     this.links.destroy();
     this.linkedFrom.destroy();
     clearTimeout(this.flashTimer);

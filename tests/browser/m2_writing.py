@@ -135,11 +135,12 @@ try:
         page.keyboard.type("New line")
         page.keyboard.press("Shift+Enter")
         page.keyboard.type("Another")
+        page.keyboard.press("Control+b")  # an empty pair of markers, taken back: e1_format.py checks the rest
         page.keyboard.press("Control+b")
         page.keyboard.type(" plain")
-        check("Enter and Shift+Enter each start a line; Ctrl+B adds no bold",
+        check("Enter and Shift+Enter each start a line; Ctrl+B adds only markers, never the browser's bold",
               page.evaluate(READ) == before + "\nNew line\nAnother plain"
-              and page.evaluate(f"document.querySelector('{EDITOR}').querySelectorAll('b,strong,span,font').length") == 0)
+              and page.evaluate(f"document.querySelector('{EDITOR}').querySelectorAll('b,strong,font').length") == 0)
         pasted = "Pasted one.\n\nPasted <b>two</b> & three."
         page.evaluate("""(text) => {
           const data = new DataTransfer(); data.setData('text/plain', text); data.setData('text/html', '<b>bold</b>');

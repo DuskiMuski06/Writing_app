@@ -9,24 +9,21 @@ order, as one Markdown file or one printable page. Read-only.
 - Links are flattened (manuscript_links.flatten): [[Name|shown]] reads "shown",
   [[Name]] "Name", [[#tag]] "tag", an id form its card's or chapter's name.
 - Everything else is the text as typed: in Markdown, # headings, **bold**,
-  *italic*, > quotes and lists stay Markdown; the printable page formats them
-  (built here with every value escaped), each chapter starting on a new page.
+  *italic*, > quotes and lists stay Markdown, and ++underline++, which Markdown
+  doesn't have, is written <u>...</u>; the printable page formats them
+  (app/manuscript_format.py, built here with every value escaped), each chapter
+  starting on a new page.
 """
 
 import html
-import re
 from typing import Any
 
-from app import manuscript_links, plans
+from app import manuscript_format as fmt, manuscript_links, plans
 from app.models import Document, World
 from app.storage import docs as doc_store, manuscript, snapshot, worlds
 
 DEFAULT_BREAK = "* * *"
 MAX_BREAK = 20
-_BREAK = re.compile(r"^\s*(-{3,}|\*{3,})\s*$")
-_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
-_BULLET = re.compile(r"^\s*[-*]\s+(.*)$")
-_NUMBERED = re.compile(r"^\s*\d+[.)]\s+(.*)$")
 
 
 class CompileError(Exception):
@@ -41,7 +38,8 @@ def options(titles: bool = True, scene_break: str = DEFAULT_BREAK, empty: bool =
 
 
 def chapters(world_id: str, doc: Document, include_empty: bool) -> list[dict[str, Any]]:
-    """The plan's chapters in order, with their text flattened: [{label, text, words}]."""
+    """The plan's chapters in order: [{label, text (as typed, line endings normalised),
+    words (a link's raw text -> what it reads as), count}]."""
     cards = {c.id: c.title for c in snapshot.cards(world_id)}
     chapter_list = doc.data.get("chapters", [])
     labels = {c.get("id", ""): plans.chapter_label(c, n) for n, c in enumerate(chapter_list)}
@@ -55,8 +53,8 @@ def chapters(world_id: str, doc: Document, include_empty: bool) -> list[dict[str
         text = stored.text if stored else ""
         if not text.strip() and not include_empty:
             continue
-        flat = manuscript_links.flatten(text.replace("\r\n", "\n").replace("\r", "\n"), label)
-        out.append({"label": plans.chapter_label(chapter, n), "text": flat, "words": manuscript.words(text)})
+        out.append({"label": plans.chapter_label(chapter, n), "text": text.replace("\r\n", "\n").replace("\r", "\n"),
+                    "words": lambda raw: manuscript_links.flatten(raw, label), "count": manuscript.words(text)})
     return out
 
 
@@ -78,7 +76,8 @@ def markdown_for(world_id: str, doc: Document, opts: dict[str, Any]) -> str | No
         if opts["titles"]:
             lines += [f"## {part['label']}", ""]
         if part["text"].strip():  # a chapter with no text adds its title only (or nothing)
-            body = [opts["scene_break"] if _BREAK.match(line) else line for line in part["text"].split("\n")]
+            body = [opts["scene_break"] if fmt.BREAK.match(line) else fmt.markdown_line(line, part["words"])
+                    for line in part["text"].split("\n")]
             lines += [*body, ""]
     return "\n".join(lines).rstrip() + "\n"
 
@@ -99,42 +98,39 @@ def _e(text: Any) -> str:
     return html.escape(str(text or ""), quote=True)
 
 
-def _inline(text: str) -> str:
-    """Escaped text with **bold** and *italic* / _italic_ as tags (added after escaping)."""
-    out = _e(text)
-    out = re.sub(r"\*\*([^*\n]+)\*\*", r"<strong>\1</strong>", out)
-    out = re.sub(r"(?<![\w*])\*([^*\s][^*\n]*)\*(?![\w*])", r"<em>\1</em>", out)
-    return re.sub(r"(?<![\w_])_([^_\s][^_\n]*)_(?![\w_])", r"<em>\1</em>", out)
+_TAGS = {"b": "strong", "i": "em", "u": "u"}
 
 
-def _body(text: str, marker: str) -> str:
+def _inline(nodes: list, words) -> str:
+    """Inline formatting as tags, every piece of text escaped."""
+    out = []
+    for node in nodes:
+        if isinstance(node, str):
+            out.append(_e(node))
+        elif node["k"] == "link":
+            out.append(_e(words(node["raw"])))
+        else:
+            tag = _TAGS[node["k"]]
+            out.append(f"<{tag}>{_inline(node['kids'], words)}</{tag}>")
+    return "".join(out)
+
+
+def _body(text: str, marker: str, words=manuscript_links.flatten) -> str:
     out: list[str] = []
-    listing = ""  # "ul" or "ol" while a list is open
-    for line in text.split("\n"):
-        heading, bullet, numbered = _HEADING.match(line), _BULLET.match(line), _NUMBERED.match(line)
-        if (bullet or numbered) and not _BREAK.match(line):
-            tag = "ul" if bullet else "ol"
-            if listing != tag:
-                if listing:
-                    out.append(f"</{listing}>")
-                out.append(f"<{tag}>")
-                listing = tag
-            out.append(f"<li>{_inline((bullet or numbered).group(1))}</li>")
-            continue
-        if listing:
-            out.append(f"</{listing}>")
-            listing = ""
-        if _BREAK.match(line):
+    for block in fmt.parse_blocks(text):
+        if block["k"] == "break":
             out.append(f'<p class="pr-break" role="separator" aria-label="Scene break">{_e(marker)}</p>')
-        elif heading:
-            level = min(6, len(heading.group(1)) + 2)
-            out.append(f"<h{level}>{_inline(heading.group(2))}</h{level}>")
-        elif line.startswith(">"):
-            out.append(f"<blockquote>{_inline(line[1:].lstrip())}</blockquote>")
-        elif line.strip():
-            out.append(f"<p>{_inline(line)}</p>")
-    if listing:
-        out.append(f"</{listing}>")
+        elif block["k"] == "h":
+            level = min(6, block["level"] + 2)
+            out.append(f"<h{level}>{_inline(block['kids'], words)}</h{level}>")
+        elif block["k"] == "list":
+            tag = "ol" if block["ordered"] else "ul"
+            items = "".join(f"<li>{_inline(kids, words)}</li>" for kids in block["items"])
+            out.append(f"<{tag}>{items}</{tag}>")
+        elif block["k"] == "quote":
+            out.append(f"<blockquote>{_inline(block['kids'], words)}</blockquote>")
+        else:
+            out.append(f"<p>{_inline(block['kids'], words)}</p>")
     return "".join(out)
 
 
@@ -147,7 +143,7 @@ def print_page(world_id: str, plan_id: str, opts: dict[str, Any]) -> tuple[World
         out.append('<p class="pr-meta">No chapter of this plan has written text yet.</p>')
     for part in parts:
         out.append('<section class="pr-ms-chapter">' + (f"<h2>{_e(part['label'])}</h2>" if opts["titles"] else "")
-                   + _body(part["text"], opts["scene_break"]) + "</section>")
+                   + _body(part["text"], opts["scene_break"], part["words"]) + "</section>")
     return world, f"{doc.title}: manuscript", "\n".join(out)
 
 
@@ -155,4 +151,4 @@ def summary(world_id: str, plan_id: str) -> dict[str, Any]:
     """What a compile would hold: chapters with text, and words."""
     _, doc = _plan(world_id, plan_id)
     parts = chapters(world_id, doc, False)
-    return {"chapters": len(parts), "words": sum(p["words"] for p in parts), "total": len(doc.data.get("chapters", []))}
+    return {"chapters": len(parts), "words": sum(p["count"] for p in parts), "total": len(doc.data.get("chapters", []))}

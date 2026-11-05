@@ -887,3 +887,31 @@ Names and aliases in short fields. Use a throwaway world.
 - [ ] **41.2** In Classic, Ember Tide and Mirage Dusk, input borders stand out at rest, in a dialog and on a pane. In Ember Tide and Mirage Dusk, cards on a canvas have a clear outline.
 - [ ] **41.3** Disabled buttons and menu items still look disabled next to enabled ones.
 - [ ] **41.4** Dialog and menu frames, chips and scrollbars don't look too heavy, Classic especially.
+
+## 42. Formatting while writing: bold, italic, underline (§18, P1)
+
+Open a chapter in a scratch world. Nothing here needs real text.
+
+**Only a real Spanish keyboard can check these (automation only simulates dead keys)**
+- [ ] **42.1** In a line, press **Ctrl+B** on a selected word, then click inside the bold word. Type **´** then **a**, and **¨** then **u**. You get **á** and **ü**, once each, the word stays bold, and the caret doesn't jump.
+- [ ] **42.2** Type a word, then ´ then a straight after a closing `**`. The accented letter lands after the marker, not bold, and the next letters follow it.
+- [ ] **42.3** Type `**word*`, then the last `*` with your normal key (Shift and +). The word turns bold as the marker closes, with the caret just after it. Then press Ctrl+Z until the text is back to how it started: every press changes the text, and nothing is lost.
+- [ ] **42.4** Press ´ on its own (the accent is waiting), then press **Ctrl+B** or click **B**: nothing is added. Press **a**: you get **á**.
+
+**Only a real browser can check these (automation can't press the browser's own keys)**
+- [ ] **42.5** With the caret in the text, press **Ctrl+U**. The word underlines, and no "view source" tab opens.
+- [ ] **42.6** Press **Ctrl+B** and **Ctrl+I**. Each only adds markers: no favourites panel or anything else from the browser opens.
+- [ ] **42.7** Right-click in the text and use the browser's **Undo** after pressing **Ctrl+B**. It takes back the markers in one go, like Ctrl+Z.
+
+**How it looks**
+- [ ] **42.8** In each of the four styles, the row under the toolbar is easy to read, **B**, **I** and **U** show a bar when the caret is in text with that formatting, and the markers look fainter than the words but can still be read.
+- [ ] **42.9** Turn **Focus** on: the row is quieter, and comes back in full when you point at it or Tab to it. In **Read** it's gone.
+- [ ] **42.10** Hover **B**, **I** and **U**: the tooltip gives the shortcut.
+
+**The same text everywhere**
+- [ ] **42.11** Write `**bold**`, `*italic*`, `_italic_` and `++underline++`. Reading mode shows all four formatted, with no markers. **Print…** in the planner's compile dialog shows the same. In the exported Markdown, bold and italic stay as typed and underline is `<u>…</u>`.
+- [ ] **42.12** The word count doesn't count `---`, `***`, `#`, `>`, list bullets and numbers, but counts the words inside formatted text.
+
+**Two limits you accepted (2026-11-05): not faults**
+- [ ] **42.13** In `very **bold** word`, Find and Ctrl+K don't find the phrase `very bold word`. They do find `bold` on its own, and `**bold**` with its markers.
+- [ ] **42.14** A card name split by a marker (`**First** Last` for a card called "First Last") isn't marked as that card. A whole name inside a marker (`**First Last**`) is.
