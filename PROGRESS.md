@@ -4628,7 +4628,7 @@ Written for the user, 2026-10-17. Branch `manuscript`, five commits (M1–M5) on
 
 Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P4), built one phase at a time with the user's go-ahead between phases. Branch `followups` from `master` at `e2cbb70`, after `manuscript` was merged; one commit per phase; never merged by me unless asked.
 
-> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 done (`7034016`). P2 done (`92a115f`). P3 done (`a490be5`). P4 done (`bede588`). The full tier finished on 2026-11-05 with no failures, after a pause the user asked for. The final report is at the end of this section. The branch is waiting for the user; nothing since P0 is merged.
+> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 done (`7034016`). P2 done (`92a115f`). P3 done (`a490be5`). P4 done (`bede588`). The full tier finished on 2026-11-05 with no failures, after a pause the user asked for. The final report is at the end of this section. At the user's "merge", `followups` was merged into `master` on 2026-11-05 (fast-forward to the commit recording it).
 
 ### Confirmed decisions (from the brief)
 - **Never contribute writing.** Planning interface only; test text is synthetic filler, never text from the user's worlds.
@@ -5037,7 +5037,7 @@ So the job didn't slow typing: the old code measures the same today. The machine
 - **Typing with 1,000 links is over §16's 30 ms median target on mains today (41 ms), on the old code as well.** §16 recorded it as met. It isn't caused by this job, and I can't say whether it would come back under 30 ms on a day when the machine is faster.
 - **Ctrl+K's last of quick keys is 217 ms** against a 200 ms target, also on a slower day. It wasn't compared with the old code.
 - **`f6_speed` reports 0 cards,** so it measured nothing; it's a fault in the check, not the graph. `f6_limit` draws and checks the graph, and passes.
-- **`f6_limit` is a third of the whole tier** (797 s of 2,432 s). Running it only when graph code changes would bring the tier back under the reference, with the user's agreement.
+- **`f6_limit` was a third of the whole tier** (797 s of 2,432 s). **The user's decision (2026-11-05): from now on it runs in the full tier only when graph code changes** (`app/relations.py`, `kinds/relations.js` and what they draw with). Without it this tier would have taken about 1,635 s, under the reference. When it's left out, the phase report says so.
 
 ### Follow-ups: final report (P0–P4)
 Written for the user, 2026-11-05. Branch `followups`, from `master` at `e2cbb70`, which is `manuscript` merged in P0.
@@ -5066,4 +5066,4 @@ Written for the user, 2026-11-05. Branch `followups`, from `master` at `e2cbb70`
 
 **For the user:**
 - **Try by hand:** `docs/manual-test-checklist.md` sections 38 to 41. 38.5 is the one nothing else covers, and 41.4 is the look of the stronger borders, Classic especially.
-- **The branch is ready for your review.** It hasn't been merged.
+- **Merged into `master` on 2026-11-05,** at your word. The hand checks in sections 38 to 41 are still yours to do.
