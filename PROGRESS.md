@@ -5067,3 +5067,124 @@ Written for the user, 2026-11-05. Branch `followups`, from `master` at `e2cbb70`
 **For the user:**
 - **Try by hand:** `docs/manual-test-checklist.md` sections 38 to 41. 38.5 is the one nothing else covers, and 41.4 is the look of the stronger borders, Classic especially.
 - **Merged into `master` on 2026-11-05,** at your word. The hand checks in sections 38 to 41 are still yours to do.
+
+---
+
+## 18. More ways to format a chapter (branch `expression`)
+
+Formatting on the chapter writing page, by buttons and shortcuts, visible while writing. The text stays plain Markdown-style text on disk; formatting is markers in the text. Requested 2026-11-05 with a written brief (P0–P5), one phase at a time with the user's go-ahead between phases. Branch `expression` from `master` at `5b2eeb2`; one commit per phase; merged only when the user says so.
+
+> **Status (2026-11-05):** P0 sent, waiting for the user's choice. Nothing is built: no app code changed, and every measurement below was throwaway.
+
+### Steps
+| Step | Commit | Status |
+|---|---|---|
+| P0. Proposal | this commit | sent, waiting for the user's choice |
+| P1. Inline formatting and the toolbar row | | not started |
+| P2. Alignment and indentation | | not started |
+| P3. Blocks and page layout | | not started |
+| P4. Write in a script | | not started |
+| P5. Editor comfort | | not started |
+| Full tier and final report | | not started |
+
+### P0: the proposal
+
+**Marker syntax.** Inline markers never cross a line. An inline marker opens before a non-space and closes after one, and has no letter or digit outside it (the rule `compile.py` already uses for italic), so `2*3*4`, `snake_case_word` and `C++ and C++` stay plain. Inline markers nest (`***word***`, `**a *b* c**`). Passages don't nest. A passage with no closing `:::` is plain text until it's closed. Only the listed words count: `{other}` stays as typed.
+
+| Marker | Example | Writing mode | Reading and print | Markdown export |
+|---|---|---|---|---|
+| Bold | `**word**` | bold, `**` faded | bold | unchanged |
+| Italic | `*word*` (`_word_` still works) | italic, marker faded | italic | unchanged |
+| Underline | `++word++` | underlined, `++` faded | underlined | `<u>word</u>` |
+| One line aligned | `{center} line`, `{right} line`, `{justify} line` | aligned, marker faded | aligned | `<p align="center">line</p>` |
+| One line indented | `{first} line`, `{indent} line`, `{indent 2} line`; combined `{justify first} line` | indented, marker faded | indented | `&emsp;` for a first line; `<div style="margin-left:2em">` for a level |
+| Aligned passage | `::: center` … `:::` (also `right`, `justify`, `first`, `indent 2`) | lines formatted, fence lines faded | formatted | `<div align="center">` … `</div>` |
+| Verse | `::: verse` … `:::` | line breaks and leading spaces exact | same | hard line breaks, leading spaces as `&nbsp;` |
+| Epigraph | `::: epigraph` … `:::`, the last line starting `-- ` or `— ` is the attribution | set apart, attribution to the right | same | `> ` quote, `> — ` attribution |
+| In-world document | `::: document` … `:::` | framed | framed | `<div>` with a border |
+| Scene break | `---` or `***` (as today) | faded line | rule or the chosen marker; ornament from P3 | chosen marker or image |
+| Page break | `{pagebreak}` on its own line | faded line | Reading: nothing; print: a new page | `<div style="break-after: page"></div>` |
+| Script | `{{script:<language id>\|letters}}` | Latin letters editable, boxed by shape, markers faded; tooltip with the language name and a glyph preview | glyphs, `role="img"`; print draws them with a small script on that page | the Latin letters in `<span title="Written in …">` |
+| Drop cap | not a marker: a per-chapter setting, off by default | not shown | first paragraph | first letter unchanged |
+
+**Changed from the brief's placeholders:** `{center} line` in place of `->line<-`. A closing marker at the end of a line breaks when you press End and keep typing, and it has no form for right, justify or indent, so there would be two systems.
+
+**Existing text.** Nothing is rewritten. `**x**`, `*x*` and `_x_` already format in Reading and print, and now also in Writing, which is the point of the job. `++word++` with no letter outside would become underlined. The rest needs a whole line of an exact form, which is very unlikely in prose.
+
+**Differences found between the two renderers today (`reading.js` and `compile.py`):**
+| Text | Reading today | Print today |
+|---|---|---|
+| `2*3*4`, `snake_case_word` | wrongly italic | plain |
+| `***word***` | stars left around bold | bold italic |
+| `**[[Name]]**` | brackets showing | bold name |
+
+### P0: showing formatting in Writing mode, and what was measured
+The Highlight API can't draw italic, so bold and italic need elements. Tested in Edge with throwaway scripts:
+
+- **Spans put in by script directly: rejected.** Ctrl+Z does nothing; three presses left `alpha ga*mma beta`, corrupting the text.
+- **Option 1, spans put in through the editor (recommended).** `insertHTML` makes a line's spans, an undoable step that changes no text, only when a line's markers change. Ctrl+Z skips steps where the text didn't change. In the probe, typing, undo, redo, Enter in a run, deleting a marker, a button's markers (one Ctrl+Z, selection kept), deleting across lines and composition all gave the right text and undo. Found: a chapter's only line needs a `<div>` wrapper or the browser drops the block. Cost: typing is split into more undo steps at a closed marker.
+- **Line-level formatting:** a class set by script on the line's `<div>`, worked out from the text after every input. Enter's clone is corrected, and undo and redo stay right (6 of 6).
+- **Option 2, the app's own undo:** free re-rendering, but it replaces the browser's stack, which §16's rule forbids. Not measured.
+- **Option 3, CodeMirror 6:** robust, and draws only what's on screen. It replaces `text.js`, the find highlights, how marks attach, the picker's positions and the editor checks; needs a vendored bundle and a build step once. Not measured.
+
+**Speed of option 1 (`m2_perf`, the long chapter, 30,000 words, on mains):**
+| Measured | Today | Option 1, no markers | Option 1, 4% of words marked |
+|---|---|---|---|
+| Typing, median / p95 | 14 / 15 ms | 14 / 15 ms | 14 / 14 ms |
+| Open the long chapter | 112 ms | 105 ms | 144 ms |
+| Paste 50,000 words | 76 ms, exact | 71 ms, exact | 145 ms, exact |
+
+14 ms looks like a floor (two frame waits), and the machine's slow state then arrived, so today's code and option 1 were alternated on the same marked chapter, 4 rounds, 120 keys each:
+| Measured | Today | Option 1 |
+|---|---|---|
+| Typing, median / p95 | 22.5 / 28.1 ms | **32.0 / 37.8 ms** (ratio 1.43) |
+| The key that closes a marker, median | 23.0 ms | 33.0 ms |
+| Open the long chapter | 170 ms | 239 ms |
+| Ctrl+Z | | 42.9 ms median |
+
+- The target is a median of 30 ms or less and a p95 of 100 ms or less, so typing misses the median by 2 ms in the slow state at this density.
+- The check on each key takes 0.2 ms, so the rest is the browser handling about 3,600 more elements. Fading markers with `opacity` was worse (36.5 ms); the build uses a colour token.
+- Not measured: a lower density, or one element per run with the markers faded by the Highlight API.
+
+### P0: toolbar and shortcuts
+Row under the existing toolbar, Write mode only, quieter in Focus mode, wraps in a narrow pane, `role="toolbar"`: Bold, Italic, Underline | Left, Centre, Right, Justify | First-line, Indent more, Indent less | Block ▾ | Script ▾.
+
+Checked against Microsoft's Edge list and the app's keys (Ctrl+K, F, S, Z, Y, Ctrl+., Ctrl+Enter, Alt+Z):
+| Shortcut | Does | Edge's own use | Check |
+|---|---|---|---|
+| Ctrl+B | Bold | none listed | Playwright |
+| Ctrl+I | Italic | none listed | Playwright |
+| Ctrl+U | Underline | view source | by hand |
+| Ctrl+E | Centre | address-bar search | by hand |
+| Ctrl+M | Indent more | mute tab | by hand |
+| Ctrl+Shift+M | Indent less | switch user or guest | by hand; button only if the page can't stop it |
+
+Rejected: Ctrl+L, R, J (address bar, reload, downloads); Ctrl+Shift+L, R, J (paste and search, hard reload, developer tools); Ctrl+[ and Ctrl+] (AltGr on a Spanish keyboard); Tab (it must keep leaving the editor).
+
+### P0: what won't be built
+Beyond the brief's list: hiding markers (always shown, faded); markers across lines; nested passages; an escape character; formatting in the history compare view (it stays raw text); curly quotes in Writing mode; glyph images in Markdown; a per-chapter ornament; automatic closing of a typed marker; find or Ctrl+K seeing through markers.
+
+### P0: questions sent to the user
+1. Which display option? Recommended: option 1.
+2. `{center} line` in place of `->line<-`?
+3. One rule for all renderers, the print rule, which changes Reading mode in the odd cases above?
+4. Old markers in the word count: `---`, `#`, `>` and `-` each count as a word today. Leave them (recommended, so totals don't shift) or stop counting them?
+5. Smart punctuation "default on" against "existing chapters exactly as before": recommended off for chapters already written, on for new ones. Can wait for P5.
+6. May I run a read-only count of markers in the real worlds (numbers only, no text)?
+7. Finding a phrase across a marker fails (`very bold word` in `very **bold** word`), and a card name split by a marker isn't matched. Accept?
+
+### P0: time
+| Run | Time | Why |
+|---|---|---|
+| Synthetic world and manuscript, built once | 56 s | the folder from an earlier session was an empty remnant again |
+| Undo and line probes | about 10 s | |
+| `m2_perf`, today's code | 56 s | baseline |
+| `m2_perf` with option 1, plain and marked | 59 + 61 s | |
+| Two failed runs, a fault in my added step | 34 + 34 s | |
+| Marked again after a second fault in that step | 70 s | |
+| Alternated comparison, twice (opacity, then colour) | 56 + 56 s | |
+| **Total** | **about 490 s** | over the 5 minutes |
+
+Not run: pytest and every Edge check (no app code changed); `m3_perf` (no marks code changed); options 2 and 3 for speed (only the recommended option was asked for).
+
+**For whoever continues:** a world kept in a session's scratchpad isn't found by the next session reliably, and the speed scripts hard-code the id `synthetic-large-world-6e9b16`, so a new build's folder and the `id` in its `world.json` were renamed to match.
