@@ -323,6 +323,11 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 **Known follow-ups from World styles (§12), not blockers.** Each needs an approved colour value changed, so they were left as found:
 - **Placeholder text and input and node borders:** both fixed in P4, §17, with the values the user approved.
 
+**Deferred from the follow-ups job (§17), each with its trigger:**
+- **Marks in timeline entries' notes:** they're counted in "Mentioned in" and not marked. If you want them marked; it was outside P3, the card editor.
+- **Typing with 1,000 links in a long chapter** measured 41 ms on mains on 2026-11-05, over the 30 ms target, and the same on the code before the job (§17): when it feels slow on a real chapter, or if the machine's other numbers come back to §16's.
+- **`f6_speed`** reports a graph of 0 cards, so its pan and zoom numbers mean nothing: when graph speed is measured again. `f6_limit` does draw and check the graph.
+
 **Deferred from Finding (§13), Story planning (§14) and World styles (§12), each with its trigger:**
 - **Cheaper drawing for big graphs** (F6 (c): fewer elements per card, or drawing in slices so Cancel works while drawing): a real world of about 1,000 cards where you use the mentions layer. Until then a drawing over 25,000 elements asks first and says it may freeze the tab (§14, "The graph's size question"); an approved one is an accepted known limit.
 - **F6 (b), a faster layout:** only if the mentions layer is slow on a real world, and only with a check that saved trees keep their look or an explicit decision from the user.
@@ -4623,7 +4628,7 @@ Written for the user, 2026-10-17. Branch `manuscript`, five commits (M1–M5) on
 
 Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P4), built one phase at a time with the user's go-ahead between phases. Branch `followups` from `master` at `e2cbb70`, after `manuscript` was merged; one commit per phase; never merged by me unless asked.
 
-> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 done (`7034016`). P2 done (`92a115f`). P3 done (`a490be5`). P4 done (`bede588`). **The full tier is NOT finished:** the user paused it on 2026-11-04, to finish it the next day (below). The final report waits for it. Nothing is merged.
+> **Status (2026-11-04):** P0 done (`manuscript` merged). P1 done (`7034016`). P2 done (`92a115f`). P3 done (`a490be5`). P4 done (`bede588`). The full tier finished on 2026-11-05 with no failures, after a pause the user asked for. The final report is at the end of this section. The branch is waiting for the user; nothing since P0 is merged.
 
 ### Confirmed decisions (from the brief)
 - **Never contribute writing.** Planning interface only; test text is synthetic filler, never text from the user's worlds.
@@ -4642,8 +4647,8 @@ Items deferred in §2 and §5, requested 2026-11-04 with a written brief (P0–P
 | P2. Free-text notes on a Canvas | `92a115f` | done |
 | P3. Alias mention-linking | `a490be5` | done |
 | P4. Contrast fixes | `bede588` | done |
-| Full tier, once, at the end of the job | | **missing: paused part-way on 2026-11-04, to finish on the next day** |
-| Final report | | waits for the full tier |
+| Full tier, once, at the end of the job | no code; this commit records it | done: paused on 2026-11-04, finished on 2026-11-05 on the same code |
+| Final report | this commit | below |
 
 ### P0
 - **Merged:** `manuscript` into `master`, fast-forward, 339186c to `e2cbb70` (six commits: M1–M5 and the Mirage Dusk select lists). `manuscript` stays as it was.
@@ -4956,35 +4961,109 @@ No data changes: marks are display only, and nothing is stored. JavaScript only.
 |---|---|
 | The rest of the Edge suite, slow pytest, speed scripts | They're the full tier, which follows at once |
 
-### The full tier: paused, still to do
-**Paused at the user's request on 2026-11-04, about 15 minutes in.** All of it ran on `bede588`, on mains power, on scratch data. Stopping it isn't a failure: nothing had failed when it stopped. `s4_timeline` was running and was cut off, so it counts as not run.
+### The full tier
+**Run once, in two parts:** the user paused it about 15 minutes in on 2026-11-04, and it finished on 2026-11-05. No code changed between them: the second part ran on `0a96706`, which differs from `bede588` only in this file. What had passed wasn't run again, as the testing policy says. `s4_timeline` was cut off by the pause and ran in the second part. Both parts were on mains power, on scratch data. **No check failed, and nothing was re-run for a flake.**
 
-**Done, all passing (864 s so far):**
-| What | Time | Result |
+| Part | Time | Result |
 |---|---|---|
 | Synthetic world copied, its manuscript added | 26 s | 101 chapters, 330,000 words |
-| Old drawings captured with the build before this job (`e2cbb70`) | 21 s | |
-| `f6_oldtree`, `s4_oldtimeline` | 7 + 9 s | identical |
+| Old drawings: captured with `e2cbb70`, then `f6_oldtree`, `s4_oldtimeline` | 21 + 7 + 9 s | identical |
 | `s5_toolbar`, against the build before S4 (`4acb214`) | 57 s | no failures |
-| **All of pytest, the slow ones included** | 305 s | **437 passed** |
-| `contrast_table` | 40 s | targets met, except Classic's `--edge-dim`, as documented |
-| `styles_check`, `styles_colour`, `styles_extremes` | 7 + 3 + 17 s | 16, 17, 12: all |
-| `cards_fields`, `cards_regress`, `draft_echo`, `keyboard` | 4 + 12 + 3 + 24 s | 7, 18, 3, 23: all |
-| `fidelity`, `d1smoke`, `d2regress` | 3 + 3 + 5 s | no failures; 18 of 18; no errors |
-| `d3`, `d4`, `d5`, `d6`, `d6_layout` | 9 + 17 + 36 + 23 + 4 s | 72, 50, 54, 31, 5: all |
-| `f1_tags`, `f2_filters`, `f3_search`, `f4_mentions`, `f5_marks` | 34 + 23 + 12 + 16 + 22 s | 55, 41, 30, 37, 39: all |
-| `f6_graph`, `f7_click` | 11 + 33 s | 34, 66: all |
-| `s1_plans`, `s2_planner`, `s3_appears` | 34 + 33 + 11 s | 22, 59, 35: all |
+| **All of pytest, the slow ones included** | **305 s** | **437 passed** (398 before this job) |
+| **42 Edge checks** | **663 s** | **all passing** |
+| **17 speed scripts** | **1,317 s** | all ran; `f6_limit` 46 of 46 |
+| **Total** | **2,432 s (40 min 32 s)** | over the reference (1,640–2,090 s) |
 
-**Still to run:**
-- **16 Edge checks:** `s4_timeline`, `s5_echo`, `s5_overlays`, `b1_backups`, `b2_restore`, `b3_trash`, `b3_lastworld`, `b4_history`, `b5_export`, `m2_writing`, `m2_crash`, `m3_links`, `m4_backlinks`, `m5_planner`, `p1_gallery`, `p2_notes`.
-- **All 17 speed scripts:** `f5_speed`, `f6_speed`, `f6_limit`, `s2_speed`, `s3_speed`, `s4_speed`, `s5_speed`, `m2_perf`, `m3_perf`, `m4_perf`, `perf_search`, `perf_mentions`, `perf_plans`, `perf_backups`, `perf_restore`, `perf_history`, `perf_reads`.
+**Edge, each check's time and result:**
+| Check | Time | Passed | Check | Time | Passed |
+|---|---|---|---|---|---|
+| `contrast_table` | 40 s | targets met* | `f6_graph` | 11 s | 34 |
+| `styles_check` | 7 s | 16 | `f7_click` | 33 s | 66 |
+| `styles_colour` | 3 s | 17 | `s1_plans` | 34 s | 22 |
+| `styles_extremes` | 17 s | 12 | `s2_planner` | 33 s | 59 |
+| `cards_fields` | 4 s | 7 | `s3_appears` | 11 s | 35 |
+| `cards_regress` | 12 s | 18 | `s4_timeline` | 14 s | 30 |
+| `draft_echo` | 3 s | 3 | `s5_echo` | 6 s | 6 |
+| `keyboard` | 24 s | 23 | `s5_overlays` | 20 s | 36 |
+| `fidelity` | 3 s | no failures | `b1_backups` | 10 s | 26 |
+| `d1smoke` | 3 s | 18 | `b2_restore` | 20 s | 23 |
+| `d2regress` | 5 s | no errors | `b3_trash` | 7 s | 23 |
+| `d3` | 9 s | 72 | `b3_lastworld` | 3 s | 8 |
+| `d4` | 17 s | 50 | `b4_history` | 6 s | 25 |
+| `d5` | 36 s | 54 | `b5_export` | 4 s | 17 |
+| `d6` | 23 s | 31 | `m2_writing` | 19 s | 47 |
+| `d6_layout` | 4 s | 5 | `m2_crash` | 13 s | 8 |
+| `f1_tags` | 34 s | 55 | `m3_links` | 21 s | 49 |
+| `f2_filters` | 23 s | 41 | `m4_backlinks` | 23 s | 33 |
+| `f3_search` | 12 s | 30 | `m5_planner` | 14 s | 31 |
+| `f4_mentions` | 16 s | 37 | `p1_gallery` | 18 s | 78 |
+| `f5_marks` | 22 s | 39 | `p2_notes` | 24 s | 63 |
 
-**To finish it:**
-- **If no code has changed since `bede588`,** only the list above needs to run: the testing policy says not to re-run what passed with no change that could affect it. If code has changed, run the full tier again from the start.
-- **Run it on mains power,** in the background, with its output going to a file. Then write the final report here, with the real time of each run.
-- **The runner** is `run_full.sh` in the session's scratchpad, which may not survive. What it needs, if it has to be written again:
-  - **Servers:** the scratch server on 8765, with automatic backups on (`b1_backups` looks for the launch's backup), and an empty one on 8769 for `b3_lastworld`. `m2_crash` starts its own on 8767.
-  - **The synthetic world:** `python -m tests.synthetic_world <data/worlds>` (31 s), and `--manuscript <id>` on it (26 s). `m2_perf`, `m3_perf` and `m4_perf` have `synthetic-large-world-6e9b16` written in them, so the copy's folder and `world.json` take that id.
-  - **Arguments:** `s4_timeline`, `s5_overlays` `<shots>`; `b1_backups` `<data/worlds> <dir>`; `b2_restore` `<data/worlds> <dir>`; `b3_lastworld` `8769`; `b5_export`, `m2_crash`, `m4_perf` `<dir>` (`m4_perf`'s holds `data/worlds`); `m5_planner` `<data/worlds>`; `p1_gallery` `<shots>`; `p2_notes` `<data/worlds> <shots>`; `f5_speed` `<data/worlds> <label>`; `f6_speed` `<id> <label>`; `f6_limit`, `s2_speed`, `s3_speed`, `s4_speed`, `s5_speed` `<id>`.
-  - **`tests/perf_*`, run as modules:** `perf_search`, `perf_mentions` `<data/worlds> <id>`; `perf_plans`, `perf_restore` `<id>`; `perf_backups` `<id>`; `perf_history` `<dir> <world folder>`; `perf_reads` `<id>`, on a server just restarted so its first requests are cold.
+\* Except Classic's `--edge-dim`, documented and not part of this job.
+
+**The speed scripts:**
+| Script | Time | Main numbers |
+|---|---|---|
+| `f5_speed` | 78 s | typing in 72,000 characters dense with marks: 21.9 ms median (plain 20.9) |
+| `f6_speed` | 8 s | **not usable:** it reports a graph of 0 cards (below) |
+| `f6_limit` | 797 s | 46 of 46; 500 cards laid out in slices, 0 elsewhere than an unsliced run |
+| `s2_speed` | 35 s | select a scene 67.8 ms; to the outline 914 ms; to story time 2,859 ms (1,291 ms in S2) |
+| `s3_speed` | 9 s | the Matrix scrolling 13.9 ms; a full redraw 144 ms |
+| `s4_speed` | 11 s | open 1,226–1,476 ms; pan 14.4 ms, or 112.6 ms with the 1,000-scene plan |
+| `s5_speed` | 35 s | pan 560 ms, zoom 463 ms: as S5 reported (a known deferred item, §5) |
+| `m2_perf` | 62 s | open 3,000 words 126 ms, the long chapter 326 ms; typing 21 ms |
+| `m3_perf` | 91 s | typing with 1,000 links **41 ms** (below) |
+| `m4_perf` | 17 s | Ctrl+K: a key after a pause 72 ms; the last of quick keys 217 ms (target 200) |
+| `perf_search` | 7 s | cold 543 ms; warm median 18.3 ms |
+| `perf_mentions` | 2 s | cold 470 ms; warm 5.5 ms |
+| `perf_plans` | 20 s | a scene's title 87.8 ms; moving a scene 186 ms |
+| `perf_backups` | 31 s | a backup 6.6–8.7 s (3.7 s in §16) |
+| `perf_restore` | 61 s | a restore 9.3 s, then 47.0 s (the known second-restore cost, §15) |
+| `perf_history` | 46 s | history adds 0–2.3 ms when it keeps nothing, 3.9–13.4 ms when it keeps a version |
+| `perf_reads` | 5 s | the document list 19 ms warm; a card 16 ms |
+
+**Did this job slow anything down? Measured, not assumed.** Several numbers were slower than §16's on mains, so the code from before the job (`e2cbb70`) was served and measured the same day, on the same machine and data (324 s, on top of the tier):
+| Measured | Before the job | This job | §16 |
+|---|---|---|---|
+| Typing, long chapter with marks | 22 ms (bare editor 15) | 21–26 ms (bare 20) | 14 ms |
+| Typing, with 1,000 links | **40 ms**, p95 44 | **41–42 ms**, p95 48–49 | 19–21 ms |
+| Typing inside a link | 49 ms | 48–56 ms | |
+| A backup | 6.3–7.3 s | 6.6–8.7 s | 3.7 s |
+| A restore, then a second | 8.7 s, 30.0 s | 9.3–10.6 s, 41.2–47.0 s | |
+
+So the job didn't slow typing: the old code measures the same today. The machine is slower than it was for §16, even on mains. One run each isn't enough to read small differences. The restores vary too much between runs to say more than that the second one is slow on both builds.
+
+**What this leaves:**
+- **Typing with 1,000 links is over §16's 30 ms median target on mains today (41 ms), on the old code as well.** §16 recorded it as met. It isn't caused by this job, and I can't say whether it would come back under 30 ms on a day when the machine is faster.
+- **Ctrl+K's last of quick keys is 217 ms** against a 200 ms target, also on a slower day. It wasn't compared with the old code.
+- **`f6_speed` reports 0 cards,** so it measured nothing; it's a fault in the check, not the graph. `f6_limit` draws and checks the graph, and passes.
+- **`f6_limit` is a third of the whole tier** (797 s of 2,432 s). Running it only when graph code changes would bring the tier back under the reference, with the user's agreement.
+
+### Follow-ups: final report (P0–P4)
+Written for the user, 2026-11-05. Branch `followups`, from `master` at `e2cbb70`, which is `manuscript` merged in P0.
+
+**Built**
+- **P0:** `manuscript` merged into `master` at the user's word.
+- **P1 (`7034016`), images on a card:** a gallery, captions in place (over 300 characters refused and kept), set as main image, reorder by Alt+Left/Right on a tile or by drag, a larger view, delete with Undo through the existing trash. Version history brings back captions, order, the main image and trashed images. Markdown shows captions; printed cards show images.
+- **P2 (`92a115f`), notes on a canvas:** items with no card, in the canvas's own document; 5,000 characters refused and kept; clearing a note keeps it with Undo; card names marked, with the note under "Mentioned in"; Ctrl+K finds notes. **A canvas is exported only if it has notes,** and the README says so.
+- **P3 (`a490be5`), the last alias gap:** names and aliases marked in section headings, one-line properties and custom values; a plain click edits there. Nothing else was missing.
+- **P4 (`bede588`), contrast:** placeholder text reaches 4.5:1 and input and node borders 3:1, with the values approved; every placeholder takes the token, not the browser's grey.
+
+**Verified:** pytest 437 (39 new this job), 42 Edge checks and every speed script, above. New checks `p1_gallery` and `p2_notes` ran in all four styles. Each phase's report and time table is above.
+
+**Old data:** no migration. New fields have defaults, and a canvas of cards is saved exactly as before. A note, a trashed image or a reordered gallery is the only new thing on disk.
+
+**Contrast exceptions:** Classic's `--edge-dim` (3.0 / 2.6) and its cards, which have no outline, stay as they were. The sidebar search box uses the lighter `--hairline`.
+
+**Different from the brief, or found along the way:**
+- **Replacing a world from a backup ends its trash:** already so, for every item; the user decided on 2026-11-04 that it should stay.
+- **Backups never hold trash entries,** so `b1_backups` ran in P1 under the user's rule.
+- **Older images:** earlier replaced or removed images now show in the gallery and on printed cards. The data can't tell them apart, and they were already in the zip.
+- **`styles_check` and `styles_extremes` needed a copy of real data;** they make their own worlds now.
+- **Testing time:** each phase's end was under the 5 minutes (231, 221, 222 and 199 s). With the runs while editing, three phases went over (about 400, 520 and 348 s) and P3 was at about 300 s. The full tier was over its reference.
+
+**Not verified:** a real Alt+Left stopping the browser's Back (Playwright's keys can't press it; checklist 38.5, by hand); a screen reader; a real Windows IME in the short fields; printing on paper; two windows typing in one caption or note; Firefox and Safari.
+
+**For the user:**
+- **Try by hand:** `docs/manual-test-checklist.md` sections 38 to 41. 38.5 is the one nothing else covers, and 41.4 is the look of the stronger borders, Classic especially.
+- **The branch is ready for your review.** It hasn't been merged.
