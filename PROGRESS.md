@@ -5680,7 +5680,7 @@ Run once, in the background, on fresh scratch copies, after P5. **1,621 s in all
 | Part | Time | Result |
 |---|---|---|
 | All of pytest, the slow ones included | 303 s | **675 passed** (437 before this job) |
-| 47 Edge checks | 749 s | 42 passing first time; 5 needed a look, below |
+| 48 Edge checks | 749 s | 44 passing first time; 4 needed a look, below |
 | 16 speed scripts | 569 s | all ran; one stopped on my runner's argument, below |
 
 **What stopped, and what it was:**
@@ -5720,7 +5720,7 @@ Written for Jose, 2026-11-06. Branch `expression`, from `master` at `5b2eeb2`, n
 
 **Stored data:** three new fields with defaults (`ChapterText.drop_cap`, `ChapterText.smart_punctuation`, `PlanData.ornament`); a plan with no ornament stores nothing new. No migration, no new file on disk. Text is still exactly what was typed. **Your real worlds:** only the read-only marker count you approved touched them; it found 2 chapters, 263 words, no markers.
 
-**Three bugs found in the app that were there before this job, now fixed:** a paste starting or ending in a blank line gained an extra blank line; a paste into an empty line left find positions off; Reading and print disagreed on `2*3*4`, `***word***` and `**[[Name]]**`.
+**Three bugs found in the app that were there before this job, now fixed:** a paste starting or ending in a blank line gained an extra blank line; a paste into an empty line would leave find positions off (from reading the code, not measured on the old code); Reading and print disagreed on `2*3*4`, `***word***` and `**[[Name]]**`.
 
 **2. Decided without Jose.** No speed miss was accepted: every limit was met. **Two were met narrowly, and are the ones to watch:** the closing key at 4% (p95 94.9–99.8 ms against 100, once 99.1) and typing at 4% (33.5–34.0 ms against 35). Both come from a chapter with 1 word in 25 marked, heavier than most prose, and a heavier chapter or slower moment would go over. The first P4 row below changes a check, so please read it.
 
