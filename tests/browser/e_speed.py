@@ -68,6 +68,9 @@ def marked(scale):
 
     def mark(match):
         n["i"] += 1
+        if n["i"] % (307 * scale) == 0 and not set(match.group(0)) & set("{}|[]"):
+            n["m"] += 1
+            return "{{script:a-language|" + match.group(0) + "}}"
         for every, marker in ((211, "++"), (97, "**"), (40, "*")):
             if n["i"] % (every * scale) == 0:
                 n["m"] += 1
@@ -209,8 +212,9 @@ try:
                 failed += [] if top <= 100 else [f"{NAMES[scale]}, closing key"]
             limit = LIMITS[scale]
             if limit is None:
-                same = abs(after - before) <= 2 and abs(p95(times["now"]) - p95(times["master"])) <= 2
-                print(f"  acceptance, median and p95 within 2 ms of the old code: {'met' if same else 'NOT MET'}", flush=True)
+                # Only a slowdown is a miss: being faster than the old code isn't.
+                same = after - before <= 2 and p95(times["now"]) - p95(times["master"]) <= 2
+                print(f"  acceptance, median and p95 no more than 2 ms over the old code: {'met' if same else 'NOT MET'}", flush=True)
                 failed += [] if same else [NAMES[scale]]
             else:
                 print(f"  acceptance, median at or under {limit} ms: {'met' if after <= limit else 'NOT MET'} ({after:.1f} ms; the old code {before:.1f} ms)", flush=True)

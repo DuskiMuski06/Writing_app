@@ -39,6 +39,8 @@ def inline_shape(nodes):
             out.append(node)
         elif node["k"] == "link":
             out.append(words(node["raw"]))
+        elif node["k"] == "script":
+            out.append(["script", node["language"], node["letters"]])
         else:
             out.append([node["k"], *inline_shape(node["kids"])])
     return out
@@ -97,7 +99,9 @@ class Printed(HTMLParser):
                 layout["first"] = True
             elif name.startswith("pr-indent-"):
                 layout["indent"] = int(name[10:])
-        if "pr-break" in classes:
+        if "pr-script" in classes:
+            node = ["script", dict(attrs)["data-language"]]
+        elif "pr-break" in classes:
             node = ["break"]
         elif "pr-pagebreak" in classes:
             node = ["pagebreak"]
@@ -490,3 +494,107 @@ def test_verse_really_keeps_its_lines_through_a_commonmark_parser():
     assert "<blockquote>" in out and "<em>q</em>" in out and "<strong>N</strong>" in out and out.count("<p>") == 2, out
     out = render(md("::: document\nA **b**.\n:::"))
     assert "<strong>b</strong>" in out, out
+
+
+# --- script spans (P4) ---
+
+S = "{{script:elv|"
+# text, from, to, language -> text, from, to; a string: refused, with these words in the reason; None: nothing to do
+SCRIPTS = [
+    ("one two three", 4, 7, "elv", f"one {S}two}}}} three", 17, 20),
+    ("one two", 3, 7, "elv", f"one {S}two}}}}", 3, 20),
+    ("two", 1, 1, "elv", f"{S}two}}}}", 14, 14),
+    ("two", 3, 3, "elv", f"{S}two}}}}", 16, 16),
+    ("two ", 4, 4, "elv", "letters"),
+    ("", 0, 0, "elv", "letters"),
+    (f"{S}two}}}}", 14, 14, "orc", "{{script:orc|two}}", 14, 14),
+    (f"{S}two}}}}", 13, 16, "orc", "{{script:orc|two}}", 13, 16),
+    (f"{S}two}}}}", 14, 14, None, "two", 1, 1),
+    (f"{S}two}}}}", 13, 16, None, "two", 0, 3),
+    (f"a {S}b}}}} c {S}d}}}} e", 0, 39, None, "a b c d e", 0, 9),
+    ("two", 1, 1, None, None),
+    ("# Title", 0, 7, "elv", f"# {S}Title}}}}", 0, 20),
+    ("- item", 0, 6, "elv", f"- {S}item}}}}", 0, 19),
+    ("{center} a b", 9, 12, "elv", f"{{center}} {S}a b}}}}", 22, 25),
+    ("{center} a", 3, 3, "elv", "letters"),
+    ("[[Name]]", 4, 4, "elv", "letters"),
+    ("a [[Name]] b", 0, 12, "elv", "link"),
+    ("a **b** c", 0, 9, "elv", "formatting"),
+    ("**a** b", 3, 7, "elv", "formatting"),
+    ("**abc**", 2, 5, "elv", f"**{S}abc}}}}**", 15, 18),
+    ("a{b", 0, 3, "elv", "can't hold"),
+    ("a]b", 0, 3, "elv", "can't hold"),
+    ("a|b", 0, 3, "elv", "can't hold"),
+    (f"x {S}y}}}} z", 0, 20, "elv", "link"),
+    ("one\ntwo", 0, 7, "elv", f"{S}one}}}}\n{S}two}}}}", 13, 35),
+    (f"{S}one}}}}\n{S}two}}}}", 13, 35, "orc", "{{script:orc|one}}\n{{script:orc|two}}", 13, 35),
+    (f"{S}one}}}}\n{S}two}}}}", 13, 35, None, "one\ntwo", 0, 7),
+    ("::: verse\none\n:::", 0, 17, "elv", f"::: verse\n{S}one}}}}\n:::", 0, 32),
+    ("one\n---\n\ntwo", 0, 12, "elv", f"{S}one}}}}\n---\n\n{S}two}}}}", 13, 40),
+    ("---", 0, 3, "elv", None),
+    ("ñandú sí", 2, 2, "elv", f"{S}ñandú}}}} sí", 15, 15),
+]
+
+
+def test_a_script_only_adds_or_removes_markers_or_refuses_in_words():
+    code = f"""
+      import {{ scriptChange }} from {json.dumps(FORMAT_JS)};
+      const out = {json.dumps([list(t[:4]) for t in SCRIPTS], ensure_ascii=False)}.map(([text, from, to, language]) => {{
+        const change = scriptChange(text, from, to, language);
+        if (!change) return null;
+        if (change.refused) return change.refused;
+        const lines = text.split("\\n");
+        return [[...lines.slice(0, change.first), ...change.lines, ...lines.slice(change.last + 1)].join("\\n"), change.from, change.to];
+      }});
+      console.log(JSON.stringify(out));"""
+    wrong = []
+    for case, got in zip(SCRIPTS, run_node(code)):
+        want = case[4:]
+        if want[0] is None:
+            good = got is None
+        elif len(want) == 1:
+            good = isinstance(got, str) and want[0] in got
+        else:
+            good = got == list(want)
+        if not good:
+            wrong.append((case, got))
+    assert not wrong
+
+
+def test_a_span_is_one_object_to_the_other_buttons():
+    code = f"""
+      import {{ toggleText, scriptAt }} from {json.dumps(FORMAT_JS)};
+      const one = "a {S}xyz}}}} b";
+      const c = toggleText(one, 17, 17, "b");
+      console.log(JSON.stringify([c.lines[0], scriptAt(one, 17, 17), scriptAt(one, 0, 0)]));"""
+    assert run_node(code) == [f"a **{S}xyz}}}}** b", "elv", ""]
+
+
+def test_a_spans_markers_are_blanked_and_its_letters_kept_in_both():
+    texts = [f"a {S}lumen ar}}}} b", f"{{right}} {S}x}}}}", f"{S}a}}b}}}}"]
+    code = f"""
+      import {{ maskLayout }} from {json.dumps(FORMAT_JS)};
+      console.log(JSON.stringify({json.dumps(texts)}.map(maskLayout)));"""
+    assert run_node(code) == [fmt.mask_layout(t) for t in texts]
+    masked = fmt.mask_layout(texts[0])
+    assert "lumen ar" in masked and "{{" not in masked and "elv" not in masked and len(masked) == len(texts[0])
+
+
+def test_scripts_in_markdown_are_their_latin_letters():
+    class Words:
+        def __call__(self, raw):
+            return manuscript_links.flatten(raw)
+
+        def title(self, language):
+            return 'The "Elder" Tongue' if language == "elv" else ""
+    written = Words()
+    text = fmt.markdown_line(f"a {S}x*y*<z{chr(125)}{chr(125)} b", written)
+    assert text == 'a <span title="Written in The &quot;Elder&quot; Tongue">x\\*y\\*&lt;z</span> b'
+    assert fmt.markdown_line("{{script:gone|x}}", written) == "x"
+    assert "\n".join(fmt.markdown_text(f"{{center}} {S}x*y*{chr(125)}{chr(125)}", written, "*")).strip() == '<p align="center"><span title="Written in The &quot;Elder&quot; Tongue">x*y*</span></p>'
+    assert fmt.scripts_used(f"{S}a{chr(125)}{chr(125)} [[{S}b{chr(125)}{chr(125)}]] {{{{script:orc|c}}}}") == {"elv", "orc"}
+
+
+def test_a_script_span_prints_its_letters_until_it_is_drawn():
+    page = compile_text._body(f"a {S}x&y{chr(125)}{chr(125)}", "*")
+    assert '<span class="pr-script" data-language="elv" data-letters="x&amp;y">x&amp;y</span>' in page

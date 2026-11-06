@@ -23,6 +23,10 @@
 // scene break or a page break on a line of its own still works. In an epigraph, the last
 // line with text on it is the attribution, if it starts "-- " or "— " and quote comes
 // before it. {pagebreak} on a line of its own is a page break, in print only.
+//
+// Script spans (P4). {{script:<language id>|letters}} on one line: one object, like a
+// link, with nothing inside it formatted. The letters can't hold { } | [ or ]. A span
+// that stops being valid (a "}" typed into it, its last letter deleted) is plain text.
 import { LINK_SOURCE } from "./links.js";
 
 const OBJECT = "￼";  // stands for an object in the text a stage's pattern reads
@@ -33,14 +37,17 @@ const STAGES = [
   { kind: "i", size: 1, pattern: new RegExp(`(?<!${W})_[^_\\s][^_\\n]*_(?!${W})`, "gu") },
   { kind: "u", size: 2, pattern: new RegExp(`(?<!${W}|\\+)\\+\\+[^+\\s](?:[^+\\n]*[^+\\s])?\\+\\+(?!${W}|\\+)`, "gu") },
 ];
-const MAY_HAVE_MARKER = /[*_+]/;
+const MAY_HAVE_MARKER = /[*_+]|\{\{script:/;
+export const SCRIPT_SOURCE = "\\{\\{script:([^{}|\\s]+)\\|([^{}|\\[\\]\\n]+)\\}\\}";
+const SCRIPT_OPEN = "{{script:";
 
 function atomsOf(line) {
   const atoms = [];
   let last = 0;
-  for (const match of line.matchAll(new RegExp(LINK_SOURCE, "g"))) {
+  // Whichever starts first holds the other: a link's shown text may look like a span.
+  for (const match of line.matchAll(new RegExp(`${LINK_SOURCE}|${SCRIPT_SOURCE}`, "g"))) {
     for (let i = last; i < match.index; i += 1) atoms.push(line[i]);
-    atoms.push({ k: "link", raw: match[0] });
+    atoms.push(match[2] ? { k: "script", language: match[2], letters: match[3] } : { k: "link", raw: match[0] });
     last = match.index + match[0].length;
   }
   for (let i = last; i < line.length; i += 1) atoms.push(line[i]);
@@ -82,7 +89,7 @@ function parse(atoms, stage) {
   return parse(out, stage + 1);
 }
 
-/** A line's inline formatting: strings, { k: "link", raw } and { k: "b"|"i"|"u", open, close, kids }. */
+/** A line's inline formatting: strings, { k: "link", raw }, { k: "script", language, letters } and { k: "b"|"i"|"u", open, close, kids }. */
 export function parseInline(line) {
   const text = String(line ?? "");
   return text && (MAY_HAVE_MARKER.test(text) || text.includes("[[")) ? parse(atomsOf(text), 0) : text ? [text] : [];
@@ -284,9 +291,12 @@ export function countWords(text) {
 
 const MARKERS = { b: "**", i: "*", u: "++" };
 
+const scriptOpen = (node) => `${SCRIPT_OPEN}${node.language}|`;
+
 function layout(line) {
   const runs = [];
   const links = [];
+  const spans = [];
   const walk = (nodes, start) => {
     let at = start;
     for (const node of nodes) {
@@ -295,6 +305,12 @@ function layout(line) {
       } else if (node.k === "link") {
         links.push([at, at + node.raw.length]);
         at += node.raw.length;
+      } else if (node.k === "script") {
+        const innerStart = at + scriptOpen(node).length;
+        const end = innerStart + node.letters.length + 2;
+        spans.push({ start: at, innerStart, innerEnd: end - 2, end, language: node.language });
+        links.push([at, end]);  // to everything else, a span is one object, as a link is
+        at = end;
       } else {
         const innerStart = at + node.open.length;
         const innerEnd = walk(node.kids, innerStart);
@@ -306,7 +322,7 @@ function layout(line) {
     return at;
   };
   walk(parseInline(line), 0);
-  return { runs, links };
+  return { runs, links, spans };
 }
 
 const IS_SPACE = new RegExp(SP);
@@ -508,6 +524,90 @@ export function toggleText(text, from, to, kind) {
   };
 }
 
+// --- script spans ---
+
+const NOT_LETTERS = /[{}|[\]]/;
+
+// What this action does to one line: { edits } or { refused: "why, in words" }.
+function scriptLine(line, from, to, language) {
+  if (notText(line)) return { edits: [] };
+  const { runs, links, spans } = layout(line);
+  const prefix = (PREFIX.exec(line)?.[0] || "").length;
+  const removeSpan = (span) => [{ at: span.start, remove: span.innerStart - span.start, order: 0 }, { at: span.innerEnd, remove: 2, order: 0 }];
+  const changeSpan = (span) => (span.language === language ? []
+    : [{ at: span.start + SCRIPT_OPEN.length, remove: span.language.length, insert: language, order: 0 }]);
+  if (from === to) {
+    const inside = spans.find((span) => span.start < from && from < span.end);
+    if (inside) return { edits: language ? changeSpan(inside) : removeSpan(inside) };
+    if (!language) return { edits: [] };
+    if (from < prefix || links.some(([start, end]) => start < from && from < end)) return { refused: "Select the letters to write in a script." };
+    let a = from;
+    let b = from;
+    while (inWord(line, a - 1)) a -= 1;
+    while (inWord(line, b)) b += 1;
+    if (a === b) return { refused: "Select the letters to write in a script." };
+    return { edits: [{ at: a, insert: `${SCRIPT_OPEN}${language}|`, order: 1 }, { at: b, insert: "}}", order: -1 }] };
+  }
+  const part = trimmed(line, from, to);
+  if (!part) return { edits: [] };
+  const [a, b] = part;
+  if (!language) return { edits: spans.filter((span) => span.start < b && a < span.end).flatMap(removeSpan) };
+  const within = spans.find((span) => span.start <= a && b <= span.end);
+  if (within) return { edits: changeSpan(within) };
+  if (links.some(([start, end]) => start < b && a < end)) return { refused: "A script can't go across a link or another script. Select only the letters." };
+  if (runs.some((run) => (run.start < b && a < run.innerStart) || (run.innerEnd < b && a < run.end))) {
+    return { refused: "A script can't hold formatting. Select only the letters; formatting can go round it." };
+  }
+  if (NOT_LETTERS.test(line.slice(a, b))) return { refused: "A script can't hold { } | [ or ]. Select only the letters." };
+  return { edits: [{ at: a, insert: `${SCRIPT_OPEN}${language}|`, order: 1 }, { at: b, insert: "}}", order: -1 }] };
+}
+
+/**
+ * Write the caret's word or the selection in this language's script (`language` is its id),
+ * change the language of a span, or with `language` null take spans off. Only markers
+ * change. { first, last, lines, from, to } with the selection on the same letters,
+ * { refused } with why, or null when there's nothing to do. Several lines: each on its own.
+ */
+export function scriptChange(text, from, to, language) {
+  const { parts } = spanOf(text, from, to);
+  const working = from === to ? parts : parts.filter((part) => !notText(part.line) && trimmed(part.line, part.from, part.to));
+  if (!working.length) return null;
+  const done = working.map((part) => ({ ...part, ...scriptLine(part.line, part.from, part.to, language) }));
+  const refused = done.find((part) => part.refused);
+  if (refused) return { refused: refused.refused };
+  if (done.every((part) => !part.edits.length)) return null;
+  const first = done[0];
+  const last = done[done.length - 1];
+  const all = text.split("\n");
+  const lines = all.slice(first.index, last.index + 1);
+  for (const part of done) lines[part.index - first.index] = applyEdits(part.line, part.edits);
+  const before = first.start;
+  const toLast = lines.slice(0, last.index - first.index).reduce((n, line) => n + line.length + 1, 0);
+  if (from === to) {
+    // A caret is never past the closing marker: it stays on its letter.
+    const caret = before + mapped(first.edits.filter((edit) => edit.insert !== "}}"), first.from, true);
+    return { first: first.index, last: last.index, lines, from: caret, to: caret };
+  }
+  const oldEnd = last.start + last.line.length;
+  const grew = lines.join("\n").length - (oldEnd - first.start);
+  return {
+    first: first.index, last: last.index, lines,
+    // A selection reaching past the lines it changes (over a fence) keeps its ends.
+    from: from < first.start ? from : before + mapped(first.edits, first.from, true),
+    to: to > oldEnd ? to + grew : before + toLast + mapped(last.edits, last.to, false),
+  };
+}
+
+/** The language of the span the caret or selection is in, or "" (for the menu's check mark). */
+export function scriptAt(text, from, to) {
+  const { parts } = spanOf(text, from, to);
+  const used = new Set(parts.filter((part) => from === to || trimmed(part.line, part.from, part.to)).map((part) => {
+    const span = layout(part.line).spans.find((s) => (from === to ? s.start < part.from && part.from < s.end : s.start <= part.from && part.to <= s.end));
+    return span?.language || "";
+  }));
+  return used.size === 1 ? [...used][0] : "";
+}
+
 // --- how a line is shown ---
 
 /** A line as Writing mode shows it: a fence or a line marker faded (k: "mk"), the rest as parseInline. */
@@ -551,6 +651,12 @@ export function layoutRanges(text) {
     else {
       const match = line[0] === "{" ? LINE_MARKER.exec(line) : null;
       if (match) out.push([start, start + match[0].length]);
+      if (line.includes(SCRIPT_OPEN)) {
+        for (const span of line.matchAll(new RegExp(SCRIPT_SOURCE, "g"))) {
+          const end = span.index + span[0].length;
+          out.push([start + span.index, start + end - span[2].length - 2], [start + end - 2, start + end]);
+        }
+      }
     }
     start += line.length + 1;
   }

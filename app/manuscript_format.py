@@ -22,6 +22,10 @@ scene break or a page break on a line of its own still works. In an epigraph, th
 line with text on it is the attribution, if it starts "-- " or "— " and quote comes
 before it. {pagebreak} on a line of its own is a page break, in print only.
 
+Script spans (P4). {{script:<language id>|letters}} on one line: one object, like a
+link, with nothing inside it formatted. The letters can't hold { } | [ or ]. A span
+that stops being valid is plain text.
+
 The stored text is never changed by anything here.
 """
 
@@ -37,7 +41,11 @@ _STAGES = (
     ("i", 1, re.compile(r"(?<!\w)_[^_\s][^_\n]*_(?!\w)")),
     ("u", 2, re.compile(r"(?<![\w+])\+\+[^+\s](?:[^+\n]*[^+\s])?\+\+(?![\w+])")),
 )
-_MAY_HAVE_MARKER = re.compile(r"[*_+]")
+_MAY_HAVE_MARKER = re.compile(r"[*_+]|\{\{script:")
+_SCRIPT_SOURCE = r"\{\{script:([^{}|\s]+)\|([^{}|\[\]\n]+)\}\}"
+_SCRIPT = re.compile(_SCRIPT_SOURCE)
+# Whichever starts first holds the other: a link's shown text may look like a span.
+_ATOM = re.compile(_LINK.pattern + "|" + _SCRIPT_SOURCE)
 
 Node = str | dict[str, Any]
 
@@ -45,9 +53,9 @@ Node = str | dict[str, Any]
 def _atoms(line: str) -> list[Any]:
     atoms: list[Any] = []
     last = 0
-    for match in _LINK.finditer(line):
+    for match in _ATOM.finditer(line):
         atoms.extend(line[last:match.start()])
-        atoms.append({"k": "link", "raw": match.group(0)})
+        atoms.append({"k": "script", "language": match.group(2), "letters": match.group(3)} if match.group(2) else {"k": "link", "raw": match.group(0)})
         last = match.end()
     atoms.extend(line[last:])
     return atoms
@@ -86,7 +94,7 @@ def _parse(atoms: list[Any], stage: int) -> list[Node]:
 
 
 def parse_inline(line: str) -> list[Node]:
-    """A line's inline formatting: strings, {k: "link", raw} and {k: "b"|"i"|"u", open, close, kids}."""
+    """A line's inline formatting: strings, {k: "link", raw}, {k: "script", language, letters} and {k: "b"|"i"|"u", open, close, kids}."""
     text = str(line or "")
     if not text:
         return []
@@ -297,7 +305,18 @@ def count_words(text: str) -> int:
 
 # --- writing it out ---
 
-Label = Callable[[str], str]  # a link's raw text -> its words
+Label = Callable[[str], str]  # a link's raw text -> its words; may have .title(language id) -> its name
+
+
+# Inside inline HTML, Markdown is still read: letters must stay letters.
+_MD_LETTERS = re.compile(r"([\\`*_~\[\]])")
+
+
+def _script_markdown(node: dict[str, Any], words: Label) -> str:
+    """Markdown can't draw glyphs: the Latin letters, saying what they're written in."""
+    title = getattr(words, "title", lambda _: "")(node["language"])
+    letters = _MD_LETTERS.sub(r"\\\1", html.escape(node["letters"], quote=False))
+    return f'<span title="{html.escape("Written in " + title, quote=True)}">{letters}</span>' if title else letters
 
 
 def markdown_line(line: str, words: Label) -> str:
@@ -310,6 +329,8 @@ def markdown_line(line: str, words: Label) -> str:
                 parts.append(node)
             elif node["k"] == "link":
                 parts.append(words(node["raw"]))
+            elif node["k"] == "script":
+                parts.append(_script_markdown(node, words))
             elif node["k"] == "u":
                 parts.append(f"<u>{out(node['kids'])}</u>")
             else:
@@ -330,6 +351,10 @@ def _html_inline(nodes: list[Node], words: Label) -> str:
             parts.append(html.escape(node, quote=False))
         elif node["k"] == "link":
             parts.append(html.escape(words(node["raw"]), quote=False))
+        elif node["k"] == "script":
+            title = getattr(words, "title", lambda _: "")(node["language"])
+            letters = html.escape(node["letters"], quote=False)
+            parts.append(f'<span title="{html.escape("Written in " + title, quote=True)}">{letters}</span>' if title else letters)
         else:
             tag = _HTML_TAGS[node["k"]]
             parts.append(f"<{tag}>{_html_inline(node['kids'], words)}</{tag}>")
@@ -499,8 +524,16 @@ def mask_layout(text: str) -> str:
             out.append(" " * len(line))
         else:
             match = _LINE_MARKER.match(line) if line[:1] == "{" else None
-            out.append(" " * match.end() + line[match.end():] if match else line)
+            kept = " " * match.end() + line[match.end():] if match else line
+            if "{{script:" in kept:
+                kept = _SCRIPT.sub(lambda m: " " * (m.end() - m.start() - len(m.group(2)) - 2) + m.group(2) + "  ", kept)
+            out.append(kept)
     return "\n".join(out)
+
+
+def scripts_used(text: str) -> set[str]:
+    """The language ids of the script spans in a text."""
+    return {match.group(2) for match in _ATOM.finditer(text) if match.group(2)}
 
 
 def plain_snippet(piece: dict[str, Any], utf16: Callable[[str, int], int]) -> dict[str, Any]:
@@ -517,6 +550,12 @@ def plain_snippet(piece: dict[str, Any], utf16: Callable[[str, int], int]) -> di
                 at += len(node)
             elif node["k"] == "link":
                 at += len(node["raw"])
+            elif node["k"] == "script":
+                start = at + len(node["language"]) + len("{{script:|")
+                removed.append((at, start))
+                at = start + len(node["letters"])
+                removed.append((at, at + 2))
+                at += 2
             else:
                 removed.append((at, at + len(node["open"])))
                 at = walk(node["kids"], at + len(node["open"]))

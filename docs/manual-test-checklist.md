@@ -978,3 +978,24 @@ Open a chapter in a scratch world. Nothing here needs real text.
 **Ornament details**
 - [ ] **44.13** Remove the picture chosen as the ornament: Read and print use the text marker, and both the ornament dialog and the compile dialog say it's gone.
 - [ ] **44.14** The world export's Markdown shows the picture beside the text. A single **Export (.md)** uses the text marker, and the dialog says so.
+
+## 45. Writing in a script (§18, P4)
+
+Open a chapter in a scratch world that has a language with a built-in script, and one with an uploaded font.
+
+**Only you can judge these**
+- [ ] **45.1** Print a chapter with script spans, on paper or to PDF: the glyphs print, at a size that sits well in the line, for a built-in script and for an uploaded font.
+- [ ] **45.2** A long span in Read wraps across lines, a word at a time, and nothing runs off the page.
+- [ ] **45.3** With your Spanish keyboard: type ´ then a, and ¨ then u inside a span's letters. You get **á** and **ü**, the span stays a span, and the tooltip names any letter the script can't draw.
+
+**How it behaves**
+- [ ] **45.4** Select a word, **Script →** a language. The word is marked by a dotted underline on a soft surface, with `{{script:…|` and `}}` faded. Hover it, or press Ctrl+. inside it: the language's name, a glyph preview. One Ctrl+Z takes it off.
+- [ ] **45.5** In **Read**, the glyphs. A word holding a letter the script can't draw stays in Latin letters, with a dotted underline, and hovering it names the letter. Digits and punctuation stay as typed.
+- [ ] **45.6** Choose another language with the caret in the span: only the language changes. **Remove script** takes the markers off, the letters stay.
+- [ ] **45.7** Select something holding a bold word or a link, then **Script →** a language: nothing changes, and it says why (a screen reader hears it). Formatting round a span works: Ctrl+B with the caret in it.
+- [ ] **45.8** With no language that has a script, the menu says so, and **Remove script** is still there.
+- [ ] **45.9** Type `}` inside a span's letters, or delete its last letter: it stops being a span and shows as plain text, in Write, Read, print and Markdown alike. Ctrl+Z brings it back. Expected, as with a fence that isn't closed.
+- [ ] **45.10** A dictionary word inside a span isn't marked as a word. The span has its own mark.
+- [ ] **45.11** Rename the language: spans follow, since they hold its id. Delete it: the letters show plain, and the tooltip says the language isn't here.
+- [ ] **45.12** The exported Markdown shows the Latin letters, with "Written in …" as a tooltip where the viewer supports it.
+- [ ] **45.13** A paragraph starting with a script span, with the drop cap on: the browser doesn't enlarge a drawn glyph. Expected.

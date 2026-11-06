@@ -69,5 +69,17 @@
   ["::: document\n# Title\nA letter.\n- item\n:::", [["passage", {"block": "document"}, ["h", 1, "Title"], ["p", "A letter."], ["ul", ["li", "item"]]]]],
   ["::: verse epigraph\nx\n:::", [["p", "::: verse epigraph"], ["p", "x"], ["p", ":::"]]],
   ["a\n{pagebreak}\nb", [["p", "a"], ["pagebreak"], ["p", "b"]]],
-  ["::: center\na\n{pagebreak}\nb\n:::", [["passage", {"align": "center"}, ["p", "a"], ["pagebreak"], ["p", "b"]]]]
+  ["::: center\na\n{pagebreak}\nb\n:::", [["passage", {"align": "center"}, ["p", "a"], ["pagebreak"], ["p", "b"]]]],
+  ["a {{script:elv|lumen ar}} b", [["p", "a ", ["script", "elv", "lumen ar"], " b"]]],
+  ["**{{script:elv|x}}** *y*", [["p", ["b", ["script", "elv", "x"]], " ", ["i", "y"]]]],
+  ["{{script:elv|*a* b}}", [["p", ["script", "elv", "*a* b"]]]],
+  ["{{script:elv|a}b}}", [["p", "{{script:elv|a}b}}"]]],
+  ["{{script:elv|}}", [["p", "{{script:elv|}}"]]],
+  ["{{script:elv|a[b}}", [["p", "{{script:elv|a[b}}"]]],
+  ["{{script:elv|a|b}}", [["p", "{{script:elv|a|b}}"]]],
+  ["[[N|{{script:x|ab}}]] c", [["p", "{{script:x|ab}} c"]]],
+  ["{{script:x|a [[b}} c]]", [["p", "{{script:x|a b}} c"]]],
+  ["{center} {{script:e|x}}", [["p", {"align": "center"}, ["script", "e", "x"]]]],
+  ["# {{script:e|x}}", [["h", 1, ["script", "e", "x"]]]],
+  ["::: verse\n  {{script:e|x}}\n:::", [["passage", {"block": "verse"}, ["line", "  ", ["script", "e", "x"]]]]]
 ]

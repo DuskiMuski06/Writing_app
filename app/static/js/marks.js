@@ -272,7 +272,7 @@ class MarkEngine {
     const outside = this.outsideLinks(source, editor);
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (node.parentElement?.classList.contains("ms-mk")) continue;  // a marker's words ({right}, {first}) aren't the writer's
+      if (this.skips(source, node)) continue;
       pattern.lastIndex = 0;
       let match;
       while ((match = pattern.exec(node.data))) {
@@ -288,7 +288,7 @@ class MarkEngine {
   // by the browser.
   rescanAround(source, editor, node, old) {
     const pattern = source.patternFor(editor);
-    if (!pattern || node.parentElement?.classList.contains("ms-mk")) return;
+    if (!pattern || this.skips(source, node)) return;
     const now = node.data;
     const shortest = Math.min(old.length, now.length);
     let head = 0;
@@ -332,6 +332,15 @@ class MarkEngine {
       }
       editor.ranges.splice(lo, 0, mark);
     }
+  }
+
+  // A marker's words ({right}, {first}) aren't the writer's. Letters in a script span
+  // have that span's own mark, and only it reads them; it reads nothing else.
+  skips(source, node) {
+    const parent = node.parentElement;
+    if (!parent) return false;
+    if (parent.classList.contains("ms-mk")) return true;
+    return parent.classList.contains("ms-script") ? source.kind !== "script" : source.kind === "script";
   }
 
   // Words and names aren't marked inside a link in text that has them.

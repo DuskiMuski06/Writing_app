@@ -19,6 +19,7 @@ order, as one Markdown file or one printable page. Read-only.
 """
 
 import html
+import json
 from typing import Any
 from urllib.parse import quote
 
@@ -57,12 +58,31 @@ def ornament_of(world_id: str, doc: Document) -> dict[str, Any] | None:
             "width": image.width * scale, "height": image.height * scale}
 
 
+class _Words:
+    """A link's raw text -> what it reads as; and a script's language id -> its name."""
+
+    def __init__(self, label, titles: dict[str, str]):
+        self.label = label
+        self.titles = titles
+
+    def __call__(self, raw: str) -> str:
+        return manuscript_links.flatten(raw, self.label)
+
+    def title(self, language_id: str) -> str:
+        return self.titles.get(language_id, "")
+
+
+def _language_titles(world_id: str) -> dict[str, str]:
+    return {d.id: d.title for d in doc_store.all_docs(world_id) if d.kind == "language"}
+
+
 def chapters(world_id: str, doc: Document, include_empty: bool) -> list[dict[str, Any]]:
     """The plan's chapters in order: [{label, text (as typed, line endings normalised),
     words (a link's raw text -> what it reads as), count}]."""
     cards = {c.id: c.title for c in snapshot.cards(world_id)}
     chapter_list = doc.data.get("chapters", [])
     labels = {c.get("id", ""): plans.chapter_label(c, n) for n, c in enumerate(chapter_list)}
+    titles = _language_titles(world_id)
 
     def label(kind: str, item_id: str) -> str:
         return cards.get(item_id, "") if kind == "card" else labels.get(item_id, "") if kind == "chapter" else ""
@@ -74,7 +94,7 @@ def chapters(world_id: str, doc: Document, include_empty: bool) -> list[dict[str
         if not text.strip() and not include_empty:
             continue
         out.append({"label": plans.chapter_label(chapter, n), "text": text.replace("\r\n", "\n").replace("\r", "\n"),
-                    "words": lambda raw: manuscript_links.flatten(raw, label), "count": manuscript.words(text),
+                    "words": _Words(label, titles), "count": manuscript.words(text),
                     "drop_cap": bool(stored.drop_cap) if stored else False})
     return out
 
@@ -138,6 +158,8 @@ def _inline(nodes: list, words) -> str:
             out.append(_e(node))
         elif node["k"] == "link":
             out.append(_e(words(node["raw"])))
+        elif node["k"] == "script":
+            out.append(f'<span class="pr-script" data-language="{_e(node["language"])}" data-letters="{_e(node["letters"])}">{_e(node["letters"])}</span>')
         else:
             tag = _TAGS[node["k"]]
             out.append(f"<{tag}>{_inline(node['kids'], words)}</{tag}>")
@@ -206,6 +228,24 @@ def _body(text: str, marker: str, words=manuscript_links.flatten, drop_cap: bool
     return _draw(blocks, marker, words, ornament, fmt.first_paragraph(blocks) if drop_cap else None)
 
 
+def _script_page_parts(world_id: str, parts: list[dict[str, Any]]) -> list[str]:
+    """The glyphs are drawn in JS: what a printed page needs for that, only if it has script
+    spans, so every other page stays as it was. `<` is escaped: a font's letter map may hold anything."""
+    used = set()
+    for part in parts:
+        used |= fmt.scripts_used(part["text"])
+    if not used:
+        return []
+    languages = []
+    for doc in doc_store.all_docs(world_id):
+        if doc.kind == "language" and doc.id in used:
+            data = doc.data or {}
+            languages.append({"id": doc.id, "title": doc.title, "data": {key: data.get(key) for key in ("script", "letter_maps", "fused_pairs", "font")}})
+    payload = json.dumps({"world": world_id, "languages": languages}, ensure_ascii=True).replace("<", "\\u003c")
+    return [f'<script type="application/json" id="pr-languages">{payload}</script>',
+            '<script type="module" src="/static/js/manuscript/printscripts.js"></script>']
+
+
 def print_page(world_id: str, plan_id: str, opts: dict[str, Any]) -> tuple[World, str, str]:
     """(world, title, body HTML) for printing the manuscript: each chapter on a new page."""
     world, doc = _plan(world_id, plan_id)
@@ -217,6 +257,7 @@ def print_page(world_id: str, plan_id: str, opts: dict[str, Any]) -> tuple[World
     for part in parts:
         out.append('<section class="pr-ms-chapter">' + (f"<h2>{_e(part['label'])}</h2>" if opts["titles"] else "")
                    + _body(part["text"], opts["scene_break"], part["words"], part["drop_cap"], ornament) + "</section>")
+    out += _script_page_parts(world_id, parts)
     return world, f"{doc.title}: manuscript", "\n".join(out)
 
 

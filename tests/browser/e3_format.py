@@ -91,7 +91,7 @@ try:
         page.wait_for_selector(".doc-group")
         page.evaluate(f"worldbuilder.workspace.open('chapter', '{plan}~{c1}', {{focus: true}})")
         page.wait_for_selector(f"{EDITOR} div")
-        block_button = page.locator(f"{PANE} .ms-format-menu")
+        block_button = page.locator(f"{PANE} .ms-format-menu", has_text="Block")
 
         def fresh(text, sel=None):
             page.evaluate(f"{TEXT}.then((m) => {{ const r = document.querySelector('{EDITOR}'); m.setLines(r, {json.dumps(text)}); r.focus(); }})")

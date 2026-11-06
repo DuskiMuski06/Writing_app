@@ -2272,6 +2272,13 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 .ms-i { font-style: italic; }
 .ms-u { text-decoration: underline; text-underline-offset: 2px; }
 .ms-mk { color: var(--text-muted); font-weight: 400; font-style: normal; }
+.ms-script { background: var(--surface-soft); border-radius: var(--radius-sm); text-decoration: underline dotted 1.5px var(--text-muted); text-underline-offset: 3px; }
+.ms-script-word svg.script-word, .ms-script-word svg.script-word[data-script] { height: 1.4em; }
+.ms-script-word .script-font { font-size: 1.1em; }
+.ms-script-latin { text-decoration: underline dotted 1px var(--text-muted); text-underline-offset: 3px; }
+.ms-script-tip { display: grid; gap: 4px; }
+.ms-script-tip p { margin: 0; }
+.ms-script-tip svg.script-word, .ms-script-tip svg.script-word[data-script] { height: 2em; }
 .ms-text [data-align="center"], .ms-align-center { text-align: center; }
 .ms-text [data-align="right"], .ms-align-right { text-align: right; }
 .ms-text [data-align="justify"], .ms-align-justify { text-align: justify; }

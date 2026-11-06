@@ -15,6 +15,8 @@ function inline(nodes, label) {
   return nodes.map((node) => {
     if (typeof node === "string") return node;
     if (node.k === "link") return h("span", { class: "ms-link-text" }, flatten(node.raw, label));
+    // The Latin letters, until scriptwords.js draws them; and for good if they can't be.
+    if (node.k === "script") return h("span", { class: "ms-script-word", dataset: { language: node.language, letters: node.letters } }, node.letters);
     return h(TAGS[node.k], {}, inline(node.kids, label));
   });
 }

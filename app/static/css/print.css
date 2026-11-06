@@ -41,6 +41,9 @@ body.print-page { margin: 0; font-family: var(--font-serif); font-size: 11.5pt; 
 .pr-align-right { text-align: right; }
 .pr-align-justify { text-align: justify; }
 .pr-first { text-indent: 1.5em; }
+.pr-script .script-word { display: inline-block; vertical-align: middle; color: inherit; }
+.pr-script svg.script-word { height: 1.4em; width: auto; overflow: visible; }
+.pr-script .script-font { font-size: 1.1em; line-height: 1.2; }
 .pr-ms-chapter .pr-verse-line { margin: 0; white-space: pre-wrap; }
 .pr-verse { margin: 0 0 0.6em; }
 .pr-verse-line:empty::before { content: "\00a0"; }

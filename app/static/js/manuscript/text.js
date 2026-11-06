@@ -19,7 +19,7 @@
 // They're set by script, outside undo, which never looks at them; after any change to
 // the lines, and after undo or redo, they're worked out again (deriveLayout).
 
-import { countWords as count, insertBlockLine, lineLayouts, lineShape, mayHaveMarker, toggleLayout, toggleText } from "./format.js";
+import { countWords as count, insertBlockLine, lineLayouts, lineShape, mayHaveMarker, scriptChange, toggleLayout, toggleText } from "./format.js";
 
 const NL = "\n";
 
@@ -27,12 +27,14 @@ export const escapeHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").
 
 const CLASSES = { b: "ms-b", i: "ms-i", u: "ms-u" };
 const MARKER_CLASS = "ms-mk";
+const SCRIPT_CLASS = "ms-script";
+const scriptOpen = (node) => `{{script:${node.language}|`;
 
 // What a line's elements should be: strings (a link is its own text) and marked runs.
 function shown(nodes) {
   const out = [];
   for (const node of nodes) {
-    const piece = typeof node === "string" ? node : node.k === "link" ? node.raw : node.k === "mk" ? node : { ...node, kids: shown(node.kids) };
+    const piece = typeof node === "string" ? node : node.k === "link" ? node.raw : node.k === "mk" || node.k === "script" ? node : { ...node, kids: shown(node.kids) };
     if (typeof piece === "string" && typeof out[out.length - 1] === "string") out[out.length - 1] += piece;
     else out.push(piece);
   }
@@ -49,6 +51,19 @@ function fill(parent, nodes) {
       el.spellcheck = false;  // {justify} and the rest aren't the writer's words
       el.textContent = node.text;
       parent.append(el);
+    } else if (node.k === "script") {
+      const span = document.createElement("span");
+      span.className = SCRIPT_CLASS;
+      span.dataset.language = node.language;
+      span.spellcheck = false;  // the letters spell another language's words
+      const marker = (text) => {
+        const el = document.createElement("span");
+        el.className = MARKER_CLASS;
+        el.textContent = text;
+        return el;
+      };
+      span.append(marker(scriptOpen(node)), node.letters, marker("}}"));
+      parent.append(span);
     } else {
       const span = document.createElement("span");
       span.className = CLASSES[node.k];
@@ -78,6 +93,7 @@ function block(line) {
 function markup(nodes) {
   return nodes.map((node) => (typeof node === "string" ? escapeHtml(node)
     : node.k === "mk" ? `<span class="${MARKER_CLASS}" spellcheck="false">${escapeHtml(node.text)}</span>`
+    : node.k === "script" ? `<span class="${SCRIPT_CLASS}" data-language="${escapeHtml(node.language).replace(/"/g, "&quot;")}" spellcheck="false"><span class="${MARKER_CLASS}">${escapeHtml(scriptOpen(node))}</span>${escapeHtml(node.letters)}<span class="${MARKER_CLASS}">}}</span></span>`
     : `<span class="${CLASSES[node.k]}"><span class="${MARKER_CLASS}">${escapeHtml(node.open)}</span>${markup(node.kids)}<span class="${MARKER_CLASS}">${escapeHtml(node.close)}</span></span>`)).join("");
 }
 
@@ -204,6 +220,13 @@ function sameChildren(first, stop, nodes) {
     } else if (node.k === "mk") {
       if (child === stop || child?.nodeName !== "SPAN" || child.className !== MARKER_CLASS || child.textContent !== node.text) return false;
       child = child.nextSibling;
+    } else if (node.k === "script") {
+      if (child === stop || child?.nodeName !== "SPAN" || child.className !== SCRIPT_CLASS || child.dataset.language !== node.language || child.childNodes.length < 3) return false;
+      const open = child.firstChild;
+      const close = child.lastChild;
+      if (open.className !== MARKER_CLASS || close.className !== MARKER_CLASS || open.textContent !== scriptOpen(node) || close.textContent !== "}}") return false;
+      if (!sameChildren(open.nextSibling, close, [node.letters])) return false;
+      child = child.nextSibling;
     } else {
       if (child === stop || child?.nodeName !== "SPAN" || child.className !== CLASSES[node.k] || child.attributes.length !== 1) return false;
       const open = child.firstChild;
@@ -280,7 +303,7 @@ export function deriveLayout(root) {
 function refreshLayout(root, touched) {
   const seen = layoutSeen.get(root);
   const special = (line) => line?.nodeType === Node.ELEMENT_NODE
-    && (line.hasAttribute("data-own") || line.hasAttribute("data-fence") || line.getAttribute("data-block") === "epigraph" || /^\s*(?:\{|:::)/.test(line.textContent));
+    && (line.hasAttribute("data-own") || line.hasAttribute("data-fence") || line.getAttribute("data-block") === "epigraph" || /^\s*(?:\{(?!\{)|:::)/.test(line.textContent));
   if (seen?.divs !== seen?.live.length || [...touched].some(special)) deriveLayout(root);
 }
 
@@ -490,6 +513,18 @@ export function toggleFormat(root, kind) {
   const text = readText(root);
   const change = toggleText(text, at.from, at.to, kind);
   return change ? applyChange(root, at, text, change) : false;
+}
+
+/** A script on the selection, another language for a span, or with `language` null none: the same
+ *  promises. Returns "" when done, or why not, in words. */
+export function changeScript(root, language) {
+  const at = selectionOffsets(root);
+  if (!at) return "Put the caret in the text first.";
+  const text = readText(root);
+  const change = scriptChange(text, at.from, at.to, language);
+  if (!change) return language ? "Nothing to change there." : "There's no script there to remove.";
+  if (change.refused) return change.refused;
+  return applyChange(root, at, text, change) ? "" : "Nothing was changed.";
 }
 
 /** A scene break or a page break, on a line of its own; the same promises. */

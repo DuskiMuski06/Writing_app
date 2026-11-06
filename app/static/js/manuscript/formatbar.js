@@ -5,8 +5,9 @@
 // here acts: the text isn't settled yet.
 import { h, icon } from "../dom.js";
 import { openMenu } from "../menu.js";
-import { isFormatted, layoutState, MAX_INDENT, mayHaveMarker } from "./format.js";
-import { addBlockLine, changeLayout, readText, select, selectionInLine, selectionLine, selectionOffsets, toggleFormat } from "./text.js";
+import { isFormatted, layoutState, MAX_INDENT, mayHaveMarker, scriptAt } from "./format.js";
+import { languagesOf } from "./scriptlanguages.js";
+import { addBlockLine, changeLayout, changeScript, readText, select, selectionInLine, selectionLine, selectionOffsets, toggleFormat } from "./text.js";
 
 const STYLE = [
   { kind: "b", label: "Bold", letter: "B", key: "b", shortcut: "Ctrl+B", aria: "Control+B" },
@@ -53,9 +54,12 @@ export class FormatBar {
     this.blockButton = h("button", { type: "button", class: "ms-format-menu", "aria-haspopup": "menu", "aria-expanded": "false", tabindex: "-1", title: "Verse, epigraph, in-world document, scene break, page break, drop cap" }, "Block", icon("chevron-down", "icon small"));
     this.blockButton.addEventListener("mousedown", (event) => event.preventDefault());
     this.blockButton.addEventListener("click", () => this.openBlockMenu());
-    this.buttons = [...ALL.map((action) => action.button), this.blockButton];
+    this.scriptButton = h("button", { type: "button", class: "ms-format-menu", "aria-haspopup": "menu", "aria-expanded": "false", tabindex: "-1", title: "Write the selection in one of this world's scripts" }, "Script", icon("chevron-down", "icon small"));
+    this.scriptButton.addEventListener("mousedown", (event) => event.preventDefault());
+    this.scriptButton.addEventListener("click", () => this.openScriptMenu());
+    this.buttons = [...ALL.map((action) => action.button), this.blockButton, this.scriptButton];
     this.buttons[0].tabIndex = 0;
-    this.el = h("div", { class: "ms-format", role: "toolbar", "aria-label": "Formatting", "aria-orientation": "horizontal" }, this.groups, this.blockButton);
+    this.el = h("div", { class: "ms-format", role: "toolbar", "aria-label": "Formatting", "aria-orientation": "horizontal" }, this.groups, this.blockButton, this.scriptButton);
     this.el.addEventListener("keydown", (event) => this.onKey(event));
     this.onSelection = () => {
       if (this.frame) return;
@@ -145,6 +149,35 @@ export class FormatBar {
       },
       { label: "Scene-break ornament…", onSelect: () => this.view.openOrnament(back) },
     ], { label: "Block" });
+  }
+
+  // The Script menu: this world's languages that have a script, and Remove script. The
+  // selection is noted first and put back, as for the Block menu.
+  async openScriptMenu() {
+    const { editor, ctx } = this.view;
+    if (this.composing || this.view.mode === "read") return;
+    const at = selectionOffsets(editor);
+    const languages = await languagesOf(ctx.store).all();
+    if (this.composing) return;
+    const current = at ? scriptAt(readText(editor), at.from, at.to) : "";
+    const act = (language, done) => () => {
+      if (this.composing) return;
+      editor.focus({ preventScroll: true });
+      if (at) select(editor, at.from, at.to);
+      const refused = changeScript(editor, language);
+      this.view.say(refused || done);
+      this.refresh();
+    };
+    const usable = [...languages.values()].filter((language) => language.drawable)
+      .sort((a, b) => a.title.localeCompare(b.title));
+    openMenu(this.scriptButton, [
+      ...(usable.length ? usable.map((language) => ({
+        label: language.title, checked: current === language.id,
+        onSelect: act(language.id, `Written in ${language.title}.`),
+      })) : [{ label: "No language in this world has a script yet", disabled: true }]),
+      { separator: true },
+      { label: "Remove script", onSelect: act(null, "Script removed.") },
+    ], { label: "Script" });
   }
 
   // The shortcuts, in the text. Returns whether the key was taken.

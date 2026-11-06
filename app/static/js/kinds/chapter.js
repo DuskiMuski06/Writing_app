@@ -28,6 +28,9 @@ import { maskLayout } from "../manuscript/format.js";
 import { FormatBar } from "../manuscript/formatbar.js";
 import { ChapterLinks } from "../manuscript/linking.js";
 import { openOrnamentDialog } from "../manuscript/ornament.js";
+import { languagesOf } from "../manuscript/scriptlanguages.js";
+import { drawScriptSpans } from "../manuscript/scriptwords.js";
+import "../manuscript/scriptmarks.js";
 import { LinkPicker } from "../manuscript/picker.js";
 import { renderReading } from "../manuscript/reading.js";
 import { ChapterSession, clearDraft, readDraft } from "../manuscript/session.js";
@@ -205,7 +208,7 @@ class ChapterView {
       this.renderPlan();
       this.loadOrnament();
       // Marks: card names as spelled, dictionary words, and links by what they reach.
-      this.unwatchMarks = watch(this.editor, { exactCase: true, links: true, linkContext: this.links.context });
+      this.unwatchMarks = watch(this.editor, { exactCase: true, links: true, linkContext: this.links.context, scripts: true });
       this.linkedFrom.fetch();
       this.setMode(this.ctx.tab.state.mode || "write", { quiet: true });
       this.countSoon(0);
@@ -379,6 +382,14 @@ class ChapterView {
 
   drawReading() {
     this.reading.replaceChildren(...renderReading(readText(this.editor), (kind, id) => this.links.labelOf(kind, id), { dropCap: this.dropCap, ornament: this.ornament }));
+    this.drawScripts();
+  }
+
+  // Latin letters first, glyphs as soon as the languages are here.
+  async drawScripts() {
+    if (!this.reading.querySelector(".ms-script-word")) return;
+    const languages = await languagesOf(this.ctx.store).all();
+    if (this.alive) drawScriptSpans(this.reading, languages, this.ctx.store.worldId, ".ms-script-word");
   }
 
   syncFormat() {

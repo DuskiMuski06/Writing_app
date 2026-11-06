@@ -67,9 +67,15 @@ export async function printPage(ctx, src, title) {
   const frame = h("iframe", {
     class: "print-frame", title: `Printing ${title}`, "aria-hidden": "true", tabindex: "-1", src,
   });
-  frame.addEventListener("load", () => {
+  frame.addEventListener("load", async () => {
     try {
       if (!frame.contentDocument?.querySelector(".pr-page")) throw new Error("The page to print couldn't be made.");
+      // A manuscript with script spans draws them on the page first (printscripts.js). Most pages have none and don't wait.
+      const drawing = frame.contentWindow.prScriptsReady;
+      if (drawing) {
+        const drawn = await Promise.race([drawing, new Promise((done) => { setTimeout(() => done(false), 3000); })]);
+        if (!drawn) ctx.notify("Some text written in a script will print in Latin letters.");
+      }
       frame.contentWindow.addEventListener("afterprint", () => setTimeout(() => frame.remove(), 0));
       frame.contentWindow.focus();
       frame.contentWindow.print();

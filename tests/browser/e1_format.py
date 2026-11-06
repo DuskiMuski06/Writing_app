@@ -418,7 +418,7 @@ try:
           const kids = (el) => {
             const out = [];
             for (const c of el.childNodes) {
-              const piece = c.nodeType === 3 ? c.data : c.classList?.contains('ms-link-text') ? c.textContent : shape(c);
+              const piece = c.nodeType === 3 ? c.data : c.classList?.contains('ms-link-text') ? c.textContent : c.classList?.contains('ms-script-word') ? ['script', c.dataset.language + c.dataset.letters] : shape(c);
               if (typeof piece === 'string' && typeof out[out.length - 1] === 'string') out[out.length - 1] += piece;
               else out.push(piece);
             }
