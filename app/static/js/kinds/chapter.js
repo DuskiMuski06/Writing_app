@@ -34,7 +34,7 @@ import "../manuscript/scriptmarks.js";
 import { LinkPicker } from "../manuscript/picker.js";
 import { renderReading } from "../manuscript/reading.js";
 import { ChapterSession, clearDraft, readDraft } from "../manuscript/session.js";
-import { applyText, countWords, formatBusy, historyStep, insertText, rangeFor, readText, setLines, syncLines } from "../manuscript/text.js";
+import { applyText, caretRect, countWords, formatBusy, historyStep, insertText, rangeFor, readText, setLines, syncLines } from "../manuscript/text.js";
 import { registerKind } from "./index.js";
 
 export const chapterKey = (planId, chapterId) => `${planId}~${chapterId}`;
@@ -47,12 +47,24 @@ const PREFS_KEY = "worldbuilder:writing";
 const SIZES = { s: ["Small", 16], m: ["Medium", 18], l: ["Large", 20], xl: ["Extra large", 23] };
 const WIDTHS = { narrow: ["Narrow", "32em"], medium: ["Medium", "38em"], wide: ["Wide", "46em"], full: ["Full width", "none"] };
 const SPACINGS = { "1.4": "Tight", "1.6": "Normal", "1.8": "Relaxed", "2": "Double" };
+// The faces in static/fonts/styles, and what each lacks: the browser fakes a missing bold or
+// italic, except Syncopate, whose only face is bold already, so bold doesn't show in it.
+const FONTS = {
+  "": ["The style's own", ""],
+  crimson: ["Crimson Pro", "\"Crimson Pro\", Georgia, serif"],
+  spectral: ["Spectral", "\"Spectral\", Georgia, serif"],
+  garamond: ["EB Garamond", "\"EB Garamond\", Georgia, serif"],
+  fell: ["IM Fell English", "\"IM Fell English\", Georgia, serif", "no real bold"],
+  fellsc: ["IM Fell English SC", "\"IM Fell English SC\", Georgia, serif", "no bold, italic"],
+  barlow: ["Barlow", "\"Barlow\", \"Segoe UI\", sans-serif", "no real italic"],
+  syncopate: ["Syncopate", "\"Syncopate\", \"Arial Black\", sans-serif", "bold doesn't show"],
+};
 const LANGUAGES = ["en", "en-GB", "en-US", "es", "es-ES", "es-MX", "ca", "fr", "de", "it", "pt", "pt-BR", "nl"];
 const COUNT_DELAY = 400;  // ms after typing before the word count is redone
 const FLASH_MS = 1600;   // the outline around a line opened from a backlink or a search
 
 function loadPrefs() {
-  const defaults = { size: "m", width: "medium", spacing: "1.6", scenes: true, focus: false };
+  const defaults = { size: "m", width: "medium", spacing: "1.6", scenes: true, focus: false, font: "", typewriter: false };
   try {
     return { ...defaults, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
   } catch {
@@ -308,6 +320,7 @@ class ChapterView {
       // After the edit's command has returned (the browser refuses a command inside
       // another), and never in a composition or after undo, which would wipe redo.
       if (!formatBusy() && !event.isComposing && !this.session.composing && !/^history/.test(event.inputType || "")) queueMicrotask(() => this.syncFormat());
+      this.followCaret();
     });
     editor.addEventListener("compositionstart", () => { this.session.composing = true; });
     editor.addEventListener("compositionend", () => {
@@ -330,6 +343,10 @@ class ChapterView {
         event.preventDefault();
         this.openFind();
       }
+    });
+    // Typewriter scrolling follows keyboard caret moves, never the mouse.
+    editor.addEventListener("keyup", (event) => {
+      if (/^(Arrow|Home$|End$|Page)/.test(event.key)) this.followCaret();
     });
     this.reading.addEventListener("keydown", (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") event.preventDefault();
@@ -381,7 +398,10 @@ class ChapterView {
   }
 
   drawReading() {
-    this.reading.replaceChildren(...renderReading(readText(this.editor), (kind, id) => this.links.labelOf(kind, id), { dropCap: this.dropCap, ornament: this.ornament }));
+    this.reading.replaceChildren(...renderReading(readText(this.editor), (kind, id) => this.links.labelOf(kind, id), {
+      dropCap: this.dropCap, ornament: this.ornament, smart: this.smartPunctuation,
+      language: this.session.base?.language || this.ctx.store.world?.manuscript_language || "",
+    }));
     this.drawScripts();
   }
 
@@ -390,6 +410,33 @@ class ChapterView {
     if (!this.reading.querySelector(".ms-script-word")) return;
     const languages = await languagesOf(this.ctx.store).all();
     if (this.alive) drawScriptSpans(this.reading, languages, this.ctx.store.worldId, ".ms-script-word");
+  }
+
+  // Typewriter scrolling: the caret's line at the middle of the pane. Only reads positions and
+  // scrolls. Not with a selection, nor under the open link list, which doesn't follow a scroll.
+  followCaret() {
+    if (!this.prefs.typewriter || this.typewriterFrame) return;
+    this.typewriterFrame = requestAnimationFrame(() => {
+      this.typewriterFrame = 0;
+      if (!this.alive || this.mode === "read" || document.activeElement !== this.editor || this.picker.open) return;
+      const rect = caretRect(this.editor);
+      if (!rect) return;
+      const page = this.editor.parentElement;
+      const box = page.getBoundingClientRect();
+      const by = rect.top + rect.height / 2 - (box.top + page.clientHeight / 2);
+      if (Math.abs(by) > 2) page.scrollTop += by;
+    });
+  }
+
+  get smartPunctuation() {
+    return Boolean(this.session.base?.smart_punctuation);
+  }
+
+  setSmartPunctuation(on) {
+    this.session.base = { ...this.session.base, smart_punctuation: on };
+    this.session.setMeta({ smart_punctuation: on });
+    if (this.mode === "read") this.drawReading();
+    this.say(`Smart punctuation ${on ? "on" : "off"} for this chapter.`);
   }
 
   syncFormat() {
@@ -654,7 +701,7 @@ class ChapterView {
       this.say(tag ? `Language: ${languageName(tag)}.` : "Language: the world's default.");
     };
     return [
-      { heading: "Spellcheck in" },
+      { heading: "Spellcheck and quote marks in" },
       { label: fallback ? `The world's default (${languageName(fallback)})` : "The world's default (the browser's)", checked: !own, onSelect: () => set("") },
       ...LANGUAGES.map((tag) => ({ label: `${languageName(tag)} (${tag})`, checked: own === tag, onSelect: () => set(tag) })),
       { separator: true },
@@ -684,7 +731,12 @@ class ChapterView {
   }
 
   applyPrefs() {
-    const { size, width, spacing, scenes, focus } = this.prefs;
+    const { size, width, spacing, scenes, focus, font, typewriter } = this.prefs;
+    const face = FONTS[font]?.[1];
+    if (face) this.root.style.setProperty("--ms-font", face);
+    else this.root.style.removeProperty("--ms-font");
+    this.root.classList.toggle("is-typewriter", Boolean(typewriter));
+    if (typewriter) this.followCaret();
     this.root.style.setProperty("--ms-size", `${(SIZES[size] || SIZES.m)[1]}px`);
     this.root.style.setProperty("--ms-width", (WIDTHS[width] || WIDTHS.medium)[1]);
     this.root.style.setProperty("--ms-spacing", SPACINGS[spacing] ? spacing : "1.6");
@@ -715,7 +767,18 @@ class ChapterView {
         onSelect: () => this.setPref(key, value),
       }))];
     return [...radio("size", SIZES, "Text size"), { separator: true }, ...radio("width", WIDTHS, "Line width"),
-      { separator: true }, ...radio("spacing", SPACINGS, "Line spacing")];
+      { separator: true }, ...radio("spacing", SPACINGS, "Line spacing"),
+      { separator: true }, { heading: "Font (on this screen)" },
+      ...Object.entries(FONTS).map(([value, [label, , lacks]]) => ({
+        label, hint: lacks || undefined, checked: (this.prefs.font || "") === value, keepOpen: true,
+        onSelect: () => this.setPref("font", value),
+      })),
+      { separator: true },
+      { label: "Typewriter scrolling", checked: Boolean(this.prefs.typewriter), checkbox: true, keepOpen: true, onSelect: () => {
+        this.setPref("typewriter", !this.prefs.typewriter);
+        this.say(this.prefs.typewriter ? "Typewriter scrolling on." : "Typewriter scrolling off.");
+      } },
+      { label: "Smart punctuation (this chapter)", checked: this.smartPunctuation, checkbox: true, keepOpen: true, onSelect: () => this.setSmartPunctuation(!this.smartPunctuation) }];
   }
 
   // --- writing and reading ---

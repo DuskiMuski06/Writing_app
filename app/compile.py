@@ -61,9 +61,12 @@ def ornament_of(world_id: str, doc: Document) -> dict[str, Any] | None:
 class _Words:
     """A link's raw text -> what it reads as; and a script's language id -> its name."""
 
-    def __init__(self, label, titles: dict[str, str]):
+    def __init__(self, label, titles: dict[str, str], smart: bool = False, language: str = ""):
         self.label = label
         self.titles = titles
+        self.language = language
+        # What fmt reads to know the chapter has smart punctuation on: None when it hasn't.
+        self.smart = (lambda nodes: fmt.smart_nodes(nodes, language, self)) if smart else None
 
     def __call__(self, raw: str) -> str:
         return manuscript_links.flatten(raw, self.label)
@@ -83,6 +86,7 @@ def chapters(world_id: str, doc: Document, include_empty: bool) -> list[dict[str
     chapter_list = doc.data.get("chapters", [])
     labels = {c.get("id", ""): plans.chapter_label(c, n) for n, c in enumerate(chapter_list)}
     titles = _language_titles(world_id)
+    default_language = worlds.get_world(world_id).manuscript_language or ""
 
     def label(kind: str, item_id: str) -> str:
         return cards.get(item_id, "") if kind == "card" else labels.get(item_id, "") if kind == "chapter" else ""
@@ -94,8 +98,8 @@ def chapters(world_id: str, doc: Document, include_empty: bool) -> list[dict[str
         if not text.strip() and not include_empty:
             continue
         out.append({"label": plans.chapter_label(chapter, n), "text": text.replace("\r\n", "\n").replace("\r", "\n"),
-                    "words": _Words(label, titles), "count": manuscript.words(text),
-                    "drop_cap": bool(stored.drop_cap) if stored else False})
+                    "words": _Words(label, titles, bool(stored and stored.smart_punctuation), (stored.language if stored else "") or default_language),
+                    "count": manuscript.words(text), "drop_cap": bool(stored.drop_cap) if stored else False})
     return out
 
 
@@ -157,7 +161,7 @@ def _inline(nodes: list, words) -> str:
         if isinstance(node, str):
             out.append(_e(node))
         elif node["k"] == "link":
-            out.append(_e(words(node["raw"])))
+            out.append(_e(node.get("text", words(node["raw"]))))
         elif node["k"] == "script":
             out.append(f'<span class="pr-script" data-language="{_e(node["language"])}" data-letters="{_e(node["letters"])}">{_e(node["letters"])}</span>')
         else:
@@ -222,6 +226,8 @@ def _draw(blocks: list[dict[str, Any]], marker: str, words, ornament: dict[str, 
 
 def _body(text: str, marker: str, words=manuscript_links.flatten, drop_cap: bool = False, ornament: dict[str, Any] | None = None) -> str:
     blocks = fmt.parse_blocks(text)
+    if getattr(words, "smart", None):
+        blocks = fmt.smart_blocks(blocks, words.language, words)
     # Each chapter starts on a new page already: a last page break would print a blank one.
     while blocks and blocks[-1]["k"] == "pagebreak":
         blocks.pop()

@@ -244,3 +244,61 @@ def test_a_marker_never_counts_and_its_words_never_match_in_the_index(client, wo
     assert "{first}" not in text and ":::" not in text and "{pagebreak}" not in text
     found = client.get(api(world, "/search"), params={"q": "pagebreak", "kinds": "chapter"}).json()
     assert found["hits"] == []
+
+
+# --- smart punctuation (P5): off for chapters already written, on for new ones ---
+
+def test_smart_punctuation_is_on_for_new_chapters_off_for_ones_already_written(client, world):
+    p, [one, two] = plan(client, world, ["One", "Two"])
+    url = api(world, f"/documents/{p}/chapters/{one}/text")
+    # Not written yet: it says on, and its first save stays on.
+    assert client.get(url).json()["smart_punctuation"] is True
+    write(client, world, p, one, '"First"')
+    assert client.get(url).json()["smart_punctuation"] is True
+    assert client.get(url).json()["text"] == '"First"'  # stored as typed, always
+    # A chapter from before the setting: a file without the field is off, and stays off through saves.
+    write(client, world, p, two, '"Second"')
+    path = paths.chapter_text_file(world["id"], p, two)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.pop("smart_punctuation")
+    path.write_text(json.dumps(data), encoding="utf-8")
+    url2 = api(world, f"/documents/{p}/chapters/{two}/text")
+    assert client.get(url2).json()["smart_punctuation"] is False
+    write(client, world, p, two, '"Second", changed')
+    assert client.get(url2).json()["smart_punctuation"] is False
+    printed = client.get(f"/worlds/{world['id']}/print/manuscript/{p}").text
+    assert "“First”" in printed and "&quot;Second&quot;, changed" in printed
+    exported = compiled(client, world, p).text
+    assert "“First”" in exported and '"Second", changed' in exported
+
+
+def test_an_explicit_setting_wins_and_a_version_brings_its_own_back(client, world):
+    p, [one] = plan(client, world, ["One"])
+    url = api(world, f"/documents/{p}/chapters/{one}/text")
+    # Unticked before the first save: it stays off.
+    assert client.put(url, json={"text": '"a"', "base_revision": 0, "smart_punctuation": False}).status_code == 200
+    assert client.get(url).json()["smart_punctuation"] is False
+    current = client.get(url).json()
+    assert client.put(url, json={"text": '"a"', "base_revision": current["revision"], "smart_punctuation": True}).status_code == 200
+    assert client.get(url).json()["smart_punctuation"] is True
+    assert client.get(url).json()["text"] == '"a"'
+    from app.storage import history
+    said = history.summarise("chapter", {"text": "a", "smart_punctuation": False}, {"text": "a", "smart_punctuation": True})
+    assert "smart punctuation changed" in said.lower()
+    # A version from before the setting has it off, by what it holds: what restoring brings back.
+    from app.storage import manuscript
+    saved, _ = manuscript.restore_version(world["id"], p, one, {"text": "old"}, None)
+    assert saved["smart_punctuation"] is False and saved["text"] == "old"
+
+
+def test_the_chapters_language_or_the_worlds_chooses_the_quote_marks(client, world):
+    p, [one] = plan(client, world, ["One"])
+    write(client, world, p, one, '"a"')
+    assert "“a”" in compiled(client, world, p).text
+    assert client.patch(api(world), json={"manuscript_language": "es-MX"}).status_code == 200
+    assert "«a»" in compiled(client, world, p).text
+    url = api(world, f"/documents/{p}/chapters/{one}/text")
+    current = client.get(url).json()
+    assert client.put(url, json={"text": '"a"', "base_revision": current["revision"], "language": "de"}).status_code == 200
+    assert "„a“" in compiled(client, world, p).text
+    assert "„a“" in client.get(f"/worlds/{world['id']}/print/manuscript/{p}").text

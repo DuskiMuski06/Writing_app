@@ -2247,6 +2247,7 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 .ms-title { margin: 0; font-family: var(--font-display); font-weight: var(--display-weight); letter-spacing: var(--display-track); text-transform: var(--display-case); font-size: 1.35rem; color: var(--text); overflow-wrap: anywhere; }
 .ms-nav { display: flex; gap: 4px; }
 .ms-toolbar { padding: 0 20px 8px; flex-wrap: wrap; }
+.ms-view.is-typewriter .ms-page { padding-bottom: 50vh; }
 .ms-format { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 0 20px 8px; }
 .ms-format[hidden] { display: none; }
 .ms-format-group { display: inline-flex; padding: 2px; gap: 2px; border-radius: calc(var(--radius-control) + 1px); background: var(--surface-soft); }
@@ -2309,7 +2310,7 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 .ms-banner p { margin: 0; flex: 1 1 320px; line-height: 1.45; }
 .ms-body { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--hairline); }
 .ms-page { flex: 1; min-width: 0; overflow-y: auto; padding: 28px 32px 30vh; }
-.ms-text, .ms-read { max-width: var(--ms-width); margin: 0 auto; font-family: var(--font-serif); font-size: var(--ms-size); line-height: var(--ms-spacing); color: var(--text); overflow-wrap: anywhere; }
+.ms-text, .ms-read { max-width: var(--ms-width); margin: 0 auto; font-family: var(--ms-font, var(--font-serif)); font-size: var(--ms-size); line-height: var(--ms-spacing); color: var(--text); overflow-wrap: anywhere; }
 .ms-text { white-space: pre-wrap; min-height: 50vh; caret-color: var(--accent); outline: none; }
 .ms-text:focus-visible { outline: 1px dashed var(--hairline-strong); outline-offset: 14px; }
 .ms-read p { margin: 0 0 0.75em; }

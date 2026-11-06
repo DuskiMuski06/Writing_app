@@ -684,3 +684,26 @@ export function applyText(root, text) {
 }
 
 export const countWords = count;
+
+/** Where a caret is on screen, or null with a selection or no caret here. An empty line and a
+ *  caret at a wrapped line's edge have no rectangle of their own: then the letter beside it, or the line. */
+export function caretRect(root) {
+  const selection = getSelection();
+  if (!selection?.rangeCount || !selection.isCollapsed || !root.contains(selection.anchorNode)) return null;
+  const range = selection.getRangeAt(0).cloneRange();
+  const rect = range.getClientRects()[0];
+  if (rect?.height) return rect;
+  const node = range.startContainer;
+  const offset = range.startOffset;
+  if (node.nodeType === Node.TEXT_NODE && offset > 0) {
+    range.setStart(node, offset - 1);
+    range.setEnd(node, offset);
+    const rects = range.getClientRects();
+    if (rects.length) return rects[rects.length - 1];
+  } else if (node.nodeType === Node.TEXT_NODE && offset < node.data.length) {
+    range.setEnd(node, offset + 1);
+    const before = range.getClientRects()[0];
+    if (before) return before;
+  }
+  return lineOf(root, node)?.getBoundingClientRect?.() || null;
+}

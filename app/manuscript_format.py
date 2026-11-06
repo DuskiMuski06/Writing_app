@@ -319,6 +319,15 @@ def _script_markdown(node: dict[str, Any], words: Label) -> str:
     return f'<span title="{html.escape("Written in " + title, quote=True)}">{letters}</span>' if title else letters
 
 
+_MD_PREFIX = re.compile(f"^(?:#{{1,6}}{_SP}+|>{_SP}*|{_SP}*[-*]{_SP}+|{_SP}*[0-9]+[.)]{_SP}+)")
+
+
+def _nodes_of(line: str, words: Label) -> list[Node]:
+    """A piece of text as nodes, with smart punctuation when the chapter has it on."""
+    smart = getattr(words, "smart", None)
+    return smart(parse_inline(line)) if smart else parse_inline(line)
+
+
 def markdown_line(line: str, words: Label) -> str:
     """A line for the Markdown export: bold and italic stay as typed, links read as
     words, and underline, which Markdown doesn't have, is written <u>...</u>."""
@@ -328,7 +337,7 @@ def markdown_line(line: str, words: Label) -> str:
             if isinstance(node, str):
                 parts.append(node)
             elif node["k"] == "link":
-                parts.append(words(node["raw"]))
+                parts.append(node.get("text", words(node["raw"])))
             elif node["k"] == "script":
                 parts.append(_script_markdown(node, words))
             elif node["k"] == "u":
@@ -336,6 +345,12 @@ def markdown_line(line: str, words: Label) -> str:
             else:
                 parts.append(node["open"] + out(node["kids"]) + node["close"])
         return "".join(parts)
+    # With smart punctuation a quote must read what Reading mode and print read: the text
+    # after a line's "> " or "- ", not the prefix itself.
+    if getattr(words, "smart", None):
+        prefix = _MD_PREFIX.match(line)
+        cut = prefix.end() if prefix else 0
+        return line[:cut] + out(_nodes_of(line[cut:], words))
     return out(parse_inline(line))
 
 
@@ -350,7 +365,7 @@ def _html_inline(nodes: list[Node], words: Label) -> str:
         if isinstance(node, str):
             parts.append(html.escape(node, quote=False))
         elif node["k"] == "link":
-            parts.append(html.escape(words(node["raw"]), quote=False))
+            parts.append(html.escape(node.get("text", words(node["raw"])), quote=False))
         elif node["k"] == "script":
             title = getattr(words, "title", lambda _: "")(node["language"])
             letters = html.escape(node["letters"], quote=False)
@@ -380,9 +395,9 @@ def _markdown_marked(line: str, marker: tuple[int, dict[str, Any]], words: Label
     if heading:
         level = len(heading.group(1))
         attribute = f' align="{align}"' if align else ""
-        body = [f"<h{level}{attribute}>{_html_inline(parse_inline(heading.group(2)), words)}</h{level}>"] if align else [markdown_line(rest, words)]
+        body = [f"<h{level}{attribute}>{_html_inline(_nodes_of(heading.group(2), words), words)}</h{level}>"] if align else [markdown_line(rest, words)]
     elif align:
-        body = [f'<p align="{align}">{lead}{_html_inline(parse_inline(rest), words)}</p>']
+        body = [f'<p align="{align}">{lead}{_html_inline(_nodes_of(rest, words), words)}</p>']
     else:
         body = [lead + markdown_line(rest, words)]
     if indent:
@@ -576,3 +591,109 @@ def plain_snippet(piece: dict[str, Any], utf16: Callable[[str, int], int]) -> di
     def moved(offset: int) -> int:
         return offset - sum(min(offset, end) - start for start, end in spans if start < offset)
     return {**piece, "text": "".join(kept), "ranges": [[moved(a), moved(b)] for a, b in piece.get("ranges", [])]}
+
+# --- smart punctuation (P5): shown in Reading mode, print and export, never stored ---
+
+_QUOTES_GUILLEMETS = ("«", "»", "‘", "’")
+_QUOTES_DE = ("„", "“", "‚", "‘")
+_QUOTES_PLAIN = ("“", "”", "‘", "’")
+_OPENING_AFTER = set("([{¿¡«“‘„‚—–-\"'")
+_IS_SPACE = re.compile(f"[{_SPACE}]")
+_DASHES = re.compile(r"(?<![-<])-{2,3}(?![->])")
+_ELLIPSIS = re.compile(r"(?<!\.)\.{3}(?!\.)")
+
+
+def _quotes_for(language: str) -> tuple[str, str, str, str]:
+    """The quote marks for a language tag, by its first part and ignoring case; pt-PT apart from pt."""
+    tag = str(language or "").lower()
+    if tag == "pt-pt":
+        return _QUOTES_GUILLEMETS
+    first = tag.split("-")[0]
+    if first in ("es", "ca", "it", "fr"):
+        return _QUOTES_GUILLEMETS
+    return _QUOTES_DE if first == "de" else _QUOTES_PLAIN
+
+
+def _letter(ch: str) -> bool:
+    return bool(ch) and ch.isalnum()
+
+
+def _smart_text(text: str, start: int, flat: str, quotes: tuple[str, str, str, str]) -> str:
+    out = []
+    for i, ch in enumerate(text):
+        if ch not in "\"'":
+            out.append(ch)
+            continue
+        at = start + i
+        prev = flat[at - 1] if at > 0 else ""
+        following = flat[at + 1] if at + 1 < len(flat) else ""
+        if ch == "'" and _letter(prev) and _letter(following):
+            out.append("’")
+            continue
+        # Followed by nothing or a space, it closes, whatever's before it: "Espera--"
+        opens = following != "" and not _IS_SPACE.match(following) and (prev == "" or bool(_IS_SPACE.match(prev)) or prev in _OPENING_AFTER)
+        out.append(quotes[(2 if ch == "'" else 0) + (0 if opens else 1)])
+    return _ELLIPSIS.sub("…", _DASHES.sub("—", "".join(out)))
+
+
+def smart_nodes(nodes: list[Node], language: str, words: Callable[[str], str]) -> list[Node]:
+    """Inline nodes with smart punctuation. A quote reads what's around it across formatting and
+    link words; a span's letters stay as they are. A link gets `text`, what it now reads as."""
+    quotes = _quotes_for(language)
+    pieces: list[str] = []
+
+    def collect(items: list[Node]) -> None:
+        for node in items:
+            if isinstance(node, str):
+                pieces.append(node)
+            elif node["k"] == "link":
+                pieces.append(words(node["raw"]))
+            elif node["k"] == "script":
+                pieces.append(_OBJECT)
+            else:
+                collect(node["kids"])
+    collect(nodes)
+    flat = "".join(pieces)
+    at = [0]
+
+    def convert(text: str) -> str:
+        done = _smart_text(text, at[0], flat, quotes)
+        at[0] += len(text)
+        return done
+
+    def build(items: list[Node]) -> list[Node]:
+        out: list[Node] = []
+        for node in items:
+            if isinstance(node, str):
+                out.append(convert(node))
+            elif node["k"] == "link":
+                out.append({**node, "text": convert(words(node["raw"]))})
+            elif node["k"] == "script":
+                at[0] += 1
+                out.append(node)
+            else:
+                out.append({**node, "kids": build(node["kids"])})
+        return out
+    return build(nodes)
+
+
+def smart_blocks(blocks: list[dict[str, Any]], language: str, words: Callable[[str], str]) -> list[dict[str, Any]]:
+    """The blocks from parse_blocks, the same blocks with smart punctuation. Each block is its own context."""
+    def kids(nodes: list[Node]) -> list[Node]:
+        return smart_nodes(nodes, language, words)
+    out = []
+    for block in blocks:
+        if block["k"] == "list":
+            out.append({**block, "items": [{**item, "kids": kids(item["kids"])} for item in block["items"]]})
+        elif block["k"] == "passage" and "lines" in block:
+            out.append({**block, "lines": [line if line.get("k") else {**line, "kids": kids(line["kids"])} for line in block["lines"]]})
+        elif block["k"] == "passage":
+            done = {**block, "blocks": smart_blocks(block["blocks"], language, words)}
+            if "by" in block:
+                done["by"] = kids(block["by"])
+            out.append(done)
+        elif "kids" in block:
+            out.append({**block, "kids": kids(block["kids"])})
+        else:
+            out.append(block)
+    return out

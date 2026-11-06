@@ -12,7 +12,9 @@ more). The rate used is printed. Nothing it types is kept.
 
 Each round types 30 keys on each side. A closing key's p95 has a limit of its own.
 
-Usage: e_speed.py [rounds] [none,4,passage]   (rounds 0: only the paste at the end)"""
+"tw" is the chapter without markers with typewriter scrolling on, against the old code.
+
+Usage: e_speed.py [rounds] [none,4,passage,tw]   (rounds 0: only the paste at the end)"""
 import re
 import statistics
 import subprocess
@@ -60,7 +62,7 @@ plain = api.get(url).json()
 
 
 def marked(scale):
-    if not scale:
+    if not scale or scale == "tw":
         return plain["text"], 0
     if scale == "passage":
         return "::: justify first\n" + plain["text"] + "\n:::", 0
@@ -142,9 +144,11 @@ PASTE = """async (text) => {
 }"""
 
 
-def open_page(browser, build, rate):
+def open_page(browser, build, rate, typewriter=False):
     context = browser.new_context(viewport={"width": 1400, "height": 900})
     page = context.new_page()
+    if typewriter and build == "now":
+        page.add_init_script("""try { localStorage.setItem('worldbuilder:writing', JSON.stringify({ typewriter: true })); } catch {}""")
     page.on("dialog", lambda d: d.accept())
     if build == "master":
         page.route("**/static/**", serve_master)
@@ -156,8 +160,8 @@ def open_page(browser, build, rate):
     return context, page
 
 
-LIMITS = {0: None, 1: 35, "passage": 30}  # the median limit; no markers is compared with the old code
-NAMES = {0: "no markers", 1: "4% marked", "passage": "the whole chapter in ::: justify first"}
+LIMITS = {0: None, "tw": None, 1: 35, "passage": 30}  # the median limit; no markers is compared with the old code
+NAMES = {0: "no markers", "tw": "no markers, typewriter scrolling on", 1: "4% marked", "passage": "the whole chapter in ::: justify first"}
 failed = []
 try:
     with sync_playwright() as p:
@@ -178,7 +182,7 @@ try:
                     break
             context.close()
 
-        for scale in [{"none": 0, "4": 1, "passage": "passage"}[name] for name in WHICH] if ROUNDS else ():
+        for scale in [{"none": 0, "4": 1, "passage": "passage", "tw": "tw"}[name] for name in WHICH] if ROUNDS else ():
             text, share = marked(scale)
             print(f"\n{NAMES[scale]} ({share:.1%} of words):", flush=True)
             times = {"master": [], "now": []}
@@ -190,10 +194,10 @@ try:
             for _ in range(ROUNDS):
                 for build in ("master", "now"):
                     reset(text)
-                    context, page = open_page(browser, build, rate)
+                    context, page = open_page(browser, build, rate, scale == "tw")
                     opens[build].append(page.evaluate(OPEN, LONG))
                     times[build] += page.evaluate(TYPE, [".pane.is-active .ms-text", 30])
-                    if scale:
+                    if scale and scale != "tw":
                         out = page.evaluate(CLOSE)
                         closing[build] += out["closing"]
                         enter[build] += out["enter"]

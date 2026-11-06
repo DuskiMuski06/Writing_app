@@ -248,6 +248,7 @@ class ChapterText(BaseModel):
     language: str = ""      # BCP 47 tag for spellcheck; "" = the world's default
     target: int | None = Field(default=None, ge=1, le=10_000_000)  # an optional word target
     drop_cap: bool = False  # the first paragraph's first letter, in Reading mode and print
+    smart_punctuation: bool = False  # curly quotes and dashes shown in Reading, print and export; a file from before has none. A chapter's first save turns it on
     note: str = ""          # only on copies kept in version history: why it was kept
     created_at: str = Field(default_factory=utcnow)
     updated_at: str = Field(default_factory=utcnow)

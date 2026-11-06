@@ -38,7 +38,7 @@ def get_text(world_id: str, plan_id: str, chapter_id: str):
 
 @router.put("/documents/{plan_id}/chapters/{chapter_id}/text")
 def put_text(world_id: str, plan_id: str, chapter_id: str, payload: dict[str, Any] = Body(...)):
-    """{text, base_revision, language?, target?, drop_cap?, replacing?}. A save based on an
+    """{text, base_revision, language?, target?, drop_cap?, smart_punctuation?, replacing?}. A save based on an
     older revision answers 409 {detail: {message, current}} and changes nothing.
     `replacing` (keep mine, after that): the text there now is kept in history
     first, labelled."""
@@ -48,7 +48,8 @@ def put_text(world_id: str, plan_id: str, chapter_id: str, payload: dict[str, An
                                 language=payload.get("language"),
                                 target=payload["target"] if "target" in payload else ...,
                                 replacing=bool(payload.get("replacing")),
-                                drop_cap=payload["drop_cap"] if isinstance(payload.get("drop_cap"), bool) else None)
+                                drop_cap=payload["drop_cap"] if isinstance(payload.get("drop_cap"), bool) else None,
+                                smart_punctuation=payload["smart_punctuation"] if isinstance(payload.get("smart_punctuation"), bool) else None)
     except manuscript.TextConflict as error:
         # Inside `detail`, where the page's API helper keeps it (js/api.js).
         return JSONResponse({"detail": {"message": str(error), "current": error.current}}, status_code=409)

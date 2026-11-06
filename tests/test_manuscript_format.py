@@ -598,3 +598,133 @@ def test_scripts_in_markdown_are_their_latin_letters():
 def test_a_script_span_prints_its_letters_until_it_is_drawn():
     page = compile_text._body(f"a {S}x&y{chr(125)}{chr(125)}", "*")
     assert '<span class="pr-script" data-language="elv" data-letters="x&amp;y">x&amp;y</span>' in page
+
+
+# --- smart punctuation (P5) ---
+
+# language, text -> the text as Reading mode, print and Markdown all read it
+SMART = [
+    ("en", '"Word" and \'word\'', "“Word” and ‘word’"),
+    ("", '"Word"', "“Word”"),
+    ("es", '"Palabra"', "«Palabra»"),
+    ("es-MX", '"Palabra"', "«Palabra»"),
+    ("ES", '"Palabra"', "«Palabra»"),
+    ("fr", '"mot"', "«mot»"),
+    ("pt", '"palavra"', "“palavra”"),
+    ("pt-BR", '"palavra"', "“palavra”"),
+    ("pt-PT", '"palavra"', "«palavra»"),
+    ("de", '"Wort" \'Wort\'', "„Wort“ ‚Wort‘"),
+    ("en", "it's don't", "it’s don’t"),
+    ("de", "it's", "it’s"),
+    ("es", '"Espera--"', "«Espera—»"),
+    ("es", '¿"Qué"?', "¿«Qué»?"),
+    ("es", '¡"Ya"!', "¡«Ya»!"),
+    ("en", '("word")', "(“word”)"),
+    ("en", '—"word"—', "—“word”—"),
+    ("en", 'a--b---c', "a—b—c"),
+    ("en", "a----b", "a----b"),
+    ("en", "wait...", "wait…"),
+    ("en", "wait....", "wait...."),
+    ("en", "a --> b <-- c", "a --> b <-- c"),
+    ("en", '"\'nested\'"', "“‘nested’”"),
+    ("en", '"**word**"', "“word”"),
+    ("en", '**"word"**', "“word”"),
+    ("en", '"a *b* c"', "“a b c”"),
+    ("en", '> "word"', "“word”"),
+    ('en', '>"word"', "“word”"),
+    ("en", '- "word"', "“word”"),
+    ("en", '# "word"', "“word”"),
+    ("en", '"[[Name|shown]]"', "“shown”"),
+    ("en", "[[Name|it's]]", "it’s"),
+]
+
+
+def smart_words(raw):
+    return manuscript_links.flatten(raw)
+
+
+def plain_of(nodes):
+    out = []
+    for node in nodes:
+        if isinstance(node, str):
+            out.append(node)
+        elif node["k"] == "link":
+            out.append(node.get("text", smart_words(node["raw"])))
+        elif node["k"] == "script":
+            out.append(node["letters"])
+        else:
+            out.append(plain_of(node["kids"]))
+    return "".join(out)
+
+
+def block_text(block):
+    if block["k"] == "list":
+        return "".join(plain_of(i["kids"]) for i in block["items"])
+    return plain_of(block["kids"])
+
+
+@pytest.mark.parametrize("language,text,expected", SMART, ids=[f"{c[0]}:{c[1][:20]}" for c in SMART])
+def test_smart_punctuation_on_the_server(language, text, expected):
+    blocks = fmt.smart_blocks(fmt.parse_blocks(text), language, smart_words)
+    assert block_text(blocks[0]) == expected
+
+
+def test_smart_punctuation_on_the_page_is_the_same():
+    code = f"""
+      import {{ parseBlocks, smartBlocks }} from {json.dumps(FORMAT_JS)};
+      import {{ flatten }} from {json.dumps((ROOT / "app/static/js/manuscript/links.js").as_uri())};
+      const cases = {json.dumps([c[:2] for c in SMART], ensure_ascii=False)};
+      console.log(JSON.stringify(cases.map(([language, text]) => smartBlocks(parseBlocks(text), language, (raw) => flatten(raw)))));"""
+    assert run_node(code) == [fmt.smart_blocks(fmt.parse_blocks(c[1]), c[0], smart_words) for c in SMART]
+
+
+class SmartWords:
+    def __init__(self, language):
+        self.language = language
+        self.smart = lambda nodes: fmt.smart_nodes(nodes, language, self)
+
+    def __call__(self, raw):
+        return manuscript_links.flatten(raw)
+
+
+def smart_print(language, text):
+    return compile_text._body(text, "*", SmartWords(language))
+
+
+def test_print_and_markdown_read_it_the_same_way():
+    words = SmartWords("es")
+    assert '<p>«a» <strong>«b»</strong></p>' in smart_print("es", '"a" **"b"**')
+    assert "\n".join(fmt.markdown_text('"a" **"b"**', words, "*")) == '«a» **«b»**'
+    # After a line's prefix, as Reading mode and print read it.
+    assert "\n".join(fmt.markdown_text('>"word"', words, "*")) == ">«word»"
+    assert '<blockquote>«word»</blockquote>' in smart_print("es", '>"word"')
+    assert "\n".join(fmt.markdown_text('- "word"', words, "*")) == "- «word»"
+    assert "\n".join(fmt.markdown_text('# "word"', words, "*")) == "# «word»"
+    assert "\n".join(fmt.markdown_text('{center} "word"', words, "*")).strip() == '<p align="center">«word»</p>'
+    assert '<p class="pr-align-center">«word»</p>' in smart_print("es", '{center} "word"')
+    assert "«a»" in "\n".join(fmt.markdown_text('::: verse\n"a"\n:::', words, "*"))
+    assert "«a»" in "\n".join(fmt.markdown_text('::: epigraph\n"a"\n-- "b"\n:::', words, "*"))
+    assert "— «b»" in "\n".join(fmt.markdown_text('::: epigraph\n"a"\n-- "b"\n:::', words, "*"))
+    assert '<p class="pr-by">— «b»</p>' in smart_print("es", '::: epigraph\n"a"\n-- "b"\n:::')
+
+
+def test_a_spans_letters_and_the_text_itself_never_change():
+    words = SmartWords("es")
+    span = '{{script:elv|it\'s "a"}}'.replace('"', "x")
+    assert fmt.markdown_line(f'"{span}"', words).count("{") == 0
+    blocks = fmt.smart_blocks(fmt.parse_blocks(f'"{span}"'), "es", smart_words)
+    script = blocks[0]["kids"][1]
+    assert script == {"k": "script", "language": "elv", "letters": "it's xax"}
+    assert blocks[0]["kids"][0] == "«" and blocks[0]["kids"][2] == "»"
+    # Without the setting, not one character differs from before.
+    plain = lambda raw: manuscript_links.flatten(raw)  # noqa: E731
+    assert "\n".join(fmt.markdown_text('"a" it\'s -- wait...', plain, "*")) == '"a" it\'s -- wait...'
+    assert compile_text._body('"a" it\'s -- wait...', "*") == '<p>&quot;a&quot; it&#x27;s -- wait...</p>'
+
+
+def test_a_quote_inside_markdown_comes_out_through_a_commonmark_parser():
+    markdown_it = pytest.importorskip("markdown_it", reason="markdown-it-py isn't installed: pip install -r requirements-dev.txt")
+    render = markdown_it.MarkdownIt("commonmark", {"html": True}).render
+    words = SmartWords("es")
+    out = render("\n".join(fmt.markdown_text('"**a**" {{script:e|b}}\n{center} "**c**"', words, "*")))
+    assert "«<strong>a</strong>»" in out and "«<strong>c</strong>»" in out, out

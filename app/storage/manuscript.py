@@ -95,7 +95,7 @@ def read(world_id: str, plan_id: str, chapter_id: str) -> dict[str, Any]:
     if _chapter_in(_plan(world_id, plan_id), chapter_id) is None:
         raise NotFound("That chapter isn't in this plan.")
     current = get(world_id, plan_id, chapter_id)
-    data = (current or ChapterText(plan_id=plan_id, chapter_id=chapter_id)).model_dump(mode="json")
+    data = (current or ChapterText(plan_id=plan_id, chapter_id=chapter_id, smart_punctuation=True)).model_dump(mode="json")
     return {**data, "exists": current is not None, "words": words(data["text"])}
 
 
@@ -109,7 +109,7 @@ def _check_text(text: Any) -> str:
 
 
 def save(world_id: str, plan_id: str, chapter_id: str, text: Any, base_revision: int,
-         language: str | None = None, target: Any = ..., replacing: bool = False, drop_cap: bool | None = None) -> ChapterText:
+         language: str | None = None, target: Any = ..., replacing: bool = False, drop_cap: bool | None = None, smart_punctuation: bool | None = None) -> ChapterText:
     """Save the chapter's text, based on `base_revision` (0 for a chapter with no
     text yet). `replacing` (keep mine, after a conflict): the text there now is
     kept in history, labelled, before it's replaced."""
@@ -134,6 +134,11 @@ def save(world_id: str, plan_id: str, chapter_id: str, text: Any, base_revision:
             fresh.target = target
         if drop_cap is not None:
             fresh.drop_cap = bool(drop_cap)
+        # Off for chapters already written, on for new ones; a value that's given always wins.
+        if smart_punctuation is not None:
+            fresh.smart_punctuation = bool(smart_punctuation)
+        elif current is None:
+            fresh.smart_punctuation = True
         fresh.revision = revision + 1
         fresh.updated_at = utcnow()
         path, data = paths.chapter_text_file(world_id, plan_id, chapter_id), fresh.model_dump(mode="json")
@@ -175,7 +180,8 @@ def restore_version(world_id: str, plan_id: str, chapter_id: str, old: dict, bas
             raise history.VersionConflict((current.model_dump(mode="json") if current else {}))
         with history.forced("restore"):
             saved = save(world_id, plan_id, chapter_id, old.get("text", ""), revision,
-                         language=old.get("language", ""), target=old.get("target"), drop_cap=bool(old.get("drop_cap", False)))
+                         language=old.get("language", ""), target=old.get("target"), drop_cap=bool(old.get("drop_cap", False)),
+                         smart_punctuation=bool(old.get("smart_punctuation", False)))
     return saved.model_dump(mode="json"), []
 
 

@@ -881,3 +881,84 @@ export function layoutState(text, from, to) {
     block: kinds.size === 1 ? [...kinds][0] : null,
   };
 }
+
+// --- smart punctuation (P5): shown in Reading mode, print and export, never stored ---
+
+const QUOTES = { guillemets: ["«", "»", "‘", "’"], de: ["„", "“", "‚", "‘"], plain: ["“", "”", "‘", "’"] };
+const OPENING_AFTER = /[([{¿¡«“‘„‚—–\-"']/;
+const LETTER = /[\p{L}\p{N}]/u;
+
+// The quote marks for a language tag, by its first part and ignoring case; pt-PT apart from pt.
+function quotesFor(language) {
+  const tag = String(language || "").toLowerCase();
+  if (tag === "pt-pt") return QUOTES.guillemets;
+  const first = tag.split("-")[0];
+  if (["es", "ca", "it", "fr"].includes(first)) return QUOTES.guillemets;
+  return first === "de" ? QUOTES.de : QUOTES.plain;
+}
+
+function smartText(text, start, flat, quotes) {
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch !== "\"" && ch !== "'") {
+      out += ch;
+      continue;
+    }
+    const prev = flat[start + i - 1] ?? "";
+    const next = flat[start + i + 1] ?? "";
+    if (ch === "'" && LETTER.test(prev) && LETTER.test(next)) {
+      out += "’";
+      continue;
+    }
+    // Followed by nothing or a space, it closes, whatever's before it: "Espera--"
+    const opens = next !== "" && !IS_SPACE.test(next) && (prev === "" || IS_SPACE.test(prev) || OPENING_AFTER.test(prev));
+    out += quotes[(ch === "'" ? 2 : 0) + (opens ? 0 : 1)];
+  }
+  return out.replace(/(?<![-<])-{2,3}(?![->])/g, "—").replace(/(?<!\.)\.{3}(?!\.)/g, "…");
+}
+
+/** Inline nodes with smart punctuation. A quote reads what's around it across formatting and
+ *  link words; a span's letters stay as they are. A link gets `text`, what it now reads as. */
+export function smartNodes(nodes, language, words) {
+  const quotes = quotesFor(language);
+  let flat = "";
+  const collect = (list) => {
+    for (const node of list) {
+      if (typeof node === "string") flat += node;
+      else if (node.k === "link") flat += words(node.raw);
+      else if (node.k === "script") flat += OBJECT;
+      else collect(node.kids);
+    }
+  };
+  collect(nodes);
+  let at = 0;
+  const convert = (text) => {
+    const done = smartText(text, at, flat, quotes);
+    at += text.length;
+    return done;
+  };
+  const build = (list) => list.map((node) => {
+    if (typeof node === "string") return convert(node);
+    if (node.k === "link") return { ...node, text: convert(words(node.raw)) };
+    if (node.k === "script") {
+      at += 1;
+      return node;
+    }
+    return { ...node, kids: build(node.kids) };
+  });
+  return build(nodes);
+}
+
+/** The blocks from parseBlocks, the same blocks with smart punctuation. Each block is its own context. */
+export function smartBlocks(blocks, language, words) {
+  const kids = (nodes) => smartNodes(nodes, language, words);
+  return blocks.map((block) => {
+    if (block.k === "list") return { ...block, items: block.items.map((item) => ({ ...item, kids: kids(item.kids) })) };
+    if (block.k === "passage") {
+      if (block.lines) return { ...block, lines: block.lines.map((line) => (line.k ? line : { ...line, kids: kids(line.kids) })) };
+      return { ...block, blocks: smartBlocks(block.blocks, language, words), ...(block.by ? { by: kids(block.by) } : {}) };
+    }
+    return block.kids ? { ...block, kids: kids(block.kids) } : block;
+  });
+}

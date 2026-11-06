@@ -5084,7 +5084,7 @@ Formatting on the chapter writing page, by buttons and shortcuts, visible while 
 | P2. Alignment and indentation | this commit | built, all limits met |
 | P3. Blocks and page layout | this commit | built, all limits met |
 | P4. Write in a script | this commit | built, all limits met |
-| P5. Editor comfort | | not started |
+| P5. Editor comfort | this commit | built, all limits met |
 | Full tier and final report | | not started |
 
 ### Decided without Jose
@@ -5117,6 +5117,16 @@ Decisions taken unattended on the user's instruction (2026-11-06): the recommend
 | P4 | A card's name inside a span | marked; not marked | not marked, though backlinks and "Mentions here" still count it | The span has its own mark, and the brief forbids double-marking for dictionary words. The letters are still your words, so they still count and search | `marks.js` `skips` |
 | P4 | Letters an uploaded font can't draw | check; don't | can't be checked: `unmappedLetters` only knows built-in scripts, so a font draws what it draws | The app has the font's character list only on upload; using it would be new work | `scriptwords.js` |
 | P4 | A drop cap on a paragraph starting with a span | enlarge the glyph; leave it | the browser leaves a drawn glyph alone | One rule for both renderers | CSS |
+| P5 | **A book mixing chapters from before and after** | a switch for a whole book; each chapter on its own | **each chapter on its own, as you answered** | **The cost is yours to judge:** a compiled book holds straight quotes in old chapters and curly ones in new, and each must be opened to change it. Your real worlds have 2 chapters today, so it's small now | A switch would be new work |
+| P5 | Quote marks for `es-MX` and other regions | by the first part of the tag; a table of regions | by the first part: `es-MX` gets `« »`, as `es`. `pt-PT` is the one exception | The Language menu offers these tags. If Mexico should read `“ ”`, say so (checklist 46.7) | `quotesFor`, `_quotes_for` |
+| P5 | A new chapter with no language set | no smart punctuation; English marks | `“ ”`, even for a Spanish writer, until the chapter or the world's default says Spanish | The rule has to pick something. The Language menu's heading now says "Spellcheck and quote marks in", since it changes print | the heading in `chapter.js`; `quotesFor` |
+| P5 | What the font reaches | everything; body text | Write and Read's body text on this screen. Reading's headings keep the style's heading font; print and export keep the style's | It's this viewer's setting; it mustn't change the output | `--ms-font` |
+| P5 | Syncopate, whose only face is bold | leave it out; include it | included, and the menu says "bold doesn't show" | You asked for the faces already there | `FONTS` |
+| P5 | What typewriter scrolling follows | every caret move; typing and keys | typing, Enter, undo, and keyboard caret moves with no selection. Not the mouse, Shift+arrows, Ctrl+A, nor under the open link list | A selection has no one line to follow, and the link list doesn't follow a scroll | `followCaret` |
+| P5 | Text smart punctuation gets wrong | handle each; leave them | left: `a--b` in a URL, `'tis`, `5'10"`; and in Markdown only, raw `<a href="x">` or `[t](u "title")`, whose quotes turn curly and break. `----`, `.....`, `-->` and `<--` stay as typed | Each is rare, and the setting can be turned off per chapter. **If you put links or HTML in chapters, this matters** | `smartText` |
+| P5 | A set-aside version of a never-saved chapter | on; off | off, as any version without the field | The rule for versions is one rule | `ChapterText` |
+| P5 | A pending smart-punctuation toggle after "Use theirs" | fix it; leave it | left, with language, word target and drop cap | As the P3 row | `session.js` |
+| P5 | Noticed, not changed: "Double" sorts first in Display's line spacing | fix it; leave it | left | Older than this job and unrelated | `SPACINGS` |
 <!-- decided-end -->
 
 ### P0: the proposal
@@ -5616,3 +5626,90 @@ These two are close: **any heavier chapter or slower moment would go over,** so 
 | **Total** | **about 490 s** | over the 5 minutes, as allowed tonight |
 
 **Not run:** `m4_backlinks`, `b4_history`, `f7_click`, `f4_mentions`, `m5_planner`, `m2_crash`, `d5`, `d6`, `m3_perf`: to stay near budget, or cut as agreed. All run in the full tier.
+
+### P5: the proposal (2026-11-06, unattended; reviewed before building, below)
+All three go in the existing Display menu. Font and typewriter scrolling are this viewer's, in `localStorage` with the other Display settings. Smart punctuation is per chapter, because it changes the output.
+
+**Font.** A radio group: **The style's own** (the default, exactly as today), then the faces already in `static/fonts/styles`. No new font file. It changes Writing and Reading on this screen only; print and export keep the style's font. Each entry says what it lacks, beside its name:
+
+| Face | Real bold | Real italic | Says in the menu |
+|---|---|---|---|
+| Crimson Pro | yes (600) | yes | nothing |
+| Spectral | yes (600) | yes | nothing |
+| EB Garamond | yes (600) | yes | nothing |
+| IM Fell English | no | yes | "no real bold" |
+| IM Fell English SC | no | no | "small capitals; no real bold or italic" |
+| Barlow | yes (600) | no | "no real italic" |
+| Syncopate | only bold | no | "wide capitals; bold only, no italic" |
+
+None has a real bold italic: the browser slants the bold. Where a face lacks one, the browser thickens or slants it, which still shows the formatting.
+
+**Typewriter scrolling.** A checkbox, off by default. When on, in Write mode, after typing and after keyboard caret moves, the pane scrolls so the caret's line sits at the middle of the pane. It doesn't follow the mouse, so dragging a selection or clicking doesn't jump. A bottom padding of half the pane lets the last line reach the middle; lines near the very top can't, and stay where they are. No animation. It only reads positions and scrolls: it never touches the text, the selection, or undo, and it runs nothing while off.
+
+**Smart punctuation.** A checkbox "Smart punctuation (this chapter)". **Shown in Reading mode, print and export only; the stored text never changes, and Writing mode shows what's typed.**
+
+| Typed | Shown |
+|---|---|
+| `"` | an opening or closing double quote, by what comes before it |
+| `'` | an opening or closing single quote; `’` between two letters, always |
+| `--` or `---` | `—` |
+| `...` | `…` |
+
+- **Opening or closing:** opening at the start of a block or after a space, an opening bracket, a dash or another opening quote; closing otherwise. Across formatting too: `"**word**"` is a pair.
+- **Quote style, by the chapter's language setting** (its own, else the world's default): `es`, `ca`, `it`, `fr`, `pt-PT`: `« »`; `de`: `„ “`; everything else and no language: `“ ”`. Single quotes `‘ ’`, or `‚ ‘` in `de`. No spaces are added, so French gets no thin spaces.
+- **Never inside:** a script span's letters, or markers. A link's words are text, so yes.
+- **Off for chapters already written, on for new ones, as you answered:** `ChapterText.smart_punctuation: bool = False`, so a file without the field is off and loads unchanged. A chapter's first save sets it true. Reading a chapter that has no file yet answers true. Restoring a version from before the field: off. No migration.
+- **Two renderers, one rule:** a pure function in `format.js` and its twin, checked on one table. The word count, Find and search read the stored text, untouched.
+
+**Tests:** new `tests/browser/e5_format.py` (all four styles once), the smart-punctuation table in both twins, storage tests, real-parser Markdown. Speed: `e_speed.py 4 none,4`, with typewriter scrolling measured on as well, as a figure to report, since it's a choice you turn on.
+
+### P5: what the reviewer found, and what happened to it
+A third fresh subagent read the brief, section 16, section 18 and the code. It found no stop-list item, and every "must fix" was fixed before building.
+
+| # | Finding | What was done |
+|---|---|---|
+| 1 | The quote rule gave `«Espera—«` and `¿»Qué»?` | what follows decides first: nothing or a space closes. `¿ ¡` open |
+| 2 | Typewriter-on was only "a figure to report" | measured against the limit; met |
+| 3 | Syncopate's bold doesn't show; the menu would clip | the note says so; notes shortened, checked unclipped in Edge |
+| 4 | "First save sets it true" against an explicit value | a value that's given always wins |
+| 5 | `es-MX` and case | by the first part of the tag, ignoring case; logged |
+| 6 | Three writers, one rule; context across nodes | `smart_nodes` works on the block's whole text, then Reading, print and Markdown draw from it, with tests through the writers |
+| 7 | Redraw in Reading, history's summary, compile's language | all done |
+| 8 | Typewriter triggers undefined; zero-height carets; the link list; padding | defined, in the table; `caretRect` uses the letter beside it; `50vh` |
+| 9–14 | Run lengths, Markdown pass-through, the mixed book, no language, set-aside versions, the stale toggle, headings | logged in the table above; `----` and `-->` also tested |
+
+### P5 as built
+- **`format.js`, `manuscript_format.py`:** `smartNodes`, `smartBlocks` and twins, on one table.
+- **`reading.js`, `compile.py`:** both draw from the smartened tree; Markdown goes through the same function, after a line's prefix.
+- **`chapter.js`:** Font, Typewriter scrolling and Smart punctuation in the Display menu; `followCaret`.
+- **`text.js`:** `caretRect`, which only reads.
+- **Storage:** `ChapterText.smart_punctuation = False`; a chapter's first save turns it on unless told otherwise; no migration, and a file without the field is off.
+
+**Verified:**
+- **pytest:** the fast tier, below. New: 32 smart-punctuation cases on the server, the same on the page's parser, through print and Markdown, a real-parser case, storage (new on, old off, an explicit value wins, a version's own, the language's marks).
+- **`e5_format`, 41 of 41,** in Edge: the fonts, notes unclipped, Reading, print untouched, remembered; typewriter on and off, an empty line, arrows, not with a selection, not for a click, the last line, undo, not under the link list, a dead key; smart punctuation on a new chapter, off and on with the stored text untouched, Spanish marks in Reading, Markdown and print; all four styles.
+- **`e1_format` 69, `e4_format` 38, `m2_writing` 47, `b4_history` 25, `b5_export` 17.**
+- **`e_speed.py 4 none,4,tw`,** 120 keys a side, no CPU slowing:
+
+| Chapter | Old code, median / p95 | Now, median / p95 | Limit | Result |
+|---|---|---|---|---|
+| No markers | 21.0 / 27.9 ms | 20.9 / 27.8 ms | no more than 2 ms over | met |
+| 4.3% marked, spans included | 21.9 / 28.1 ms | 33.5 / 39.4 ms | median at or under 35 ms | met |
+| The key that closes a marker | 22.5 ms median | 82.8 ms median, **99.8 p95**, 110.6 slowest | p95 at or under 100 ms | met, by 0.2 ms |
+| No markers, typewriter scrolling on | 26.8 / 29.6 ms | 27.3 / 29.6 ms | no more than 2 ms over | met |
+
+Also: Enter 53.1 ms, Ctrl+Z 91.0 ms, pasting 50,000 words 570 ms, exact.
+
+**Not verified:** a real dead key with typewriter scrolling on; a screen reader; printing on paper; Firefox and Safari. Checklist section 46.
+
+### P5: time
+| Run | Time | Note |
+|---|---|---|
+| `e5_format`, four runs | about 55 s | |
+| `e1_format`, `e4_format`, `m2_writing`, `b4_history`, `b5_export` | 66 s | |
+| `e_speed` | 150 s | required, three chapters |
+| Fast tier | 134 s | **670 passed** |
+| pytest while editing | about 45 s | |
+| **Total** | **about 450 s** | over the 5 minutes, as allowed tonight |
+
+**Not run in this phase:** `e2_format`, `e3_format`, `m3_links`, `f5_marks`: no change to what they cover beyond what ran. All run in the full tier, next.

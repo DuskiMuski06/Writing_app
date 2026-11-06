@@ -6,7 +6,7 @@
 // as "tag", and an id form by its card's or chapter's name (`label(kind, id)`). Each
 // line is its own paragraph, as it was written.
 import { h } from "../dom.js";
-import { firstParagraph, parseBlocks } from "./format.js";
+import { firstParagraph, parseBlocks, smartBlocks } from "./format.js";
 import { flatten } from "./links.js";
 
 const TAGS = { b: "strong", i: "em", u: "u" };
@@ -14,7 +14,7 @@ const TAGS = { b: "strong", i: "em", u: "u" };
 function inline(nodes, label) {
   return nodes.map((node) => {
     if (typeof node === "string") return node;
-    if (node.k === "link") return h("span", { class: "ms-link-text" }, flatten(node.raw, label));
+    if (node.k === "link") return h("span", { class: "ms-link-text" }, node.text ?? flatten(node.raw, label));
     // The Latin letters, until scriptwords.js draws them; and for good if they can't be.
     if (node.k === "script") return h("span", { class: "ms-script-word", dataset: { language: node.language, letters: node.letters } }, node.letters);
     return h(TAGS[node.k], {}, inline(node.kids, label));
@@ -58,8 +58,10 @@ function draw(blocks, label, options) {
   });
 }
 
-// `options`: dropCap (the chapter's setting), ornament ({ url, width, height }, or none for the rule).
-export function renderReading(text, label = () => "", { dropCap = false, ornament = null } = {}) {
-  const blocks = parseBlocks(text);
+// `options`: dropCap (the chapter's setting), ornament ({ url, width, height }, or none for the
+// rule), smart (the chapter's setting) and language (its language, for the quote marks).
+export function renderReading(text, label = () => "", { dropCap = false, ornament = null, smart = false, language = "" } = {}) {
+  const parsed = parseBlocks(text);
+  const blocks = smart ? smartBlocks(parsed, language, (raw) => flatten(raw, label)) : parsed;
   return draw(blocks, label, { ornament, drop: dropCap ? firstParagraph(blocks) : null });
 }

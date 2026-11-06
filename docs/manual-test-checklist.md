@@ -999,3 +999,23 @@ Open a chapter in a scratch world that has a language with a built-in script, an
 - [ ] **45.11** Rename the language: spans follow, since they hold its id. Delete it: the letters show plain, and the tooltip says the language isn't here.
 - [ ] **45.12** The exported Markdown shows the Latin letters, with "Written in …" as a tooltip where the viewer supports it.
 - [ ] **45.13** A paragraph starting with a script span, with the drop cap on: the browser doesn't enlarge a drawn glyph. Expected.
+
+## 46. Editor comfort (§18, P5)
+
+Open a chapter in a scratch world. Nothing here needs real text.
+
+**Font**
+- [ ] **46.1** **Display → Font:** try each. The text in Write and Read changes; headings in Read keep the style's own heading font; print and export don't change. **The style's own** puts it back. The choice is remembered after a reload.
+- [ ] **46.2** Each face beside its note: in IM Fell English, bold is thickened by the browser; in Barlow, italic is slanted; in Syncopate, bold doesn't show at all, as the menu says.
+
+**Typewriter scrolling**
+- [ ] **46.3** **Display → Typewriter scrolling**, then type in a long chapter: the line you're typing stays at the middle of the pane. Enter, arrows, Page Up and Page Down keep it there. Lines near the very top can't reach the middle.
+- [ ] **46.4** Clicking somewhere, or dragging a selection, doesn't jump. Nor do Shift+arrows or Ctrl+A.
+- [ ] **46.5** With the link list open (`[[`), the page doesn't move under it.
+
+**Smart punctuation**
+- [ ] **46.6** Write `"word"`, `it's`, `--`, `...` in a new chapter. Writing mode shows what you typed. **Read**, **Print…** and the exported Markdown show curly quotes, an em dash and an ellipsis.
+- [ ] **46.7** Set the chapter's language to Spanish: `«word»`. German: `„word“`. Check `¿"Qué"?` and `"Espera--"` read right. In es-MX too: say if you'd prefer “ ” there.
+- [ ] **46.8** **Display → Smart punctuation (this chapter):** off, and Read shows straight quotes again at once. Reopen: it's remembered for the chapter.
+- [ ] **46.9** A chapter you wrote before this job has it off. A new one has it on. **A book mixing the two compiles mixed:** there's no switch for a whole book, so each chapter has to be set.
+- [ ] **46.10** Open the chapter's file or Version history: the stored text still has the straight quotes.
