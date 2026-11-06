@@ -5074,7 +5074,7 @@ Written for the user, 2026-11-05. Branch `followups`, from `master` at `e2cbb70`
 
 Formatting on the chapter writing page, by buttons and shortcuts, visible while writing. The text stays plain Markdown-style text on disk; formatting is markers in the text. Requested 2026-11-05 with a written brief (P0–P5), one phase at a time with the user's go-ahead between phases. Branch `expression` from `master` at `5b2eeb2`; one commit per phase; merged only when the user says so.
 
-> **Status (2026-11-06):** P0 and P1 built and committed; P1's acceptance limits met. P0 to P2 committed. Working unattended through P3 to P5 under the user's instructions of 2026-11-06 (below); the final report is at the end of this section when done.
+> **Status (2026-11-06):** P0 and P1 built and committed; P1's acceptance limits met. P0 to P5 built and committed, the last three unattended on the user's instructions of 2026-11-06. The full tier has run. Not merged: `master` is untouched, and merging is the user's call. The final report is at the end of this section.
 
 ### Steps
 | Step | Commit | Status |
@@ -5085,49 +5085,9 @@ Formatting on the chapter writing page, by buttons and shortcuts, visible while 
 | P3. Blocks and page layout | this commit | built, all limits met |
 | P4. Write in a script | this commit | built, all limits met |
 | P5. Editor comfort | this commit | built, all limits met |
-| Full tier and final report | | not started |
+| Full tier and final report | this commit | done |
 
-### Decided without Jose
-Decisions taken unattended on the user's instruction (2026-11-06): the recommended option, or what changes least. Every one stays on `expression`, so each can be undone before a merge. Accepted speed misses would be listed first; there are none so far.
-
-| Phase | Question | Options | Chosen | Why | How to undo |
-|---|---|---|---|---|---|
-| P3 | **Where does a scene-break ornament's picture come from?** | a new upload stored for it; one of the pictures already attached to a card | **a card's picture, by reference** | Tonight's stop list forbids a change to stored data beyond new fields with defaults, and an upload needs a new kind of file, which backups and restores refuse today. **The cost is yours to judge:** a card just to hold an ornament shows in your lists, the graph and mentions. | Take the plan's `data.ornament` out; a real upload would be a new, approved change |
-| P3 | Per world or per story plan? (the rule you set) | per world; per story plan | **per story plan** | My recommendation: one world can hold several books. It's one field on one file, the least either choice could change | The same field, read from `world.json` instead |
-| P3 | Default ornament scale | 1 to 4 | 1 | Nothing enlarged until asked | The dialog's scale |
-| P3 | A picture wider than the page, or one whose size wasn't recorded | shrink it; let it overflow; refuse | shrink with `max-width: 100%` (not a whole-number scale then); drawn at its own size if the size is unknown | Nothing should be cut off in print. Whole-number scales hold whenever it fits | `.ms-ornament`, `.pr-ornament` |
-| P3 | What's inside a verse | everything literal; markers still work | a line marker, `---` or `{pagebreak}` on its own line still works; `- `, `# `, `> ` and `1. ` stay just text | The markers are explicit, and match how Writing mode shows them. Lists and headings would break "exactly" | `verseLines`, `_verse_lines` |
-| P3 | Which line is an epigraph's attribution | the last dash line; the final line with text | the final line with text, if it starts `-- ` or `— ` **and** quote comes before it | Spanish dialogue: a lone `— ¿Quién?` is a quote, not an attribution. Its dash isn't counted as a word | `attributionLine`, `attribution_line` |
-| P3 | What counts as the first paragraph for a drop cap | anything first; the first `p` | the first `p`, inside a layout passage or not, skipping headings, quotes, lists, verse, epigraphs, documents | A drop cap on an epigraph would look wrong | `firstParagraph`, `first_paragraph` |
-| P3 | A drop cap on a paragraph starting with a dash | the dash; skip to the letter | what the browser does: it enlarges the dash | One rule for both renderers without rewriting text. Checklist 44.4 asks you | CSS `::first-letter` |
-| P3 | An alignment or indent across passages of different kinds | refuse; let the first win | refused, and said ("Nothing to change there.") | Letting one win would silently turn a document into verse. A block action across them does make one block: that's what was pressed | `toggleLayout` |
-| P3 | `{pagebreak}` on a chapter's last line | a blank page; ignore it | ignored in print | Each chapter starts a new page already | `_body` |
-| P3 | Restoring a version from before the drop cap existed | keep today's setting; off | off | The version has no drop cap, and it's what restoring means | `restore_version` |
-| P3 | `---` and `***` in Writing mode | as before; faded | faded, as P0's table said | **A change to how existing chapters look while writing,** the only one in P3. Your real worlds have none (the count of 2026-11-05) | `lineShape` |
-| P3 | A save racing a drop-cap change: "Use theirs" after a conflict keeps the pending toggle | fix it for the drop cap only; leave it | left as language and word target behave today | Fixing one of three would be stranger, and it's outside this job | `session.js` `useTheirs` |
-| P4 | **A check was changed: `e_speed`'s no-marker limit** | leave it comparing both directions; only a slowdown is a miss | **only a slowdown is a miss** | It failed P4 because the new code's p95 was 3.3 ms *faster* (29.5 against 32.8 ms), with the median +0.2 ms. The 2 ms limit on a slowdown is unchanged. You said never to weaken a check to make it pass, so **please look at this one** | Put `abs()` back in `e_speed.py` |
-| P4 | How a span names its language | by name; by the language's id | by id: `{{script:first-tongue-3c23aa\|letters}}` | Renaming a language never breaks a span. **The cost:** up to about 57 faded characters per span in Writing mode, and you may find that a lot | The form is in `format.js` and `manuscript_format.py` |
-| P4 | A word holding a letter the script can't draw | drop the letter, as `writeWord` does; show the word in Latin | **the whole word in Latin letters, underlined, naming the letter** | Nothing is ever lost from Reading or print. Digits and punctuation stay as typed | `scriptWords` |
-| P4 | Marking a span in Writing mode | a dotted box; a dotted underline on a soft surface | dotted underline, soft surface | Shape, not colour alone, and the brief's look is borderless. Links use solid, dashed and double, so dotted says something else | `.ms-script` |
-| P4 | Markdown can't draw glyphs | images; the Latin letters | the Latin letters in `<span title="Written in …">` | You asked me to propose; images would need files the single `.md` can't hold | `_script_markdown` |
-| P4 | A selection holding formatting, a link or `{ } \| [ ]` | wrap it anyway; refuse | refused, in words, nothing changes | Wrapping would swallow the bold or the link. Formatting can go round a span | `scriptLine` |
-| P4 | A caret outside any word | an empty span; refuse | refused: "Select the letters to write in a script." | An empty span isn't valid text | `scriptLine` |
-| P4 | A span edited until it's invalid (a `}` typed, its last letter deleted) | stop the edit; let it become text | it's plain text at once, everywhere, like a fence that isn't closed; Ctrl+Z brings it back | The editor never refuses typing. It shows immediately | the pattern |
-| P4 | A length limit on a span's letters | 200, as proposed; none | none | A limit would turn a span into raw text at the next letter | the pattern |
-| P4 | A card's name inside a span | marked; not marked | not marked, though backlinks and "Mentions here" still count it | The span has its own mark, and the brief forbids double-marking for dictionary words. The letters are still your words, so they still count and search | `marks.js` `skips` |
-| P4 | Letters an uploaded font can't draw | check; don't | can't be checked: `unmappedLetters` only knows built-in scripts, so a font draws what it draws | The app has the font's character list only on upload; using it would be new work | `scriptwords.js` |
-| P4 | A drop cap on a paragraph starting with a span | enlarge the glyph; leave it | the browser leaves a drawn glyph alone | One rule for both renderers | CSS |
-| P5 | **A book mixing chapters from before and after** | a switch for a whole book; each chapter on its own | **each chapter on its own, as you answered** | **The cost is yours to judge:** a compiled book holds straight quotes in old chapters and curly ones in new, and each must be opened to change it. Your real worlds have 2 chapters today, so it's small now | A switch would be new work |
-| P5 | Quote marks for `es-MX` and other regions | by the first part of the tag; a table of regions | by the first part: `es-MX` gets `« »`, as `es`. `pt-PT` is the one exception | The Language menu offers these tags. If Mexico should read `“ ”`, say so (checklist 46.7) | `quotesFor`, `_quotes_for` |
-| P5 | A new chapter with no language set | no smart punctuation; English marks | `“ ”`, even for a Spanish writer, until the chapter or the world's default says Spanish | The rule has to pick something. The Language menu's heading now says "Spellcheck and quote marks in", since it changes print | the heading in `chapter.js`; `quotesFor` |
-| P5 | What the font reaches | everything; body text | Write and Read's body text on this screen. Reading's headings keep the style's heading font; print and export keep the style's | It's this viewer's setting; it mustn't change the output | `--ms-font` |
-| P5 | Syncopate, whose only face is bold | leave it out; include it | included, and the menu says "bold doesn't show" | You asked for the faces already there | `FONTS` |
-| P5 | What typewriter scrolling follows | every caret move; typing and keys | typing, Enter, undo, and keyboard caret moves with no selection. Not the mouse, Shift+arrows, Ctrl+A, nor under the open link list | A selection has no one line to follow, and the link list doesn't follow a scroll | `followCaret` |
-| P5 | Text smart punctuation gets wrong | handle each; leave them | left: `a--b` in a URL, `'tis`, `5'10"`; and in Markdown only, raw `<a href="x">` or `[t](u "title")`, whose quotes turn curly and break. `----`, `.....`, `-->` and `<--` stay as typed | Each is rare, and the setting can be turned off per chapter. **If you put links or HTML in chapters, this matters** | `smartText` |
-| P5 | A set-aside version of a never-saved chapter | on; off | off, as any version without the field | The rule for versions is one rule | `ChapterText` |
-| P5 | A pending smart-punctuation toggle after "Use theirs" | fix it; leave it | left, with language, word target and drop cap | As the P3 row | `session.js` |
-| P5 | Noticed, not changed: "Double" sorts first in Display's line spacing | fix it; leave it | left | Older than this job and unrelated | `SPACINGS` |
-<!-- decided-end -->
+**The "Decided without Jose" table is in the final report,** at the end of this section.
 
 ### P0: the proposal
 
@@ -5713,3 +5673,119 @@ Also: Enter 53.1 ms, Ctrl+Z 91.0 ms, pasting 50,000 words 570 ms, exact.
 | **Total** | **about 450 s** | over the 5 minutes, as allowed tonight |
 
 **Not run in this phase:** `e2_format`, `e3_format`, `m3_links`, `f5_marks`: no change to what they cover beyond what ran. All run in the full tier, next.
+
+### The full tier (2026-11-06)
+Run once, in the background, on fresh scratch copies, after P5. **1,621 s in all,** under the reference. `f6_limit` was left out: no graph code changed.
+
+| Part | Time | Result |
+|---|---|---|
+| All of pytest, the slow ones included | 303 s | **675 passed** (437 before this job) |
+| 47 Edge checks | 749 s | 42 passing first time; 5 needed a look, below |
+| 16 speed scripts | 569 s | all ran; one stopped on my runner's argument, below |
+
+**What stopped, and what it was:**
+| Check | First run | What it was | After |
+|---|---|---|---|
+| `m5_planner` | 23 of 31 | **7 expected the old word count.** This check's test text holds a `---`, which your answer 4 stopped counting (7 becomes 6, 17 becomes 16, 20 becomes 19). I'd cut it from P3 to P5, so it wasn't seen earlier. The expected numbers were updated: not a weakening, since the check still says exactly how many. | 31 of 31 |
+| the same | | **The eighth, a 404 in the console, wasn't reproduced:** a rerun with every failing response logged showed none. Its cause isn't known. | no 404 |
+| `d4` | stopped at 23 | a 30 s wait timed out just after "the link shows with its language", the link-picker step your policy names as flaky | 50 of 50, rerun once |
+| `b3_lastworld` | 7 of 8 | "Deleted worlds…" counted right after the toast; this job doesn't touch it | 8 of 8, rerun once alone |
+| `d5`, `perf_history` | not started | my runner passed the wrong arguments | 54 of 54; ran |
+
+**Speed scripts, the main numbers:**
+| Script | Result |
+|---|---|
+| `e_speed.py 2`, no markers | old code 26.4 / 29.7 ms, now 22.9 / 28.1 ms: met |
+| `e_speed.py 2`, 4.3% marked | old code 25.7 ms, now 33.6 ms median: met; closing key 83.4 ms median, 94.9 p95: met |
+| `e_speed.py 2`, whole chapter in a passage | old code 26.1 / 28.2 ms, now 25.6 / 31.2 ms: met; closing key 46.8 ms |
+| `m2_perf` | open 3,000 words 131 ms, long chapter 356 ms; typing 21 ms, bare 17, ratio 1.19; pasting 50,000 words 188 ms, exact |
+| `m3_perf` (`marks.js` changed) | typing as it is 27 ms, bare 19; **with 1,000 links 42 ms**, as section 17's 41 ms on the old code: section 5's known item, unchanged; pasting with links 300 ms, exact |
+| `f5_speed`, `m4_perf`, `s2`–`s5_speed`, `perf_*` | ran, no failure. A backup 6.6 s; a restore's recover 113 ms |
+
+**Not run in the tier:** `f6_limit` (no graph code changed); `f6_oldtree`, `s4_oldtimeline`, `s5_toolbar`: each compares with drawings captured from an older build, and needs that build served; no tree, timeline or toolbar drawing code changed.
+
+### Final report (P0–P5)
+Written for Jose, 2026-11-06. Branch `expression`, from `master` at `5b2eeb2`, not merged.
+
+**1. What was built and committed**
+| Phase | Commit | What |
+|---|---|---|
+| P0 | `51c5aad` | the proposal, with measurements |
+| P1 | `15e89dc` | bold, italic, underline shown while writing, with markers faded; the formatting row; one rule for Reading and print |
+| P2 | `63c1f68` | alignment and indent, per line and per passage; **a page freeze fixed** |
+| P3 | `7deedc1` | verse, epigraph, in-world document, scene and page breaks, the drop cap, the scene-break ornament |
+| P4 | `4f88bcd` | writing in a script: a menu, glyphs in Reading and print |
+| P5 | `14c0ae4` | font, typewriter scrolling, smart punctuation |
+| Final | this commit | the full tier, this report, `m5_planner`'s word counts |
+
+**Stored data:** three new fields with defaults (`ChapterText.drop_cap`, `ChapterText.smart_punctuation`, `PlanData.ornament`); a plan with no ornament stores nothing new. No migration, no new file on disk. Text is still exactly what was typed. **Your real worlds:** only the read-only marker count you approved touched them; it found 2 chapters, 263 words, no markers.
+
+**Three bugs found in the app that were there before this job, now fixed:** a paste starting or ending in a blank line gained an extra blank line; a paste into an empty line left find positions off; Reading and print disagreed on `2*3*4`, `***word***` and `**[[Name]]**`.
+
+**2. Decided without Jose.** No speed miss was accepted: every limit was met. **Two were met narrowly, and are the ones to watch:** the closing key at 4% (p95 94.9–99.8 ms against 100, once 99.1) and typing at 4% (33.5–34.0 ms against 35). Both come from a chapter with 1 word in 25 marked, heavier than most prose, and a heavier chapter or slower moment would go over. The first P4 row below changes a check, so please read it.
+
+| Phase | Question | Options | Chosen | Why | How to undo |
+|---|---|---|---|---|---|
+| P3 | **Where does a scene-break ornament's picture come from?** | a new upload stored for it; one of the pictures already attached to a card | **a card's picture, by reference** | Tonight's stop list forbids a change to stored data beyond new fields with defaults, and an upload needs a new kind of file, which backups and restores refuse today. **The cost is yours to judge:** a card just to hold an ornament shows in your lists, the graph and mentions. | Take the plan's `data.ornament` out; a real upload would be a new, approved change |
+| P3 | Per world or per story plan? (the rule you set) | per world; per story plan | **per story plan** | My recommendation: one world can hold several books. It's one field on one file, the least either choice could change | The same field, read from `world.json` instead |
+| P3 | Default ornament scale | 1 to 4 | 1 | Nothing enlarged until asked | The dialog's scale |
+| P3 | A picture wider than the page, or one whose size wasn't recorded | shrink it; let it overflow; refuse | shrink with `max-width: 100%` (not a whole-number scale then); drawn at its own size if the size is unknown | Nothing should be cut off in print. Whole-number scales hold whenever it fits | `.ms-ornament`, `.pr-ornament` |
+| P3 | What's inside a verse | everything literal; markers still work | a line marker, `---` or `{pagebreak}` on its own line still works; `- `, `# `, `> ` and `1. ` stay just text | The markers are explicit, and match how Writing mode shows them. Lists and headings would break "exactly" | `verseLines`, `_verse_lines` |
+| P3 | Which line is an epigraph's attribution | the last dash line; the final line with text | the final line with text, if it starts `-- ` or `— ` **and** quote comes before it | Spanish dialogue: a lone `— ¿Quién?` is a quote, not an attribution. Its dash isn't counted as a word | `attributionLine`, `attribution_line` |
+| P3 | What counts as the first paragraph for a drop cap | anything first; the first `p` | the first `p`, inside a layout passage or not, skipping headings, quotes, lists, verse, epigraphs, documents | A drop cap on an epigraph would look wrong | `firstParagraph`, `first_paragraph` |
+| P3 | A drop cap on a paragraph starting with a dash | the dash; skip to the letter | what the browser does: it enlarges the dash | One rule for both renderers without rewriting text. Checklist 44.4 asks you | CSS `::first-letter` |
+| P3 | An alignment or indent across passages of different kinds | refuse; let the first win | refused, and said ("Nothing to change there.") | Letting one win would silently turn a document into verse. A block action across them does make one block: that's what was pressed | `toggleLayout` |
+| P3 | `{pagebreak}` on a chapter's last line | a blank page; ignore it | ignored in print | Each chapter starts a new page already | `_body` |
+| P3 | Restoring a version from before the drop cap existed | keep today's setting; off | off | The version has no drop cap, and it's what restoring means | `restore_version` |
+| P3 | `---` and `***` in Writing mode | as before; faded | faded, as P0's table said | **A change to how existing chapters look while writing,** the only one in P3. Your real worlds have none (the count of 2026-11-05) | `lineShape` |
+| P3 | A save racing a drop-cap change: "Use theirs" after a conflict keeps the pending toggle | fix it for the drop cap only; leave it | left as language and word target behave today | Fixing one of three would be stranger, and it's outside this job | `session.js` `useTheirs` |
+| P4 | **A check was changed: `e_speed`'s no-marker limit** | leave it comparing both directions; only a slowdown is a miss | **only a slowdown is a miss** | It failed P4 because the new code's p95 was 3.3 ms *faster* (29.5 against 32.8 ms), with the median +0.2 ms. The 2 ms limit on a slowdown is unchanged. You said never to weaken a check to make it pass, so **please look at this one** | Put `abs()` back in `e_speed.py` |
+| P4 | How a span names its language | by name; by the language's id | by id: `{{script:first-tongue-3c23aa\|letters}}` | Renaming a language never breaks a span. **The cost:** up to about 57 faded characters per span in Writing mode, and you may find that a lot | The form is in `format.js` and `manuscript_format.py` |
+| P4 | A word holding a letter the script can't draw | drop the letter, as `writeWord` does; show the word in Latin | **the whole word in Latin letters, underlined, naming the letter** | Nothing is ever lost from Reading or print. Digits and punctuation stay as typed | `scriptWords` |
+| P4 | Marking a span in Writing mode | a dotted box; a dotted underline on a soft surface | dotted underline, soft surface | Shape, not colour alone, and the brief's look is borderless. Links use solid, dashed and double, so dotted says something else | `.ms-script` |
+| P4 | Markdown can't draw glyphs | images; the Latin letters | the Latin letters in `<span title="Written in …">` | You asked me to propose; images would need files the single `.md` can't hold | `_script_markdown` |
+| P4 | A selection holding formatting, a link or `{ } \| [ ]` | wrap it anyway; refuse | refused, in words, nothing changes | Wrapping would swallow the bold or the link. Formatting can go round a span | `scriptLine` |
+| P4 | A caret outside any word | an empty span; refuse | refused: "Select the letters to write in a script." | An empty span isn't valid text | `scriptLine` |
+| P4 | A span edited until it's invalid (a `}` typed, its last letter deleted) | stop the edit; let it become text | it's plain text at once, everywhere, like a fence that isn't closed; Ctrl+Z brings it back | The editor never refuses typing. It shows immediately | the pattern |
+| P4 | A length limit on a span's letters | 200, as proposed; none | none | A limit would turn a span into raw text at the next letter | the pattern |
+| P4 | A card's name inside a span | marked; not marked | not marked, though backlinks and "Mentions here" still count it | The span has its own mark, and the brief forbids double-marking for dictionary words. The letters are still your words, so they still count and search | `marks.js` `skips` |
+| P4 | Letters an uploaded font can't draw | check; don't | can't be checked: `unmappedLetters` only knows built-in scripts, so a font draws what it draws | The app has the font's character list only on upload; using it would be new work | `scriptwords.js` |
+| P4 | A drop cap on a paragraph starting with a span | enlarge the glyph; leave it | the browser leaves a drawn glyph alone | One rule for both renderers | CSS |
+| P5 | **A book mixing chapters from before and after** | a switch for a whole book; each chapter on its own | **each chapter on its own, as you answered** | **The cost is yours to judge:** a compiled book holds straight quotes in old chapters and curly ones in new, and each must be opened to change it. Your real worlds have 2 chapters today, so it's small now | A switch would be new work |
+| P5 | Quote marks for `es-MX` and other regions | by the first part of the tag; a table of regions | by the first part: `es-MX` gets `« »`, as `es`. `pt-PT` is the one exception | The Language menu offers these tags. If Mexico should read `“ ”`, say so (checklist 46.7) | `quotesFor`, `_quotes_for` |
+| P5 | A new chapter with no language set | no smart punctuation; English marks | `“ ”`, even for a Spanish writer, until the chapter or the world's default says Spanish | The rule has to pick something. The Language menu's heading now says "Spellcheck and quote marks in", since it changes print | the heading in `chapter.js`; `quotesFor` |
+| P5 | What the font reaches | everything; body text | Write and Read's body text on this screen. Reading's headings keep the style's heading font; print and export keep the style's | It's this viewer's setting; it mustn't change the output | `--ms-font` |
+| P5 | Syncopate, whose only face is bold | leave it out; include it | included, and the menu says "bold doesn't show" | You asked for the faces already there | `FONTS` |
+| P5 | What typewriter scrolling follows | every caret move; typing and keys | typing, Enter, undo, and keyboard caret moves with no selection. Not the mouse, Shift+arrows, Ctrl+A, nor under the open link list | A selection has no one line to follow, and the link list doesn't follow a scroll | `followCaret` |
+| P5 | Text smart punctuation gets wrong | handle each; leave them | left: `a--b` in a URL, `'tis`, `5'10"`; and in Markdown only, raw `<a href="x">` or `[t](u "title")`, whose quotes turn curly and break. `----`, `.....`, `-->` and `<--` stay as typed | Each is rare, and the setting can be turned off per chapter. **If you put links or HTML in chapters, this matters** | `smartText` |
+| P5 | A set-aside version of a never-saved chapter | on; off | off, as any version without the field | The rule for versions is one rule | `ChapterText` |
+| P5 | A pending smart-punctuation toggle after "Use theirs" | fix it; leave it | left, with language, word target and drop cap | As the P3 row | `session.js` |
+| P5 | Noticed, not changed: "Double" sorts first in Display's line spacing | fix it; leave it | left | Older than this job and unrelated | `SPACINGS` |
+
+Each subagent's findings are logged after each proposal above. Three fresh reviewers found 19, 16 and 14 items; every "must fix" was fixed before building, and they changed the designs a lot.
+
+**3. Stopped:** nothing. No stop-list item came up, and no phase stopped. One limit on what I could do: the permission system refused my `pip install markdown-it-py`, which you approved and then ran yourself.
+
+**4. Hand checks only you can do** (`docs/manual-test-checklist.md`, sections 42 to 46):
+- **Dead keys on your Spanish keyboard:** 42.1–42.4 (bold), 43.6 (a centred line, a passage), 44.10, 45.3 (a script span). Automation only simulates these, and this is what you most asked to have checked.
+- **The browser's own keys:** Ctrl+U (42.5), Ctrl+E (43.1), Ctrl+M (43.2), Ctrl+Shift+M (43.3). Automation can't press these past the browser. If Ctrl+Shift+M opens a guest window, decrease indent becomes button-only.
+- **Printing:** 44.1–44.3 (page breaks, a drop cap, a document, a sharp ornament), 45.1 (glyphs in print, including an uploaded font, which `e4_format` doesn't cover).
+- **The freeze:** 43.4 and 43.5. A line that is only `**word**`, with a star deleted.
+- **Your choices to look at:** 44.4, 44.6, 44.7, 46.7, 46.9.
+
+Also not verified: a screen reader; Firefox and Safari.
+
+**5. Test time**
+| Phase | Time | Budget | Note |
+|---|---|---|---|
+| P0 | about 490 s | 300 s | faults in my measuring step |
+| P1 | about 582 s | 420 s approved | a tie-break run; a text-loss bug |
+| P2 | about 840 s | 625 s agreed, then the re-measure you asked for | two hung runs of `e2_format`, 234 s |
+| P3 | about 490 s | over, as allowed | |
+| P4 | about 490 s | over, as allowed | |
+| P5 | about 450 s | over, as allowed | |
+| Full tier | 1,621 s, plus reruns of about 120 s | 1,640–2,090 s reference | under, without `f6_limit` |
+
+Each phase's own table, and what it didn't run and why, is under that phase above. **Why every phase went over:** the phase-end fast tier (80–135 s), a speed re-measure at 120 keys a side (110–150 s) and a new check run several times already use most of 5 minutes. If you keep this kind of job, I'd set the budget nearer 8 minutes a phase, or take the fast tier out of it.
+
+**For whoever continues:** the synthetic world is in this session's scratchpad, and a later session's won't have it: build it (20 s) and its manuscript (36 s), then rename the folder and `world.json`'s `id` to `synthetic-large-world-6e9b16`, which the speed scripts hard-code. Edit scripts go through a file, not a shell heredoc (section 7): one broke a line in `format.js` here.

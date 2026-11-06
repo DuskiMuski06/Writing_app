@@ -97,12 +97,12 @@ try:
         open_plan("outline")
         heads = page.locator(f"{PANE} .pl-row-chapter").all_inner_texts()
         check("the outline's chapter headings show the words written (and the target)",
-              "1 scene · 7 words" in heads[0] and heads[1].endswith("1 scene") and "0 scenes · 10 / 20 words" in heads[2], str(heads))
+              "1 scene · 6 words" in heads[0] and heads[1].endswith("1 scene") and "0 scenes · 10 / 20 words" in heads[2], str(heads))
         summary = page.locator(f"{PANE} .pl-summary").inner_text()
-        check("...and the plan's summary the total written", "17 words written" in summary, summary)
+        check("...and the plan's summary the total written", "16 words written" in summary, summary)
         open_plan("board")
         cols = page.locator(f"{PANE} .pl-col-count").all_inner_texts()
-        check("the board's chapter headings too", cols[0] == "1 scene · 7 words" and cols[2] == "0 scenes · 10 / 20 words", str(cols))
+        check("the board's chapter headings too", cols[0] == "1 scene · 6 words" and cols[2] == "0 scenes · 10 / 20 words", str(cols))
 
         # --- the Matrix: written beside planned ---
         open_plan("matrix")
@@ -167,19 +167,19 @@ try:
         pane_menu("Delete story plan")
         sure = page.locator("dialog.dialog").last
         check("deleting a plan says how much written text goes with it",
-              "Its written text (17 words in 2 chapters) goes to the trash with it" in sure.inner_text(), sure.inner_text())
+              "Its written text (16 words in 2 chapters) goes to the trash with it" in sure.inner_text(), sure.inner_text())
         sure.get_by_role("button", name="Cancel").click()
         before = {d["id"] for d in api.get(f"{W}/documents").json() if d["kind"] == "plan"}
         pane_menu("Duplicate story plan")
         dup = page.locator("dialog.dialog").last
         check("duplicating a plan with text asks; the plan only by default",
-              dup.get_by_label("The plan only: chapters, scenes and notes").is_checked() and "17 words in 2 chapters" in dup.inner_text(), dup.inner_text())
+              dup.get_by_label("The plan only: chapters, scenes and notes").is_checked() and "16 words in 2 chapters" in dup.inner_text(), dup.inner_text())
         dup.get_by_label("The plan and its written text", exact=False).check()
         dup.get_by_role("button", name="Duplicate").click()
         until(page, lambda: len({d["id"] for d in api.get(f"{W}/documents").json() if d["kind"] == "plan"} - before) == 1)
         copy = next(iter({d["id"] for d in api.get(f"{W}/documents").json() if d["kind"] == "plan"} - before))
         copied = api.get(f"{W}/documents/{copy}/manuscript").json()["chapters"]
-        check("...the copy with its text, when chosen", len(copied) == 2 and sum(c["words"] for c in copied.values()) == 17, str(copied))
+        check("...the copy with its text, when chosen", len(copied) == 2 and sum(c["words"] for c in copied.values()) == 16, str(copied))
         api.delete(f"{W}/documents/{copy}")
 
         # --- text without a chapter ---
@@ -210,7 +210,7 @@ try:
         dialog = page.locator("dialog.ex-dialog")
         page.wait_for_function("/have written text/.test(document.querySelector('dialog.ex-dialog .dialog-message').textContent)")
         check("Compile manuscript… says how many chapters have text, and words",
-              "3 chapters of 4 have written text (20 words)" in dialog.locator(".dialog-message").inner_text(), dialog.locator(".dialog-message").inner_text())
+              "3 chapters of 4 have written text (19 words)" in dialog.locator(".dialog-message").inner_text(), dialog.locator(".dialog-message").inner_text())
         check("names and contrast in the compile dialog", not page.evaluate(UNNAMED, "dialog.ex-dialog") and not page.evaluate(CONTRAST, "dialog.ex-dialog"),
               str(page.evaluate(CONTRAST, "dialog.ex-dialog")))
         with page.expect_download() as caught:
