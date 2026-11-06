@@ -17,6 +17,12 @@
 // {first}, {indent} or {indent 2} (levels 1 to 4), several in one: {justify first}.
 // Passages are ::: center ... ::: with the same words. They don't nest: a fence inside
 // a passage is plain text, and so is one that's never closed. Left is no marker.
+//
+// Blocks (P3). A fence may also hold one of verse, epigraph or document. In a verse every
+// line stands as typed (a line starting "- " is just that line), though a line marker, a
+// scene break or a page break on a line of its own still works. In an epigraph, the last
+// line with text on it is the attribution, if it starts "-- " or "— " and quote comes
+// before it. {pagebreak} on a line of its own is a page break, in print only.
 import { LINK_SOURCE } from "./links.js";
 
 const OBJECT = "￼";  // stands for an object in the text a stage's pattern reads
@@ -83,7 +89,7 @@ export function parseInline(line) {
 }
 
 // Whether a line needs more than its text to be shown: inline markers, a line marker or a fence.
-export const mayHaveMarker = (line) => MAY_HAVE_MARKER.test(line) || line[0] === "{" || /^\s*:::/.test(line);
+export const mayHaveMarker = (line) => MAY_HAVE_MARKER.test(line) || /^\s*(?:\{|:::|-{3})/.test(line);
 
 // --- blocks: what Reading mode and print draw ---
 
@@ -100,15 +106,24 @@ const NOT_BLANK = new RegExp(`[^${SPACE}]`);
 
 const WORD = "(?:center|right|justify|first|indent(?: [1-4])?)";
 const MARKER = new RegExp(`^\\{(${WORD}(?: ${WORD})*)\\}(?:${SP}|$)`);
-const FENCE_OPEN = new RegExp(`^${SP}*:::${SP}+(${WORD}(?:${SP}+${WORD})*)${SP}*$`);
+const BLOCK_WORD = "(?:verse|epigraph|document)";
+const FENCE_SHAPE = new RegExp(`^${SP}*:::((?:${SP}+(?:${WORD}|${BLOCK_WORD}))*)${SP}*$`);
+const fenceWords = (line) => {
+  if (!/^\s*:::/.test(line)) return null;
+  const match = FENCE_SHAPE.exec(line);
+  return match && (match[1].match(/verse|epigraph|document/g) || []).length <= 1 ? match[1] : null;
+};
+const FENCE = { test: (line) => fenceWords(line) !== null };
+const FENCE_OPEN = { exec: (line) => { const words = fenceWords(line); return words ? [line, words] : null; } };
 const FENCE_CLOSE = new RegExp(`^${SP}*:::${SP}*$`);
 export const MAX_INDENT = 4;
 
 function layoutOf(words) {
   const layout = {};
-  for (const [word, level] of words.matchAll(/center|right|justify|first|indent(?: ([1-4]))?/g)) {
+  for (const [word, level] of words.matchAll(/center|right|justify|first|verse|epigraph|document|indent(?: ([1-4]))?/g)) {
     if (word === "first") layout.first = true;
     else if (word.startsWith("indent")) layout.indent = Number(level || 1);
+    else if (word === "verse" || word === "epigraph" || word === "document") layout.block = word;
     else layout.align = word;
   }
   return layout;
@@ -120,7 +135,7 @@ function parseMarker(line) {
 }
 
 function layoutWords(layout) {
-  return [layout.align, layout.first ? "first" : "", layout.indent ? (layout.indent === 1 ? "indent" : `indent ${layout.indent}`) : ""].filter(Boolean).join(" ");
+  return [layout.block, layout.align, layout.first ? "first" : "", layout.indent ? (layout.indent === 1 ? "indent" : `indent ${layout.indent}`) : ""].filter(Boolean).join(" ");
 }
 
 /** The passages in these lines, with both their fences: [{ open, close, layout }]. */
@@ -138,6 +153,50 @@ export function passages(lines) {
   return out;
 }
 
+const ATTRIBUTION = new RegExp(`^(?:--|—)${SP}+(.*)$`);
+
+/** An epigraph's attribution line, or -1: the last line with text, if it starts "-- " or "— " and quote comes before it. */
+export function attributionLine(lines, passage) {
+  let last = passage.close - 1;
+  while (last > passage.open && !NOT_BLANK.test(lines[last])) last -= 1;
+  let first = passage.open + 1;
+  while (first < last && !NOT_BLANK.test(lines[first])) first += 1;
+  return first < last && ATTRIBUTION.test(lines[last]) ? last : -1;
+}
+
+function verseLines(lines, passage) {
+  const out = [];
+  for (let i = passage.open + 1; i < passage.close; i += 1) {
+    const whole = lines[i].replace(/\r/g, "");
+    const marker = parseMarker(whole);
+    const line = marker ? whole.slice(marker.length) : whole;
+    if (PAGE_BREAK.test(line)) out.push({ k: "pagebreak" });
+    else if (BREAK.test(line)) out.push({ k: "break" });
+    else out.push({ kids: parseInline(line), ...(marker ? { layout: marker.layout } : {}) });
+  }
+  return out;
+}
+
+function passageBlock(lines, passage) {
+  const { layout, open, close } = passage;
+  if (layout.block === "verse") return { k: "passage", layout, lines: verseLines(lines, passage) };
+  const by = layout.block === "epigraph" ? attributionLine(lines, passage) : -1;
+  if (by < 0) return { k: "passage", layout, blocks: blocksIn(lines, open + 1, close, null) };
+  return { k: "passage", layout, blocks: blocksIn(lines, open + 1, by, null), by: parseInline(ATTRIBUTION.exec(lines[by].replace(/\r/g, ""))[1]) };
+}
+
+/** The block that gets a drop cap: the first paragraph, inside a layout passage or not; never in verse, an epigraph or a document. */
+export function firstParagraph(blocks) {
+  for (const block of blocks) {
+    if (block.k === "p") return block;
+    if (block.k === "passage" && !block.layout.block) {
+      const found = firstParagraph(block.blocks);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 function blocksIn(lines, from, to, opening) {
   const out = [];
   let list = null;
@@ -145,7 +204,7 @@ function blocksIn(lines, from, to, opening) {
     const passage = opening?.get(i);
     if (passage) {
       list = null;
-      out.push({ k: "passage", layout: passage.layout, blocks: blocksIn(lines, i + 1, passage.close, null) });
+      out.push(passageBlock(lines, passage));
       i = passage.close;
       continue;
     }
@@ -153,6 +212,11 @@ function blocksIn(lines, from, to, opening) {
     const marker = parseMarker(whole);
     const line = marker ? whole.slice(marker.length) : whole;
     const own = marker ? { layout: marker.layout } : {};
+    if (PAGE_BREAK.test(line)) {
+      list = null;
+      out.push({ k: "pagebreak" });
+      continue;
+    }
     if (BREAK.test(line)) {
       list = null;
       out.push({ k: "break" });
@@ -179,7 +243,8 @@ function blocksIn(lines, from, to, opening) {
 }
 
 /** The text as blocks: { k: "p"|"quote", kids, layout? }, { k: "h", level, kids, layout? },
- *  { k: "list", ordered, items: [{ kids, layout? }] }, { k: "break" }, { k: "passage", layout, blocks }. */
+ *  { k: "list", ordered, items: [{ kids, layout? }] }, { k: "break" }, { k: "pagebreak" },
+ *  { k: "passage", layout, blocks, by? } and, for a verse, { k: "passage", layout, lines }. */
 export function parseBlocks(text) {
   const lines = String(text ?? "").split("\n");
   return blocksIn(lines, 0, lines.length, new Map(passages(lines).map((passage) => [passage.open, passage])));
@@ -188,9 +253,7 @@ export function parseBlocks(text) {
 // --- the word count ---
 
 // What's only markup on a line. A fence-shaped line never counts, closed or not, so the
-// total doesn't jump while a passage is being typed; verse, epigraph and document format from P3.
-const FENCE_WORD = `(?:${WORD}|verse|epigraph|document)`;
-const FENCE = new RegExp(`^${SP}*:::(?:${SP}+${FENCE_WORD}(?:${SP}+${FENCE_WORD})*)?${SP}*$`);
+// total doesn't jump while a passage is being typed.
 const LINE_MARKER = new RegExp(`^\\{${WORD}(?: ${WORD})*\\}(?=${SP}|$)`);
 const PAGE_BREAK = new RegExp(`^${SP}*\\{pagebreak\\}${SP}*$`);
 const LIST_TOKEN = /^(?:[-*]|[0-9]+[.)])$/;
@@ -200,7 +263,12 @@ const WORDS = new RegExp(`[^${SPACE}]+`, "g");
 /** Words: runs of non-space characters, as the server counts them, leaving out what is only markup. */
 export function countWords(text) {
   let total = 0;
-  for (const line of String(text || "").split("\n")) {
+  const lines = String(text || "").split("\n");
+  // An attribution's leading dash is markup too, though only there.
+  if (String(text || "").includes("epigraph")) {
+    for (const passage of passages(lines)) if (passage.layout.block === "epigraph" && attributionLine(lines, passage) >= 0) total -= 1;
+  }
+  for (const line of lines) {
     if (BREAK.test(line) || FENCE.test(line) || PAGE_BREAK.test(line)) continue;
     const tokens = line.replace(LINE_MARKER, "").match(WORDS);
     if (!tokens) continue;
@@ -209,7 +277,7 @@ export function countWords(text) {
     if ((/^#{1,6}$/.test(first) && tokens.length > 1) || first === ">" || (LIST_TOKEN.test(first) && tokens.length > 1 && !ONLY_MARKER.test(first))) count -= 1;
     total += Math.max(0, count);
   }
-  return total;
+  return Math.max(0, total);
 }
 
 // --- where runs are, and what the buttons do ---
@@ -268,7 +336,7 @@ function runAt(runs, kind, from, to) {
 }
 
 // A scene break or a fence holds nothing to format.
-const notText = (line) => BREAK.test(line) || FENCE.test(line);
+const notText = (line) => BREAK.test(line) || FENCE.test(line) || PAGE_BREAK.test(line);
 
 // Whether this much of a line has this formatting. A caret counts by the run it's in.
 function lineFormatted(line, from, to, kind) {
@@ -444,7 +512,7 @@ export function toggleText(text, from, to, kind) {
 
 /** A line as Writing mode shows it: a fence or a line marker faded (k: "mk"), the rest as parseInline. */
 export function lineShape(line) {
-  if (FENCE.test(line)) return [{ k: "mk", text: line }];
+  if (FENCE.test(line) || BREAK.test(line) || PAGE_BREAK.test(line)) return [{ k: "mk", text: line }];
   const marker = parseMarker(line);
   if (!marker) return parseInline(line);
   return [{ k: "mk", text: line.slice(0, marker.length) }, ...parseInline(line.slice(marker.length))];
@@ -455,8 +523,10 @@ export const isFence = (line) => FENCE.test(line);
 /** What each line should look like: null, { fence: true }, or { align, first, indent, own }, passages and own markers together. */
 export function lineLayouts(lines) {
   const out = new Array(lines.length).fill(null);
-  for (const { open, close, layout } of passages(lines)) {
-    for (let i = open + 1; i < close; i += 1) out[i] = layout;
+  for (const passage of passages(lines)) {
+    const { open, close, layout } = passage;
+    const by = layout.block === "epigraph" ? attributionLine(lines, passage) : -1;
+    for (let i = open + 1; i < close; i += 1) out[i] = i === by ? { ...layout, by: true } : layout;
   }
   lines.forEach((line, i) => {
     if (FENCE.test(line)) {
@@ -467,7 +537,7 @@ export function lineLayouts(lines) {
     if (!marker) return;
     const base = out[i] || {};
     const indent = (base.indent || 0) + (marker.layout.indent || 0);
-    out[i] = { align: marker.layout.align || base.align, first: marker.layout.first || base.first, indent: indent || undefined, own: true };
+    out[i] = { align: marker.layout.align || base.align, first: marker.layout.first || base.first, indent: indent || undefined, own: true, block: base.block, by: base.by };
   });
   return out;
 }
@@ -477,7 +547,7 @@ export function layoutRanges(text) {
   const out = [];
   let start = 0;
   for (const line of String(text ?? "").split("\n")) {
-    if (FENCE.test(line)) out.push([start, start + line.length]);
+    if (FENCE.test(line) || PAGE_BREAK.test(line)) out.push([start, start + line.length]);
     else {
       const match = line[0] === "{" ? LINE_MARKER.exec(line) : null;
       if (match) out.push([start, start + match[0].length]);
@@ -503,6 +573,10 @@ export function maskLayout(text) {
 
 function changedLayout(layout, action) {
   const next = { ...layout };
+  if (action.block) {
+    if (layout.block === action.block) delete next.block;
+    else next.block = action.block;
+  }
   if (action.align) {
     if (action.align === "left" || layout.align === action.align) delete next.align;
     else next.align = action.align;
@@ -544,9 +618,10 @@ const prefixOf = (line) => parseMarker(line)?.length || 0;
 const blankLine = (line) => !NOT_BLANK.test(line);
 
 /**
- * An alignment or indent action ({ align: "left"|"center"|"right"|"justify" },
- * { first: true }, { indent: 1 or -1 }) on the caret or selection. One line: its marker.
- * Several lines: one passage around them. Inside a passage: that passage. Returns the
+ * An alignment, indent or block action ({ align: "left"|"center"|"right"|"justify" },
+ * { first: true }, { indent: 1 or -1 }, { block: "verse"|"epigraph"|"document" }) on the
+ * caret or selection. One line: its marker, or for a block, fences round it. Several
+ * lines: one passage around them. Inside a passage: that passage. Returns the
  * lines first..last as they should be and the selection on the same letters
  * ({ first, last, lines, from, to }), or null when nothing would change.
  */
@@ -596,16 +671,19 @@ export function toggleLayout(text, from, to, action) {
     const words = layoutWords(next);
     out = words ? [`::: ${words}`, ...body, lines[passage.close]] : body;
     source = words ? [passage.open, ...source, passage.close] : source;
-  } else if (a === b) {
-    if (BREAK.test(lines[a]) || FENCE.test(lines[a])) return null;
+  } else if (a === b && !touched.length && notText(lines[a])) {
+    return null;
+  } else if (a === b && !action.block) {
     const mine = parseMarker(lines[a])?.layout || {};
     const next = changedLayout(mine, action);
     if (sameLayout(next, mine)) return null;
     out = [withMarker(lines[a], next)];
     source = [a];
   } else {
+    // Passages of different kinds can't be made one by an alignment or an indent: which would win?
+    if (!action.block && new Set(touched.map((passage) => passage.layout.block || "")).size > 1) return null;
     const base = touched[0]?.layout || {};
-    const next = changedLayout(base, action);
+    const next = action.block ? { ...base, block: action.block } : changedLayout(base, action);
     const fences = new Set(touched.flatMap((passage) => [passage.open, passage.close]));
     const body = [];
     source = [];
@@ -649,7 +727,28 @@ export function toggleLayout(text, from, to, action) {
   return { first, last, lines: out, from: place(from), to: place(to) };
 }
 
-/** What the caret or selection has: { align, first, indent } (align null when the lines differ). */
+/**
+ * A line of its own (a scene break, a page break): below the caret's line or the selection's
+ * last; above it when the caret's line is empty or an opening fence, so the caret never moves
+ * off its place and typing goes on below the break. { first, last, lines, from, to }.
+ */
+export function insertBlockLine(text, from, to, added) {
+  const lines = text.split("\n");
+  let at = 0;
+  let a = 0;
+  let b = 0;
+  lines.forEach((line, i) => {
+    if (at <= from) a = i;
+    if (at < to || at === from) b = i;
+    at += line.length + 1;
+  });
+  const before = from === to && (!NOT_BLANK.test(lines[a]) || passages(lines).some((passage) => passage.open === a));
+  const shift = before ? added.length + 1 : 0;
+  const line = before ? a : b;
+  return { first: line, last: line, lines: before ? [added, lines[line]] : [lines[line], added], from: from + shift, to: to + shift };
+}
+
+/** What the caret or selection has: { align, first, indent, block } (align or block null when the lines differ). */
 export function layoutState(text, from, to) {
   const lines = text.split("\n");
   const layouts = lineLayouts(lines);
@@ -666,11 +765,13 @@ export function layoutState(text, from, to) {
     return layouts[i] || {};
   });
   const used = parts.length > 1 ? states.filter((_, n) => !blankLine(lines[parts[n]]) && !layouts[parts[n]]?.fence) : states;
-  if (!used.length) return { align: "left", first: false, indent: 0 };
+  if (!used.length) return { align: "left", first: false, indent: 0, block: "" };
+  const kinds = new Set(used.map((state) => state.block || ""));
   const aligns = new Set(used.map((state) => state.align || "left"));
   return {
     align: aligns.size === 1 ? [...aligns][0] : null,
     first: used.every((state) => state.first),
     indent: Math.min(...used.map((state) => state.indent || 0)),
+    block: kinds.size === 1 ? [...kinds][0] : null,
   };
 }

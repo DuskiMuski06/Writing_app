@@ -116,7 +116,7 @@ try:
         last = page.evaluate("document.activeElement.getAttribute('aria-label')")
         page.keyboard.press("ArrowRight")
         wrapped = page.evaluate("document.activeElement.getAttribute('aria-label')")
-        check("...arrow keys, Home and End move inside it, one tab stop", (focused, last, wrapped) == ("Italic", "Decrease indent", "Bold")
+        check("...arrow keys, Home and End move inside it, one tab stop", (focused, last, wrapped) == ("Italic", None, "Bold")
               and page.evaluate(f"[...document.querySelectorAll('{PANE} .ms-format-button')].filter((b) => b.tabIndex === 0).length") == 1)
 
         # --- the shortcuts: only markers, one Ctrl+Z, the selection kept ---
@@ -424,12 +424,13 @@ try:
             }
             return out;
           };
-          const layout = (el) => { const l = {}; for (const c of el.classList) { let m; if ((m = /^ms-align-(.+)/.exec(c))) l.align = m[1]; if (c === 'ms-first') l.first = true; if ((m = /^ms-indent-(\\d)/.exec(c))) l.indent = Number(m[1]); } return Object.keys(l).length ? [l] : []; };
-          const shape = (el) => (/^H\\d$/.test(el.nodeName) ? ['h', Number(el.nodeName[1]) - 1, ...layout(el), ...kids(el)] : el.nodeName === 'DIV' ? ['passage', ...layout(el), ...[...el.children].map(shape)] : [names[el.nodeName], ...layout(el), ...kids(el)]);
+          const layout = (el) => { const l = {}; for (const c of el.classList) { let m; if ((m = /^ms-align-(.+)/.exec(c))) l.align = m[1]; if (c === 'ms-first') l.first = true; if ((m = /^ms-indent-(\\d)/.exec(c))) l.indent = Number(m[1]); if (c === 'ms-verse' || c === 'ms-epigraph' || c === 'ms-document') l.block = c.slice(3); } if (l.block) { const { block, ...rest } = l; return [{ block, ...rest }]; } return Object.keys(l).length ? [l] : []; };
+          const shape = (el) => (/^H\\d$/.test(el.nodeName) ? ['h', Number(el.nodeName[1]) - 1, ...layout(el), ...kids(el)] : el.nodeName === 'DIV' ? ['passage', ...layout(el), ...[...el.children].map(shape)] : el.classList.contains('ms-by') ? ['by', ...kids(el)] : el.classList.contains('ms-verse-line') ? ['line', ...layout(el), ...kids(el)] : [names[el.nodeName], ...layout(el), ...kids(el)]);
           const norm = (b) => { const head = b[0] === 'h' ? 2 : 1; const out = b.slice(0, head); for (const n of b.slice(head)) { const p = Array.isArray(n) ? norm(n) : n; if (typeof p === 'string' && out.length > head && typeof out[out.length - 1] === 'string') out[out.length - 1] += p; else out.push(p); } return out; };
           const bad = [];
           for (const [text, want] of cases) {
-            const clamped = want.map((b) => (b[0] === 'h' ? ['h', Math.min(5, b[1]), ...b.slice(2)] : b));
+            const noBreaks = (b) => b.filter((n) => !(Array.isArray(n) && n[0] === 'pagebreak')).map((n) => (Array.isArray(n) ? noBreaks(n) : n));
+            const clamped = noBreaks(want).map((b) => (b[0] === 'h' ? ['h', Math.min(5, b[1]), ...b.slice(2)] : b));
             const got = JSON.stringify(renderReading(text).map(shape));
             if (got !== JSON.stringify(clamped.map(norm))) bad.push(text + ' -> ' + got);
           }

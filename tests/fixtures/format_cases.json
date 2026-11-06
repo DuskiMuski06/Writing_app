@@ -60,5 +60,14 @@
   ["::: center\n::: right\nb\n:::\nc\n:::", [["passage", {"align": "center"}, ["p", "::: right"], ["p", "b"]], ["p", "c"], ["p", ":::"]]],
   ["::: center\n{right} a\nb\n:::", [["passage", {"align": "center"}, ["p", {"align": "right"}, "a"], ["p", "b"]]]],
   ["::: other\nx\n:::", [["p", "::: other"], ["p", "x"], ["p", ":::"]]],
-  ["::: verse\nx\n:::", [["p", "::: verse"], ["p", "x"], ["p", ":::"]]]
+  ["::: verse\n  two spaces\n\n- not a list\n# not a heading\n**b** end\n:::", [["passage", {"block": "verse"}, ["line", "  two spaces"], ["line"], ["line", "- not a list"], ["line", "# not a heading"], ["line", ["b", "b"], " end"]]]],
+  ["::: verse center\na\n{right} b\n---\n:::", [["passage", {"block": "verse", "align": "center"}, ["line", "a"], ["line", {"align": "right"}, "b"], ["break"]]]],
+  ["::: epigraph\nThe quote.\n-- A Name\n:::", [["passage", {"block": "epigraph"}, ["p", "The quote."], ["by", "— ", "A Name"]]]],
+  ["::: epigraph\nThe quote.\n\n— **A** Name\n\n:::", [["passage", {"block": "epigraph"}, ["p", "The quote."], ["by", "— ", ["b", "A"], " Name"]]]],
+  ["::: epigraph\n— ¿Quién?\n:::", [["passage", {"block": "epigraph"}, ["p", "— ¿Quién?"]]]],
+  ["::: epigraph\n— x\nmore\n:::", [["passage", {"block": "epigraph"}, ["p", "— x"], ["p", "more"]]]],
+  ["::: document\n# Title\nA letter.\n- item\n:::", [["passage", {"block": "document"}, ["h", 1, "Title"], ["p", "A letter."], ["ul", ["li", "item"]]]]],
+  ["::: verse epigraph\nx\n:::", [["p", "::: verse epigraph"], ["p", "x"], ["p", ":::"]]],
+  ["a\n{pagebreak}\nb", [["p", "a"], ["pagebreak"], ["p", "b"]]],
+  ["::: center\na\n{pagebreak}\nb\n:::", [["passage", {"align": "center"}, ["p", "a"], ["pagebreak"], ["p", "b"]]]]
 ]

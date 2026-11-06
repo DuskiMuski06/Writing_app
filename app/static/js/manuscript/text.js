@@ -19,7 +19,7 @@
 // They're set by script, outside undo, which never looks at them; after any change to
 // the lines, and after undo or redo, they're worked out again (deriveLayout).
 
-import { countWords as count, lineLayouts, lineShape, mayHaveMarker, toggleLayout, toggleText } from "./format.js";
+import { countWords as count, insertBlockLine, lineLayouts, lineShape, mayHaveMarker, toggleLayout, toggleText } from "./format.js";
 
 const NL = "\n";
 
@@ -262,6 +262,8 @@ function setLayout(element, layout) {
   setAttribute(element, "data-indent", layout?.indent);
   setAttribute(element, "data-fence", layout?.fence ? "" : null);
   setAttribute(element, "data-own", layout?.own ? "" : null);
+  setAttribute(element, "data-block", layout?.block);
+  setAttribute(element, "data-by", layout?.by ? "" : null);
 }
 
 /** Every line's attributes, from the text. Only what differs is touched. */
@@ -278,7 +280,7 @@ export function deriveLayout(root) {
 function refreshLayout(root, touched) {
   const seen = layoutSeen.get(root);
   const special = (line) => line?.nodeType === Node.ELEMENT_NODE
-    && (line.hasAttribute("data-own") || line.hasAttribute("data-fence") || line.textContent[0] === "{" || /^\s*:::/.test(line.textContent));
+    && (line.hasAttribute("data-own") || line.hasAttribute("data-fence") || line.getAttribute("data-block") === "epigraph" || /^\s*(?:\{|:::)/.test(line.textContent));
   if (seen?.divs !== seen?.live.length || [...touched].some(special)) deriveLayout(root);
 }
 
@@ -308,7 +310,8 @@ const stuck = new WeakMap();
 function plainTyping(root, line) {
   if (line?.nodeType !== Node.ELEMENT_NODE || line.childElementCount) return false;
   const seen = layoutSeen.get(root);
-  if (seen?.divs !== seen?.live.length || line.hasAttribute("data-own") || line.hasAttribute("data-fence")) return false;
+  // An epigraph's last line may turn into its attribution with one key.
+  if (seen?.divs !== seen?.live.length || line.hasAttribute("data-own") || line.hasAttribute("data-fence") || line.getAttribute("data-block") === "epigraph") return false;
   const first = line.firstChild;
   const text = first === line.lastChild ? first?.data ?? "" : line.textContent;
   return !mayHaveMarker(text);
@@ -489,7 +492,15 @@ export function toggleFormat(root, kind) {
   return change ? applyChange(root, at, text, change) : false;
 }
 
-/** An alignment or indent action (format.js toggleLayout); the same promises. */
+/** A scene break or a page break, on a line of its own; the same promises. */
+export function addBlockLine(root, added) {
+  const at = selectionOffsets(root);
+  if (!at) return false;
+  const text = readText(root);
+  return applyChange(root, at, text, insertBlockLine(text, at.from, at.to, added));
+}
+
+/** An alignment, indent or block action (format.js toggleLayout); the same promises. */
 export function changeLayout(root, action) {
   const at = selectionOffsets(root);
   if (!at) return false;

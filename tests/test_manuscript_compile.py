@@ -127,3 +127,120 @@ def test_an_older_plan_loads_unchanged_and_takes_the_matrixs_written_setting(cli
     older = client.get(api(world, f"/documents/{p}")).json()["data"]
     assert "matrix_written" not in older and older["chapters"]  # as it was (the page reads it as on)
     assert client.patch(api(world, f"/documents/{p}"), json={"data": {"matrix_written": False}}).json()["data"]["matrix_written"] is False
+
+
+# --- blocks (P3): the drop cap and the ornament, on disk and out of it ---
+
+def picture(client, world, card_id):
+    from PIL import Image
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 4), (10, 20, 30)).save(buffer, "PNG")
+    made = client.post(api(world, f"/cards/{card_id}/images"), files={"file": ("mark.png", buffer.getvalue(), "image/png")})
+    assert made.status_code in (200, 201), made.text
+    return made.json()["id"]
+
+
+def set_ornament(client, world, plan_id, card_id, image_id, scale=2):
+    got = client.patch(api(world, f"/documents/{plan_id}"), json={"data": {"ornament": {"card_id": card_id, "image_id": image_id, "scale": scale}}})
+    assert got.status_code == 200, got.text
+    return got.json()
+
+
+def test_the_drop_cap_is_saved_with_the_chapter_and_a_version_restores_it(client, world):
+    p, [one] = plan(client, world, ["One"])
+    url = api(world, f"/documents/{p}/chapters/{one}/text")
+    write(client, world, p, one, "First.")
+    assert client.get(url).json()["drop_cap"] is False
+    current = client.get(url).json()
+    assert client.put(url, json={"text": "First.", "base_revision": current["revision"], "drop_cap": True}).status_code == 200
+    assert client.get(url).json()["drop_cap"] is True
+    assert client.get(url).json()["text"] == "First."
+    printed = client.get(f"/worlds/{world['id']}/print/manuscript/{p}").text
+    assert '<p class="pr-dropcap">First.</p>' in printed
+    assert "First." in compiled(client, world, p).text and "pr-dropcap" not in compiled(client, world, p).text
+    # A save that doesn't mention it leaves it alone.
+    current = client.get(url).json()
+    assert client.put(url, json={"text": "First, changed.", "base_revision": current["revision"]}).status_code == 200
+    assert client.get(url).json()["drop_cap"] is True
+    listed = client.get(api(world, f"/history/chapter/{p}/{one}")).json()["versions"]
+    assert listed
+
+
+def test_chapters_and_plans_from_before_load_with_the_new_settings_off(client, world):
+    p, [one] = plan(client, world, ["One"])
+    write(client, world, p, one, "First.")
+    path = paths.chapter_text_file(world["id"], p, one)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.pop("drop_cap", None)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert client.get(api(world, f"/documents/{p}/chapters/{one}/text")).json()["drop_cap"] is False
+    doc = client.get(api(world, f"/documents/{p}")).json()
+    assert not doc["data"].get("ornament")
+    assert compiled(client, world, p).text.endswith("First.\n")
+
+
+def test_an_ornament_is_a_reference_and_its_absence_is_never_an_error(client, world):
+    holder = card(client, world, "Holder")
+    image = picture(client, world, holder)
+    p, [one] = plan(client, world, ["One"])
+    write(client, world, p, one, "One.\n---\nTwo.")
+    set_ornament(client, world, p, holder, image, 3)
+    page = client.get(f"/worlds/{world['id']}/print/manuscript/{p}").text
+    assert 'class="pr-ornament"' in page and 'width="24" height="12"' in page
+    assert "pr-ornament" not in client.get(f"/worlds/{world['id']}/print/manuscript/{p}", params={"ornament": "false"}).text
+    assert "* * *" in compiled(client, world, p).text and "<img" not in compiled(client, world, p).text
+    assert client.get(api(world, f"/export/manuscript/{p}/summary")).json()["ornament"] == {"set": True, "found": True}
+    # A scale that isn't whole, or out of range, is refused and changes nothing.
+    assert client.patch(api(world, f"/documents/{p}"), json={"data": {"ornament": {"card_id": holder, "image_id": image, "scale": 9}}}).status_code == 422
+    assert client.get(api(world, f"/documents/{p}")).json()["data"]["ornament"]["scale"] == 3
+    # The card gone: the text marker, and the summary says so.
+    assert client.delete(api(world, f"/cards/{holder}")).status_code in (200, 204)
+    page = client.get(f"/worlds/{world['id']}/print/manuscript/{p}")
+    assert page.status_code == 200 and "pr-ornament" not in page.text and "* * *" in page.text
+    assert client.get(api(world, f"/export/manuscript/{p}/summary")).json()["ornament"] == {"set": True, "found": False}
+    # Taken off again.
+    assert client.patch(api(world, f"/documents/{p}"), json={"data": {"ornament": None}}).status_code == 200
+    assert "ornament" not in client.get(api(world, f"/export/manuscript/{p}/summary")).json()
+
+
+def zip_of(client, world, hidden=True):
+    answer = client.get("/api/export/markdown", params={"world": [world["id"]], "hidden": str(hidden).lower()})
+    assert answer.status_code == 200, answer.text
+    return zipfile.ZipFile(io.BytesIO(answer.content))
+
+
+def test_the_world_export_carries_the_ornament_or_says_why_not(client, world):
+    holder = card(client, world, "Holder")
+    image = picture(client, world, holder)
+    p, [one] = plan(client, world, ["One"])
+    write(client, world, p, one, "One.\n---\nTwo **b**.")
+    set_ornament(client, world, p, holder, image, 2)
+    bundle = zip_of(client, world)
+    names = bundle.namelist()
+    manuscript_name = next(n for n in names if "/Manuscripts/" in n)
+    text = bundle.read(manuscript_name).decode("utf-8")
+    assert '<img src="../images/' in text and 'alt="Scene break"' in text and 'width="16"' in text and "image-rendering:pixelated" in text
+    assert "\n\n<img" in text and ">\n\nTwo **b**." in text  # blank lines, or what follows stays raw
+    target = text.split('<img src="')[1].split('"')[0]
+    assert any(n.endswith(target.replace("../", "")) for n in names)
+    # A hidden card isn't in an export without hidden items: the text marker, and the README says so.
+    assert client.patch(api(world, f"/cards/{holder}"), json={"visible": False}).status_code == 200
+    bundle = zip_of(client, world, hidden=False)
+    text = bundle.read(next(n for n in bundle.namelist() if "/Manuscripts/" in n)).decode("utf-8")
+    readme = bundle.read(next(n for n in bundle.namelist() if n.endswith("README.md"))).decode("utf-8")
+    assert "<img" not in text and "* * *" in text
+    assert "scene-break ornament" in readme
+
+
+def test_a_marker_never_counts_and_its_words_never_match_in_the_index(client, world):
+    named = card(client, world, "First")
+    p, [one] = plan(client, world, ["One"])
+    write(client, world, p, one, "{first} plain First here\n::: first\nmore\n:::\n{pagebreak}\n---")
+    got = client.get(api(world, f"/documents/{p}/chapters/{one}/text")).json()
+    assert got["words"] == 4
+    written = client.get(api(world, f"/cards/{named}/written")).json()
+    assert written["count"] == 1
+    text = json.dumps(written, ensure_ascii=False)
+    assert "{first}" not in text and ":::" not in text and "{pagebreak}" not in text
+    found = client.get(api(world, "/search"), params={"q": "pagebreak", "kinds": "chapter"}).json()
+    assert found["hits"] == []

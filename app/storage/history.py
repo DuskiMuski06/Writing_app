@@ -657,6 +657,8 @@ def summarise(kind: str, old: dict | None, new: dict | None) -> str:
             out.append("language changed")
         if old.get("target") != new.get("target"):
             out.append("word target changed")
+        if bool(old.get("drop_cap")) != bool(new.get("drop_cap")):
+            out.append("drop cap changed")
         if not out:
             return "No visible change."
         text = ", ".join(out)

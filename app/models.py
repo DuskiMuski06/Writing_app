@@ -247,6 +247,7 @@ class ChapterText(BaseModel):
     revision: int = 0       # bumped on every save; a save based on an older one is refused
     language: str = ""      # BCP 47 tag for spellcheck; "" = the world's default
     target: int | None = Field(default=None, ge=1, le=10_000_000)  # an optional word target
+    drop_cap: bool = False  # the first paragraph's first letter, in Reading mode and print
     note: str = ""          # only on copies kept in version history: why it was kept
     created_at: str = Field(default_factory=utcnow)
     updated_at: str = Field(default_factory=utcnow)

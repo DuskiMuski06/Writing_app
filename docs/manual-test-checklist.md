@@ -952,3 +952,29 @@ Open a chapter in a scratch world. Nothing here needs real text.
 **A marker's words aren't your words**
 - [ ] **43.18** With a card called "Right": `{right} some text` isn't marked as that card and isn't counted under Mentions here. The word Right in the text itself is.
 - [ ] **43.19** **Find** doesn't count the `right` in `{right}` or `::: right`, and **Replace all** leaves them alone. Searching for `{right}` itself does find it.
+
+## 44. Blocks and page layout (§18, P3)
+
+Open a chapter in a scratch world. Nothing here needs real text.
+
+**Only you can judge these**
+- [ ] **44.1** Print a chapter with a `{pagebreak}`, on paper or to PDF: the text after it starts a new page, and a `{pagebreak}` on the chapter's last line prints no blank page.
+- [ ] **44.2** Print a chapter with a drop cap on, an in-world document and an epigraph. The drop cap sits well beside the paragraph, the document has its rule, the attribution is on the right.
+- [ ] **44.3** A pixel-art picture as the scene-break ornament, at 2× or 3×, on screen and printed: it's sharp, not blurred.
+- [ ] **44.4** A paragraph starting with a dash (`— Hola`) with the drop cap on: the browser enlarges the dash, not the H. Say if you'd rather it skipped to the first letter.
+- [ ] **44.5** In each of the four styles, the epigraph, the document's surface and the faded lines look right, in Write and Read.
+
+**Your choices to look at (Decided without Jose, §18)**
+- [ ] **44.6** To use a picture as an ornament, it has to be attached to a card first, and that card shows in your lists. Is that acceptable, or do you want an upload of its own?
+- [ ] **44.7** The ornament is set per story plan, not per world.
+
+**One action, one Ctrl+Z, the caret where it was**
+- [ ] **44.8** With a word selected, use **Block → Verse** from the keyboard: Tab to the row, arrow keys to **Block**, Enter, Enter. The fences appear, the selection is on the same word, the caret is back in the text.
+- [ ] **44.9** **Scene break** with the caret in a line: `---` appears on the next line, the caret doesn't move. On an empty line: it appears above, and you go on typing below it.
+- [ ] **44.10** Press ´ on its own, then click **Block**: no menu opens until the accent is finished.
+- [ ] **44.11** Verse keeps two leading spaces, and a blank line, in Read, print and the exported Markdown.
+- [ ] **44.12** An epigraph whose only line is `— ¿Quién?` is a quote, not an attribution. With a line of quote before it, it's the attribution.
+
+**Ornament details**
+- [ ] **44.13** Remove the picture chosen as the ornament: Read and print use the text marker, and both the ornament dialog and the compile dialog say it's gone.
+- [ ] **44.14** The world export's Markdown shows the picture beside the text. A single **Export (.md)** uses the text marker, and the dialog says so.

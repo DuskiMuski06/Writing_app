@@ -16,6 +16,12 @@ Line markers and passages (P2). A line may start {center}, {right}, {justify},
 Passages are ::: center ... ::: with the same words. They don't nest: a fence inside
 a passage is plain text, and so is one that's never closed. Left is no marker.
 
+Blocks (P3). A fence may also hold one of verse, epigraph or document. In a verse every
+line stands as typed (a line starting "- " is just that line), though a line marker, a
+scene break or a page break on a line of its own still works. In an epigraph, the last
+line with text on it is the attribution, if it starts "-- " or "— " and quote comes
+before it. {pagebreak} on a line of its own is a page break, in print only.
+
 The stored text is never changed by anything here.
 """
 
@@ -104,9 +110,18 @@ _NOT_BLANK = re.compile(f"[^{_SPACE}]")
 
 _WORD = r"(?:center|right|justify|first|indent(?: [1-4])?)"
 _MARKER = re.compile(rf"^\{{({_WORD}(?: {_WORD})*)\}}(?:{_SP}|$)")
-_FENCE_OPEN = re.compile(f"^{_SP}*:::{_SP}+({_WORD}(?:{_SP}+{_WORD})*){_SP}*$")
+_BLOCK_WORD = r"(?:verse|epigraph|document)"
+_FENCE_SHAPE = re.compile(f"^{_SP}*:::((?:{_SP}+(?:{_WORD}|{_BLOCK_WORD}))*){_SP}*$")
+_ONE_BLOCK = re.compile(r"verse|epigraph|document")
+_PAGE_BREAK = re.compile(rf"^{_SP}*\{{pagebreak\}}{_SP}*$")
+_ATTRIBUTION = re.compile(f"^(?:--|—){_SP}+(.*)$", re.DOTALL)
+
+
+def _fence_words(line: str) -> str | None:
+    match = _FENCE_SHAPE.match(line)
+    return match.group(1) if match and len(_ONE_BLOCK.findall(match.group(1))) <= 1 else None
 _FENCE_CLOSE = re.compile(f"^{_SP}*:::{_SP}*$")
-_LAYOUT_WORD = re.compile(r"center|right|justify|first|indent(?: ([1-4]))?")
+_LAYOUT_WORD = re.compile(r"center|right|justify|first|verse|epigraph|document|indent(?: ([1-4]))?")
 
 
 def _layout_of(words: str) -> dict[str, Any]:
@@ -117,6 +132,8 @@ def _layout_of(words: str) -> dict[str, Any]:
             layout["first"] = True
         elif word.startswith("indent"):
             layout["indent"] = int(match.group(1) or 1)
+        elif word in ("verse", "epigraph", "document"):
+            layout["block"] = word
         else:
             layout["align"] = word
     return layout
@@ -132,16 +149,65 @@ def passages(lines: list[str]) -> list[dict[str, Any]]:
     out = []
     i = 0
     while i < len(lines):
-        opening = _FENCE_OPEN.match(lines[i])
-        if opening:
+        words = _fence_words(lines[i])
+        if words:
             close = i + 1
             while close < len(lines) and not _FENCE_CLOSE.match(lines[close]):
                 close += 1
             if close < len(lines):  # never closed: plain text, and so are later openings
-                out.append({"open": i, "close": close, "layout": _layout_of(opening.group(1))})
+                out.append({"open": i, "close": close, "layout": _layout_of(words)})
                 i = close
         i += 1
     return out
+
+
+def attribution_line(lines: list[str], passage: dict[str, Any]) -> int:
+    """An epigraph's attribution line, or -1: the last line with text, if it starts "-- " or "— " and quote comes before it."""
+    last = passage["close"] - 1
+    while last > passage["open"] and not _NOT_BLANK.search(lines[last]):
+        last -= 1
+    first = passage["open"] + 1
+    while first < last and not _NOT_BLANK.search(lines[first]):
+        first += 1
+    return last if first < last and _ATTRIBUTION.match(lines[last]) else -1
+
+
+def _verse_lines(lines: list[str], passage: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for raw in lines[passage["open"] + 1:passage["close"]]:
+        whole = raw.replace("\r", "")
+        marker = _parse_marker(whole)
+        line = whole[marker[0]:] if marker else whole
+        if _PAGE_BREAK.match(line):
+            out.append({"k": "pagebreak"})
+        elif BREAK.match(line):
+            out.append({"k": "break"})
+        else:
+            out.append({"kids": parse_inline(line), **({"layout": marker[1]} if marker else {})})
+    return out
+
+
+def _passage_block(lines: list[str], passage: dict[str, Any]) -> dict[str, Any]:
+    layout, start, close = passage["layout"], passage["open"], passage["close"]
+    if layout.get("block") == "verse":
+        return {"k": "passage", "layout": layout, "lines": _verse_lines(lines, passage)}
+    by = attribution_line(lines, passage) if layout.get("block") == "epigraph" else -1
+    if by < 0:
+        return {"k": "passage", "layout": layout, "blocks": _blocks_in(lines, start + 1, close, None)}
+    return {"k": "passage", "layout": layout, "blocks": _blocks_in(lines, start + 1, by, None),
+            "by": parse_inline(_ATTRIBUTION.match(lines[by].replace("\r", "")).group(1))}
+
+
+def first_paragraph(blocks: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The block that gets a drop cap: the first paragraph, inside a layout passage or not; never in verse, an epigraph or a document."""
+    for block in blocks:
+        if block["k"] == "p":
+            return block
+        if block["k"] == "passage" and not block["layout"].get("block"):
+            found = first_paragraph(block["blocks"])
+            if found:
+                return found
+    return None
 
 
 def _blocks_in(lines: list[str], start: int, end: int, opening: dict[int, dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -152,7 +218,7 @@ def _blocks_in(lines: list[str], start: int, end: int, opening: dict[int, dict[s
         passage = opening.get(i) if opening else None
         if passage:
             listing = None
-            out.append({"k": "passage", "layout": passage["layout"], "blocks": _blocks_in(lines, i + 1, passage["close"], None)})
+            out.append(_passage_block(lines, passage))
             i = passage["close"] + 1
             continue
         whole = lines[i].replace("\r", "")
@@ -160,6 +226,10 @@ def _blocks_in(lines: list[str], start: int, end: int, opening: dict[int, dict[s
         marker = _parse_marker(whole)
         line = whole[marker[0]:] if marker else whole
         own = {"layout": marker[1]} if marker else {}
+        if _PAGE_BREAK.match(line):
+            listing = None
+            out.append({"k": "pagebreak"})
+            continue
         if BREAK.match(line):
             listing = None
             out.append({"k": "break"})
@@ -186,7 +256,8 @@ def _blocks_in(lines: list[str], start: int, end: int, opening: dict[int, dict[s
 
 def parse_blocks(text: str) -> list[dict[str, Any]]:
     """The text as blocks: {k: "p"|"quote", kids, layout?}, {k: "h", level, kids, layout?},
-    {k: "list", ordered, items: [{kids, layout?}]}, {k: "break"}, {k: "passage", layout, blocks}."""
+    {k: "list", ordered, items: [{kids, layout?}]}, {k: "break"}, {k: "pagebreak"},
+    {k: "passage", layout, blocks, by?} and, for a verse, {k: "passage", layout, lines}."""
     lines = str(text or "").split("\n")
     return _blocks_in(lines, 0, len(lines), {p["open"]: p for p in passages(lines)})
 
@@ -194,11 +265,8 @@ def parse_blocks(text: str) -> list[dict[str, Any]]:
 # --- the word count ---
 
 # What's only markup on a line. A fence-shaped line never counts, closed or not, so the
-# total doesn't jump while a passage is being typed; verse, epigraph and document format from P3.
-_FENCE_WORD = rf"(?:{_WORD}|verse|epigraph|document)"
-_FENCE = re.compile(f"^{_SP}*:::(?:{_SP}+{_FENCE_WORD}(?:{_SP}+{_FENCE_WORD})*)?{_SP}*$")
+# total doesn't jump while a passage is being typed.
 _LINE_MARKER = re.compile(rf"^\{{{_WORD}(?: {_WORD})*\}}(?={_SP}|$)")
-_PAGE_BREAK = re.compile(rf"^{_SP}*\{{pagebreak\}}{_SP}*$")
 _HEADING_TOKEN = re.compile(r"^#{1,6}$")
 _LIST_TOKEN = re.compile(r"^(?:[-*]|[0-9]+[.)])$")
 _ONLY_MARKER = re.compile(r"^(?:\*{2,}|\+{2,})$")
@@ -208,8 +276,12 @@ _WORDS = re.compile(f"[^{_SPACE}]+")
 def count_words(text: str) -> int:
     """Words: runs of non-space characters, as the page counts them, leaving out what is only markup."""
     total = 0
-    for line in str(text or "").split("\n"):
-        if BREAK.match(line) or _FENCE.match(line) or _PAGE_BREAK.match(line):
+    lines = str(text or "").split("\n")
+    # An attribution's leading dash is markup too, though only there.
+    if "epigraph" in str(text or ""):
+        total -= sum(1 for p in passages(lines) if p["layout"].get("block") == "epigraph" and attribution_line(lines, p) >= 0)
+    for line in lines:
+        if BREAK.match(line) or _fence_words(line) is not None or _PAGE_BREAK.match(line):
             continue
         tokens = _WORDS.findall(_LINE_MARKER.sub("", line))
         if not tokens:
@@ -220,7 +292,7 @@ def count_words(text: str) -> int:
                 or (_LIST_TOKEN.match(first) and len(tokens) > 1 and not _ONLY_MARKER.match(first)):
             count -= 1
         total += max(0, count)
-    return total
+    return max(0, total)
 
 
 # --- writing it out ---
@@ -293,9 +365,31 @@ def _markdown_marked(line: str, marker: tuple[int, dict[str, Any]], words: Label
     return body
 
 
-def markdown_text(text: str, words: Label, scene_break: str) -> list[str]:
+_PAGE_BREAK_HTML = '<div style="break-after: page"></div>'
+_VERSE_LEAD = re.compile(r"^[ \t ]*")
+_VERSE_BLOCK = re.compile(r"^(?:[-+*][ \t]|#{1,6}[ \t]|>|=+[ \t]*$)")
+_VERSE_NUMBER = re.compile(r"^(\d+)([.)])([ \t])")
+
+
+def _verse_markdown(line: str, words: Label) -> str:
+    """A verse line, exactly: leading spaces kept, and what Markdown would read as a
+    list, heading, quote or underline escaped. A blank line stays a line."""
+    if not line.strip():
+        return "&nbsp;"
+    lead = _VERSE_LEAD.match(line).group(0)
+    body = markdown_line(line[len(lead):], words)
+    if _VERSE_BLOCK.match(body):
+        body = "\\" + body
+    else:
+        body = _VERSE_NUMBER.sub(lambda m: f"{m.group(1)}\\{m.group(2)}{m.group(3)}", body)
+    return "".join("&nbsp;&nbsp;&nbsp;&nbsp;" if c == "\t" else "&nbsp;" for c in lead) + body
+
+
+def markdown_text(text: str, words: Label, scene_break: str, scene_apart: bool = False) -> list[str]:
     """The chapter as Markdown lines: unmarked lines as typed, a marked line or a passage
-    as HTML with blank lines round it, which is what lets Markdown inside <div> be read."""
+    as HTML with blank lines round it, which is what lets Markdown inside <div> be read,
+    and lets what follows an HTML line be read at all. `scene_apart`: the scene break is
+    HTML itself (an ornament's <img>)."""
     lines = text.split("\n")
     opening = {p["open"]: p for p in passages(lines)}
     out: list[str] = []
@@ -311,10 +405,38 @@ def markdown_text(text: str, words: Label, scene_break: str) -> list[str]:
     def one(line: str, in_passage: bool) -> list[str]:
         if BREAK.match(line):
             return [scene_break]
+        if _PAGE_BREAK.match(line):
+            return [_PAGE_BREAK_HTML]
         marker = _parse_marker(line)
-        if marker and BREAK.match(line[marker[0]:]):
+        if marker and (BREAK.match(line[marker[0]:])):
             return [scene_break]
+        if marker and _PAGE_BREAK.match(line[marker[0]:]):
+            return [_PAGE_BREAK_HTML]
         return _markdown_marked(line, marker, words, in_passage) if marker else [markdown_line(line, words)]
+
+    def verse(passage: dict[str, Any]) -> list[str]:
+        block: list[str] = []
+        stanza: list[str] = []
+
+        def close() -> None:
+            if stanza:
+                if block:
+                    block.append("")
+                block.extend(f"{piece}\\" for piece in stanza[:-1])
+                block.append(stanza[-1])
+                stanza.clear()
+        for raw in lines[passage["open"] + 1:passage["close"]]:
+            marker = _parse_marker(raw)
+            line = raw[marker[0]:] if marker else raw
+            if BREAK.match(line) or _PAGE_BREAK.match(line):
+                close()
+                if block:
+                    block.append("")
+                block.append(scene_break if BREAK.match(line) else _PAGE_BREAK_HTML)
+            else:
+                stanza.append(_verse_markdown(line, words))
+        close()
+        return block
 
     i = 0
     while i < len(lines):
@@ -322,28 +444,45 @@ def markdown_text(text: str, words: Label, scene_break: str) -> list[str]:
         if not passage:
             line = lines[i]
             i += 1
-            if _parse_marker(line):
+            if _parse_marker(line) or _PAGE_BREAK.match(line) or (scene_apart and BREAK.match(line)):
                 apart(one(line, False))
             else:
                 out.extend(one(line, False))
             continue
         layout = passage["layout"]
-        inner: list[str] = []
-        for line in lines[i + 1:passage["close"]]:
-            if not line.strip():
+        block_kind = layout.get("block")
+        close_at = passage["close"]
+        i = close_at + 1
+        attributes = (f' align="{layout["align"]}"' if layout.get("align") else "")
+        styles = [_margin(layout["indent"])] if layout.get("indent") else []
+        if block_kind == "document":
+            styles += ["border:1px solid", "padding:1em"]
+        if styles:
+            attributes += f' style="{";".join(styles)}"'
+        if block_kind == "verse":
+            inner = verse(passage)
+        else:
+            by = attribution_line(lines, passage) if block_kind == "epigraph" else -1
+            inner = []
+            for line in lines[passage["open"] + 1:by if by >= 0 else close_at]:
+                if not line.strip():
+                    continue
+                marked = _parse_marker(line)
+                own_first = marked[1].get("first") if marked else False
+                piece = one(line, True)
+                # The passage's first-line indent, on what isn't HTML with a place for it already.
+                if layout.get("first") and not own_first and piece and not piece[0].startswith("<") and not _BREAK_OR_LIST(line):
+                    piece = ["&emsp;" + piece[0], *piece[1:]]
+                if inner:
+                    inner.append("")  # each line its own paragraph, as Reading mode and print show it
+                inner.extend(piece)
+            if block_kind == "epigraph":
+                if by >= 0:
+                    who = _ATTRIBUTION.match(lines[by]).group(1)
+                    inner += ["", "— " + markdown_line(who, words)]
+                apart([f"> {piece}".rstrip() for piece in inner])
                 continue
-            marked = _parse_marker(line)
-            own_first = marked[1].get("first") if marked else False
-            piece = one(line, True)
-            # The passage's first-line indent, on what isn't HTML with a place for it already.
-            if layout.get("first") and not own_first and piece and not piece[0].startswith("<") and not _BREAK_OR_LIST(line):
-                piece = ["&emsp;" + piece[0], *piece[1:]]
-            if inner:
-                inner.append("")  # each line its own paragraph, as Reading mode and print show it
-            inner.extend(piece)
-        attributes = (f' align="{layout["align"]}"' if layout.get("align") else "") + (f' style="{_margin(layout["indent"])}"' if layout.get("indent") else "")
         apart([f"<div{attributes}>", "", *inner, "", "</div>"] if attributes else inner)
-        i = passage["close"] + 1
     return out
 
 
@@ -356,7 +495,7 @@ def mask_layout(text: str) -> str:
     words ({right}, {first}) aren't the writer's, for names, search and snippets."""
     out = []
     for line in str(text or "").split("\n"):
-        if _FENCE.match(line):
+        if _fence_words(line) is not None or _PAGE_BREAK.match(line):
             out.append(" " * len(line))
         else:
             match = _LINE_MARKER.match(line) if line[:1] == "{" else None

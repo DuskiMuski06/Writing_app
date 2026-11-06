@@ -45,9 +45,9 @@ def export_worlds(world: list[str] = Query(default=[]), hidden: bool = True):
     })
 
 
-def _compile_options(titles: bool, scene_break: str, empty: bool) -> dict:
+def _compile_options(titles: bool, scene_break: str, empty: bool, ornament: bool = True) -> dict:
     try:
-        return compile_text.options(titles, scene_break, empty)
+        return compile_text.options(titles, scene_break, empty, ornament)
     except compile_text.CompileError as error:
         raise HTTPException(status_code=error.status, detail=str(error))
 
@@ -76,8 +76,8 @@ def manuscript_summary(world_id: str, plan_id: str):
 
 @router.get("/worlds/{world_id}/print/manuscript/{plan_id}", response_class=HTMLResponse)
 def print_manuscript(request: Request, world_id: str, plan_id: str, titles: bool = True,
-                     scene_break: str = Query(compile_text.DEFAULT_BREAK, max_length=60), empty: bool = False):
-    opts = _compile_options(titles, scene_break, empty)
+                     scene_break: str = Query(compile_text.DEFAULT_BREAK, max_length=60), empty: bool = False, ornament: bool = True):
+    opts = _compile_options(titles, scene_break, empty, ornament)
     try:
         world, title, body = compile_text.print_page(world_id, plan_id, opts)
     except compile_text.CompileError as error:

@@ -172,6 +172,16 @@ def _default_statuses() -> list[str]:
     return list(DEFAULT_STATUSES)
 
 
+class Ornament(BaseModel):
+    """A plan's scene-break ornament: a picture already attached to a card, by reference.
+    If the card or picture is gone, the text marker is used."""
+    model_config = ConfigDict(extra="ignore")
+
+    card_id: str = Field(min_length=1, max_length=200)
+    image_id: str = Field(min_length=1, max_length=200)
+    scale: int = Field(default=1, ge=1, le=4)  # whole numbers: it's pixel art
+
+
 class PlanData(BaseModel):
     """A story plan: chapters of scenes in telling order. Numbers ("3.2") come
     from that order and are never stored."""
@@ -182,6 +192,7 @@ class PlanData(BaseModel):
     # How the planner shows it (changed through the ordinary document PATCH).
     view: Literal["board", "outline", "matrix"] = "board"
     order: Literal["telling", "story"] = "telling"   # the outline's order: as told, or by date
+    ornament: Ornament | None = None   # drawn for scene breaks instead of the text marker
     hidden_statuses: list[str] = Field(default_factory=list)  # the board's status filter; "" = statuses not in the list
     # The Matrix (cards by chapters): which cards (a type, a tag, a saved filter's
     # cards; "" = any), their order, and whether gaps are marked.
@@ -193,6 +204,14 @@ class PlanData(BaseModel):
     # Whether the Matrix also shows where each card is written in the chapters'
     # text (manuscript, M5). Optional: older plans read it as on.
     matrix_written: bool = True
+
+    @model_serializer(mode="wrap")
+    def _without_unset_ornament(self, handler):
+        # A plan with no ornament stores nothing new: its file stays as it was.
+        data = handler(self)
+        if data.get("ornament") is None:
+            data.pop("ornament", None)
+        return data
 
 
 class GlyphRow(BaseModel):

@@ -109,7 +109,7 @@ def _check_text(text: Any) -> str:
 
 
 def save(world_id: str, plan_id: str, chapter_id: str, text: Any, base_revision: int,
-         language: str | None = None, target: Any = ..., replacing: bool = False) -> ChapterText:
+         language: str | None = None, target: Any = ..., replacing: bool = False, drop_cap: bool | None = None) -> ChapterText:
     """Save the chapter's text, based on `base_revision` (0 for a chapter with no
     text yet). `replacing` (keep mine, after a conflict): the text there now is
     kept in history, labelled, before it's replaced."""
@@ -132,6 +132,8 @@ def save(world_id: str, plan_id: str, chapter_id: str, text: Any, base_revision:
             fresh.language = language
         if target is not ...:
             fresh.target = target
+        if drop_cap is not None:
+            fresh.drop_cap = bool(drop_cap)
         fresh.revision = revision + 1
         fresh.updated_at = utcnow()
         path, data = paths.chapter_text_file(world_id, plan_id, chapter_id), fresh.model_dump(mode="json")
@@ -173,7 +175,7 @@ def restore_version(world_id: str, plan_id: str, chapter_id: str, old: dict, bas
             raise history.VersionConflict((current.model_dump(mode="json") if current else {}))
         with history.forced("restore"):
             saved = save(world_id, plan_id, chapter_id, old.get("text", ""), revision,
-                         language=old.get("language", ""), target=old.get("target"))
+                         language=old.get("language", ""), target=old.get("target"), drop_cap=bool(old.get("drop_cap", False)))
     return saved.model_dump(mode="json"), []
 
 

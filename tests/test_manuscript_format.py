@@ -47,10 +47,12 @@ def inline_shape(nodes):
 def shape(blocks):
     out = []
     for block in blocks:
-        if block["k"] == "break":
-            out.append(["break"])
+        if block["k"] in ("break", "pagebreak"):
+            out.append([block["k"]])
+        elif block["k"] == "passage" and "lines" in block:
+            out.append(["passage", block["layout"], *[[line["k"]] if line.get("k") else ["line", *laid(line.get("layout")), *inline_shape(line["kids"])] for line in block["lines"]]])
         elif block["k"] == "passage":
-            out.append(["passage", block["layout"], *shape(block["blocks"])])
+            out.append(["passage", block["layout"], *shape(block["blocks"]), *([["by", "— ", *inline_shape(block["by"])]] if "by" in block else [])])
         elif block["k"] == "h":
             out.append(["h", block["level"], *laid(block.get("layout")), *inline_shape(block["kids"])])
         elif block["k"] == "list":
@@ -87,7 +89,9 @@ class Printed(HTMLParser):
         classes = (dict(attrs).get("class") or "").split()
         layout = {}
         for name in classes:
-            if name.startswith("pr-align-"):
+            if name in ("pr-verse", "pr-epigraph", "pr-document"):
+                layout["block"] = name[3:]
+            elif name.startswith("pr-align-"):
                 layout["align"] = name[9:]
             elif name == "pr-first":
                 layout["first"] = True
@@ -95,6 +99,12 @@ class Printed(HTMLParser):
                 layout["indent"] = int(name[10:])
         if "pr-break" in classes:
             node = ["break"]
+        elif "pr-pagebreak" in classes:
+            node = ["pagebreak"]
+        elif "pr-by" in classes:
+            node = ["by"]
+        elif "pr-verse-line" in classes:
+            node = ["line", *laid(layout)]
         elif tag[0] == "h" and tag[1:].isdigit():
             node = ["h", int(tag[1:]) - 2, *laid(layout)]
         else:
@@ -156,7 +166,8 @@ COUNTS = [
     ("---", 0), ("***", 0), (" --- ", 0), ("# Title here", 2), ("###### x", 1), ("#hash", 1),
     ("> quoted words", 2), (">quoted", 1), (">", 0), ("- a b", 2), ("* a b", 2), ("1. a b", 2), ("2) a", 1),
     ("-", 1), ("1.", 1), ("- ", 1),
-    ("::: center", 0), (":::", 0), ("::: justify first", 0), ("::: indent 2", 0), ("::: other", 2), ("::: verse", 0), ("::: indent 7", 3),
+    ("::: center", 0), (":::", 0), ("::: justify first", 0), ("::: indent 2", 0), ("::: other", 2), ("::: verse", 0), ("::: indent 7", 3), ("::: verse epigraph", 3), ("::: verse center", 0),
+    ("::: epigraph\nOne two.\n-- A Name\n:::", 4), ("::: epigraph\n— ¿Quién?\n:::", 2), ("— ¿Quién?", 2),
     ("{center} a b", 2), ("{justify first} a", 1), ("{indent 2} a", 1), ("{other} a", 2), ("{center}", 0), ("x {center} a", 3),
     ("{verse} a", 2), ("{indent 7} a", 3), ("{center} # Title here", 2), ("{right} - a b", 2),
     ("{pagebreak}", 0), (" {pagebreak} ", 0), ("{pagebreak} a", 2),
@@ -309,6 +320,18 @@ LAYOUTS = [
     ("a\n::: center\nb\n:::\nc", 0, 14, R, "::: right\na\nb\n:::\nc", 10, 13),
     ("::: center\na\n:::\nb\n::: right\nc\n:::", 11, 30, J, "::: justify\na\nb\nc\n:::", 12, 17),
     ("::: center\n:::", 3, 3, C, "", 0, 0),
+    ("one", 1, 1, {"block": "verse"}, "::: verse\none\n:::", 11, 11),
+    ("", 0, 0, {"block": "verse"}, "::: verse\n\n:::", 10, 10),
+    ("a\nb", 0, 3, {"block": "document"}, "::: document\na\nb\n:::", 13, 16),
+    ("::: verse\na\n:::", 10, 10, {"block": "verse"}, "a", 0, 0),
+    ("::: verse\na\n:::", 10, 10, {"block": "epigraph"}, "::: epigraph\na\n:::", 13, 13),
+    ("::: center\na\n:::", 11, 11, {"block": "verse"}, "::: verse center\na\n:::", 17, 17),
+    ("::: verse center\na\n:::", 17, 17, L, "::: verse\na\n:::", 10, 10),
+    ("::: verse\na\n:::", 10, 10, C, "::: verse center\na\n:::", 17, 17),
+    ("::: verse\na\n:::\n::: document\nb\n:::", 10, 30, C, None),
+    ("::: verse\na\n:::\n::: document\nb\n:::", 10, 30, {"block": "epigraph"}, "::: epigraph\na\nb\n:::", 13, 16),
+    ("---", 1, 1, {"block": "verse"}, None),
+    ("{pagebreak}", 1, 1, C, None),
 ]
 
 
@@ -390,3 +413,80 @@ def test_bold_really_comes_out_bold_through_a_commonmark_parser():
         assert "<strong>bold</strong>" in out and "**" not in out, (text, out)
     out = render(md("x **y**\n{center} a\nz **w**"))
     assert out.count("<strong>") == 2 and "**" not in out, out
+
+
+# --- blocks (P3) ---
+
+def test_a_line_of_its_own_goes_where_the_caret_stays_put():
+    cases = [
+        ("one", 1, 1, "---", "one\n---", 1, 1),
+        ("one\ntwo", 1, 5, "---", "one\ntwo\n---", 1, 5),
+        ("", 0, 0, "---", "---\n", 4, 4),
+        ("a\n\nb", 2, 2, "{pagebreak}", "a\n{pagebreak}\n\nb", 14, 14),
+        ("::: center\na\n:::", 3, 3, "---", "---\n::: center\na\n:::", 7, 7),
+        ("::: center\na\n:::", 11, 11, "---", "::: center\na\n---\n:::", 11, 11),
+        ("::: center\na\n:::", 14, 14, "---", "::: center\na\n:::\n---", 14, 14),
+        ("one\ntwo\nthree", 0, 4, "---", "one\n---\ntwo\nthree", 0, 4),
+    ]
+    code = f"""
+      import {{ insertBlockLine }} from {json.dumps(FORMAT_JS)};
+      const out = {json.dumps([list(c[:4]) for c in cases])}.map(([text, from, to, added]) => {{
+        const c = insertBlockLine(text, from, to, added);
+        const lines = text.split("\\n");
+        return [[...lines.slice(0, c.first), ...c.lines, ...lines.slice(c.last + 1)].join("\\n"), c.from, c.to];
+      }});
+      console.log(JSON.stringify(out));"""
+    wrong = [(case, got) for case, got in zip(cases, run_node(code)) if got != [case[4], case[5], case[6]]]
+    assert not wrong
+
+
+def test_the_first_paragraph_for_a_drop_cap_in_both():
+    cases = [
+        ("# T\n> q\n- l\nfirst\nsecond", "first"),
+        ("::: epigraph\nquote\n-- A\n:::\nfirst", "first"),
+        ("::: verse\nv\n:::\n::: document\nd\n:::\nfirst", "first"),
+        ("::: center\nfirst\n:::\nsecond", "first"),
+        ("{right} **first** x", ["first"]),
+        ("# only a heading", None),
+    ]
+    code = f"""
+      import {{ firstParagraph, parseBlocks }} from {json.dumps(FORMAT_JS)};
+      console.log(JSON.stringify({json.dumps([c[0] for c in cases])}.map((t) => firstParagraph(parseBlocks(t)))));"""
+    from_js = run_node(code)
+    for (text, _), js in zip(cases, from_js):
+        assert js == fmt.first_paragraph(fmt.parse_blocks(text)), text
+    page = compile_text._body("# T\nfirst\nsecond", "*", drop_cap=True)
+    assert '<p class="pr-dropcap">first</p><p>second</p>' in page
+    assert "pr-dropcap" not in compile_text._body("# T\nfirst", "*")
+    assert '<p class="pr-align-center pr-dropcap">' in compile_text._body("{center} first", "*", drop_cap=True).replace('class="pr-dropcap pr-align-center"', 'class="pr-align-center pr-dropcap"')
+
+
+def test_a_last_page_break_prints_no_blank_page():
+    assert "pr-pagebreak" not in compile_text._body("a\n{pagebreak}", "*")
+    assert "pr-pagebreak" in compile_text._body("a\n{pagebreak}\nb", "*")
+
+
+def test_markdown_for_blocks():
+    assert md("para\n{pagebreak}\nnext **b**") == 'para\n\n<div style="break-after: page"></div>\n\nnext **b**'
+    assert md("::: epigraph\nThe *quote*.\n-- A **Name**\n:::") == "> The *quote*.\n>\n> — A **Name**"
+    assert md("::: epigraph\n— ¿Quién?\n:::") == "> — ¿Quién?"
+    assert md("::: document\nA **letter**.\n:::") == '<div style="border:1px solid;padding:1em">\n\nA **letter**.\n\n</div>'
+    assert md("::: verse\n  two\n\n- list\n:::") == "&nbsp;&nbsp;two\\\n&nbsp;\\\n\\- list"
+    assert md("::: verse\n* a\n+ b\n1) c\n1. d\n# e\n> f\n===\n\tg\n:::") == "\\* a\\\n\\+ b\\\n1\\) c\\\n1\\. d\\\n\\# e\\\n\\> f\\\n\\===\\\n&nbsp;&nbsp;&nbsp;&nbsp;g"
+    assert md("::: verse\n*a* b\n:::") == "*a* b"
+    assert "".join(fmt.markdown_text("x\n---\ny", words, "<img src=a>", True)) == "x<img src=a>y"
+    assert fmt.markdown_text("x\n---\ny", words, "<img src=a>", True) == ["x", "", "<img src=a>", "", "y"]
+
+
+def test_verse_really_keeps_its_lines_through_a_commonmark_parser():
+    markdown_it = pytest.importorskip("markdown_it", reason="markdown-it-py isn't installed: pip install -r requirements-dev.txt")
+    render = markdown_it.MarkdownIt("commonmark", {"html": True}).render
+    out = render(md("::: verse\n  two\n\n\n- list\n# head\n1. num\n**b**\n:::"))
+    assert out.count("<br") == 6 and "<li>" not in out and "<h1>" not in out and "<ol>" not in out and "<strong>b</strong>" in out, out
+    assert out.count(" ") == 4, out  # two leading spaces, two blank lines
+    out = render(md("para\n{pagebreak}\nnext **b**"))
+    assert "<strong>b</strong>" in out and "**" not in out, out
+    out = render(md("::: epigraph\nThe *q*.\n-- A **N**\n:::"))
+    assert "<blockquote>" in out and "<em>q</em>" in out and "<strong>N</strong>" in out and out.count("<p>") == 2, out
+    out = render(md("::: document\nA **b**.\n:::"))
+    assert "<strong>b</strong>" in out, out

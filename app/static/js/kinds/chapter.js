@@ -27,6 +27,7 @@ import { FindBar } from "../manuscript/find.js";
 import { maskLayout } from "../manuscript/format.js";
 import { FormatBar } from "../manuscript/formatbar.js";
 import { ChapterLinks } from "../manuscript/linking.js";
+import { openOrnamentDialog } from "../manuscript/ornament.js";
 import { LinkPicker } from "../manuscript/picker.js";
 import { renderReading } from "../manuscript/reading.js";
 import { ChapterSession, clearDraft, readDraft } from "../manuscript/session.js";
@@ -182,6 +183,7 @@ class ChapterView {
       if (doc?.id === this.planId && doc.data) {
         this.plan = doc;
         this.renderPlan();
+        this.loadOrnament();
       }
     };
     ctx.store.addEventListener("document", this.onDocument);
@@ -201,6 +203,7 @@ class ChapterView {
       setLines(this.editor, text.text);
       this.applyLanguage();
       this.renderPlan();
+      this.loadOrnament();
       // Marks: card names as spelled, dictionary words, and links by what they reach.
       this.unwatchMarks = watch(this.editor, { exactCase: true, links: true, linkContext: this.links.context });
       this.linkedFrom.fetch();
@@ -328,6 +331,54 @@ class ChapterView {
     this.reading.addEventListener("keydown", (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") event.preventDefault();
     });
+  }
+
+  // --- what's set per chapter or per plan (P3) ---
+
+  get dropCap() {
+    return Boolean(this.session.base?.drop_cap);
+  }
+
+  setDropCap(on) {
+    this.session.base = { ...this.session.base, drop_cap: on };
+    this.session.setMeta({ drop_cap: on });
+  }
+
+  // The plan's scene-break ornament, as Reading mode draws it. If its card or picture is
+  // gone, the rule: never an error.
+  async loadOrnament() {
+    const chosen = this.plan?.data?.ornament || null;
+    const key = JSON.stringify(chosen);
+    if (key === this.ornamentKey) return;
+    this.ornamentKey = key;
+    this.ornament = null;
+    if (chosen) {
+      try {
+        const { card } = await api.get(urls.card(this.ctx.store.worldId, chosen.card_id));
+        const image = card.images?.find((item) => item.id === chosen.image_id);
+        if (image) {
+          const scale = chosen.scale || 1;
+          const w = encodeURIComponent(this.ctx.store.worldId);
+          this.ornament = {
+            url: `/worlds/${w}/cards/${encodeURIComponent(card.id)}/images/${encodeURIComponent(image.id)}`,
+            width: image.width * scale, height: image.height * scale,
+          };
+        }
+      } catch {
+        // The card isn't there: the rule.
+      }
+    }
+    if (this.alive && this.mode === "read") this.drawReading();
+  }
+
+  openOrnament(done) {
+    openOrnamentDialog(this.ctx, this.planId, this.plan, () => {
+      done();
+    }, (text) => this.say(text));
+  }
+
+  drawReading() {
+    this.reading.replaceChildren(...renderReading(readText(this.editor), (kind, id) => this.links.labelOf(kind, id), { dropCap: this.dropCap, ornament: this.ornament }));
   }
 
   syncFormat() {
@@ -664,7 +715,7 @@ class ChapterView {
     const reading = mode === "read";
     if (reading) {
       this.session.flush();
-      this.reading.replaceChildren(...renderReading(readText(this.editor), (kind, id) => this.links.labelOf(kind, id)));
+      this.drawReading();
       if (this.find.open) this.find.close();
     }
     this.editor.hidden = reading;

@@ -6,6 +6,9 @@ order, as one Markdown file or one printable page. Read-only.
 - Chapter titles ("Chapter 3: The Crossing") are optional.
 - A line holding only --- or *** (a scene break) is written as the chosen marker
   ("* * *" unless another is given), on its own.
+- A plan may have a scene-break ornament (its data's `ornament`, a card's picture by
+  reference): print draws it, and the world export does; the single .md file has
+  nowhere to put a picture, so it keeps the text marker.
 - Links are flattened (manuscript_links.flatten): [[Name|shown]] reads "shown",
   [[Name]] "Name", [[#tag]] "tag", an id form its card's or chapter's name.
 - Everything else is the text as typed: in Markdown, # headings, **bold**,
@@ -17,10 +20,11 @@ order, as one Markdown file or one printable page. Read-only.
 
 import html
 from typing import Any
+from urllib.parse import quote
 
 from app import manuscript_format as fmt, manuscript_links, plans
 from app.models import Document, World
-from app.storage import docs as doc_store, manuscript, snapshot, worlds
+from app.storage import docs as doc_store, manuscript, paths, snapshot, worlds
 
 DEFAULT_BREAK = "* * *"
 MAX_BREAK = 20
@@ -30,11 +34,27 @@ class CompileError(Exception):
     status = 422
 
 
-def options(titles: bool = True, scene_break: str = DEFAULT_BREAK, empty: bool = False) -> dict[str, Any]:
+def options(titles: bool = True, scene_break: str = DEFAULT_BREAK, empty: bool = False, ornament: bool = True) -> dict[str, Any]:
     marker = " ".join(str(scene_break or "").split())
     if len(marker) > MAX_BREAK:
         raise CompileError(f"A scene-break marker is at most {MAX_BREAK} characters.")
-    return {"titles": bool(titles), "scene_break": marker or DEFAULT_BREAK, "empty": bool(empty)}
+    return {"titles": bool(titles), "scene_break": marker or DEFAULT_BREAK, "empty": bool(empty), "ornament": bool(ornament)}
+
+
+def ornament_of(world_id: str, doc: Document) -> dict[str, Any] | None:
+    """The plan's scene-break ornament as it can be drawn, or None: none chosen, or its
+    card or picture isn't there (then it's the text marker, never an error)."""
+    chosen = (doc.data or {}).get("ornament")
+    if not chosen:
+        return None
+    card = next((c for c in snapshot.cards(world_id) if c.id == chosen.get("card_id")), None)
+    image = next((i for i in card.images if i.id == chosen.get("image_id")), None) if card else None
+    if not image or not paths.image_file(world_id, card.id, image.file).is_file():
+        return None
+    scale = max(1, min(4, int(chosen.get("scale") or 1)))
+    return {"card_id": card.id, "image_id": image.id, "scale": scale,
+            "url": f"/worlds/{quote(world_id)}/cards/{quote(card.id)}/images/{quote(image.id)}",
+            "width": image.width * scale, "height": image.height * scale}
 
 
 def chapters(world_id: str, doc: Document, include_empty: bool) -> list[dict[str, Any]]:
@@ -54,7 +74,8 @@ def chapters(world_id: str, doc: Document, include_empty: bool) -> list[dict[str
         if not text.strip() and not include_empty:
             continue
         out.append({"label": plans.chapter_label(chapter, n), "text": text.replace("\r\n", "\n").replace("\r", "\n"),
-                    "words": lambda raw: manuscript_links.flatten(raw, label), "count": manuscript.words(text)})
+                    "words": lambda raw: manuscript_links.flatten(raw, label), "count": manuscript.words(text),
+                    "drop_cap": bool(stored.drop_cap) if stored else False})
     return out
 
 
@@ -66,9 +87,19 @@ def _plan(world_id: str, plan_id: str) -> tuple[World, Document]:
     return world, doc
 
 
-def markdown_for(world_id: str, doc: Document, opts: dict[str, Any]) -> str | None:
-    """The compiled Markdown, or None when no chapter has text (and empty ones aren't asked for)."""
+def markdown_for(world_id: str, doc: Document, opts: dict[str, Any], image_path=None) -> str | None:
+    """The compiled Markdown, or None when no chapter has text (and empty ones aren't asked for).
+    `image_path(card id, image id)`: where a card's picture is, relative to this file, or
+    None: only the world export, which holds the pictures, passes it."""
     parts = chapters(world_id, doc, opts["empty"])
+    scene = opts["scene_break"]
+    scene_apart = False
+    ornament = ornament_of(world_id, doc) if image_path and opts["ornament"] else None
+    relative = image_path(ornament["card_id"], ornament["image_id"]) if ornament else None
+    if relative:
+        size = f' width="{ornament["width"]}"' if ornament["width"] else ""
+        scene = f'<img src="{quote(relative)}" alt="Scene break"{size} style="image-rendering:pixelated">'
+        scene_apart = True
     if not any(p["text"].strip() for p in parts):
         return None
     lines = [f"# {doc.title}", ""]
@@ -76,7 +107,7 @@ def markdown_for(world_id: str, doc: Document, opts: dict[str, Any]) -> str | No
         if opts["titles"]:
             lines += [f"## {part['label']}", ""]
         if part["text"].strip():  # a chapter with no text adds its title only (or nothing)
-            lines += [*fmt.markdown_text(part["text"], part["words"], opts["scene_break"]), ""]
+            lines += [*fmt.markdown_text(part["text"], part["words"], scene, scene_apart), ""]
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -113,25 +144,45 @@ def _inline(nodes: list, words) -> str:
     return "".join(out)
 
 
-def _attrs(layout: dict[str, Any] | None, base: str = "") -> str:
+def _attrs(layout: dict[str, Any] | None, *base: str) -> str:
     """A line's or a passage's layout, as classes. A passage's alignment and first-line
     indent pass to its lines by inheritance, so a line's own wins; indents add."""
-    names = [base]
+    names = list(base)
     if layout:
-        names += [f"pr-align-{layout['align']}" if layout.get("align") else "", "pr-first" if layout.get("first") else "",
-                  f"pr-indent-{layout['indent']}" if layout.get("indent") else ""]
+        names += [f"pr-{layout['block']}" if layout.get("block") else "", f"pr-align-{layout['align']}" if layout.get("align") else "",
+                  "pr-first" if layout.get("first") else "", f"pr-indent-{layout['indent']}" if layout.get("indent") else ""]
     joined = " ".join(n for n in names if n)
     return f' class="{joined}"' if joined else ""
 
 
-def _draw(blocks: list[dict[str, Any]], marker: str, words) -> str:
+def _scene_break(marker: str, ornament: dict[str, Any] | None) -> str:
+    if not ornament:
+        return f'<p class="pr-break" role="separator" aria-label="Scene break">{_e(marker)}</p>'
+    size = f' width="{ornament["width"]}" height="{ornament["height"]}"' if ornament["width"] and ornament["height"] else ""
+    return f'<p class="pr-break" role="separator" aria-label="Scene break"><img class="pr-ornament" src="{_e(ornament["url"])}" alt=""{size}></p>'
+
+
+def _draw(blocks: list[dict[str, Any]], marker: str, words, ornament: dict[str, Any] | None, drop: Any = None) -> str:
     out: list[str] = []
     for block in blocks:
         layout = block.get("layout")
         if block["k"] == "break":
-            out.append(f'<p class="pr-break" role="separator" aria-label="Scene break">{_e(marker)}</p>')
+            out.append(_scene_break(marker, ornament))
+        elif block["k"] == "pagebreak":
+            out.append('<div class="pr-pagebreak"></div>')
+        elif block["k"] == "passage" and "lines" in block:
+            lines = []
+            for line in block["lines"]:
+                if line.get("k") == "break":
+                    lines.append(_scene_break(marker, ornament))
+                elif line.get("k") == "pagebreak":
+                    lines.append('<div class="pr-pagebreak"></div>')
+                else:
+                    lines.append(f"<p{_attrs(line.get('layout'), 'pr-verse-line')}>{_inline(line['kids'], words)}</p>")
+            out.append(f"<div{_attrs(layout, 'pr-passage')}>{''.join(lines)}</div>")
         elif block["k"] == "passage":
-            out.append(f"<div{_attrs(layout, 'pr-passage')}>{_draw(block['blocks'], marker, words)}</div>")
+            by = f'<p class="pr-by">— {_inline(block["by"], words)}</p>' if "by" in block else ""
+            out.append(f"<div{_attrs(layout, 'pr-passage')}>{_draw(block['blocks'], marker, words, ornament, drop)}{by}</div>")
         elif block["k"] == "h":
             level = min(6, block["level"] + 2)
             out.append(f"<h{level}{_attrs(layout)}>{_inline(block['kids'], words)}</h{level}>")
@@ -142,24 +193,30 @@ def _draw(blocks: list[dict[str, Any]], marker: str, words) -> str:
         elif block["k"] == "quote":
             out.append(f"<blockquote{_attrs(layout)}>{_inline(block['kids'], words)}</blockquote>")
         else:
-            out.append(f"<p{_attrs(layout)}>{_inline(block['kids'], words)}</p>")
+            base = "pr-dropcap" if block is drop else ""
+            out.append(f"<p{_attrs(layout, base)}>{_inline(block['kids'], words)}</p>")
     return "".join(out)
 
 
-def _body(text: str, marker: str, words=manuscript_links.flatten) -> str:
-    return _draw(fmt.parse_blocks(text), marker, words)
+def _body(text: str, marker: str, words=manuscript_links.flatten, drop_cap: bool = False, ornament: dict[str, Any] | None = None) -> str:
+    blocks = fmt.parse_blocks(text)
+    # Each chapter starts on a new page already: a last page break would print a blank one.
+    while blocks and blocks[-1]["k"] == "pagebreak":
+        blocks.pop()
+    return _draw(blocks, marker, words, ornament, fmt.first_paragraph(blocks) if drop_cap else None)
 
 
 def print_page(world_id: str, plan_id: str, opts: dict[str, Any]) -> tuple[World, str, str]:
     """(world, title, body HTML) for printing the manuscript: each chapter on a new page."""
     world, doc = _plan(world_id, plan_id)
     parts = chapters(world_id, doc, opts["empty"])
+    ornament = ornament_of(world_id, doc) if opts["ornament"] else None
     out = [f'<header class="pr-head"><p class="pr-world">{_e(world.name)}</p><h1>{_e(doc.title)}</h1></header>']
     if not parts:
         out.append('<p class="pr-meta">No chapter of this plan has written text yet.</p>')
     for part in parts:
         out.append('<section class="pr-ms-chapter">' + (f"<h2>{_e(part['label'])}</h2>" if opts["titles"] else "")
-                   + _body(part["text"], opts["scene_break"], part["words"]) + "</section>")
+                   + _body(part["text"], opts["scene_break"], part["words"], part["drop_cap"], ornament) + "</section>")
     return world, f"{doc.title}: manuscript", "\n".join(out)
 
 
@@ -167,4 +224,7 @@ def summary(world_id: str, plan_id: str) -> dict[str, Any]:
     """What a compile would hold: chapters with text, and words."""
     _, doc = _plan(world_id, plan_id)
     parts = chapters(world_id, doc, False)
-    return {"chapters": len(parts), "words": sum(p["count"] for p in parts), "total": len(doc.data.get("chapters", []))}
+    answer = {"chapters": len(parts), "words": sum(p["count"] for p in parts), "total": len(doc.data.get("chapters", []))}
+    if (doc.data or {}).get("ornament"):
+        answer["ornament"] = {"set": True, "found": ornament_of(world_id, doc) is not None}
+    return answer

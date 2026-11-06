@@ -6,7 +6,7 @@
 // as "tag", and an id form by its card's or chapter's name (`label(kind, id)`). Each
 // line is its own paragraph, as it was written.
 import { h } from "../dom.js";
-import { parseBlocks } from "./format.js";
+import { firstParagraph, parseBlocks } from "./format.js";
 import { flatten } from "./links.js";
 
 const TAGS = { b: "strong", i: "em", u: "u" };
@@ -23,21 +23,41 @@ function inline(nodes, label) {
 // indent pass to its lines by inheritance, so a line's own wins; indents add.
 function classes(layout, base = "") {
   if (!layout) return base ? { class: base } : {};
-  const names = [base, layout.align ? `ms-align-${layout.align}` : "", layout.first ? "ms-first" : "", layout.indent ? `ms-indent-${layout.indent}` : ""];
+  const names = [base, layout.block ? `ms-${layout.block}` : "", layout.align ? `ms-align-${layout.align}` : "", layout.first ? "ms-first" : "", layout.indent ? `ms-indent-${layout.indent}` : ""];
   return { class: names.filter(Boolean).join(" ") };
 }
 
-function draw(blocks, label) {
-  return blocks.map((block) => {
-    if (block.k === "break") return h("hr", { class: "ms-break", "aria-label": "Scene break" });
-    if (block.k === "passage") return h("div", classes(block.layout, "ms-passage"), draw(block.blocks, label));
-    if (block.k === "h") return h(`h${Math.min(6, block.level + 1)}`, classes(block.layout, "ms-read-heading"), inline(block.kids, label));
-    if (block.k === "list") return h(block.ordered ? "ol" : "ul", { class: "ms-read-list" }, block.items.map((item) => h("li", classes(item.layout), inline(item.kids, label))));
-    if (block.k === "quote") return h("blockquote", classes(block.layout, "ms-read-quote"), inline(block.kids, label));
-    return h("p", classes(block.layout), inline(block.kids, label));
+function sceneBreak(ornament) {
+  if (!ornament) return h("hr", { class: "ms-break", "aria-label": "Scene break" });
+  return h("div", { class: "ms-break-ornament", role: "separator", "aria-label": "Scene break" },
+    h("img", { class: "ms-ornament", src: ornament.url, alt: "", ...(ornament.width && ornament.height ? { width: ornament.width, height: ornament.height } : {}) }));
+}
+
+// A page break shows only in print.
+function draw(blocks, label, options) {
+  return blocks.flatMap((block) => {
+    if (block.k === "pagebreak") return [];
+    if (block.k === "break") return [sceneBreak(options.ornament)];
+    if (block.k === "passage" && block.lines) {
+      return [h("div", classes(block.layout, "ms-passage"), block.lines.flatMap((line) => {
+        if (line.k === "pagebreak") return [];
+        if (line.k === "break") return [sceneBreak(options.ornament)];
+        return [h("p", classes(line.layout, "ms-verse-line"), inline(line.kids, label))];
+      }))];
+    }
+    if (block.k === "passage") {
+      return [h("div", classes(block.layout, "ms-passage"), draw(block.blocks, label, options),
+        block.by ? h("p", { class: "ms-by" }, "— ", inline(block.by, label)) : null)];
+    }
+    if (block.k === "h") return [h(`h${Math.min(6, block.level + 1)}`, classes(block.layout, "ms-read-heading"), inline(block.kids, label))];
+    if (block.k === "list") return [h(block.ordered ? "ol" : "ul", { class: "ms-read-list" }, block.items.map((item) => h("li", classes(item.layout), inline(item.kids, label))))];
+    if (block.k === "quote") return [h("blockquote", classes(block.layout, "ms-read-quote"), inline(block.kids, label))];
+    return [h("p", classes(block.layout, block === options.drop ? "ms-dropcap" : ""), inline(block.kids, label))];
   });
 }
 
-export function renderReading(text, label = () => "") {
-  return draw(parseBlocks(text), label);
+// `options`: dropCap (the chapter's setting), ornament ({ url, width, height }, or none for the rule).
+export function renderReading(text, label = () => "", { dropCap = false, ornament = null } = {}) {
+  const blocks = parseBlocks(text);
+  return draw(blocks, label, { ornament, drop: dropCap ? firstParagraph(blocks) : null });
 }

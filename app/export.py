@@ -636,7 +636,15 @@ def world_zip(world_ids: list[str], include_hidden: bool = True) -> tuple[Any, l
                 if item.kind != "plan":
                     continue
                 try:
-                    text = compile_text.markdown_for(ex.world.id, item.obj, compile_text.options())
+                    folder = f"{ex.root}/Manuscripts"
+
+                    def picture(card_id: str, image_id: str, folder: str = folder) -> str | None:
+                        target = ex.image_paths.get((card_id, image_id))
+                        return posixpath.relpath(target, folder) if target else None
+                    text = compile_text.markdown_for(ex.world.id, item.obj, compile_text.options(), picture)
+                    chosen = compile_text.ornament_of(ex.world.id, item.obj)
+                    if (item.obj.data or {}).get("ornament") and text is not None and not (chosen and picture(chosen["card_id"], chosen["image_id"])):
+                        ex.problems.append(f"the scene-break ornament of “{item.title}”: its picture isn't in this export, so the text marker is used")
                     if text is None:
                         continue
                     path = names.add(f"{ex.root}/Manuscripts", item.title, ".md")

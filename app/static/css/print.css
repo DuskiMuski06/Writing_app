@@ -41,6 +41,16 @@ body.print-page { margin: 0; font-family: var(--font-serif); font-size: 11.5pt; 
 .pr-align-right { text-align: right; }
 .pr-align-justify { text-align: justify; }
 .pr-first { text-indent: 1.5em; }
+.pr-ms-chapter .pr-verse-line { margin: 0; white-space: pre-wrap; }
+.pr-verse { margin: 0 0 0.6em; }
+.pr-verse-line:empty::before { content: "\00a0"; }
+.pr-epigraph { margin: 0 2em 1em; }
+.pr-ms-chapter .pr-by { text-align: right; }
+.pr-document { border: 1px solid var(--print-rule); padding: 1em; margin: 0 0 0.6em; break-inside: avoid; page-break-inside: avoid; }
+.pr-pagebreak { break-after: page; page-break-after: always; }
+.pr-dropcap { text-indent: 0; }
+.pr-dropcap::first-letter { float: left; font-size: 3.2em; line-height: 0.85; padding-right: 0.08em; }
+.pr-ornament { image-rendering: pixelated; max-width: 100%; height: auto; }
 .pr-indent-1 { padding-left: 2em; }
 .pr-indent-2 { padding-left: 4em; }
 .pr-indent-3 { padding-left: 6em; }

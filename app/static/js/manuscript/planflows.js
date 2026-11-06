@@ -79,6 +79,9 @@ export async function openCompileDialog(ctx, planId) {
   const titles = h("input", { type: "checkbox" });
   titles.checked = true;
   const empty = h("input", { type: "checkbox" });
+  const ornament = h("input", { type: "checkbox" });
+  ornament.checked = true;
+  const ornamentRow = h("div", { hidden: true });
   const markerId = uid("cp-m-");
   const marker = h("input", { type: "text", id: markerId, class: "link-input", value: "* * *", maxlength: 20, autocomplete: "off", spellcheck: "false" });
   const exportButton = h("button", { type: "button", class: "button primary" }, icon("download", "icon small"), "Export (.md)");
@@ -90,12 +93,13 @@ export async function openCompileDialog(ctx, planId) {
     message,
     field(titles, "Chapter titles"),
     h("div", { class: "form-field" }, h("label", { for: markerId }, "Scene break (a line of --- or *** is written as)"), marker),
+    ornamentRow,
     field(empty, "Include chapters with no text (their titles only)"),
     h("p", { class: "bk-note" }, "Links are written as their words. The printed page starts each chapter on a new page. Nothing in the app changes."),
     status,
     h("div", { class: "dialog-foot" }, h("div", { class: "dialog-extras" }), cancel, printButton, exportButton), live));
 
-  const query = () => new URLSearchParams({ titles: String(titles.checked), scene_break: marker.value.trim() || "* * *", empty: String(empty.checked) });
+  const query = () => new URLSearchParams({ titles: String(titles.checked), scene_break: marker.value.trim() || "* * *", empty: String(empty.checked), ornament: String(ornament.checked) });
   exportButton.addEventListener("click", async () => {
     exportButton.disabled = true;
     status.textContent = "Compiling…";
@@ -125,6 +129,12 @@ export async function openCompileDialog(ctx, planId) {
         + `(${plural(counted.words, "word")}), put together in the plan's order.`
       : `${title}: no chapter has written text yet.`;
     exportButton.disabled = !counted.chapters;  // nothing written: nothing to put together
+    if (counted.ornament?.set) {
+      ornamentRow.hidden = false;
+      ornamentRow.replaceChildren(counted.ornament.found
+        ? field(ornament, "Print the scene-break ornament", h("p", { class: "bk-note" }, "An exported .md file is one file with no pictures, so it uses the text marker above."))
+        : h("p", { class: "bk-note" }, "This plan's scene-break ornament isn't there any more (its picture or card was removed), so the text marker above is used."));
+    }
   } catch (failure) {
     message.textContent = `${title}: couldn't count the written chapters. ${failure.message}`;
   }

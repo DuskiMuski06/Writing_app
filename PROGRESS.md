@@ -5082,7 +5082,7 @@ Formatting on the chapter writing page, by buttons and shortcuts, visible while 
 | P0. Proposal | `51c5aad` | answered 2026-11-05 |
 | P1. Inline formatting and the toolbar row | this commit | built, waiting for the user |
 | P2. Alignment and indentation | this commit | built, all limits met |
-| P3. Blocks and page layout | | not started |
+| P3. Blocks and page layout | this commit | built, all limits met |
 | P4. Write in a script | | not started |
 | P5. Editor comfort | | not started |
 | Full tier and final report | | not started |
@@ -5092,6 +5092,19 @@ Decisions taken unattended on the user's instruction (2026-11-06): the recommend
 
 | Phase | Question | Options | Chosen | Why | How to undo |
 |---|---|---|---|---|---|
+| P3 | **Where does a scene-break ornament's picture come from?** | a new upload stored for it; one of the pictures already attached to a card | **a card's picture, by reference** | Tonight's stop list forbids a change to stored data beyond new fields with defaults, and an upload needs a new kind of file, which backups and restores refuse today. **The cost is yours to judge:** a card just to hold an ornament shows in your lists, the graph and mentions. | Take the plan's `data.ornament` out; a real upload would be a new, approved change |
+| P3 | Per world or per story plan? (the rule you set) | per world; per story plan | **per story plan** | My recommendation: one world can hold several books. It's one field on one file, the least either choice could change | The same field, read from `world.json` instead |
+| P3 | Default ornament scale | 1 to 4 | 1 | Nothing enlarged until asked | The dialog's scale |
+| P3 | A picture wider than the page, or one whose size wasn't recorded | shrink it; let it overflow; refuse | shrink with `max-width: 100%` (not a whole-number scale then); drawn at its own size if the size is unknown | Nothing should be cut off in print. Whole-number scales hold whenever it fits | `.ms-ornament`, `.pr-ornament` |
+| P3 | What's inside a verse | everything literal; markers still work | a line marker, `---` or `{pagebreak}` on its own line still works; `- `, `# `, `> ` and `1. ` stay just text | The markers are explicit, and match how Writing mode shows them. Lists and headings would break "exactly" | `verseLines`, `_verse_lines` |
+| P3 | Which line is an epigraph's attribution | the last dash line; the final line with text | the final line with text, if it starts `-- ` or `— ` **and** quote comes before it | Spanish dialogue: a lone `— ¿Quién?` is a quote, not an attribution. Its dash isn't counted as a word | `attributionLine`, `attribution_line` |
+| P3 | What counts as the first paragraph for a drop cap | anything first; the first `p` | the first `p`, inside a layout passage or not, skipping headings, quotes, lists, verse, epigraphs, documents | A drop cap on an epigraph would look wrong | `firstParagraph`, `first_paragraph` |
+| P3 | A drop cap on a paragraph starting with a dash | the dash; skip to the letter | what the browser does: it enlarges the dash | One rule for both renderers without rewriting text. Checklist 44.4 asks you | CSS `::first-letter` |
+| P3 | An alignment or indent across passages of different kinds | refuse; let the first win | refused, and said ("Nothing to change there.") | Letting one win would silently turn a document into verse. A block action across them does make one block: that's what was pressed | `toggleLayout` |
+| P3 | `{pagebreak}` on a chapter's last line | a blank page; ignore it | ignored in print | Each chapter starts a new page already | `_body` |
+| P3 | Restoring a version from before the drop cap existed | keep today's setting; off | off | The version has no drop cap, and it's what restoring means | `restore_version` |
+| P3 | `---` and `***` in Writing mode | as before; faded | faded, as P0's table said | **A change to how existing chapters look while writing,** the only one in P3. Your real worlds have none (the count of 2026-11-05) | `lineShape` |
+| P3 | A save racing a drop-cap change: "Use theirs" after a conflict keeps the pending toggle | fix it for the drop cap only; leave it | left as language and word target behave today | Fixing one of three would be stranger, and it's outside this job | `session.js` `useTheirs` |
 <!-- decided-end -->
 
 ### P0: the proposal
@@ -5398,3 +5411,103 @@ The user chose to fix and re-measure, with 120 keys a side (`e_speed.py 4 none,4
 - **The whole chapter in a passage** wasn't measured again; it met its limit before these fixes, which only remove work.
 
 **P2's first-run time table is under "state when paused" above.** This re-measure added: `e1_format` 19 s and `e2_format` 15 s (both passing), `e_speed` 112 s. **P2 total: about 840 s.**
+
+### P3: the proposal (2026-11-06, unattended; reviewed before building, below)
+**Markers.** The fence words `verse`, `epigraph` and `document` now format; so do `---` and `{pagebreak}` in Writing mode. They combine with layout words (`::: verse center`), one block word to a passage. Passages still don't nest. Line markers stay as they are: `{verse}` is plain text.
+
+| Block | In the text | Writing mode | Reading | Print | Markdown |
+|---|---|---|---|---|---|
+| Verse | `::: verse` … `:::` | line breaks and leading spaces exact, as every line already is; fences faded | each line its own line, leading spaces and blank lines kept; inline formatting works; a line starting `- ` or `# ` is just that line | the same | each line ends in a hard break, leading spaces as `&nbsp;`, a line that would read as Markdown (`- `, `# `, `> `, `1. `) escaped; blank line for a blank line |
+| Epigraph | `::: epigraph` … `:::`, the last line starting `-- ` or `— ` is the attribution | indented, attribution to the right, fences faded | indented, attribution to the right, written with `— ` | the same | `> ` quote, `> — ` attribution |
+| In-world document | `::: document` … `:::` | on a translucent surface (`--surface-soft`), fences faded | on the same surface | a thin rule round it (`--print-rule`), since printers drop backgrounds | `<div style="border:1px solid;padding:1em">`, blank lines inside |
+| Scene break | `---` or `***`, as today | faded line | rule, or the ornament | the text marker, or the ornament | the text marker, or the ornament in the world export |
+| Page break | `{pagebreak}` on its own line | faded line | nothing | a new page | `<div style="break-after: page"></div>` |
+| Drop cap | no marker: a per-chapter setting, off | not shown | first letter of the first paragraph | the same | first letter unchanged |
+
+**What counts as the first paragraph for a drop cap:** the first `p` in reading order, inside a layout passage or not, skipping headings, quotes, lists, verse, epigraphs and documents. A chapter with none has no drop cap.
+
+**The Block menu** (a button in the row, `aria-haspopup="menu"`, the app's menu, keyboard-usable, no shortcut):
+- **Verse, Epigraph, In-world document:** as P2's passages: a selection gets fences; a caret on a line gets fences round that line; inside a passage the block word changes, and pressing the one that's on removes it (both fences go if no word is left); a selection partly over a passage grows to it. The menu shows which is on. One Ctrl+Z, the selection on the same letters.
+- **Scene break, Page break:** one line added below the caret's line, or above it when the caret's line is empty (so the caret stays on the same place, as the rule asks, and typing goes below the break). After a selection: below its last line. One Ctrl+Z.
+- **Drop cap:** a checkbox item, saved with the chapter like the language and the word target.
+- **Scene-break ornament…:** a dialog (below).
+
+**Drop cap's storage:** `ChapterText.drop_cap: bool = False`, sent in the save like `language` and `target`, kept by version history and restored with a version. Old chapter files load unchanged.
+
+**Scene-break ornament: per story plan, by reference to an image already attached to a card.** The rule tonight stops at "any change to stored data beyond new fields with defaults", and uploading a new image would need a new kind of file on disk, with changes to backups and restores. So it's one new field on the plan, `data.ornament: {card_id, image_id, scale}`, default none. No new file, no new folder, backups and restores untouched. Per plan since one world can hold several books. To use an image it has to be attached to a card first, which is the cost of this choice.
+- **The dialog** lists the world's card pictures as thumbnails, with **None (use the text marker)** and a scale of 1 to 4. Keyboard-usable, named by card and caption or file name. Saved through the ordinary document PATCH with its revision.
+- **Drawn** with `image-rendering: pixelated`, at the image's stored width and height times the whole-number scale, `alt="Scene break"`. Never wider than the page: over the width, the largest whole scale that fits.
+- **Reading mode and print** use it. The compile dialog gets a checkbox, on when an ornament is set, so the text marker stays available.
+- **Markdown:** the world export's zip already holds card images, so it writes `<img src="…relative path…" alt="Scene break" width=… style="image-rendering:pixelated">`. The single `.md` download has nowhere to put an image, so it writes the text marker, and the dialog says so.
+- **If the card or image is gone:** the text marker, never an error. Restoring the card brings it back. Duplicating a plan copies the reference.
+
+**Word count and search:** `---`, `***`, fences and `{pagebreak}` don't count (already so). An attribution's words count. `{pagebreak}` joins what `layoutRanges` and `mask_layout` blank.
+
+**Existing text:** `---` and `***` lines now look faded while writing, as P0's table said. A chapter already holding `::: verse` as plain text would format; the read-only count of 2026-11-05 found no fences in the real worlds. Reading and print of existing text don't change.
+
+**Tests:** new `tests/browser/e3_format.py` (all four styles once), the parity table extended, verse and drop-cap cases, a real-parser Markdown test. Speed: `e_speed.py 4 none,4`.
+
+### P3: what the reviewer found, and what happened to it
+A fresh subagent read the brief, section 16, section 18 and the code, and reported 19 findings. All "must fix" items were fixed before building.
+
+| # | Finding | What was done |
+|---|---|---|
+| 1 | Markdown: an HTML line swallows the next line; a quote and its attribution merge | blank lines round them; `>` between |
+| 2 | Attribution ambiguous; Spanish dialogue collides; `--` counted as a word | the rule in the table above; the dash not counted |
+| 3 | `---` and ` {pagebreak}` missed by the fast path; a stale attribution | `mayHaveMarker` widened; an epigraph's lines skip the fast path |
+| 4 | `toggleLayout` would destroy block words; two kinds merged silently; `::: verse epigraph` | block word kept; refused across kinds; two block words is plain text |
+| 5 | Content inside blocks undefined | defined (the table above) |
+| 6 | Verse export not exact | every line-start form escaped, tabs and repeated blank lines kept, checked through a real CommonMark parser |
+| 7 | Ornament size undefined | stated (the table above) |
+| 8 | World zip has no way to the picture; a hidden card | the export passes the path; if the picture isn't in the zip, the text marker, and README's "Not exported" says so |
+| 9 | Drop cap's first letter undefined | CSS `::first-letter` in both; the dash case logged |
+| 10 | The Block menu would lose the selection | noted before opening, put back before acting; refused during a composition |
+| 11 | "Restoring the card brings it back" only partly true; silent fallback | wording fixed; both dialogs say the picture is gone |
+| 12 | Card pictures only is your choice | logged first in the table, checklist 44.6 |
+| 13 | A stale drop cap after "Use theirs" | logged: as language and target today |
+| 14 | Old versions | logged |
+| 15 | The version list said "No visible change." for a toggle | fixed: "drop cap changed" |
+| 16 | `<img src>` must be encoded | done |
+| 17 | A blank last page | fixed |
+| 18 | Lossy thumbnails in the dialog | full pictures, pixelated |
+| 19 | `---` fading changes existing chapters' look | logged in the table |
+
+### P3 as built
+- **`format.js`, `manuscript_format.py`:** verse, epigraph, document, page break, in the tree and the word count; `insertBlockLine`, block actions in `toggleLayout`.
+- **`reading.js`, `compile.py`:** both draw them from the tree; a drop cap and an ornament as options.
+- **`formatbar.js`, `ornament.js`, `chapter.js`, `planflows.js`:** the Block menu, the ornament dialog, the drop cap's setting, the compile dialog's checkbox and notice.
+- **Storage:** `ChapterText.drop_cap = False`; `PlanData.ornament = None`, written only when set, so a plan with no ornament stores nothing new. No new file or folder. Neither needed a migration.
+- **`export.py`:** the world zip writes the ornament as `<img>`.
+
+**Found while testing (fixed):**
+- **Every plan gained `ornament: null`:** `test_plans` caught it. It's now left out when unset, and the test wasn't touched.
+- **The compile summary's answer gained a key:** an existing test caught it. The key now appears only when an ornament is set; the test wasn't touched.
+- **The card's answer** is `{card, ...}`, not the card: Reading mode found no picture.
+- **Test faults:** an announcement overwritten by the Ctrl+S after it; the row's End key now reaches Block.
+
+**Verified:**
+- **pytest:** the fast tier, below. New: 10 parity cases, 12 block actions, line placement, first paragraph, last page break, Markdown for blocks, verse through a real CommonMark parser, 5 end-to-end tests of storage and export.
+- **`e3_format`, 43 of 43,** in Edge: the menu by keyboard and mouse, selection restored, one Ctrl+Z; verse, epigraph, document; breaks; the composition rule; the drop cap saved and reloaded; the ornament chosen, drawn at 3×, in print, in a single `.md`, removed; all four styles in writing, the menu and reading. Screenshots looked at.
+- **`e_speed.py 4 none,4`,** 120 keys a side, the CPU slowed 2x:
+
+| Chapter | Old code, median / p95 | Now, median / p95 | Limit | Result |
+|---|---|---|---|---|
+| No markers | 20.8 / 21.4 ms | 20.7 / 21.2 ms | within 2 ms | met |
+| 4% marked | 20.8 / 22.3 ms | 21.5 / 26.5 ms | median at or under 35 ms | met |
+| The key that closes a marker, 4% | 19.3 ms median | 53.3 ms median, 56.7 p95, 60.2 slowest | p95 at or under 100 ms | met |
+
+Also: Enter at 4% 37.0 ms, Ctrl+Z 57.8 ms, opening at 4% 422 ms (old code 313), pasting 50,000 words 196 ms, exact.
+
+**Not verified:** printing on paper; a screen reader; Firefox and Safari. Checklist section 44.
+
+### P3: time
+| Run | Time | Note |
+|---|---|---|
+| `e3_format`, six runs | 90 s | two caught a real fault |
+| `e1_format`, `e2_format`, `m2_writing`, `b5_export` | 75 s | all passing on the last |
+| `e_speed` | 117 s | required |
+| Fast tier, twice | about 180 s | 603 passed on the last |
+| pytest while editing | about 25 s | |
+| **Total** | **about 490 s** | over the 5 minutes, as allowed tonight |
+
+**Not run, to stay near budget:** `m3_links`, `m4_backlinks`, `f5_marks`, `b4_history`: the marks code didn't change; backlinks and history are covered by the new pytest cases. `f7_click`, `f4_mentions`, `m5_planner`, `m2_crash`: cut as agreed. `m3_perf`: moved to the full tier as agreed. All run in the full tier.

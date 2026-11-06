@@ -4,8 +4,9 @@
 // or selection already has. While a composition is open (a dead key, an IME) nothing
 // here acts: the text isn't settled yet.
 import { h, icon } from "../dom.js";
+import { openMenu } from "../menu.js";
 import { isFormatted, layoutState, MAX_INDENT, mayHaveMarker } from "./format.js";
-import { changeLayout, readText, selectionInLine, selectionLine, selectionOffsets, toggleFormat } from "./text.js";
+import { addBlockLine, changeLayout, readText, select, selectionInLine, selectionLine, selectionOffsets, toggleFormat } from "./text.js";
 
 const STYLE = [
   { kind: "b", label: "Bold", letter: "B", key: "b", shortcut: "Ctrl+B", aria: "Control+B" },
@@ -24,9 +25,14 @@ const INDENT = [
   { indent: -1, label: "Decrease indent", icon: "indent-less", key: "m", shift: true, shortcut: "Ctrl+Shift+M", aria: "Control+Shift+M" },
 ];
 const ALL = [...STYLE, ...ALIGN, ...INDENT];
+const BLOCKS = [
+  { block: "verse", label: "Verse" },
+  { block: "epigraph", label: "Epigraph" },
+  { block: "document", label: "In-world document" },
+];
 
 export class FormatBar {
-  // view: { editor, session, say(text), mode }
+  // view: { editor, session, say(text), mode, dropCap, setDropCap(on), openOrnament(done) }
   constructor(view) {
     this.view = view;
     const make = (action) => {
@@ -44,9 +50,12 @@ export class FormatBar {
     };
     const group = (label, actions) => h("div", { class: "ms-format-group", role: "group", "aria-label": label }, actions.map(make));
     this.groups = [group("Text style", STYLE), group("Alignment", ALIGN), group("Indent", INDENT)];
-    this.buttons = ALL.map((action) => action.button);
+    this.blockButton = h("button", { type: "button", class: "ms-format-menu", "aria-haspopup": "menu", "aria-expanded": "false", tabindex: "-1", title: "Verse, epigraph, in-world document, scene break, page break, drop cap" }, "Block", icon("chevron-down", "icon small"));
+    this.blockButton.addEventListener("mousedown", (event) => event.preventDefault());
+    this.blockButton.addEventListener("click", () => this.openBlockMenu());
+    this.buttons = [...ALL.map((action) => action.button), this.blockButton];
     this.buttons[0].tabIndex = 0;
-    this.el = h("div", { class: "ms-format", role: "toolbar", "aria-label": "Formatting", "aria-orientation": "horizontal" }, this.groups);
+    this.el = h("div", { class: "ms-format", role: "toolbar", "aria-label": "Formatting", "aria-orientation": "horizontal" }, this.groups, this.blockButton);
     this.el.addEventListener("keydown", (event) => this.onKey(event));
     this.onSelection = () => {
       if (this.frame) return;
@@ -74,7 +83,7 @@ export class FormatBar {
     } else if (action.align) {
       const changed = changeLayout(editor, { align: action.align });
       const undone = before?.align === action.align;
-      this.view.say(changed ? (undone ? ALIGN[0].said : action.said) : action.said);
+      this.view.say(!changed ? "Nothing to change there." : undone ? ALIGN[0].said : action.said);
     } else if (action.first) {
       changeLayout(editor, { first: true });
       this.view.say(`First-line indent ${before?.first ? "off" : "on"}.`);
@@ -85,6 +94,57 @@ export class FormatBar {
     }
     this.refresh();
     return true;
+  }
+
+  // The Block menu. Opening it takes the focus, so the selection is noted first and put
+  // back before anything happens: the caret stays where it was.
+  openBlockMenu() {
+    const { editor } = this.view;
+    if (this.composing || this.view.mode === "read") return;
+    const at = selectionOffsets(editor);
+    const back = () => {
+      editor.focus({ preventScroll: true });
+      if (at) select(editor, at.from, at.to);
+      return Boolean(at);
+    };
+    const inText = (run) => () => {
+      if (this.composing) return;
+      if (back()) run();
+      else this.view.say("Put the caret in the text first.");
+      this.refresh();
+    };
+    const state = at ? layoutState(readText(editor), at.from, at.to) : {};
+    const toggle = ({ block, label }) => ({
+      label, checked: state.block === block, checkbox: true,
+      onSelect: inText(() => {
+        const changed = changeLayout(editor, { block });
+        this.view.say(!changed ? "Nothing to change there." : `${label} ${state.block === block ? "off" : "on"}.`);
+      }),
+    });
+    const line = (label, added) => ({
+      label,
+      onSelect: inText(() => {
+        addBlockLine(editor, added);
+        this.view.say(`${label} added.`);
+      }),
+    });
+    openMenu(this.blockButton, [
+      ...BLOCKS.map(toggle),
+      { separator: true },
+      line("Scene break", "---"),
+      line("Page break", "{pagebreak}"),
+      { separator: true },
+      {
+        label: "Drop cap on the first paragraph", checked: Boolean(this.view.dropCap), checkbox: true,
+        onSelect: () => {
+          const on = !this.view.dropCap;
+          this.view.setDropCap(on);
+          back();
+          this.view.say(`Drop cap ${on ? "on" : "off"}.`);
+        },
+      },
+      { label: "Scene-break ornament…", onSelect: () => this.view.openOrnament(back) },
+    ], { label: "Block" });
   }
 
   // The shortcuts, in the text. Returns whether the key was taken.
@@ -119,7 +179,7 @@ export class FormatBar {
       const inLine = mayHaveMarker(line.textContent) ? selectionInLine(editor) : null;
       const out = Object.fromEntries(STYLE.map((action) => [action.kind, inLine ? isFormatted(inLine.text, inLine.from, inLine.to, action.kind) : false]));
       const { dataset } = line;
-      return { ...out, align: dataset.align || "left", first: "first" in dataset, indent: Number(dataset.indent || 0) };
+      return { ...out, align: dataset.align || "left", first: "first" in dataset, indent: Number(dataset.indent || 0), block: dataset.block || "" };
     }
     const at = selectionOffsets(editor);
     if (!at) return null;
