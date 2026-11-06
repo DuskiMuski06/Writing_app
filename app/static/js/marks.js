@@ -272,6 +272,7 @@ class MarkEngine {
     const outside = this.outsideLinks(source, editor);
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.parentElement?.classList.contains("ms-mk")) continue;  // a marker's words ({right}, {first}) aren't the writer's
       pattern.lastIndex = 0;
       let match;
       while ((match = pattern.exec(node.data))) {
@@ -287,7 +288,7 @@ class MarkEngine {
   // by the browser.
   rescanAround(source, editor, node, old) {
     const pattern = source.patternFor(editor);
-    if (!pattern) return;
+    if (!pattern || node.parentElement?.classList.contains("ms-mk")) return;
     const now = node.data;
     const shortest = Math.min(old.length, now.length);
     let head = 0;

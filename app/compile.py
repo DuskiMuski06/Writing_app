@@ -76,9 +76,7 @@ def markdown_for(world_id: str, doc: Document, opts: dict[str, Any]) -> str | No
         if opts["titles"]:
             lines += [f"## {part['label']}", ""]
         if part["text"].strip():  # a chapter with no text adds its title only (or nothing)
-            body = [opts["scene_break"] if fmt.BREAK.match(line) else fmt.markdown_line(line, part["words"])
-                    for line in part["text"].split("\n")]
-            lines += [*body, ""]
+            lines += [*fmt.markdown_text(part["text"], part["words"], opts["scene_break"]), ""]
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -115,23 +113,41 @@ def _inline(nodes: list, words) -> str:
     return "".join(out)
 
 
-def _body(text: str, marker: str, words=manuscript_links.flatten) -> str:
+def _attrs(layout: dict[str, Any] | None, base: str = "") -> str:
+    """A line's or a passage's layout, as classes. A passage's alignment and first-line
+    indent pass to its lines by inheritance, so a line's own wins; indents add."""
+    names = [base]
+    if layout:
+        names += [f"pr-align-{layout['align']}" if layout.get("align") else "", "pr-first" if layout.get("first") else "",
+                  f"pr-indent-{layout['indent']}" if layout.get("indent") else ""]
+    joined = " ".join(n for n in names if n)
+    return f' class="{joined}"' if joined else ""
+
+
+def _draw(blocks: list[dict[str, Any]], marker: str, words) -> str:
     out: list[str] = []
-    for block in fmt.parse_blocks(text):
+    for block in blocks:
+        layout = block.get("layout")
         if block["k"] == "break":
             out.append(f'<p class="pr-break" role="separator" aria-label="Scene break">{_e(marker)}</p>')
+        elif block["k"] == "passage":
+            out.append(f"<div{_attrs(layout, 'pr-passage')}>{_draw(block['blocks'], marker, words)}</div>")
         elif block["k"] == "h":
             level = min(6, block["level"] + 2)
-            out.append(f"<h{level}>{_inline(block['kids'], words)}</h{level}>")
+            out.append(f"<h{level}{_attrs(layout)}>{_inline(block['kids'], words)}</h{level}>")
         elif block["k"] == "list":
             tag = "ol" if block["ordered"] else "ul"
-            items = "".join(f"<li>{_inline(kids, words)}</li>" for kids in block["items"])
+            items = "".join(f"<li{_attrs(item.get('layout'))}>{_inline(item['kids'], words)}</li>" for item in block["items"])
             out.append(f"<{tag}>{items}</{tag}>")
         elif block["k"] == "quote":
-            out.append(f"<blockquote>{_inline(block['kids'], words)}</blockquote>")
+            out.append(f"<blockquote{_attrs(layout)}>{_inline(block['kids'], words)}</blockquote>")
         else:
-            out.append(f"<p>{_inline(block['kids'], words)}</p>")
+            out.append(f"<p{_attrs(layout)}>{_inline(block['kids'], words)}</p>")
     return "".join(out)
+
+
+def _body(text: str, marker: str, words=manuscript_links.flatten) -> str:
+    return _draw(fmt.parse_blocks(text), marker, words)
 
 
 def print_page(world_id: str, plan_id: str, opts: dict[str, Any]) -> tuple[World, str, str]:

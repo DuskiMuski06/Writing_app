@@ -198,7 +198,8 @@ class ManuscriptIndex:
         return self._entry(plan_id, chapter_id, stamp, data)
 
     def _entry(self, plan_id: str, chapter_id: str, stamp: Any, data: dict[str, Any]) -> Chapter:
-        text = str(data.get("text") or "")
+        # Offsets are unchanged: only the words of line markers and fences are blanked.
+        text = manuscript_format.mask_layout(str(data.get("text") or ""))
         return Chapter(plan_id, chapter_id, stamp, text, int(data.get("revision") or 0), str(data.get("updated_at") or ""),
                        folded=textmatch.fold(text), names=self.matcher.find(text) if self.matcher else [],
                        links=manuscript_links.parse_links(text))

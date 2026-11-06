@@ -5074,18 +5074,25 @@ Written for the user, 2026-11-05. Branch `followups`, from `master` at `e2cbb70`
 
 Formatting on the chapter writing page, by buttons and shortcuts, visible while writing. The text stays plain Markdown-style text on disk; formatting is markers in the text. Requested 2026-11-05 with a written brief (P0–P5), one phase at a time with the user's go-ahead between phases. Branch `expression` from `master` at `5b2eeb2`; one commit per phase; merged only when the user says so.
 
-> **Status (2026-11-06):** P0 and P1 built and committed; P1's acceptance limits met. Waiting for the go-ahead on P2's approach.
+> **Status (2026-11-06):** P0 and P1 built and committed; P1's acceptance limits met. P0 to P2 committed. Working unattended through P3 to P5 under the user's instructions of 2026-11-06 (below); the final report is at the end of this section when done.
 
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
 | P0. Proposal | `51c5aad` | answered 2026-11-05 |
 | P1. Inline formatting and the toolbar row | this commit | built, waiting for the user |
-| P2. Alignment and indentation | | not started |
+| P2. Alignment and indentation | this commit | built, all limits met |
 | P3. Blocks and page layout | | not started |
 | P4. Write in a script | | not started |
 | P5. Editor comfort | | not started |
 | Full tier and final report | | not started |
+
+### Decided without Jose
+Decisions taken unattended on the user's instruction (2026-11-06): the recommended option, or what changes least. Every one stays on `expression`, so each can be undone before a merge. Accepted speed misses would be listed first; there are none so far.
+
+| Phase | Question | Options | Chosen | Why | How to undo |
+|---|---|---|---|---|---|
+<!-- decided-end -->
 
 ### P0: the proposal
 
@@ -5329,3 +5336,65 @@ The machine was in its slow state by itself, so no CPU slowing was used (the old
 | **Total** | **about 582 s** | **about 160 s over the 420 s approved** |
 
 **Deliberately not run:** `m2_perf`, replaced by the acceptance run, as approved. `m4_backlinks` and `f5_marks`, moved to the full tier to make room for the variant runs, with marks inside bold in `e1_format` and snippets in pytest. `f7_click` and `m5_planner`, cut as approved. `f4_mentions` and `m2_crash`: this code isn't theirs. The acceptance run wasn't repeated after the paste fixes (above). `m3_perf`: marks and links code didn't change. All of these run in the full tier.
+
+### P2: the approach (sent 2026-11-06, waiting for the go-ahead)
+**Checked first (throwaway, in Edge):** `text-align: justify`, `text-indent` and `padding-left` work in the editor's `white-space: pre-wrap`, and typing in a justified line is exact. A class set by script on a line's `<div>` survives Enter, undo and redo (P0's probe, 6 of 6).
+
+**Syntax, as P0:** `{center} line`, `{right} line`, `{justify} line`, `{first} line`, `{indent} line`, `{indent 2} line`, combined `{justify first} line`; passages `::: center` … `:::` with the same words. Left is no marker. Levels 1 to 4, 2em each; a first line 1.5em. A marker may go before `# `, `> ` or `- `. Until P3, `::: verse`, `::: epigraph` and `::: document` are plain text, and the P1 word-count pattern's wrongly wide `{verse}` is narrowed.
+
+**What a button does:**
+| Where | Result |
+|---|---|
+| Caret, or a selection inside one line | that line's marker changes |
+| A selection across several lines | one passage around them, blank lines at its edges left outside; words those lines' own markers would fight are removed |
+| Inside a passage, or on a fence line | the passage's opening line changes; a line's own conflicting word is removed |
+| A selection partly over a passage | grown to the whole passage, inner fences removed, one passage |
+| Left, or the last word removed | the marker or both fences go |
+
+One Ctrl+Z, the selection on the same letters. Left, Centre, Right and Justify show like a radio group; First-line toggles; Indent less is disabled at 0. Shortcuts: Ctrl+E, Ctrl+M, Ctrl+Shift+M; the rest buttons only.
+
+**Writing mode:** the alignment and indent as attributes on the line's `<div>`, worked out from the text and set by script, outside undo; a marker is a faded span with `spellcheck="false"`. Passages come from a scan of the lines only when a fence line or the number of lines changed; undo and redo scan too. A chapter with no fences pays almost nothing.
+
+**Reading and print:** the tree gains `{k: "passage", layout, blocks}` and a `layout` on a block; parity table extended. A line's own alignment wins inside a passage; indents add.
+
+**Markdown,** as the user set out: a blank line after `<div …>` and before `</div>`; `<p align="center">` with inline as `<strong>`, `<em>`, `<u>`, with a blank line on both sides or the next line would stay raw. A heading: `<h3 align="center">`. `{first}`: `&emsp;`. Alignment on a list item or quote can't be carried, so it stays a plain `- ` or `> ` line, and the checklist says so.
+
+**Marker words are not text:** `{right}` and `{first}` are real words, so they're left out of card-name and dictionary marks, backlinks, Ctrl+K and Find. `mask_layout` blanks them keeping offsets. A search that itself holds `{` or `:::` still finds them.
+
+**Acceptance proposed (`e_speed`):** no markers within 2 ms of the old code; 4% marked, median at or under 35 ms; a whole chapter in `::: justify first`, median at or under 30 ms, with the Enter key measured there. 1% isn't repeated, since 4% bounds it.
+
+### P2: state when paused (2026-11-06)
+The user approved about 7 minutes, then all of it at 625 s, and installed `markdown-it-py` themselves (the install was refused to me by the permission system). The user approved partial growth over a passage.
+
+**Acceptance (`e_speed`, 2 rounds, no CPU slowing):**
+| Chapter | Old code, median / p95 | Now, median / p95 | Limit | Result |
+|---|---|---|---|---|
+| No markers | 21.9 / 27.9 ms | 24.6 / 28.9 ms | within 2 ms | **not met** (+2.7 ms median, +1.0 ms p95) |
+| 4% marked | 21.9 / 28.0 ms | 31.4 / 36.1 ms | median at or under 35 ms | met |
+| Whole chapter in `::: justify first` | 22.1 / 28.0 ms | 26.2 / 28.6 ms | median at or under 30 ms | met |
+
+Also: closing a marker at 4% 100.4 ms median, slowest 126.5 (57.7 and 75.1 in P1); Enter 58.2 ms at 4%, 33.2 ms in the passage; Ctrl+Z 78.1 ms at 4%; pasting 50,000 words 478 ms, exact.
+
+**Found and fixed while checking:** a page freeze. A span that is a whole line keeps what's inserted over it, so the line stayed wrong and the rebuild's own input event started another, forever. P1's code has the same path. A rebuild no longer triggers a check, a whole-line span gets a second approach, and a line that still won't come right is left plain and not retried.
+
+**Passing:** `e2_format` 72, `e1_format` 69, `m2_writing` 47, `m3_links` 49, `m4_backlinks` 33, `f5_marks` 39, `b4_history` 25, `b5_export` 17, the fast tier 574, `test_manuscript_format` 142 with the real CommonMark test.
+
+**Time:** about 690 s (`e2_format` 272 s, 234 s of it two hung runs; `e_speed` 121 s; the other Edge checks 151 s; fast tier 133 s; the rest about 15 s).
+
+### P2: the re-measure, at the user's word (2026-11-06)
+The user chose to fix and re-measure, with 120 keys a side (`e_speed.py 4 none,4`). The three fixes:
+- **`aria-disabled`** is set only when it changes, as `aria-pressed` was.
+- **Plain typing** in a plain line takes a fast path: one text node read, no Range made, no line-marker check. The toolbar's refresh reads a plain line's text and its attributes, nothing more.
+- **The rebuild** finds the caret by its line, not by reading the chapter; it reads the whole text once to check nothing changed, not after each step; and it works out layout only when lines came or went or a marked line was touched.
+
+| Chapter | Old code, median / p95 | Now, median / p95 | Limit | Result |
+|---|---|---|---|---|
+| No markers | 20.8 / 21.2 ms | 20.8 / 22.6 ms | within 2 ms | **met** |
+| 4% marked | 20.7 / 21.2 ms | 21.3 / 26.9 ms | median at or under 35 ms | **met** |
+| The key that closes a marker, 4% | 18.2 ms median | 51.0 ms median, 55.6 p95, 56.2 slowest | p95 at or under 100 ms; aim near P1's 57.7 median | **met** |
+
+- **How to read these:** the machine was in its fast state, so the script slowed the CPU 2x until the old code read over 20 ms, as it's written to. Medians near 21 ms sit on a frame boundary, so they can hide a small difference; the p95s show one (+1.4 and +5.7 ms). These aren't directly comparable with the 31.4 ms of the earlier run, which was the machine's natural slow state at CPU 1x.
+- **Also:** Enter at 4% 34.0 ms (old code 23.0), Ctrl+Z 54.5 ms median, opening the long chapter at 4% 422 ms (old code 305), pasting 50,000 words at 4% 199 ms, exact.
+- **The whole chapter in a passage** wasn't measured again; it met its limit before these fixes, which only remove work.
+
+**P2's first-run time table is under "state when paused" above.** This re-measure added: `e1_format` 19 s and `e2_format` 15 s (both passing), `e_speed` 112 s. **P2 total: about 840 s.**

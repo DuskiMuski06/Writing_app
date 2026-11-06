@@ -54,7 +54,7 @@ TRUE = f"""{TEXT}.then(async (m) => {{
   const wanted = m.blocks(copy).map((b) => b.innerHTML).join('|');
   return html === wanted ? '' : html + ' WANTED ' + wanted;
 }})"""
-PRESSED = f"[...document.querySelectorAll('{PANE} .ms-format-button')].map((b) => b.getAttribute('aria-pressed') === 'true')"
+PRESSED = f"[...document.querySelectorAll('{PANE} .ms-format-button')].slice(0, 3).map((b) => b.getAttribute('aria-pressed') === 'true')"
 
 
 def server_text():
@@ -116,7 +116,7 @@ try:
         last = page.evaluate("document.activeElement.getAttribute('aria-label')")
         page.keyboard.press("ArrowRight")
         wrapped = page.evaluate("document.activeElement.getAttribute('aria-label')")
-        check("...arrow keys, Home and End move inside it, one tab stop", (focused, last, wrapped) == ("Italic", "Underline", "Bold")
+        check("...arrow keys, Home and End move inside it, one tab stop", (focused, last, wrapped) == ("Italic", "Decrease indent", "Bold")
               and page.evaluate(f"[...document.querySelectorAll('{PANE} .ms-format-button')].filter((b) => b.tabIndex === 0).length") == 1)
 
         # --- the shortcuts: only markers, one Ctrl+Z, the selection kept ---
@@ -424,7 +424,8 @@ try:
             }
             return out;
           };
-          const shape = (el) => (/^H\\d$/.test(el.nodeName) ? ['h', Number(el.nodeName[1]) - 1, ...kids(el)] : [names[el.nodeName], ...kids(el)]);
+          const layout = (el) => { const l = {}; for (const c of el.classList) { let m; if ((m = /^ms-align-(.+)/.exec(c))) l.align = m[1]; if (c === 'ms-first') l.first = true; if ((m = /^ms-indent-(\\d)/.exec(c))) l.indent = Number(m[1]); } return Object.keys(l).length ? [l] : []; };
+          const shape = (el) => (/^H\\d$/.test(el.nodeName) ? ['h', Number(el.nodeName[1]) - 1, ...layout(el), ...kids(el)] : el.nodeName === 'DIV' ? ['passage', ...layout(el), ...[...el.children].map(shape)] : [names[el.nodeName], ...layout(el), ...kids(el)]);
           const norm = (b) => { const head = b[0] === 'h' ? 2 : 1; const out = b.slice(0, head); for (const n of b.slice(head)) { const p = Array.isArray(n) ? norm(n) : n; if (typeof p === 'string' && out.length > head && typeof out[out.length - 1] === 'string') out[out.length - 1] += p; else out.push(p); } return out; };
           const bad = [];
           for (const [text, want] of cases) {

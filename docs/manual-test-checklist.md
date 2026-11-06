@@ -915,3 +915,40 @@ Open a chapter in a scratch world. Nothing here needs real text.
 **Two limits you accepted (2026-11-05): not faults**
 - [ ] **42.13** In `very **bold** word`, Find and Ctrl+K don't find the phrase `very bold word`. They do find `bold` on its own, and `**bold**` with its markers.
 - [ ] **42.14** A card name split by a marker (`**First** Last` for a card called "First Last") isn't marked as that card. A whole name inside a marker (`**First Last**`) is.
+
+## 43. Alignment and indentation (§18, P2)
+
+Open a chapter in a scratch world. Nothing here needs real text.
+
+**Only a real browser can check these (automation can't press the browser's own keys)**
+- [ ] **43.1** With the caret in a line, press **Ctrl+E**. The line centres, and the address bar doesn't take the focus.
+- [ ] **43.2** Press **Ctrl+M**. The line indents, and the tab doesn't mute (no muted icon on the tab).
+- [ ] **43.3** Press **Ctrl+Shift+M**. The indent goes down a level, and no switch-user or guest window opens. If one does, tell me: decrease indent becomes a button only.
+
+**A line that freezes the page was fixed here (§18, P2): please try these**
+- [ ] **43.4** Make a line that is only `**word**`. Put the caret after the first star and press Backspace. The page stays responsive and the line turns plain. Ctrl+Z brings the bold back.
+- [ ] **43.5** Do the same on a line that is only `::: center`, and on a line that is only `{center} ` (with nothing after it, then type some words: they aren't faded).
+
+**Only a real Spanish keyboard can check this**
+- [ ] **43.6** In a centred line and inside a passage, type ´ then a, and ¨ then u. You get **á** and **ü**, once each, and the line stays as it was.
+
+**How it looks**
+- [ ] **43.7** In each of the four styles, the row shows three groups, the icons say what they do, and the alignment in effect has a bar under it. **Decrease indent** looks disabled on a line with no indent.
+- [ ] **43.8** A centred line's faded marker counts in the centring, so in Writing mode the line sits slightly off. In **Read** it's truly centred, with no marker. That's expected.
+- [ ] **43.9** Make the window narrow: the row wraps, and no button is cut off.
+
+**One line, several lines, a passage**
+- [ ] **43.10** With the caret on a line, use each alignment button. Pressing the one already on goes back to left. The caret stays on the same letter, and one Ctrl+Z takes back each press.
+- [ ] **43.11** Select across several lines and press **Centre**. `::: center` and `:::` appear around them, faded. Press **Justify** with the caret inside: the opening line changes. Press **Align left**: both fences go.
+- [ ] **43.12** Select from a line above a passage into the middle of it, and press an alignment button. It becomes one passage over all of it.
+- [ ] **43.13** Press Enter inside a passage: the new line is formatted like the rest. Press Enter on a `{center}` line: the new line is left-aligned.
+- [ ] **43.14** Delete a character from a closing `:::`. The passage goes plain straight away. Ctrl+Z brings it back.
+
+**The same text everywhere**
+- [ ] **43.15** **Print…** in the planner's compile dialog shows the same alignment and indents as Reading mode.
+- [ ] **43.16** In the exported Markdown, open it in a Markdown viewer you use: `**bold**` inside a centred line and inside a centred passage comes out bold.
+- [ ] **43.17** Alignment on a list item or a quote shows in Reading mode and print, but not in the Markdown export: that line stays a plain `- ` or `> ` line. Expected.
+
+**A marker's words aren't your words**
+- [ ] **43.18** With a card called "Right": `{right} some text` isn't marked as that card and isn't counted under Mentions here. The word Right in the text itself is.
+- [ ] **43.19** **Find** doesn't count the `right` in `{right}` or `::: right`, and **Replace all** leaves them alone. Searching for `{right}` itself does find it.

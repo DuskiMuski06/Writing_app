@@ -12,6 +12,11 @@
 //   _italic_       the same, with _
 //   ++underline++  hugs its text on both sides; no letter, digit, _ or + outside
 // A [[link]] is one object, so markers inside it are never formatting.
+//
+// Line markers and passages (P2). A line may start {center}, {right}, {justify},
+// {first}, {indent} or {indent 2} (levels 1 to 4), several in one: {justify first}.
+// Passages are ::: center ... ::: with the same words. They don't nest: a fence inside
+// a passage is plain text, and so is one that's never closed. Left is no marker.
 import { LINK_SOURCE } from "./links.js";
 
 const OBJECT = "￼";  // stands for an object in the text a stage's pattern reads
@@ -77,7 +82,8 @@ export function parseInline(line) {
   return text && (MAY_HAVE_MARKER.test(text) || text.includes("[[")) ? parse(atomsOf(text), 0) : text ? [text] : [];
 }
 
-export const mayHaveMarker = (line) => MAY_HAVE_MARKER.test(line);
+// Whether a line needs more than its text to be shown: inline markers, a line marker or a fence.
+export const mayHaveMarker = (line) => MAY_HAVE_MARKER.test(line) || line[0] === "{" || /^\s*:::/.test(line);
 
 // --- blocks: what Reading mode and print draw ---
 
@@ -90,12 +96,63 @@ const NUMBERED = new RegExp(`^${SP}*[0-9]+[.)]${SP}+(.*)$`);
 const QUOTE_START = new RegExp(`^>${SP}*`);
 const NOT_BLANK = new RegExp(`[^${SPACE}]`);
 
-/** The text as blocks: { k: "p"|"quote", kids }, { k: "h", level, kids }, { k: "list", ordered, items }, { k: "break" }. */
-export function parseBlocks(text) {
+// --- line markers and passages ---
+
+const WORD = "(?:center|right|justify|first|indent(?: [1-4])?)";
+const MARKER = new RegExp(`^\\{(${WORD}(?: ${WORD})*)\\}(?:${SP}|$)`);
+const FENCE_OPEN = new RegExp(`^${SP}*:::${SP}+(${WORD}(?:${SP}+${WORD})*)${SP}*$`);
+const FENCE_CLOSE = new RegExp(`^${SP}*:::${SP}*$`);
+export const MAX_INDENT = 4;
+
+function layoutOf(words) {
+  const layout = {};
+  for (const [word, level] of words.matchAll(/center|right|justify|first|indent(?: ([1-4]))?/g)) {
+    if (word === "first") layout.first = true;
+    else if (word.startsWith("indent")) layout.indent = Number(level || 1);
+    else layout.align = word;
+  }
+  return layout;
+}
+
+function parseMarker(line) {
+  const match = MARKER.exec(line);
+  return match ? { length: match[0].length, layout: layoutOf(match[1]) } : null;
+}
+
+function layoutWords(layout) {
+  return [layout.align, layout.first ? "first" : "", layout.indent ? (layout.indent === 1 ? "indent" : `indent ${layout.indent}`) : ""].filter(Boolean).join(" ");
+}
+
+/** The passages in these lines, with both their fences: [{ open, close, layout }]. */
+export function passages(lines) {
+  const out = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const open = FENCE_OPEN.exec(lines[i]);
+    if (!open) continue;
+    let close = i + 1;
+    while (close < lines.length && !FENCE_CLOSE.test(lines[close])) close += 1;
+    if (close >= lines.length) continue;  // never closed: plain text, and so are later openings
+    out.push({ open: i, close, layout: layoutOf(open[1]) });
+    i = close;
+  }
+  return out;
+}
+
+function blocksIn(lines, from, to, opening) {
   const out = [];
   let list = null;
-  for (const raw of String(text ?? "").split("\n")) {
-    const line = raw.replace(/\r/g, "");
+  for (let i = from; i < to; i += 1) {
+    const passage = opening?.get(i);
+    if (passage) {
+      list = null;
+      out.push({ k: "passage", layout: passage.layout, blocks: blocksIn(lines, i + 1, passage.close, null) });
+      i = passage.close;
+      continue;
+    }
+    const whole = lines[i].replace(/\r/g, "");
+    const marker = parseMarker(whole);
+    const line = marker ? whole.slice(marker.length) : whole;
+    const own = marker ? { layout: marker.layout } : {};
     if (BREAK.test(line)) {
       list = null;
       out.push({ k: "break" });
@@ -110,23 +167,31 @@ export function parseBlocks(text) {
         list = { k: "list", ordered, items: [] };
         out.push(list);
       }
-      list.items.push(parseInline((bullet || numbered)[1]));
+      list.items.push({ kids: parseInline((bullet || numbered)[1]), ...own });
       continue;
     }
     list = null;
-    if (heading) out.push({ k: "h", level: heading[1].length, kids: parseInline(heading[2]) });
-    else if (line.startsWith(">")) out.push({ k: "quote", kids: parseInline(line.replace(QUOTE_START, "")) });
-    else if (NOT_BLANK.test(line)) out.push({ k: "p", kids: parseInline(line) });
+    if (heading) out.push({ k: "h", level: heading[1].length, kids: parseInline(heading[2]), ...own });
+    else if (line.startsWith(">")) out.push({ k: "quote", kids: parseInline(line.replace(QUOTE_START, "")), ...own });
+    else if (NOT_BLANK.test(line)) out.push({ k: "p", kids: parseInline(line), ...own });
   }
   return out;
 }
 
+/** The text as blocks: { k: "p"|"quote", kids, layout? }, { k: "h", level, kids, layout? },
+ *  { k: "list", ordered, items: [{ kids, layout? }] }, { k: "break" }, { k: "passage", layout, blocks }. */
+export function parseBlocks(text) {
+  const lines = String(text ?? "").split("\n");
+  return blocksIn(lines, 0, lines.length, new Map(passages(lines).map((passage) => [passage.open, passage])));
+}
+
 // --- the word count ---
 
-// The words a line marker or fence may use (they format from P2 on; never counted as words from now).
-const LAYOUT = "(?:center|right|justify|first|indent(?: [1-9])?|verse|epigraph|document)";
-const FENCE = new RegExp(`^${SP}*:::(?:${SP}+${LAYOUT}(?:${SP}+${LAYOUT})*)?${SP}*$`);
-const LINE_MARKER = new RegExp(`^\\{${LAYOUT}(?: ${LAYOUT})*\\}(?=${SP}|$)`);
+// What's only markup on a line. A fence-shaped line never counts, closed or not, so the
+// total doesn't jump while a passage is being typed; verse, epigraph and document format from P3.
+const FENCE_WORD = `(?:${WORD}|verse|epigraph|document)`;
+const FENCE = new RegExp(`^${SP}*:::(?:${SP}+${FENCE_WORD}(?:${SP}+${FENCE_WORD})*)?${SP}*$`);
+const LINE_MARKER = new RegExp(`^\\{${WORD}(?: ${WORD})*\\}(?=${SP}|$)`);
 const PAGE_BREAK = new RegExp(`^${SP}*\\{pagebreak\\}${SP}*$`);
 const LIST_TOKEN = /^(?:[-*]|[0-9]+[.)])$/;
 const ONLY_MARKER = /^(?:\*{2,}|\+{2,})$/;
@@ -178,7 +243,7 @@ function layout(line) {
 
 const IS_SPACE = new RegExp(SP);
 const IS_WORD = new RegExp(W, "u");
-const PREFIX = new RegExp(`^(?:#{1,6}${SP}+|>${SP}*|${SP}*[-*]${SP}+|${SP}*[0-9]+[.)]${SP}+|\\{${LAYOUT}(?: ${LAYOUT})*\\}${SP}+)`);
+const PREFIX = new RegExp(`^(?:\\{${WORD}(?: ${WORD})*\\}(?:${SP}|$))?(?:#{1,6}${SP}+|>${SP}*|${SP}*[-*]${SP}+|${SP}*[0-9]+[.)]${SP}+)?`);
 const isSpace = (ch) => IS_SPACE.test(ch);
 // A letter, digit or the marks inside a word. Spanish words come through whole.
 const inWord = (line, at) => at >= 0 && at < line.length && (IS_WORD.test(line[at]) || /[\p{M}]/u.test(line[at]));
@@ -202,9 +267,12 @@ function runAt(runs, kind, from, to) {
   return runs.find((run) => run.kind === kind && (from === to ? run.innerStart <= from && to <= run.innerEnd : run.start <= from && to <= run.end));
 }
 
+// A scene break or a fence holds nothing to format.
+const notText = (line) => BREAK.test(line) || FENCE.test(line);
+
 // Whether this much of a line has this formatting. A caret counts by the run it's in.
 function lineFormatted(line, from, to, kind) {
-  if (BREAK.test(line)) return false;
+  if (notText(line)) return false;
   const { runs } = layout(line);
   if (from === to) return Boolean(runAt(runs, kind, from, to)) || emptyPair(line, from, kind);
   const part = trimmed(line, from, to);
@@ -281,8 +349,14 @@ function addEdits(line, from, to, kind) {
 }
 
 function toggleLine(line, from, to, kind, adding) {
-  if (BREAK.test(line)) return { line, edits: [] };
+  if (notText(line)) return { line, edits: [] };
   const info = layout(line);
+  if (from === to && from < (PREFIX.exec(line)?.[0] || "").length) {
+    // A caret inside a line marker: as if just after it. Never markers inside a marker.
+    const after = PREFIX.exec(line)[0].length;
+    const done = toggleLine(line, after, after, kind, adding);
+    return { ...done, caret: done.caret ?? mapped(done.edits, after, false) };
+  }
   if (from === to) {
     const inRun = runAt(info.runs, kind, from, to);
     if (inRun) return { line: applyEdits(line, removeRun(inRun)), edits: removeRun(inRun) };
@@ -329,7 +403,7 @@ function spanOf(text, from, to) {
 
 /** Whether the caret or selection has this formatting: every selected line with text has it. */
 export function isFormatted(text, from, to, kind) {
-  const parts = spanOf(text, from, to).parts.filter((part) => from === to || trimmed(part.line, part.from, part.to));
+  const parts = spanOf(text, from, to).parts.filter((part) => from === to || (!notText(part.line) && trimmed(part.line, part.from, part.to)));
   return parts.length > 0 && parts.every((part) => lineFormatted(part.line, part.from, part.to, kind));
 }
 
@@ -341,7 +415,7 @@ export function isFormatted(text, from, to, kind) {
  */
 export function toggleText(text, from, to, kind) {
   const { parts } = spanOf(text, from, to);
-  const working = from === to ? parts : parts.filter((part) => trimmed(part.line, part.from, part.to));
+  const working = from === to ? parts : parts.filter((part) => !notText(part.line) && trimmed(part.line, part.from, part.to));
   if (!working.length) return null;
   const adding = !working.every((part) => lineFormatted(part.line, part.from, part.to, kind));
   const changed = working.map((part) => ({ ...part, ...toggleLine(part.line, part.from, part.to, kind, adding) }));
@@ -363,5 +437,240 @@ export function toggleText(text, from, to, kind) {
     first: first.index, last: last.index, lines,
     from: before + mapped(first.edits, first.from, true),
     to: before + lengthBeforeLast + mapped(last.edits, last.to, false),
+  };
+}
+
+// --- how a line is shown ---
+
+/** A line as Writing mode shows it: a fence or a line marker faded (k: "mk"), the rest as parseInline. */
+export function lineShape(line) {
+  if (FENCE.test(line)) return [{ k: "mk", text: line }];
+  const marker = parseMarker(line);
+  if (!marker) return parseInline(line);
+  return [{ k: "mk", text: line.slice(0, marker.length) }, ...parseInline(line.slice(marker.length))];
+}
+
+export const isFence = (line) => FENCE.test(line);
+
+/** What each line should look like: null, { fence: true }, or { align, first, indent, own }, passages and own markers together. */
+export function lineLayouts(lines) {
+  const out = new Array(lines.length).fill(null);
+  for (const { open, close, layout } of passages(lines)) {
+    for (let i = open + 1; i < close; i += 1) out[i] = layout;
+  }
+  lines.forEach((line, i) => {
+    if (FENCE.test(line)) {
+      out[i] = { fence: true };
+      return;
+    }
+    const marker = line[0] === "{" ? parseMarker(line) : null;
+    if (!marker) return;
+    const base = out[i] || {};
+    const indent = (base.indent || 0) + (marker.layout.indent || 0);
+    out[i] = { align: marker.layout.align || base.align, first: marker.layout.first || base.first, indent: indent || undefined, own: true };
+  });
+  return out;
+}
+
+/** Where line markers and fences are: [from, to] in the text. They aren't the writer's words. */
+export function layoutRanges(text) {
+  const out = [];
+  let start = 0;
+  for (const line of String(text ?? "").split("\n")) {
+    if (FENCE.test(line)) out.push([start, start + line.length]);
+    else {
+      const match = line[0] === "{" ? LINE_MARKER.exec(line) : null;
+      if (match) out.push([start, start + match[0].length]);
+    }
+    start += line.length + 1;
+  }
+  return out;
+}
+
+/** The text with line markers and fences blanked, every offset unchanged. */
+export function maskLayout(text) {
+  let out = "";
+  let last = 0;
+  const value = String(text ?? "");
+  for (const [from, to] of layoutRanges(value)) {
+    out += value.slice(last, from) + " ".repeat(to - from);
+    last = to;
+  }
+  return out + value.slice(last);
+}
+
+// --- what the alignment and indent buttons do ---
+
+function changedLayout(layout, action) {
+  const next = { ...layout };
+  if (action.align) {
+    if (action.align === "left" || layout.align === action.align) delete next.align;
+    else next.align = action.align;
+  }
+  if (action.first) {
+    if (layout.first) delete next.first;
+    else next.first = true;
+  }
+  if (action.indent) {
+    const level = Math.max(0, Math.min(MAX_INDENT, (layout.indent || 0) + action.indent));
+    if (level) next.indent = level;
+    else delete next.indent;
+  }
+  return next;
+}
+
+const sameLayout = (a, b) => layoutWords(a) === layoutWords(b);
+
+// A line with its own marker as this layout says.
+function withMarker(line, layout) {
+  const marker = parseMarker(line);
+  const rest = marker ? line.slice(marker.length) : line;
+  const words = layoutWords(layout);
+  return words ? `{${words}} ${rest}` : rest;
+}
+
+// What a line keeps of its own marker when a passage takes over what this action sets.
+function withoutAction(line, action) {
+  const marker = parseMarker(line);
+  if (!marker) return line;
+  const kept = { ...marker.layout };
+  if (action.align) delete kept.align;
+  if (action.first) delete kept.first;
+  if (action.indent) delete kept.indent;
+  return sameLayout(kept, marker.layout) ? line : withMarker(line, kept);
+}
+
+const prefixOf = (line) => parseMarker(line)?.length || 0;
+const blankLine = (line) => !NOT_BLANK.test(line);
+
+/**
+ * An alignment or indent action ({ align: "left"|"center"|"right"|"justify" },
+ * { first: true }, { indent: 1 or -1 }) on the caret or selection. One line: its marker.
+ * Several lines: one passage around them. Inside a passage: that passage. Returns the
+ * lines first..last as they should be and the selection on the same letters
+ * ({ first, last, lines, from, to }), or null when nothing would change.
+ */
+export function toggleLayout(text, from, to, action) {
+  const lines = text.split("\n");
+  const starts = [];
+  lines.reduce((at, line, i) => { starts[i] = at; return at + line.length + 1; }, 0);
+  const lineAt = (offset) => {
+    let i = 0;
+    while (i + 1 < lines.length && starts[i + 1] <= offset) i += 1;
+    return i;
+  };
+  let a = lineAt(from);
+  let b = lineAt(to);
+  if (to > from && b > a && starts[b] === to) b -= 1;  // a selection ending where a line begins leaves that line out
+  const all = passages(lines);
+  let touched = all.filter((passage) => passage.open <= b && a <= passage.close);
+  const inside = touched.length === 1 && touched[0].open <= a && b <= touched[0].close;
+  if (!inside && touched.length) {
+    a = Math.min(a, touched[0].open);
+    b = Math.max(b, touched[touched.length - 1].close);
+  }
+  if (!touched.length) {
+    while (a < b && blankLine(lines[a])) a += 1;
+    while (b > a && blankLine(lines[b])) b -= 1;
+    touched = all.filter((passage) => passage.open <= b && a <= passage.close);
+  }
+  let first = a;
+  let last = b;
+  let out;       // the new lines for first..last
+  let source;    // for each of them, the old line it came from
+  if (inside) {
+    const passage = touched[0];
+    const next = changedLayout(passage.layout, action);
+    first = passage.open;
+    last = passage.close;
+    const body = [];
+    source = [];
+    let changed = !sameLayout(next, passage.layout);
+    for (let i = passage.open + 1; i < passage.close; i += 1) {
+      const line = i >= a && i <= b ? withoutAction(lines[i], action) : lines[i];
+      changed = changed || line !== lines[i];
+      body.push(line);
+      source.push(i);
+    }
+    if (!changed) return null;
+    const words = layoutWords(next);
+    out = words ? [`::: ${words}`, ...body, lines[passage.close]] : body;
+    source = words ? [passage.open, ...source, passage.close] : source;
+  } else if (a === b) {
+    if (BREAK.test(lines[a]) || FENCE.test(lines[a])) return null;
+    const mine = parseMarker(lines[a])?.layout || {};
+    const next = changedLayout(mine, action);
+    if (sameLayout(next, mine)) return null;
+    out = [withMarker(lines[a], next)];
+    source = [a];
+  } else {
+    const base = touched[0]?.layout || {};
+    const next = changedLayout(base, action);
+    const fences = new Set(touched.flatMap((passage) => [passage.open, passage.close]));
+    const body = [];
+    source = [];
+    let changed = !sameLayout(next, base) || touched.length > 1;
+    for (let i = a; i <= b; i += 1) {
+      if (fences.has(i)) continue;
+      const line = withoutAction(lines[i], action);
+      changed = changed || line !== lines[i];
+      body.push(line);
+      source.push(i);
+    }
+    if (!changed) return null;
+    const words = layoutWords(next);
+    out = words ? [`::: ${words}`, ...body, ":::"] : body;
+    if (words) source = [touched[0]?.open ?? -1, ...source, touched[touched.length - 1]?.close ?? -1];
+  }
+  if (!out.length) {
+    out = [""];
+    source = [-1];
+  }
+  const oldLength = lines.slice(first, last + 1).join("\n").length;
+  const delta = out.join("\n").length - oldLength;
+  const newStart = (i) => starts[first] + out.slice(0, i).reduce((n, line) => n + line.length + 1, 0);
+  const place = (offset) => {
+    const i = lineAt(offset);
+    if (i < first) return offset;
+    if (i > last) return offset + delta;
+    const at = source.indexOf(i);
+    if (at < 0) {
+      // A line that's gone (a fence): the start of what follows.
+      const next = source.findIndex((old) => old > i);
+      return next < 0 ? starts[first] + out.join("\n").length : newStart(next) + prefixOf(out[next]);
+    }
+    const column = offset - starts[i];
+    const before = prefixOf(lines[i]);
+    const after = prefixOf(out[at]);
+    // On a fence of a passage that stays, the fence's own text is what changed: its end.
+    if (FENCE.test(lines[i])) return newStart(at) + Math.min(column, out[at].length);
+    return newStart(at) + (column <= before ? after : column - before + after);
+  };
+  return { first, last, lines: out, from: place(from), to: place(to) };
+}
+
+/** What the caret or selection has: { align, first, indent } (align null when the lines differ). */
+export function layoutState(text, from, to) {
+  const lines = text.split("\n");
+  const layouts = lineLayouts(lines);
+  const all = passages(lines);
+  let start = 0;
+  const parts = [];
+  lines.forEach((line, i) => {
+    const end = start + line.length;
+    if (end >= from && start <= to && !(to > from && (start === to || end === from))) parts.push(i);
+    start = end + 1;
+  });
+  const states = parts.map((i) => {
+    if (layouts[i]?.fence) return all.find((passage) => passage.open === i || passage.close === i)?.layout || {};
+    return layouts[i] || {};
+  });
+  const used = parts.length > 1 ? states.filter((_, n) => !blankLine(lines[parts[n]]) && !layouts[parts[n]]?.fence) : states;
+  if (!used.length) return { align: "left", first: false, indent: 0 };
+  const aligns = new Set(used.map((state) => state.align || "left"));
+  return {
+    align: aligns.size === 1 ? [...aligns][0] : null,
+    first: used.every((state) => state.first),
+    indent: Math.min(...used.map((state) => state.indent || 0)),
   };
 }

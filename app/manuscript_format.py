@@ -11,9 +11,15 @@ order, each stage seeing what earlier ones made as a single object:
   ++underline++  hugs its text on both sides; no letter, digit, _ or + outside
 A [[link]] is one object, so markers inside it are never formatting.
 
+Line markers and passages (P2). A line may start {center}, {right}, {justify},
+{first}, {indent} or {indent 2} (levels 1 to 4), several in one: {justify first}.
+Passages are ::: center ... ::: with the same words. They don't nest: a fence inside
+a passage is plain text, and so is one that's never closed. Left is no marker.
+
 The stored text is never changed by anything here.
 """
 
+import html
 import re
 from typing import Any, Callable
 
@@ -94,12 +100,66 @@ _QUOTE_START = re.compile(f"^>{_SP}*")
 _NOT_BLANK = re.compile(f"[^{_SPACE}]")
 
 
-def parse_blocks(text: str) -> list[dict[str, Any]]:
-    """The text as blocks: {k: "p"|"quote", kids}, {k: "h", level, kids}, {k: "list", ordered, items}, {k: "break"}."""
+# --- line markers and passages ---
+
+_WORD = r"(?:center|right|justify|first|indent(?: [1-4])?)"
+_MARKER = re.compile(rf"^\{{({_WORD}(?: {_WORD})*)\}}(?:{_SP}|$)")
+_FENCE_OPEN = re.compile(f"^{_SP}*:::{_SP}+({_WORD}(?:{_SP}+{_WORD})*){_SP}*$")
+_FENCE_CLOSE = re.compile(f"^{_SP}*:::{_SP}*$")
+_LAYOUT_WORD = re.compile(r"center|right|justify|first|indent(?: ([1-4]))?")
+
+
+def _layout_of(words: str) -> dict[str, Any]:
+    layout: dict[str, Any] = {}
+    for match in _LAYOUT_WORD.finditer(words):
+        word = match.group(0)
+        if word == "first":
+            layout["first"] = True
+        elif word.startswith("indent"):
+            layout["indent"] = int(match.group(1) or 1)
+        else:
+            layout["align"] = word
+    return layout
+
+
+def _parse_marker(line: str) -> tuple[int, dict[str, Any]] | None:
+    match = _MARKER.match(line)
+    return (match.end(), _layout_of(match.group(1))) if match else None
+
+
+def passages(lines: list[str]) -> list[dict[str, Any]]:
+    """The passages in these lines, with both their fences: [{open, close, layout}]."""
+    out = []
+    i = 0
+    while i < len(lines):
+        opening = _FENCE_OPEN.match(lines[i])
+        if opening:
+            close = i + 1
+            while close < len(lines) and not _FENCE_CLOSE.match(lines[close]):
+                close += 1
+            if close < len(lines):  # never closed: plain text, and so are later openings
+                out.append({"open": i, "close": close, "layout": _layout_of(opening.group(1))})
+                i = close
+        i += 1
+    return out
+
+
+def _blocks_in(lines: list[str], start: int, end: int, opening: dict[int, dict[str, Any]] | None) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     listing: dict[str, Any] | None = None
-    for raw in str(text or "").split("\n"):
-        line = raw.replace("\r", "")
+    i = start
+    while i < end:
+        passage = opening.get(i) if opening else None
+        if passage:
+            listing = None
+            out.append({"k": "passage", "layout": passage["layout"], "blocks": _blocks_in(lines, i + 1, passage["close"], None)})
+            i = passage["close"] + 1
+            continue
+        whole = lines[i].replace("\r", "")
+        i += 1
+        marker = _parse_marker(whole)
+        line = whole[marker[0]:] if marker else whole
+        own = {"layout": marker[1]} if marker else {}
         if BREAK.match(line):
             listing = None
             out.append({"k": "break"})
@@ -111,25 +171,33 @@ def parse_blocks(text: str) -> list[dict[str, Any]]:
             if listing is None or listing["ordered"] != ordered:
                 listing = {"k": "list", "ordered": ordered, "items": []}
                 out.append(listing)
-            listing["items"].append(parse_inline((bullet or numbered).group(1)))
+            listing["items"].append({"kids": parse_inline((bullet or numbered).group(1)), **own})
             continue
         listing = None
         heading = _HEADING.match(line)
         if heading:
-            out.append({"k": "h", "level": len(heading.group(1)), "kids": parse_inline(heading.group(2))})
+            out.append({"k": "h", "level": len(heading.group(1)), "kids": parse_inline(heading.group(2)), **own})
         elif line.startswith(">"):
-            out.append({"k": "quote", "kids": parse_inline(_QUOTE_START.sub("", line))})
+            out.append({"k": "quote", "kids": parse_inline(_QUOTE_START.sub("", line)), **own})
         elif _NOT_BLANK.search(line):
-            out.append({"k": "p", "kids": parse_inline(line)})
+            out.append({"k": "p", "kids": parse_inline(line), **own})
     return out
+
+
+def parse_blocks(text: str) -> list[dict[str, Any]]:
+    """The text as blocks: {k: "p"|"quote", kids, layout?}, {k: "h", level, kids, layout?},
+    {k: "list", ordered, items: [{kids, layout?}]}, {k: "break"}, {k: "passage", layout, blocks}."""
+    lines = str(text or "").split("\n")
+    return _blocks_in(lines, 0, len(lines), {p["open"]: p for p in passages(lines)})
 
 
 # --- the word count ---
 
-# The words a line marker or fence may use (they format from P2 on; never counted as words from now).
-_LAYOUT = r"(?:center|right|justify|first|indent(?: [1-9])?|verse|epigraph|document)"
-_FENCE = re.compile(f"^{_SP}*:::(?:{_SP}+{_LAYOUT}(?:{_SP}+{_LAYOUT})*)?{_SP}*$")
-_LINE_MARKER = re.compile(rf"^\{{{_LAYOUT}(?: {_LAYOUT})*\}}(?={_SP}|$)")
+# What's only markup on a line. A fence-shaped line never counts, closed or not, so the
+# total doesn't jump while a passage is being typed; verse, epigraph and document format from P3.
+_FENCE_WORD = rf"(?:{_WORD}|verse|epigraph|document)"
+_FENCE = re.compile(f"^{_SP}*:::(?:{_SP}+{_FENCE_WORD}(?:{_SP}+{_FENCE_WORD})*)?{_SP}*$")
+_LINE_MARKER = re.compile(rf"^\{{{_WORD}(?: {_WORD})*\}}(?={_SP}|$)")
 _PAGE_BREAK = re.compile(rf"^{_SP}*\{{pagebreak\}}{_SP}*$")
 _HEADING_TOKEN = re.compile(r"^#{1,6}$")
 _LIST_TOKEN = re.compile(r"^(?:[-*]|[0-9]+[.)])$")
@@ -176,6 +244,124 @@ def markdown_line(line: str, words: Label) -> str:
                 parts.append(node["open"] + out(node["kids"]) + node["close"])
         return "".join(parts)
     return out(parse_inline(line))
+
+
+_HTML_TAGS = {"b": "strong", "i": "em", "u": "u"}
+
+
+def _html_inline(nodes: list[Node], words: Label) -> str:
+    """Inline formatting as tags and text escaped: CommonMark doesn't read Markdown
+    inside an HTML block, so inside a <p align> or a heading it has to be HTML."""
+    parts = []
+    for node in nodes:
+        if isinstance(node, str):
+            parts.append(html.escape(node, quote=False))
+        elif node["k"] == "link":
+            parts.append(html.escape(words(node["raw"]), quote=False))
+        else:
+            tag = _HTML_TAGS[node["k"]]
+            parts.append(f"<{tag}>{_html_inline(node['kids'], words)}</{tag}>")
+    return "".join(parts)
+
+
+def _margin(level: int) -> str:
+    return f"margin-left:{level * 2}em"
+
+
+def _markdown_marked(line: str, marker: tuple[int, dict[str, Any]], words: Label, in_passage: bool) -> list[str]:
+    """A line with its own marker, as Markdown lines. A marker on a list item or a
+    quote can't be carried: it stays a plain Markdown line."""
+    rest = line[marker[0]:]
+    layout = marker[1]
+    if not rest.strip():
+        return []
+    if _BULLET.match(rest) or _NUMBERED.match(rest) or rest.startswith(">"):
+        return [markdown_line(rest, words)]
+    align, first, indent = layout.get("align"), layout.get("first"), layout.get("indent")
+    lead = "&emsp;" if first else ""
+    heading = _HEADING.match(rest)
+    if heading:
+        level = len(heading.group(1))
+        attribute = f' align="{align}"' if align else ""
+        body = [f"<h{level}{attribute}>{_html_inline(parse_inline(heading.group(2)), words)}</h{level}>"] if align else [markdown_line(rest, words)]
+    elif align:
+        body = [f'<p align="{align}">{lead}{_html_inline(parse_inline(rest), words)}</p>']
+    else:
+        body = [lead + markdown_line(rest, words)]
+    if indent:
+        return [f'<div style="{_margin(indent)}">', "", *body, "", "</div>"]
+    return body
+
+
+def markdown_text(text: str, words: Label, scene_break: str) -> list[str]:
+    """The chapter as Markdown lines: unmarked lines as typed, a marked line or a passage
+    as HTML with blank lines round it, which is what lets Markdown inside <div> be read."""
+    lines = text.split("\n")
+    opening = {p["open"]: p for p in passages(lines)}
+    out: list[str] = []
+
+    def apart(block: list[str]) -> None:
+        if not block:
+            return
+        if out and out[-1] != "":
+            out.append("")
+        out.extend(block)
+        out.append("")
+
+    def one(line: str, in_passage: bool) -> list[str]:
+        if BREAK.match(line):
+            return [scene_break]
+        marker = _parse_marker(line)
+        if marker and BREAK.match(line[marker[0]:]):
+            return [scene_break]
+        return _markdown_marked(line, marker, words, in_passage) if marker else [markdown_line(line, words)]
+
+    i = 0
+    while i < len(lines):
+        passage = opening.get(i)
+        if not passage:
+            line = lines[i]
+            i += 1
+            if _parse_marker(line):
+                apart(one(line, False))
+            else:
+                out.extend(one(line, False))
+            continue
+        layout = passage["layout"]
+        inner: list[str] = []
+        for line in lines[i + 1:passage["close"]]:
+            if not line.strip():
+                continue
+            marked = _parse_marker(line)
+            own_first = marked[1].get("first") if marked else False
+            piece = one(line, True)
+            # The passage's first-line indent, on what isn't HTML with a place for it already.
+            if layout.get("first") and not own_first and piece and not piece[0].startswith("<") and not _BREAK_OR_LIST(line):
+                piece = ["&emsp;" + piece[0], *piece[1:]]
+            if inner:
+                inner.append("")  # each line its own paragraph, as Reading mode and print show it
+            inner.extend(piece)
+        attributes = (f' align="{layout["align"]}"' if layout.get("align") else "") + (f' style="{_margin(layout["indent"])}"' if layout.get("indent") else "")
+        apart([f"<div{attributes}>", "", *inner, "", "</div>"] if attributes else inner)
+        i = passage["close"] + 1
+    return out
+
+
+def _BREAK_OR_LIST(line: str) -> bool:
+    return bool(BREAK.match(line) or _BULLET.match(line) or _NUMBERED.match(line) or _HEADING.match(line) or line.startswith(">"))
+
+
+def mask_layout(text: str) -> str:
+    """The text with line markers and fences blanked, every offset unchanged: their
+    words ({right}, {first}) aren't the writer's, for names, search and snippets."""
+    out = []
+    for line in str(text or "").split("\n"):
+        if _FENCE.match(line):
+            out.append(" " * len(line))
+        else:
+            match = _LINE_MARKER.match(line) if line[:1] == "{" else None
+            out.append(" " * match.end() + line[match.end():] if match else line)
+    return "\n".join(out)
 
 
 def plain_snippet(piece: dict[str, Any], utf16: Callable[[str, int], int]) -> dict[str, Any]:

@@ -6,6 +6,7 @@
 // everything in one undoable edit, and offers Undo.
 import { h, icon, iconButton, uid } from "../dom.js";
 import { bulkEdit } from "./bulk.js";
+import { layoutRanges } from "./format.js";
 import { insertText, rangeFor, readText, select } from "./text.js";
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -91,7 +92,15 @@ export class FindBar {
     if (needle) {
       const text = readText(this.view.editor);
       const pattern = new RegExp(escapeRegExp(needle), this.matchCase.checked ? "gu" : "giu");
-      for (const m of text.matchAll(pattern)) this.matches.push([m.index, m.index + m[0].length]);
+      // A marker's words aren't the writer's: Replace all must never turn {right} into something
+      // else. A search that itself holds { or ::: is asking for them.
+      const skip = /[{]|:::/.test(needle) ? [] : layoutRanges(text);
+      let next = 0;
+      for (const m of text.matchAll(pattern)) {
+        const end = m.index + m[0].length;
+        while (next < skip.length && skip[next][1] <= m.index) next += 1;
+        if (next >= skip.length || end <= skip[next][0]) this.matches.push([m.index, end]);
+      }
     }
     if (!keep || this.current >= this.matches.length) this.current = this.matches.length ? 0 : -1;
     this.paint();
@@ -141,7 +150,10 @@ export class FindBar {
       message: `Replace ${total === 1 ? "the 1 match" : `all ${total.toLocaleString()} matches`} of “${needle}” with “${replacement}” in this chapter?`,
       confirmLabel: "Replace all",
       note: `Before replacing “${needle}” with “${replacement}”`,
-      transform: (text) => text.replace(pattern, () => replacement),
+      transform: (text) => {
+        const skip = /[{]|:::/.test(needle) ? [] : layoutRanges(text);
+        return text.replace(pattern, (found, at) => (skip.some(([from, to]) => at < to && from < at + found.length) ? found : replacement));
+      },
       done: `Replaced ${total.toLocaleString()} ${total === 1 ? "match" : "matches"}.`,
     });
     if (changed) this.search({ keep: false });

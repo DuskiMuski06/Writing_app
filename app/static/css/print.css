@@ -37,6 +37,14 @@ body.print-page { margin: 0; font-family: var(--font-serif); font-size: 11.5pt; 
 .pr-ms-chapter p { margin: 0 0 0.6em; orphans: 3; widows: 3; overflow-wrap: anywhere; }
 .pr-ms-chapter blockquote { margin: 0 0 0.6em 1.5em; font-style: italic; }
 .pr-break { text-align: center; margin: 1em 0; letter-spacing: .2em; }
+.pr-align-center { text-align: center; }
+.pr-align-right { text-align: right; }
+.pr-align-justify { text-align: justify; }
+.pr-first { text-indent: 1.5em; }
+.pr-indent-1 { padding-left: 2em; }
+.pr-indent-2 { padding-left: 4em; }
+.pr-indent-3 { padding-left: 6em; }
+.pr-indent-4 { padding-left: 8em; }
 /* A card's pictures (P1): whole, never across a page, the caption under each. */
 .pr-figure { margin: 10px 0 14px; break-inside: avoid; page-break-inside: avoid; }
 .pr-figure img { display: block; max-width: 100%; max-height: 120mm; width: auto; height: auto; }

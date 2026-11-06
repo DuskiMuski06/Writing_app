@@ -24,12 +24,13 @@ import { openHistory } from "../history.js";
 import { openMenu } from "../menu.js";
 import { LinkedFrom, MentionsHere } from "../manuscript/backlinks.js";
 import { FindBar } from "../manuscript/find.js";
+import { maskLayout } from "../manuscript/format.js";
 import { FormatBar } from "../manuscript/formatbar.js";
 import { ChapterLinks } from "../manuscript/linking.js";
 import { LinkPicker } from "../manuscript/picker.js";
 import { renderReading } from "../manuscript/reading.js";
 import { ChapterSession, clearDraft, readDraft } from "../manuscript/session.js";
-import { applyText, countWords, historyStep, insertText, rangeFor, readText, setLines, syncLines } from "../manuscript/text.js";
+import { applyText, countWords, formatBusy, historyStep, insertText, rangeFor, readText, setLines, syncLines } from "../manuscript/text.js";
 import { registerKind } from "./index.js";
 
 export const chapterKey = (planId, chapterId) => `${planId}~${chapterId}`;
@@ -300,7 +301,7 @@ class ChapterView {
       this.picker.onInput(event);
       // After the edit's command has returned (the browser refuses a command inside
       // another), and never in a composition or after undo, which would wipe redo.
-      if (!event.isComposing && !this.session.composing && !/^history/.test(event.inputType || "")) queueMicrotask(() => this.syncFormat());
+      if (!formatBusy() && !event.isComposing && !this.session.composing && !/^history/.test(event.inputType || "")) queueMicrotask(() => this.syncFormat());
     });
     editor.addEventListener("compositionstart", () => { this.session.composing = true; });
     editor.addEventListener("compositionend", () => {
@@ -369,7 +370,7 @@ class ChapterView {
       this.count.textContent = `${words.toLocaleString()} / ${target.toLocaleString()} words · ${text.length.toLocaleString()} characters`;
     }
     this.links.render(text);
-    this.mentions.render(text);
+    this.mentions.render(maskLayout(text));
   }
 
   async editTarget() {

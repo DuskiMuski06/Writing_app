@@ -14,8 +14,12 @@
 // change only through execCommand, as a step that changes no text, and only when a
 // line's markers changed. Undo skips those steps (historyStep). Never during a
 // composition: dead keys and IMEs own the text node until they finish.
+//
+// Alignment and indent (P2) are attributes on a line's block, worked out from the text.
+// They're set by script, outside undo, which never looks at them; after any change to
+// the lines, and after undo or redo, they're worked out again (deriveLayout).
 
-import { countWords as count, mayHaveMarker, parseInline, toggleText } from "./format.js";
+import { countWords as count, lineLayouts, lineShape, mayHaveMarker, toggleLayout, toggleText } from "./format.js";
 
 const NL = "\n";
 
@@ -28,7 +32,7 @@ const MARKER_CLASS = "ms-mk";
 function shown(nodes) {
   const out = [];
   for (const node of nodes) {
-    const piece = typeof node === "string" ? node : node.k === "link" ? node.raw : { ...node, kids: shown(node.kids) };
+    const piece = typeof node === "string" ? node : node.k === "link" ? node.raw : node.k === "mk" ? node : { ...node, kids: shown(node.kids) };
     if (typeof piece === "string" && typeof out[out.length - 1] === "string") out[out.length - 1] += piece;
     else out.push(piece);
   }
@@ -39,6 +43,12 @@ function fill(parent, nodes) {
   for (const node of nodes) {
     if (typeof node === "string") {
       parent.append(node);
+    } else if (node.k === "mk") {
+      const el = document.createElement("span");
+      el.className = MARKER_CLASS;
+      el.spellcheck = false;  // {justify} and the rest aren't the writer's words
+      el.textContent = node.text;
+      parent.append(el);
     } else {
       const span = document.createElement("span");
       span.className = CLASSES[node.k];
@@ -59,7 +69,7 @@ function fill(parent, nodes) {
 function block(line) {
   const div = document.createElement("div");
   if (!line) div.append(document.createElement("br"));
-  else if (mayHaveMarker(line)) fill(div, shown(parseInline(line)));
+  else if (mayHaveMarker(line)) fill(div, shown(lineShape(line)));
   else div.textContent = line;
   return div;
 }
@@ -67,18 +77,20 @@ function block(line) {
 // The same, as markup for execCommand, every piece of text escaped.
 function markup(nodes) {
   return nodes.map((node) => (typeof node === "string" ? escapeHtml(node)
+    : node.k === "mk" ? `<span class="${MARKER_CLASS}" spellcheck="false">${escapeHtml(node.text)}</span>`
     : `<span class="${CLASSES[node.k]}"><span class="${MARKER_CLASS}">${escapeHtml(node.open)}</span>${markup(node.kids)}<span class="${MARKER_CLASS}">${escapeHtml(node.close)}</span></span>`)).join("");
 }
 
 function lineMarkup(line) {
   if (!line) return "<br>";
-  return mayHaveMarker(line) ? markup(shown(parseInline(line))) : escapeHtml(line);
+  return mayHaveMarker(line) ? markup(shown(lineShape(line))) : escapeHtml(line);
 }
 
 /** Replace everything (opening a chapter): not undoable, so only before editing starts. */
 export function setLines(root, text) {
   const lines = String(text ?? "").split(NL);
   root.replaceChildren(...lines.map(block));
+  deriveLayout(root);
 }
 
 /** The text, a line per block. Anything the browser added (a stray <span>, text
@@ -126,7 +138,7 @@ export function blocks(root) {
   const walk = (parent) => {
     for (const child of parent.children) {
       if (child.nodeName === "BR" || child.nodeName === "SPAN") continue;
-      if (child.querySelector("div")) walk(child);
+      if (child.childElementCount && child.querySelector("div")) walk(child);
       else out.push(child);
     }
   };
@@ -189,6 +201,9 @@ function sameChildren(first, stop, nodes) {
         child = child.nextSibling;
       }
       if (text !== node) return false;
+    } else if (node.k === "mk") {
+      if (child === stop || child?.nodeName !== "SPAN" || child.className !== MARKER_CLASS || child.textContent !== node.text) return false;
+      child = child.nextSibling;
     } else {
       if (child === stop || child?.nodeName !== "SPAN" || child.className !== CLASSES[node.k] || child.attributes.length !== 1) return false;
       const open = child.firstChild;
@@ -210,7 +225,7 @@ function lineIsTrue(element) {
     for (const child of element.children) if (child.nodeName !== "BR") return false;
     return true;
   }
-  return sameChildren(element.firstChild, null, shown(parseInline(text)));
+  return sameChildren(element.firstChild, null, shown(lineShape(text)));
 }
 
 // The line a node is in: its nearest block, or a child of the root for anything loose.
@@ -228,8 +243,50 @@ let insertedAt = null;  // { root, index, count }: the lines an insert just touc
 const remembered = new WeakMap();  // root -> what the buttons did, for the selection on undo and redo
 const REMEMBER = 50;
 
-// Rewrite these lines' spans as one undoable step that changes no text.
-function rebuild(root, element) {
+// --- alignment and indent, on the lines ---
+
+const layoutSeen = new WeakMap();  // root -> { divs, blocks }: the number of blocks when last worked out, and a live list
+
+function setAttribute(element, name, value) {
+  if (value === undefined || value === null || value === false) {
+    if (element.hasAttribute(name)) element.removeAttribute(name);
+  } else if (element.getAttribute(name) !== String(value)) {
+    element.setAttribute(name, String(value));
+  }
+}
+
+function setLayout(element, layout) {
+  if (!layout && !element.hasAttributes()) return;
+  setAttribute(element, "data-align", layout?.align);
+  setAttribute(element, "data-first", layout?.first ? "" : null);
+  setAttribute(element, "data-indent", layout?.indent);
+  setAttribute(element, "data-fence", layout?.fence ? "" : null);
+  setAttribute(element, "data-own", layout?.own ? "" : null);
+}
+
+/** Every line's attributes, from the text. Only what differs is touched. */
+export function deriveLayout(root) {
+  const lines = blocks(root);
+  const layouts = lineLayouts(lines.map((line) => line.textContent));
+  lines.forEach((line, i) => setLayout(line, layouts[i]));
+  const live = root.getElementsByTagName("div");  // a live list's length costs nothing until lines come or go
+  layoutSeen.set(root, { divs: live.length, live });
+}
+
+// After an edit. Plain typing in a line with no marker of its own changes nothing, and
+// costs a look at that line: a live count of blocks tells whether lines came or went.
+function refreshLayout(root, touched) {
+  const seen = layoutSeen.get(root);
+  const special = (line) => line?.nodeType === Node.ELEMENT_NODE
+    && (line.hasAttribute("data-own") || line.hasAttribute("data-fence") || line.textContent[0] === "{" || /^\s*:::/.test(line.textContent));
+  if (seen?.divs !== seen?.live.length || [...touched].some(special)) deriveLayout(root);
+}
+
+/** Whether a command of ours is running: its own input event isn't an edit to check. */
+export const formatBusy = () => rebuilding;
+
+// Rewrite a line's spans as one undoable step that changes no text.
+function rebuild(root, element, asBlock = false) {
   const range = document.createRange();
   range.selectNodeContents(element);
   const selection = getSelection();
@@ -238,8 +295,40 @@ function rebuild(root, element) {
   const html = lineMarkup(element.textContent);
   rebuilding = true;
   // The only line: without a block round it, the browser drops the line's <div>.
-  document.execCommand("insertHTML", false, element.parentNode === root && root.children.length === 1 ? `<div>${html}</div>` : html);
+  document.execCommand("insertHTML", false, asBlock || (element.parentNode === root && root.children.length === 1) ? `<div>${html}</div>` : html);
   rebuilding = false;
+}
+
+// Lines whose spans wouldn't come right, by their text: never tried again, so a line
+// that can't be drawn only looks plain. It must never become a loop that freezes the page.
+const stuck = new WeakMap();
+
+// Plain typing in a plain line: nothing can have changed but its text. This runs on
+// every key, so it reads the one text node there is and makes no Range.
+function plainTyping(root, line) {
+  if (line?.nodeType !== Node.ELEMENT_NODE || line.childElementCount) return false;
+  const seen = layoutSeen.get(root);
+  if (seen?.divs !== seen?.live.length || line.hasAttribute("data-own") || line.hasAttribute("data-fence")) return false;
+  const first = line.firstChild;
+  const text = first === line.lastChild ? first?.data ?? "" : line.textContent;
+  return !mayHaveMarker(text);
+}
+
+// A caret or selection inside one line, as offsets in that line, and back.
+function lineOffsets(line, selection) {
+  const measure = (node, at) => {
+    const range = document.createRange();
+    range.selectNodeContents(line);
+    range.setEnd(node, at);
+    return range.toString().length;
+  };
+  return [measure(selection.anchorNode, selection.anchorOffset), measure(selection.focusNode, selection.focusOffset)];
+}
+
+function selectInLine(line, [anchor, focus]) {
+  const a = nodeOffset(line, anchor);
+  const b = nodeOffset(line, focus);
+  getSelection().setBaseAndExtent(a.node, a.offset, b.node, b.offset);
 }
 
 /** After an edit: the lines it touched, and the line where a multi-line insert began. */
@@ -248,31 +337,58 @@ export function syncLines(root) {
   const inserted = insertedAt?.root === root ? insertedAt : null;
   insertedAt = null;
   const selection = getSelection();
-  if (!selection?.rangeCount) return false;
-  const range = selection.getRangeAt(0);
-  if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return false;
-  const start = lineOf(root, range.startContainer);
-  const end = lineOf(root, range.endContainer);
+  const anchor = selection?.anchorNode;
+  const focus = selection?.focusNode;
+  if (!anchor || !focus || !root.contains(anchor) || !root.contains(focus)) return false;
+  const start = lineOf(root, anchor);
+  const end = anchor === focus ? start : lineOf(root, focus);
+  if (!inserted && start === end && plainTyping(root, start)) return false;
   const lines = inserted ? blocks(root) : null;
   const wanted = new Set([start?.previousElementSibling, start, end,
     inserted ? lines[inserted.index] : null, inserted ? lines[inserted.index + inserted.count - 1] : null]);
   // A block still holding blocks isn't a line: its spans are its lines' business.
   const wrong = [...wanted].filter((element) => element?.nodeType === Node.ELEMENT_NODE && root.contains(element) && !element.querySelector("div") && !lineIsTrue(element));
-  if (!wrong.length) return false;
-  const caret = selectionOffsets(root);
-  const text = readText(root);
-  const all = blocks(root);
-  for (const index of wrong.map((element) => all.indexOf(element))) {
-    if (index < 0) continue;
-    rebuild(root, blocks(root)[index]);
-    // Spans never change the text. If this did, it's taken back: not one word is lost for a look.
-    if (readText(root) !== text) {
-      document.execCommand("undo");
-      console.error("Formatting a line would have changed its text, so it wasn't done.");
-      break;
-    }
+  if (!wrong.length) {
+    if (inserted) deriveLayout(root);
+    else refreshLayout(root, wanted);
+    return false;
   }
-  if (caret) select(root, caret.from, caret.to);
+  // The caret by its line, when it's in one: rebuilding a line needn't read the whole chapter.
+  const inLine = start === end && start?.nodeType === Node.ELEMENT_NODE ? lineOffsets(start, selection) : null;
+  const caret = inLine ? null : selectionOffsets(root);
+  const before = readText(root);
+  const given = stuck.get(root) || new Set();
+  stuck.set(root, given);
+  let last = start;
+  let steps = 0;
+  for (const element of wrong) {
+    const line = element.textContent;
+    if (given.has(line)) continue;
+    rebuild(root, element);
+    steps += 1;
+    // A span that was the whole line keeps what goes in: the browser puts it back inside.
+    // As a block of its own it comes out right, as a line (see blocks). The block is
+    // normally still there; if the browser replaced it, it's found again by the selection.
+    let now = element.isConnected ? element : lineOf(root, getSelection().anchorNode);
+    if (now && now.nodeType === Node.ELEMENT_NODE && !now.querySelector("div") && !lineIsTrue(now)) {
+      rebuild(root, now, true);
+      steps += 1;
+      now = lineOf(root, getSelection().anchorNode);
+      if (now?.nodeType === Node.ELEMENT_NODE && !lineIsTrue(now)) given.add(line);
+    }
+    if (element === start) last = now;
+  }
+  // Spans never change the text. If this did, it's taken back: not one word is lost for a look.
+  if (readText(root) !== before) {
+    for (let i = 0; i < steps; i += 1) document.execCommand("undo");
+    console.error("Formatting a line would have changed its text, so it wasn't done.");
+    deriveLayout(root);
+    if (caret) select(root, caret.from, caret.to);
+    return true;
+  }
+  refreshLayout(root, new Set([...wanted, last]));
+  if (inLine && last?.isConnected) selectInLine(last, inLine);
+  else if (caret) select(root, caret.from, caret.to);
   return true;
 }
 
@@ -318,17 +434,14 @@ export function historyStep(root, command) {
   } finally {
     rebuilding = false;
   }
+  deriveLayout(root);
   if (now !== before) restoreSelection(root, command, before, now);
   return steps;
 }
 
-/** Bold, italic or underline on or off at the selection; one Ctrl+Z, the selection on the same letters. */
-export function toggleFormat(root, kind) {
-  const at = selectionOffsets(root);
-  if (!at) return false;
-  const text = readText(root);
-  const change = toggleText(text, at.from, at.to, kind);
-  if (!change) return false;
+// A change from format.js ({ first, last, lines, from, to }) as one undoable step: only
+// markers may change, so anything else is taken back and false returned.
+function applyChange(root, at, text, change) {
   const lines = text.split(NL);
   const start = lines.slice(0, change.first).reduce((n, l) => n + l.length + 1, 0);
   const old = lines.slice(change.first, change.last + 1);
@@ -336,16 +449,26 @@ export function toggleFormat(root, kind) {
   select(root, start, start + old.join(NL).length);
   rebuilding = true;
   // One line among others goes in as a line's content; otherwise as blocks (see rebuild).
-  if (change.lines.length === 1 && lines.length > 1) document.execCommand("insertHTML", false, lineMarkup(change.lines[0]));
+  if (change.lines.length === 1 && old.length === 1 && lines.length > 1) document.execCommand("insertHTML", false, lineMarkup(change.lines[0]));
   else document.execCommand("insertHTML", false, blocksMarkup(change.lines));
+  if (readText(root) !== expected) {
+    // Where blocks meet blocks the browser's result depends on what's there: the whole text then, still one step.
+    document.execCommand("undo");
+    const everything = document.createRange();
+    everything.selectNodeContents(root);
+    getSelection().removeAllRanges();
+    getSelection().addRange(everything);
+    document.execCommand("insertHTML", false, blocksMarkup(expected.split(NL)));
+  }
   rebuilding = false;
   if (readText(root) !== expected) {
-    // Only markers may change: anything else is taken back, and the button says so.
-    document.execCommand("undo");
+    if (readText(root) !== text) document.execCommand("undo");
     console.error("Formatting would have changed the text, so it wasn't done.");
+    deriveLayout(root);
     select(root, at.from, at.to);
     return false;
   }
+  deriveLayout(root);
   select(root, change.from, change.to);
   const list = remembered.get(root) || [];
   list.push({
@@ -354,7 +477,25 @@ export function toggleFormat(root, kind) {
   });
   if (list.length > REMEMBER) list.shift();
   remembered.set(root, list);
-  return readText(root) === expected;
+  return true;
+}
+
+/** Bold, italic or underline on or off at the selection; one Ctrl+Z, the selection on the same letters. */
+export function toggleFormat(root, kind) {
+  const at = selectionOffsets(root);
+  if (!at) return false;
+  const text = readText(root);
+  const change = toggleText(text, at.from, at.to, kind);
+  return change ? applyChange(root, at, text, change) : false;
+}
+
+/** An alignment or indent action (format.js toggleLayout); the same promises. */
+export function changeLayout(root, action) {
+  const at = selectionOffsets(root);
+  if (!at) return false;
+  const text = readText(root);
+  const change = toggleLayout(text, at.from, at.to, action);
+  return change ? applyChange(root, at, text, change) : false;
 }
 
 /** The selection when it's inside one line: { text, from, to } in that line, cheap on long chapters. */
@@ -371,7 +512,17 @@ export function selectionInLine(root) {
     measure.setEnd(node, at);
     return measure.toString().length;
   };
-  return { text: line.textContent, from: offset(range.startContainer, range.startOffset), to: offset(range.endContainer, range.endOffset) };
+  return { text: line.textContent, line, from: offset(range.startContainer, range.startOffset), to: offset(range.endContainer, range.endOffset) };
+}
+
+/** The one line the selection is in, or null: cheap, with no Range, for what runs as the caret moves. */
+export function selectionLine(root) {
+  const selection = getSelection();
+  const anchor = selection?.anchorNode;
+  const focus = selection?.focusNode;
+  if (!anchor || !focus || !root.contains(anchor) || !root.contains(focus)) return null;
+  const line = lineOf(root, anchor);
+  return line?.nodeType === Node.ELEMENT_NODE && line === (anchor === focus ? line : lineOf(root, focus)) ? line : null;
 }
 
 /** A DOM position for a character offset in readText(root)'s text. */

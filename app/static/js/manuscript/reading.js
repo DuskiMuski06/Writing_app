@@ -19,12 +19,25 @@ function inline(nodes, label) {
   });
 }
 
-export function renderReading(text, label = () => "") {
-  return parseBlocks(text).map((block) => {
+// A line's or a passage's layout, as classes. A passage's alignment and first-line
+// indent pass to its lines by inheritance, so a line's own wins; indents add.
+function classes(layout, base = "") {
+  if (!layout) return base ? { class: base } : {};
+  const names = [base, layout.align ? `ms-align-${layout.align}` : "", layout.first ? "ms-first" : "", layout.indent ? `ms-indent-${layout.indent}` : ""];
+  return { class: names.filter(Boolean).join(" ") };
+}
+
+function draw(blocks, label) {
+  return blocks.map((block) => {
     if (block.k === "break") return h("hr", { class: "ms-break", "aria-label": "Scene break" });
-    if (block.k === "h") return h(`h${Math.min(6, block.level + 1)}`, { class: "ms-read-heading" }, inline(block.kids, label));
-    if (block.k === "list") return h(block.ordered ? "ol" : "ul", { class: "ms-read-list" }, block.items.map((kids) => h("li", {}, inline(kids, label))));
-    if (block.k === "quote") return h("blockquote", { class: "ms-read-quote" }, inline(block.kids, label));
-    return h("p", {}, inline(block.kids, label));
+    if (block.k === "passage") return h("div", classes(block.layout, "ms-passage"), draw(block.blocks, label));
+    if (block.k === "h") return h(`h${Math.min(6, block.level + 1)}`, classes(block.layout, "ms-read-heading"), inline(block.kids, label));
+    if (block.k === "list") return h(block.ordered ? "ol" : "ul", { class: "ms-read-list" }, block.items.map((item) => h("li", classes(item.layout), inline(item.kids, label))));
+    if (block.k === "quote") return h("blockquote", classes(block.layout, "ms-read-quote"), inline(block.kids, label));
+    return h("p", classes(block.layout), inline(block.kids, label));
   });
+}
+
+export function renderReading(text, label = () => "") {
+  return draw(parseBlocks(text), label);
 }

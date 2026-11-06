@@ -2,14 +2,17 @@
 manuscript (tests/synthetic_world.py --manuscript): the code on `master` against the
 working tree, alternated on the long chapter, so the machine's fast and slow states
 fall on both. The acceptance run of the formatting job (PROGRESS.md section 18): a
-chapter without markers, then with 1% and 4% of its words marked (synthetic filler).
+chapter without markers, one with 4% of its words marked, and one whose whole text is a
+passage (synthetic filler).
 
 The script's typing time has a floor of two frames (14 ms on this machine), which
 hides any difference, so when the old code reads near it, the CPU is slowed the same
 on both until the old code reads about what the machine's slow state gives (20 ms or
 more). The rate used is printed. Nothing it types is kept.
 
-Usage: e_speed.py [rounds]   (rounds 0: only the paste at the end)"""
+Each round types 30 keys on each side. A closing key's p95 has a limit of its own.
+
+Usage: e_speed.py [rounds] [none,4,passage]   (rounds 0: only the paste at the end)"""
 import re
 import statistics
 import subprocess
@@ -25,6 +28,7 @@ BASE = "http://127.0.0.1:8765"
 WORLD = "synthetic-large-world-6e9b16"
 W = f"/api/worlds/{WORLD}"
 ROUNDS = int(sys.argv[1]) if len(sys.argv) > 1 else 2
+WHICH = (sys.argv[2] if len(sys.argv) > 2 else "none,4,passage").split(",")
 REPO = Path(__file__).resolve().parents[2]
 api = httpx.Client(base_url=BASE, timeout=120)
 source = (REPO / "tests/browser/m2_perf.py").read_text(encoding="utf-8")
@@ -37,7 +41,7 @@ def git(*args):
 
 
 untracked = set(git("ls-files", "--others", "--exclude-standard", "app/static").decode().split())
-OLD = {name[len("app"):]: git("show", f"master:{name}") for name in git("diff", "--name-only", "master", "--", "app/static").decode().split() if name not in untracked}
+OLD = {name[len("app"):]: git("show", f"master:{name}") for name in git("diff", "--name-only", "--diff-filter=MT", "master", "--", "app/static").decode().split() if name not in untracked}
 
 
 def serve_master(route):
@@ -58,6 +62,8 @@ plain = api.get(url).json()
 def marked(scale):
     if not scale:
         return plain["text"], 0
+    if scale == "passage":
+        return "::: justify first\n" + plain["text"] + "\n:::", 0
     n = {"i": 0, "m": 0}
 
     def mark(match):
@@ -103,6 +109,13 @@ CLOSE = """async () => {
     await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
     closing.push(performance.now() - t);
   }
+  const enter = [];
+  for (let i = 0; i < 6; i += 1) {
+    const t = performance.now();
+    real('insertParagraph');
+    await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    enter.push(performance.now() - t);
+  }
   const undo = [];
   const text = await import('/static/js/manuscript/text.js');
   if (text.historyStep) for (let i = 0; i < 6; i += 1) {
@@ -111,7 +124,7 @@ CLOSE = """async () => {
     await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
     undo.push(performance.now() - t);
   }
-  return { closing, undo, rebuilt };
+  return { closing, enter, undo, rebuilt };
 }"""
 PASTE = """async (text) => {
   const el = document.querySelector('.pane.is-active .ms-text');
@@ -140,8 +153,8 @@ def open_page(browser, build, rate):
     return context, page
 
 
-LIMITS = {0: None, 4: 30, 1: 35}  # scale -> the median limit; 0 is compared with the old code
-NAMES = {0: "no markers", 4: "1% marked", 1: "4% marked"}
+LIMITS = {0: None, 1: 35, "passage": 30}  # the median limit; no markers is compared with the old code
+NAMES = {0: "no markers", 1: "4% marked", "passage": "the whole chapter in ::: justify first"}
 failed = []
 try:
     with sync_playwright() as p:
@@ -162,12 +175,13 @@ try:
                     break
             context.close()
 
-        for scale in (0, 4, 1) if ROUNDS else ():
+        for scale in [{"none": 0, "4": 1, "passage": "passage"}[name] for name in WHICH] if ROUNDS else ():
             text, share = marked(scale)
             print(f"\n{NAMES[scale]} ({share:.1%} of words):", flush=True)
             times = {"master": [], "now": []}
             opens = {"master": [], "now": []}
             closing = {"master": [], "now": []}
+            enter = {"master": [], "now": []}
             undo = []
             rebuilt = 0
             for _ in range(ROUNDS):
@@ -179,15 +193,20 @@ try:
                     if scale:
                         out = page.evaluate(CLOSE)
                         closing[build] += out["closing"]
+                        enter[build] += out["enter"]
                         undo += out["undo"]
                         rebuilt += out["rebuilt"] if build == "now" else 0
                     context.close()
             for build in times:
-                extra = f"; closing key median {statistics.median(closing[build]):.1f}, slowest {max(closing[build]):.1f}" if closing[build] else ""
+                extra = (f"; closing key median {statistics.median(closing[build]):.1f}, slowest {max(closing[build]):.1f}"
+                         f"; Enter median {statistics.median(enter[build]):.1f}, slowest {max(enter[build]):.1f}") if closing[build] else ""
                 print(f"  {build}: typing median {statistics.median(times[build]):.1f} ms, p95 {p95(times[build]):.1f}; open median {statistics.median(opens[build]):.0f} ms{extra}", flush=True)
             before, after = statistics.median(times["master"]), statistics.median(times["now"])
             if undo:
                 print(f"  Ctrl+Z median {statistics.median(undo):.1f} ms, slowest {max(undo):.1f}; {rebuilt} lines rebuilt by closing keys", flush=True)
+                top = p95(closing["now"])
+                print(f"  acceptance, the closing key's p95 at or under 100 ms: {'met' if top <= 100 else 'NOT MET'} ({top:.1f} ms; median {statistics.median(closing['now']):.1f})", flush=True)
+                failed += [] if top <= 100 else [f"{NAMES[scale]}, closing key"]
             limit = LIMITS[scale]
             if limit is None:
                 same = abs(after - before) <= 2 and abs(p95(times["now"]) - p95(times["master"])) <= 2

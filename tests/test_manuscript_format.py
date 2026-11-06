@@ -28,6 +28,10 @@ def run_node(code):
     return json.loads(out.stdout)
 
 
+def laid(layout):
+    return [layout] if layout else []
+
+
 def inline_shape(nodes):
     out = []
     for node in nodes:
@@ -45,12 +49,14 @@ def shape(blocks):
     for block in blocks:
         if block["k"] == "break":
             out.append(["break"])
+        elif block["k"] == "passage":
+            out.append(["passage", block["layout"], *shape(block["blocks"])])
         elif block["k"] == "h":
-            out.append(["h", block["level"], *inline_shape(block["kids"])])
+            out.append(["h", block["level"], *laid(block.get("layout")), *inline_shape(block["kids"])])
         elif block["k"] == "list":
-            out.append(["ol" if block["ordered"] else "ul", *[["li", *inline_shape(kids)] for kids in block["items"]]])
+            out.append(["ol" if block["ordered"] else "ul", *[["li", *laid(item.get("layout")), *inline_shape(item["kids"])] for item in block["items"]]])
         else:
-            out.append([block["k"], *inline_shape(block["kids"])])
+            out.append([block["k"], *laid(block.get("layout")), *inline_shape(block["kids"])])
     return out
 
 
@@ -70,7 +76,7 @@ def merged(blocks):
 
 class Printed(HTMLParser):
     """The printable page's HTML as the same shape."""
-    NAMES = {"strong": "b", "em": "i", "u": "u", "blockquote": "quote", "p": "p", "ul": "ul", "ol": "ol", "li": "li"}
+    NAMES = {"strong": "b", "em": "i", "u": "u", "blockquote": "quote", "p": "p", "ul": "ul", "ol": "ol", "li": "li", "div": "passage"}
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -78,13 +84,21 @@ class Printed(HTMLParser):
         self.stack = [self.root]
 
     def handle_starttag(self, tag, attrs):
-        if tag == "p" and dict(attrs).get("class") == "pr-break":
+        classes = (dict(attrs).get("class") or "").split()
+        layout = {}
+        for name in classes:
+            if name.startswith("pr-align-"):
+                layout["align"] = name[9:]
+            elif name == "pr-first":
+                layout["first"] = True
+            elif name.startswith("pr-indent-"):
+                layout["indent"] = int(name[10:])
+        if "pr-break" in classes:
             node = ["break"]
-            self.skip = True
         elif tag[0] == "h" and tag[1:].isdigit():
-            node = ["h", int(tag[1:]) - 2]
+            node = ["h", int(tag[1:]) - 2, *laid(layout)]
         else:
-            node = [self.NAMES[tag]]
+            node = [self.NAMES[tag], *laid(layout)]
         self.stack[-1].append(node)
         self.stack.append(node)
 
@@ -106,7 +120,9 @@ def test_print_draws_the_table(text, expected):
     printed = Printed()
     printed.feed(compile_text._body(text, "* * *"))
     # Print starts two levels lower than Reading mode, and both stop at <h6>.
-    clamped = [["h", min(4, b[1]), *b[2:]] if b[0] == "h" else b for b in expected]
+    def clamp(b):
+        return ["h", min(4, b[1]), *b[2:]] if b[0] == "h" else b
+    clamped = [clamp(b) for b in expected]
     assert merged(printed.root) == merged(clamped)
 
 
@@ -140,8 +156,9 @@ COUNTS = [
     ("---", 0), ("***", 0), (" --- ", 0), ("# Title here", 2), ("###### x", 1), ("#hash", 1),
     ("> quoted words", 2), (">quoted", 1), (">", 0), ("- a b", 2), ("* a b", 2), ("1. a b", 2), ("2) a", 1),
     ("-", 1), ("1.", 1), ("- ", 1),
-    ("::: center", 0), (":::", 0), ("::: justify first", 0), ("::: indent 2", 0), ("::: other", 2),
+    ("::: center", 0), (":::", 0), ("::: justify first", 0), ("::: indent 2", 0), ("::: other", 2), ("::: verse", 0), ("::: indent 7", 3),
     ("{center} a b", 2), ("{justify first} a", 1), ("{indent 2} a", 1), ("{other} a", 2), ("{center}", 0), ("x {center} a", 3),
+    ("{verse} a", 2), ("{indent 7} a", 3), ("{center} # Title here", 2), ("{right} - a b", 2),
     ("{pagebreak}", 0), (" {pagebreak} ", 0), ("{pagebreak} a", 2),
     ("****", 0), ("++++", 0), ("a **** b", 2), ("*", 1),
     ("[[Name|two words]]", 2), ("¿sí? «no»", 2), ("a b", 2),
@@ -243,3 +260,133 @@ def test_a_snippet_leaves_out_complete_markers_with_its_ranges_on_the_same_words
     assert fmt.plain_snippet(half, textmatch.utf16) == half
     plain = {"text": "no markers", "ranges": [[0, 2]]}
     assert fmt.plain_snippet(plain, textmatch.utf16) == plain
+
+
+# --- line markers and passages (P2) ---
+
+C, R, J, L = {"align": "center"}, {"align": "right"}, {"align": "justify"}, {"align": "left"}
+F, MORE, LESS = {"first": True}, {"indent": 1}, {"indent": -1}
+# text, from, to, action -> text, from, to; or None when nothing would change
+LAYOUTS = [
+    ("one two", 1, 1, C, "{center} one two", 10, 10),
+    ("{center} one", 10, 10, C, "one", 1, 1),
+    ("{center} one", 10, 10, L, "one", 1, 1),
+    ("{center} one", 10, 10, R, "{right} one", 9, 9),
+    ("{center} one", 3, 3, R, "{right} one", 8, 8),
+    ("one", 0, 0, F, "{first} one", 8, 8),
+    ("{first} one", 8, 8, F, "one", 0, 0),
+    ("one", 1, 1, MORE, "{indent} one", 10, 10),
+    ("{indent} one", 10, 10, MORE, "{indent 2} one", 12, 12),
+    ("{indent 2} one", 12, 12, LESS, "{indent} one", 10, 10),
+    ("{indent} a", 9, 9, LESS, "a", 0, 0),
+    ("{indent 4} a", 11, 11, MORE, None),
+    ("a", 0, 0, LESS, None),
+    ("a", 0, 0, L, None),
+    ("{justify first} a", 16, 16, MORE, "{justify first indent} a", 23, 23),
+    ("", 0, 0, C, "{center} ", 9, 9),
+    ("# T", 2, 2, C, "{center} # T", 11, 11),
+    ("---", 0, 0, C, None),
+    ("::: center", 3, 3, R, None),  # never closed: it isn't a passage, and it isn't text to mark
+    ("one two", 1, 3, C, "{center} one two", 10, 12),
+    ("one\ntwo", 5, 5, C, "one\n{center} two", 14, 14),
+    ("a\nb", 0, 3, C, "::: center\na\nb\n:::", 11, 14),
+    ("\na\nb\n\n", 0, 6, C, "\n::: center\na\nb\n:::\n\n", 0, 21),
+    ("a\nb\nc", 0, 4, C, "::: center\na\nb\n:::\nc", 11, 19),
+    ("a\nb", 0, 3, L, None),
+    ("a\nb", 0, 3, LESS, None),
+    ("{center} a\nb", 0, 12, R, "::: right\na\nb\n:::", 10, 13),
+    ("{center} a\nb", 0, 12, L, "a\nb", 0, 3),
+    ("{center} a\nb", 0, 12, F, "::: first\n{center} a\nb\n:::", 19, 22),
+    ("::: center\na\nb\n:::", 11, 11, R, "::: right\na\nb\n:::", 10, 10),
+    ("::: center\na\n:::", 11, 11, C, "a", 0, 0),
+    ("::: center\na\n:::", 11, 11, L, "a", 0, 0),
+    ("::: center\na\n:::", 11, 11, F, "::: center first\na\n:::", 17, 17),
+    ("::: indent\na\n:::", 11, 11, MORE, "::: indent 2\na\n:::", 13, 13),
+    ("::: indent\na\n:::", 11, 11, LESS, "a", 0, 0),
+    ("::: center\na\n:::", 3, 3, R, "::: right\na\n:::", 3, 3),
+    ("::: center\n{right} a\nb\n:::", 19, 19, J, "::: justify\na\nb\n:::", 12, 12),
+    ("::: center\n{right} a\nb\n:::", 21, 21, J, "::: justify\n{right} a\nb\n:::", 22, 22),
+    ("a\n::: center\nb\n:::\nc", 0, 14, R, "::: right\na\nb\n:::\nc", 10, 13),
+    ("::: center\na\n:::\nb\n::: right\nc\n:::", 11, 30, J, "::: justify\na\nb\nc\n:::", 12, 17),
+    ("::: center\n:::", 3, 3, C, "", 0, 0),
+]
+
+
+def test_an_alignment_or_indent_action_only_changes_markers():
+    code = f"""
+      import {{ toggleLayout }} from {json.dumps(FORMAT_JS)};
+      const out = {json.dumps([list(t[:4]) for t in LAYOUTS])}.map(([text, from, to, action]) => {{
+        const change = toggleLayout(text, from, to, action);
+        if (!change) return null;
+        const lines = text.split("\\n");
+        return [[...lines.slice(0, change.first), ...change.lines, ...lines.slice(change.last + 1)].join("\\n"), change.from, change.to];
+      }});
+      console.log(JSON.stringify(out));"""
+    wrong = [(case, got) for case, got in zip(LAYOUTS, run_node(code)) if got != (None if case[4] is None else list(case[4:]))]
+    assert not wrong
+
+
+def test_what_a_caret_or_selection_has():
+    cases = [
+        ("one", 0, 0, ["left", False, 0]),
+        ("{center first indent 2} a", 25, 25, ["center", True, 2]),
+        ("::: right\na\nb\n:::", 10, 10, ["right", False, 0]),
+        ("::: right\na\nb\n:::", 3, 3, ["right", False, 0]),
+        ("::: right indent\n{center indent} a\n:::", 34, 34, ["center", False, 2]),
+        ("{center} a\n\n{center} b", 0, 22, ["center", False, 0]),
+        ("{center} a\nb", 0, 12, [None, False, 0]),
+        ("{first} a\n{first} b", 0, 19, ["left", True, 0]),
+    ]
+    code = f"""
+      import {{ layoutState }} from {json.dumps(FORMAT_JS)};
+      console.log(JSON.stringify({json.dumps([list(c[:3]) for c in cases])}.map(([t, a, b]) => {{ const s = layoutState(t, a, b); return [s.align, Boolean(s.first), s.indent]; }})));"""
+    assert run_node(code) == [c[3] for c in cases]
+
+
+def test_a_markers_words_are_blanked_with_every_offset_kept_in_both():
+    texts = ["{right} a right", "::: center\nb\n:::\nc", "x {first} y", "{other} z", "::: other", "  ::: verse  \n{indent 2}", "ñ\n{center} é"]
+    code = f"""
+      import {{ maskLayout, layoutRanges }} from {json.dumps(FORMAT_JS)};
+      console.log(JSON.stringify({json.dumps(texts, ensure_ascii=False)}.map(maskLayout)));"""
+    assert run_node(code) == [fmt.mask_layout(t) for t in texts]
+    assert fmt.mask_layout("{right} a right") == "        a right"
+    assert fmt.mask_layout("::: center\nb\n:::\nc") == "          \nb\n   \nc"
+    assert fmt.mask_layout("x {first} y") == "x {first} y"
+    for text in texts:
+        assert len(fmt.mask_layout(text)) == len(text)
+
+
+def md(text):
+    return "\n".join(fmt.markdown_text(text, words, "* * *")).strip("\n")
+
+
+def test_markdown_for_lines_and_passages():
+    assert md("a\n\nb\n# T\n- x\n> q\n---\n**b** ++u++") == "a\n\nb\n# T\n- x\n> q\n* * *\n**b** <u>u</u>"  # unmarked: as typed
+    assert md("x\n{center} y\nz") == 'x\n\n<p align="center">y</p>\n\nz'
+    assert md("{center} **b** and *i* _i_ ++u++ [[N|s]]") == '<p align="center"><strong>b</strong> and <em>i</em> <em>i</em> <u>u</u> s</p>'
+    assert md("{right} a<b & c") == '<p align="right">a&lt;b &amp; c</p>'
+    assert md("{justify first} a") == '<p align="justify">&emsp;a</p>'
+    assert md("{first} **a**") == "&emsp;**a**"
+    assert md("{indent 2} **a**") == '<div style="margin-left:4em">\n\n**a**\n\n</div>'
+    assert md("{center} # T") == '<h1 align="center">T</h1>'
+    assert md("{indent} # T") == '<div style="margin-left:2em">\n\n# T\n\n</div>'
+    assert md("{center} - x\n{right} > q") == "- x\n\n> q"  # can't be carried
+    assert md("{center} ---") == "* * *"
+    assert md("::: center\n**b**\nc\n:::") == '<div align="center">\n\n**b**\n\nc\n\n</div>'
+    assert md("x\n::: right indent 2\ny\n:::\nz") == 'x\n\n<div align="right" style="margin-left:4em">\n\ny\n\n</div>\n\nz'
+    assert md("::: first\n**a**\nb\n:::") == "&emsp;**a**\n\n&emsp;b"
+    assert md("::: center first\na\n:::") == '<div align="center">\n\n&emsp;a\n\n</div>'
+    assert md("::: center\n{right} a\n:::") == '<div align="center">\n\n<p align="right">a</p>\n\n</div>'
+    assert md("::: center\n---\n:::") == '<div align="center">\n\n* * *\n\n</div>'
+    assert md("::: center\nnever closed") == "::: center\nnever closed"
+
+
+def test_bold_really_comes_out_bold_through_a_commonmark_parser():
+    markdown_it = pytest.importorskip("markdown_it", reason="markdown-it-py isn't installed: pip install -r requirements-dev.txt")
+    render = markdown_it.MarkdownIt("commonmark", {"html": True}).render
+    for text in ("{center} a **bold** word", "::: center\na **bold** word\n:::", "::: right indent 2\na **bold** word\n:::", "{indent 2} a **bold** word",
+                 "::: first\na **bold** word\n:::", "{first} a **bold** word", "::: center\n{right} a **bold** word\n:::"):
+        out = render(md(text))
+        assert "<strong>bold</strong>" in out and "**" not in out, (text, out)
+    out = render(md("x **y**\n{center} a\nz **w**"))
+    assert out.count("<strong>") == 2 and "**" not in out, out

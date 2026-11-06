@@ -2257,12 +2257,26 @@ svg.script-glyph { width: 100%; height: 100%; overflow: visible; }
 .ms-format-b { font-weight: 700; }
 .ms-format-i { font-style: italic; }
 .ms-format-u { text-decoration: underline; }
+.ms-format-button .icon { vertical-align: middle; }
+.ms-format-button[aria-disabled="true"] { color: var(--text-disabled); cursor: not-allowed; }
 .ms-view.is-focus .ms-format { opacity: 0.55; }
 .ms-view.is-focus .ms-format:hover, .ms-view.is-focus .ms-format:focus-within { opacity: 1; }
 .ms-b { font-weight: 600; }
 .ms-i { font-style: italic; }
 .ms-u { text-decoration: underline; text-underline-offset: 2px; }
 .ms-mk { color: var(--text-muted); font-weight: 400; font-style: normal; }
+.ms-text [data-align="center"], .ms-align-center { text-align: center; }
+.ms-text [data-align="right"], .ms-align-right { text-align: right; }
+.ms-text [data-align="justify"], .ms-align-justify { text-align: justify; }
+.ms-text [data-first], .ms-first { text-indent: 1.5em; }
+.ms-text [data-indent="1"], .ms-indent-1 { padding-left: 2em; }
+.ms-text [data-indent="2"], .ms-indent-2 { padding-left: 4em; }
+.ms-text [data-indent="3"], .ms-indent-3 { padding-left: 6em; }
+.ms-text [data-indent="4"], .ms-indent-4 { padding-left: 8em; }
+.ms-text [data-indent="5"] { padding-left: 10em; }
+.ms-text [data-indent="6"] { padding-left: 12em; }
+.ms-text [data-indent="7"] { padding-left: 14em; }
+.ms-text [data-indent="8"] { padding-left: 16em; }
 .ms-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 20px 8px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--surface-soft); color: var(--text); }
 .ms-banner > .icon { color: var(--accent); flex: none; }
 .ms-banner p { margin: 0; flex: 1 1 320px; line-height: 1.45; }
