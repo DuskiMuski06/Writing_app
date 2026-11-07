@@ -1035,3 +1035,19 @@ A scratch world with two or three cards. Nothing here needs real text.
 - [ ] **47.6** Type a sentence in a card, then drag *that* pane by its title somewhere else. The caret is back where you left it, and Ctrl+Z still undoes the sentence.
 - [ ] **47.7** Ctrl+click a card name to open it beside a long chapter or card you're writing in: the page you were on doesn't jump to the top, and Ctrl+Z still works in it.
 - [ ] **47.8** Firefox, if you use it: the same drag and the same open-beside. Firefox may lack the browser feature that keeps a moving pane intact; the app then puts its scroll position back itself.
+
+## 48. Right-click menus (§19, P2)
+
+A scratch world with a card that has an image, a plan with a scene, and a folder. Nothing here needs real text.
+
+**What only a real browser shows**
+- [ ] **48.1** Right-click a sidebar row, a pane's bar and a pane's empty space. Only the app's menu opens; Edge's own menu doesn't appear behind or on top of it.
+- [ ] **48.2** Press the **Menu key** (or Shift+F10) on a sidebar row and on a scene on the planner board. Only the app's menu opens. (Before P2, Edge's menu also opened on top after the Menu key.)
+- [ ] **48.3** Right-click a misspelt word in a card's text, a caption and a chapter: Edge's menu, with spelling suggestions and "Add to dictionary". Select a few words of a card's "Links" heading and right-click them: Edge's menu, with Copy.
+- [ ] **48.4** **Shift+right-click** anywhere, a pane's bar included: always Edge's menu.
+
+**How it feels**
+- [ ] **48.5** Type in a card, then right-click the other pane's bar and press Esc. You're back in your text, caret where it was, and the pane you were in is still the active one.
+- [ ] **48.6** While a right-click menu is open, its item (row, scene, image or pane) shows a thin outline in all four styles. The outline goes away when the menu closes.
+- [ ] **48.7** Right-click near the right edge and the bottom of the window: the menu opens away from the edge and stays whole.
+- [ ] **48.8** With a screen reader: a right-click or the Menu key reads the menu's name ("Pane actions", "Actions for *name*", "Scene actions") and its first item.

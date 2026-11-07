@@ -5818,13 +5818,13 @@ Jose's decisions on two rows of the table above, then "merge".
 
 Move a pane by dragging its title (P1), then right-click menus where a menu already exists (P2) and on tiles that have none yet (P3). Requested 2026-11-07 with a written brief, one phase at a time with the user's go-ahead between phases. Branch `panes` from `master` at `ba5bb47`; one commit per phase; merged only when the user says so. Front end only: no server code changes.
 
-> **Status (2026-11-07):** P1 built and committed, waiting for the user's go-ahead before P2's proposal.
+> **Status (2026-11-07):** P1 and P2 built and committed. Waiting for the user's go-ahead before P3's inventory.
 
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
-| P1. Move a pane by dragging its title | this commit | built, waiting for the user |
-| P2. Right-click where a menu already exists | | not started |
+| P1. Move a pane by dragging its title | `2acb1a4` | done |
+| P2. Right-click where a menu already exists | this commit | built, waiting for the user |
 | P3. Right-click on tiles with no menu yet | | not started |
 | Full tier and final report | | not started |
 
@@ -5875,3 +5875,58 @@ New Edge check **`pa1_move`** (all four styles once, 58 cases): opening beside a
 **Why it went over:** answer 1 added the five open-beside checks (110 s), and the fast tier took 160 s against the 91–135 s reference. I should have stopped and said so before running them. What I'd have cut: `d6`, `f7_click` and `m4_backlinks` (82 s), keeping `d6_layout` and `f5_marks`, which test marks surviving a pane opening beside; the full tier runs all three anyway.
 
 **Deliberately not run:** pytest while editing, since no server code changed. The other pane-menu checks (`b3_trash`, `b5_export`, `d3`, `m5_planner`, `p1_gallery`, `s1_plans`, `s4_timeline`, `s5_overlays`): they pick menu items by name, and the menu only gained items. They run in the full tier. The full tier and `f6_limit`, by the testing policy: no graph code changed. No speed measurements, since nothing here is on a speed path.
+
+### P2: the proposal, and the user's answers
+Proposed 2026-11-07 after checks in Edge (a filler page, and the app on the scratch server). Answers the same day: (1) a hero image that has one opens its own menu (Replace, Remove), an empty hero slot the card's: **as recommended**; (2) items inside a pane that stand for something else keep the browser's menu until P3: **as recommended**.
+
+**Found first.**
+- **The Menu key opened two menus.** On a sidebar row (and the planner's and gallery's items, which handle the key the same way), it opened our menu on keydown, then Edge raised its own `contextmenu` event on the menu item that now had focus, and nothing stopped it, so Edge's menu opened on top. Shift+F10 didn't: stopping its keydown stops the event.
+- The Menu key and Shift+F10 both raise the same `contextmenu` event as the right button, with `button` −1 and `shiftKey` false (even for Shift+F10). So "Shift+right-click gives the browser's menu" can apply to the mouse alone.
+- Stopping the right button's `mousedown` keeps focus, the caret and the selection exactly as they were, and the `contextmenu` event still comes.
+
+### P2: as built
+- **`menu.js`** takes three new options, and existing callers are unchanged: `at` ({x, y}: opens there, away from an edge it would cross, kept 8 px inside the window), `returnFocus` (an element, or a function that puts focus back, used on close in place of the anchor) and `target` (marked `.is-menu-target` while the menu is open: a 2 px inset outline in `--accent-2`, at least 3:1 in all four styles).
+- **`contextmenu.js`** (new) has one `mousedown` and one `contextmenu` listener on the document. A place registers its root and a resolver that returns its item (`{target, focus, open(options)}`), `null` (the next registered root further out decides) or `false` (the browser's menu). The innermost registered root decides first.
+  - **The browser keeps its menu** on Shift+right-click; in anything you can type in (`input`, `textarea`, `select`, editable text, `role=textbox`: card fields and titles, captions, a chapter's text, a canvas note while editing, chip inputs, search boxes); over selected text (the pointer inside the selection); and anywhere nothing is registered (the tab bar, the sidebar's headings and empty space, dialogs).
+  - **A right-click changes nothing:** its `mousedown` is stopped when the menu will be ours, so focus, caret, selection, the sidebar's keyboard place and the planner's current item stay as they were. A pane no longer becomes active on a right-click (its `pointerdown` skips the right button).
+  - **Esc, or choosing,** puts focus back where it was, caret and selection included (`rememberFocus()`, now in `dom.js` and shared with P1's drag). If nothing had focus, it goes to the item, or to the pane.
+  - **Keyboard:** the Menu key and Shift+F10 come through the same listener, so the pane bar's buttons and the pane itself got both without new key handlers. A keyboard menu opens just under the focused element, or inside it near its top-left corner when it's tall (the pane). The older key handlers (sidebar, board, outline, gallery) are unchanged.
+  - **The double menu is fixed:** a `contextmenu` event landing inside an open menu is stopped.
+- **The places:**
+  - **The pane row** (`workspace.js`): the bar (title, empty space, status, the three buttons) and the pane's body give the pane's ⋯ menu ("Open in split", Move left/right, the document's items), anchored to the ⋯ button for `aria-expanded` and for menus that follow from it, and drawn at the pointer. The pane is the target. On the body, `OWN_ITEMS` keeps the browser's menu: `.ref`, `.chip`, link rows, "Mentioned in" rows, tag cards, canvas tiles and notes, timeline entries and lane heads, timeline list rows, relation nodes and outline rows, filter rows, lexicon rows, a chapter's link and mention rows and side scenes, and matrix marks. That list is provisional, and P3's inventory replaces it with menus.
+  - **A card:** the header and its buttons, empty space and the gallery's background give the pane's menu. A hero image with an image gives "Image" (Replace image…, Remove image); an empty hero slot gives the card's. A gallery image gives "Options for image *n*", the same as its ⋯ button and the Menu key.
+  - **Other kinds** (plan, timeline, canvas, relation tree and graph, filter, language, chapter): the background and the toolbars give the pane's menu. A chapter's text keeps the browser's.
+  - **The sidebar:** a row of any listed kind gives `docMenu()`, the Menu key's menu; a folder (its head or its ⋯) gives `folderMenu()`; the folder's rename box keeps the browser's.
+  - **The planner:** scenes and chapters on the board and in the outline give `view.openMenu()`; "Add scene" isn't an item, so it gives the plan's menu.
+
+### P2: tests
+New Edge check **`pa2_context`** (all four styles once, 61 cases):
+- **The pane bar:** the menu at the pointer, with the ⋯ button's items, the pane marked; the caret kept under the menu and given back on Esc; Shift+right-click; the bar's buttons.
+- **A card:** the type badge, empty space, the hero image's own menu, a gallery image's options, the gallery's background; the browser's menu in text, the title, a caption, on a linked card's name, and over selected text, with the same text unselected giving the pane's menu.
+- **The sidebar:** card, plan, canvas, timeline, filter and language rows, and a folder; nothing opened and the keyboard place unchanged; the search box; the Menu key with no browser menu after it, and Esc back to the row.
+- **The keyboard:** Shift+F10 on a bar button and Esc back to it; the Menu key on the pane itself; Shift+F10 in text giving the browser's menu.
+- **Panes:** right-clicking an inactive pane leaves the active one; choosing "Move pane right" from it.
+- **Other kinds:** a canvas's empty board, a tile (browser), its toolbar; a timeline's, a filter's and a language's background.
+- **The planner:** a scene and a chapter on the board and in the outline, the scene marked, the current item unchanged, "Add scene", and the Menu key on a scene.
+- **A chapter:** its text (browser) and its header.
+- **The edges:** near the right edge, and in the bottom-right corner, the menu opens away from the edge and stays on screen.
+- **The four styles:** the target's outline on a pane, a row and an image at 3:1, and names and contrast in the menus.
+
+Manual checklist: section 48.
+
+| Run | Time | Result |
+|---|---|---|
+| Throwaway checks for the proposal (filler page, the app on the scratch server) | about 30 s | the findings above |
+| `pa2_context` while building: three runs (the first two stopped on the check's own mistakes: a selector looking for a pane inside the pane, and an edge test aimed at a chapter's text) | about 110 s | 61 of 61 on the third |
+| Fast tier | 147 s | **680 passed** |
+| `pa2_context` (four styles) | 24 s | 61 of 61 |
+| `pa1_move` (P2 reworked the focus helper its drag uses) | 13 s | 58 of 58 |
+| `keyboard` | 24 s | 23 of 23 |
+| `s2_planner` | 37 s | 59 of 59 |
+| `p1_gallery` | 19 s | 78 of 78 |
+| `b4_history` | 5 s | 25 of 25 |
+| **Total** | **about 410 s** | **over the 5 minutes** |
+
+**Why it went over:** the phase-end runs took 269 s, within the estimate; the three runs while building (110 s) and the proposal's checks pushed it over. I said I'd stop before going over and didn't: the overrun came from the building runs, which I didn't count in time. What I'd cut next time: fewer full runs of the new check while building (run it up to the part being fixed).
+
+**Deliberately not run:** pytest while editing, since no server code changed. `f6_graph`, `f6_oldtree` and `f6_limit`: `relations.py` and `relations.js` weren't touched. The other pane-menu checks (`b3_trash`, `b5_export`, `d3`, `m5_planner`, `s1_plans`, `s4_timeline`, `s5_overlays`): their menus only gained options, and they run in the full tier. The full tier itself, by the testing policy. No speed measurements: nothing here is on a speed path.

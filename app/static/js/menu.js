@@ -1,18 +1,21 @@
 // Popover menus anchored to a button, following the WAI-ARIA menu pattern:
 // arrow keys / Home / End move, Enter or Space picks, Escape closes and returns
-// focus to the button that opened it.
+// focus to the button that opened it. A right-click menu (contextmenu.js) opens
+// at a point instead, returns focus to where it was, and marks its target.
 import { h, icon } from "./dom.js";
 
 let current = null;
 
 export function closeMenu({ restoreFocus = false } = {}) {
   if (!current) return;
-  const { menu, anchor, cleanup } = current;
+  const { menu, anchor, cleanup, returnFocus } = current;
   current = null;
   cleanup();
   menu.remove();
   anchor.setAttribute("aria-expanded", "false");
-  if (restoreFocus) anchor.focus();
+  if (!restoreFocus) return;
+  if (typeof returnFocus === "function") returnFocus();
+  else (returnFocus || anchor).focus();
 }
 
 export function isMenuOpenFor(anchor) {
@@ -25,9 +28,13 @@ export function isMenuOpenFor(anchor) {
  * With `rebuild` (a function returning fresh items), `keepOpen` items leave the
  * menu open after they act: it's rebuilt in place, scrolled and focused as it was,
  * so several choices can be made in a row.
+ * `at` ({x, y}) opens it there, kept on screen, instead of under the anchor;
+ * `returnFocus` (an element, or a function that puts focus back) replaces the
+ * anchor as where focus goes on close; `target` is marked as what the menu is
+ * about while it's open.
  */
 export function openMenu(anchor, items, options = {}) {
-  const { label = "", align = "start", rebuild = null } = options;
+  const { label = "", align = "start", rebuild = null, at = null, returnFocus = null, target = null } = options;
   closeMenu();
   const menu = h("div", { class: "menu", role: "menu", "aria-label": label || null });
 
@@ -73,8 +80,9 @@ export function openMenu(anchor, items, options = {}) {
   }
 
   document.body.append(menu);
-  place(menu, anchor, align);
+  place(menu, anchor, align, at);
   anchor.setAttribute("aria-expanded", "true");
+  target?.classList.add("is-menu-target");
 
   const enabled = () => [...menu.querySelectorAll(".menu-item:not(:disabled)")];
   const move = (delta) => {
@@ -104,8 +112,9 @@ export function openMenu(anchor, items, options = {}) {
   document.addEventListener("scroll", onScroll, true);
 
   current = {
-    menu, anchor,
+    menu, anchor, returnFocus,
     cleanup() {
+      target?.classList.remove("is-menu-target");
       document.removeEventListener("pointerdown", onPointer, true);
       window.removeEventListener("resize", closeMenu);
       document.removeEventListener("scroll", onScroll, true);
@@ -129,14 +138,23 @@ export function menuButton(anchor, buildItems, options) {
   });
 }
 
-function place(menu, anchor, align) {
-  const rect = anchor.getBoundingClientRect();
+function place(menu, anchor, align, at) {
   const width = menu.offsetWidth;
   const height = menu.offsetHeight;
-  let left = align === "end" ? rect.right - width : rect.left;
-  let top = rect.bottom + 4;
+  let left;
+  let top;
+  if (at) {
+    // At the pointer, opening away from an edge it would cross.
+    left = at.x + width > window.innerWidth - 8 ? at.x - width : at.x;
+    top = at.y + height > window.innerHeight - 8 ? at.y - height : at.y;
+    top = Math.max(8, Math.min(top, window.innerHeight - height - 8));
+  } else {
+    const rect = anchor.getBoundingClientRect();
+    left = align === "end" ? rect.right - width : rect.left;
+    top = rect.bottom + 4;
+    if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 4);
+  }
   left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
-  if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 4);
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
 }

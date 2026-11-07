@@ -299,6 +299,8 @@ body.sidebar-collapsed .sidebar { border-right: 0; }
   border-radius: 1px; background: var(--accent-2); pointer-events: none;
 }
 .pane-drop-marker.is-shown { display: block; }
+/* What a right-click menu is about, while it's open (menu.js `target`). */
+.is-menu-target { outline: 2px solid var(--accent-2); outline-offset: -2px; }
 .pane-controls .icon-button { width: 28px; height: 28px; }
 .pane-controls .icon-button[aria-pressed="true"] { color: var(--accent); }
 

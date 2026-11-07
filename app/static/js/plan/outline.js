@@ -9,6 +9,8 @@
 // Rows are kept by id and redrawn only when they change, so a plan of 1,000
 // scenes doesn't rebuild its list on every save.
 import { h, icon } from "../dom.js";
+import { registerContextMenu } from "../contextmenu.js";
+import { plannerContextItem } from "./board.js";
 import { chapterLabel, sceneNumber, sceneSpoken, sceneTitle, storyOrder, writtenWords } from "./model.js";
 import { reorder } from "./board.js";
 import { presentMarks, sceneChips, sceneSignature, sceneWhen } from "./parts.js";
@@ -31,6 +33,7 @@ export class Outline {
     this.root = h("div", { class: "pl-outline", role: "group", "aria-label": "Outline", "aria-describedby": view.helpId("outline") });
     this.root.addEventListener("keydown", (event) => this.onKey(event));
     this.root.addEventListener("click", (event) => this.onClick(event));
+    registerContextMenu(this.root, (target) => plannerContextItem(this.view, this.root, target));
     this.root.addEventListener("focusin", (event) => {
       const key = event.target.dataset?.key;
       if (key) this.setCurrent(key);

@@ -13,6 +13,7 @@ import { confirmDialog, dialogShell } from "../dialogs.js";
 import { announce, emphasised, h, icon, iconButton, setTone, typeIcon, toneStyle, uid } from "../dom.js";
 import { focusEnd, focusStart, makeEditable, selectAll, setText } from "../editable.js";
 import { openMenu } from "../menu.js";
+import { registerContextMenu } from "../contextmenu.js";
 import { moveToFolderMenu } from "../folders.js";
 import { exportItem, printItem } from "../export.js";
 import { openHistory } from "../history.js";
@@ -51,6 +52,13 @@ const toneIcon = (type) => h("span", { class: "tone-icon", style: toneStyle(type
 // --- the hero image: click to replace or remove, drop a file to upload ---
 
 class HeroImage {
+  openMenu(options = {}) {
+    openMenu(this.button, [
+      { label: "Replace image…", icon: "image", onSelect: () => this.input.click() },
+      { label: "Remove image", icon: "trash", onSelect: () => this.remove() },
+    ], { label: "Image", ...options });
+  }
+
   constructor(view) {
     this.view = view;
     this.input = h("input", { type: "file", accept: IMAGE_TYPES, hidden: true, tabindex: "-1" });
@@ -58,15 +66,13 @@ class HeroImage {
     this.root = h("div", { class: "card-image-slot" }, this.button, this.input);
 
     this.button.addEventListener("click", () => {
-      if (this.hero) {
-        openMenu(this.button, [
-          { label: "Replace image…", icon: "image", onSelect: () => this.input.click() },
-          { label: "Remove image", icon: "trash", onSelect: () => this.remove() },
-        ], { label: "Image" });
-      } else {
-        this.input.click();
-      }
+      if (this.hero) this.openMenu();
+      else this.input.click();
     });
+    // Right-click: an image has its own menu; an empty slot is the card's.
+    registerContextMenu(this.root, () => (this.hero
+      ? { target: this.button, focus: this.button, open: (options) => this.openMenu(options) }
+      : null));
     this.input.addEventListener("change", () => {
       const [file] = this.input.files;
       this.input.value = "";

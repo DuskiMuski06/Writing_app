@@ -551,7 +551,7 @@ class PlanView {
 
   // --- menus ---
 
-  openMenu(anchor, { kind, id }) {
+  openMenu(anchor, { kind, id }, options = {}) {
     if (kind === "scene") {
       openMenu(anchor, [
         { label: "Edit details", icon: "pen", hint: "Enter", onSelect: () => this.select({ kind, id }, { edit: true }) },
@@ -561,7 +561,7 @@ class PlanView {
         { label: "Duplicate scene", icon: "copy", onSelect: () => this.duplicateScene(id) },
         { separator: true },
         { label: "Delete scene…", icon: "trash", danger: true, hint: "Delete", onSelect: () => this.deleteScene(id) },
-      ], { label: "Scene actions" });
+      ], { label: "Scene actions", ...options });
     } else {
       const { c } = this.index.chapters.get(id) || {};
       const last = this.doc.data.chapters.length - 1;
@@ -573,7 +573,7 @@ class PlanView {
         { label: "Move chapter later", icon: "chevron-right", disabled: c === last, onSelect: () => this.moveChapterBy(id, 1) },
         { separator: true },
         { label: "Delete chapter…", icon: "trash", danger: true, hint: "Delete", onSelect: () => this.deleteChapter(id) },
-      ], { label: "Chapter actions" });
+      ], { label: "Chapter actions", ...options });
     }
   }
 

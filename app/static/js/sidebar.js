@@ -21,6 +21,7 @@ import { announce, fold, h, icon } from "./dom.js";
 import { undoMove } from "./folders.js";
 import { allKinds, getKind } from "./kinds/index.js";
 import { openMenu } from "./menu.js";
+import { registerContextMenu } from "./contextmenu.js";
 import { docKey } from "./store.js";
 import { tagGroups, tagKey } from "./tags.js";
 import { openTagManager } from "./tagmanager.js";
@@ -95,6 +96,15 @@ export class Sidebar extends EventTarget {
       }
     });
     this.enableDragging();
+    // Right-click a row: the same menu as the Menu key there; a folder, the folder's.
+    registerContextMenu(this.list, (target) => {
+      const item = target.closest(".doc-item");
+      if (item) return { target: item, focus: item, open: (options) => this.docMenu(item, options) };
+      const head = target.closest(".folder-head") || target.closest(".folder-more")?.parentElement?.querySelector(".folder-head");
+      const folder = head && this.store.world.folders.find((f) => f.id === head.dataset.folder);
+      if (folder) return { target: head, focus: head, open: (options) => this.folderMenu(folder, head, options) };
+      return null;
+    });
 
     this.toggleButton.addEventListener("click", () => this.setCollapsed(!this.collapsed));
     this.filterButton.addEventListener("click", () => this.openFilterMenu());
@@ -355,19 +365,20 @@ export class Sidebar extends EventTarget {
     }
   }
 
-  folderMenu(folder, anchor) {
+  folderMenu(folder, anchor, options = {}) {
     openMenu(anchor, [
       { label: "Rename", hint: "F2", onSelect: () => this.startRename(folder.id) },
       { label: "Delete folder…", icon: "trash", danger: true, onSelect: () => this.deleteFolder(folder) },
-    ], { label: `Folder ${folder.name}` });
+    ], { label: `Folder ${folder.name}`, ...options });
   }
 
-  // A document's own actions (the same as its pane's ⋯ menu), from the keyboard.
-  docMenu(item) {
+  // A document's own actions (the same as its pane's ⋯ menu), from the keyboard
+  // or a right-click.
+  docMenu(item, options = {}) {
     const kind = getKind(item.dataset.kind);
     const ctx = { ...this.workspace.ctx, anchor: item };
     const items = kind?.menuItems?.(item.dataset.id, ctx) || [];
-    if (items.length) openMenu(item, items, { label: `Actions for ${item.textContent.trim()}` });
+    if (items.length) openMenu(item, items, { label: `Actions for ${item.textContent.trim()}`, ...options });
   }
 
   toggleFolder(folderId, open) {

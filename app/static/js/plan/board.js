@@ -14,6 +14,7 @@
 // Pointer: drag a scene to move it within or across chapters; a marker shows
 // where it will land, and the board scrolls near its edges.
 import { h, icon } from "../dom.js";
+import { registerContextMenu } from "../contextmenu.js";
 import { chapterLabel, indexPlan, sceneNumber, sceneSpoken, sceneTitle, statusKey, writtenWords } from "./model.js";
 import { presentMarks, sceneChips, sceneSignature, sceneWhen } from "./parts.js";
 
@@ -33,6 +34,7 @@ export class Board {
     this.root.addEventListener("keydown", (event) => this.onKey(event));
     this.root.addEventListener("click", (event) => this.onClick(event));
     this.root.addEventListener("pointerdown", (event) => this.onPointerDown(event));
+    registerContextMenu(this.root, (target) => plannerContextItem(this.view, this.root, target));
     this.root.addEventListener("focusin", (event) => {
       const key = event.target.dataset?.key;
       if (key) this.setCurrent(key);
@@ -423,4 +425,17 @@ export function reorder(parent, children) {
     if (!node.classList?.contains("pl-drop")) node.remove();
     node = next;
   }
+}
+
+// Right-click a scene or a chapter: the menu its ⋯ button and the Menu key give.
+// "Add scene" isn't an item: it gets the plan's own menu, as the background does.
+export function plannerContextItem(view, root, target) {
+  const el = target.closest("[data-key], [data-more]");
+  if (!el || !root.contains(el)) return null;
+  const key = el.dataset.key || el.dataset.more;
+  const at = key.indexOf(":");
+  const [kind, id] = [key.slice(0, at), key.slice(at + 1)];
+  if (kind === "add") return null;
+  const item = root.querySelector(`[data-key="${CSS.escape(key)}"]`) || el;
+  return { target: item, focus: item, open: (options) => view.openMenu(item, { kind, id }, options) };
 }

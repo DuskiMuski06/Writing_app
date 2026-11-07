@@ -10,6 +10,7 @@ import { api, urls } from "./api.js";
 import { dialogShell } from "./dialogs.js";
 import { announce, h, icon, iconButton, uid } from "./dom.js";
 import { openMenu } from "./menu.js";
+import { registerContextMenu } from "./contextmenu.js";
 import { restoreFromTrash } from "./trash.js";
 import { offerUndo } from "./undo.js";
 
@@ -36,6 +37,11 @@ export class Gallery {
     this.hint = h("p", { id: uid("gl-"), class: "visually-hidden" },
       "Enter opens the image larger. Alt+Left and Alt+Right move it. Delete deletes it, with Undo.");
     this.list = h("ul", { class: "gallery-list" });
+    // Right-click an image: its options. The gallery's background is the card's.
+    registerContextMenu(this.list, (target) => {
+      const item = this.items.get(target.closest(".gallery-item")?.dataset.image);
+      return item ? { target: item.root, focus: item.button, open: (options) => this.openOptions(item, options) } : null;
+    });
     this.root = h("section", { class: "gallery", "aria-labelledby": this.heading.id },
       h("div", { class: "gallery-head" }, this.heading, this.addButton), this.hint, this.list, this.input);
 
@@ -204,7 +210,7 @@ export class Gallery {
     }
   }
 
-  openOptions(item) {
+  openOptions(item, options = {}) {
     const { position, count } = item;
     const main = this.card.hero_image === item.id;
     openMenu(item.more, [
@@ -215,7 +221,7 @@ export class Gallery {
       { label: "Move later", icon: "chevron-right", disabled: position === count, onSelect: () => this.move(item.id, 1) },
       { separator: true },
       { label: "Delete image", icon: "trash", danger: true, onSelect: () => this.remove(item.id) },
-    ], { label: `Options for image ${position}` });
+    ], { label: `Options for image ${position}`, ...options });
   }
 
   publish(card) {

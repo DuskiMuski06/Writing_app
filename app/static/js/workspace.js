@@ -8,7 +8,8 @@
 //
 // Events: "change" when the open/shown/active set changes, "layout" when pane
 // sizes change.
-import { h, icon, iconButton, uid, announce } from "./dom.js";
+import { h, icon, iconButton, uid, announce, rememberFocus } from "./dom.js";
+import { registerContextMenu } from "./contextmenu.js";
 import { getKind } from "./kinds/index.js";
 import { closeMenu, isMenuOpenFor, openMenu } from "./menu.js";
 import { docKey } from "./store.js";
@@ -20,6 +21,15 @@ const EDGE = 48;      // px from either end of the pane row where a pane drag sc
 // A pane being dragged by its title. Its own type, never text/plain, so nothing
 // that takes text (or the sidebar's DRAG_TYPE, as the canvas does) can take it.
 export const PANE_DRAG_TYPE = "application/x-worldbuilder-pane";
+// Things inside a pane that stand for something else (a card, an entry, a
+// node): right-clicking one must not open the pane's menu, whose "Delete" would
+// mean the pane's own document. They keep the browser's menu until they get
+// their own (P3 of §19).
+const OWN_ITEMS = [
+  ".ref", ".chip", ".link-list li", ".mt-row", ".tag-card",
+  ".cv-tile", ".tla-item", ".tla-scene-dot", ".tla-ghost", ".tla-ov-row", ".tla-lane-head", ".tl-row", ".tl-quick-card",
+  ".rel-node", ".rel-outline li", ".fl-row", ".lx-row", ".ms-link-row", ".ms-mention-row", ".ms-scene", ".mx-mark",
+].join(", ");
 
 export class Workspace extends EventTarget {
   constructor({ store, tabsEl, panesEl, newTabButton, notify }) {
@@ -50,6 +60,8 @@ export class Workspace extends EventTarget {
     });
     this.enableTabDragging();
     this.enablePaneDragging();
+    // Right-click (or the Menu key) on a pane bar or a pane's background: the pane's ⋯ menu.
+    registerContextMenu(panesEl, (target) => this.paneContextItem(target));
     // Alt+Shift+Page Up / Page Down move the active pane, from anywhere. Caught
     // before the views (a grid or a timeline cursor reads Page Up whatever is held).
     document.addEventListener("keydown", (event) => this.onMoveKey(event), true);
@@ -290,7 +302,8 @@ export class Workspace extends EventTarget {
     pane.body = h("div", { class: "pane-body" });
     pane.scroll.append(pane.body);
     pane.el = h("section", { class: "pane", id }, pane.bar, pane.scroll);
-    pane.el.addEventListener("pointerdown", () => this.setActive(pane));
+    // Not on a right-click: that opens a menu about the pane and changes nothing.
+    pane.el.addEventListener("pointerdown", (event) => { if (event.button !== 2) this.setActive(pane); });
     pane.el.addEventListener("focusin", () => this.setActive(pane));
     this.bindPaneHandle(pane);
 
@@ -313,6 +326,18 @@ export class Workspace extends EventTarget {
       this.setActive(this.panes[Math.max(0, index - 1)] || null, { force: true });
     }
     this.layout();
+  }
+
+  // What a right-click in the pane row is about (see contextmenu.js).
+  paneContextItem(target) {
+    const pane = this.panes.find((p) => p.el.contains(target));
+    if (!pane) return null;
+    if (!pane.bar.contains(target) && target.closest(OWN_ITEMS)) return false;
+    return {
+      target: pane.el,
+      focus: pane.scroll,
+      open: (options) => openMenu(pane.moreButton, this.paneMenu(pane), { label: "Pane actions", align: "end", ...options }),
+    };
   }
 
   paneMenu(pane) {
@@ -403,16 +428,7 @@ export class Workspace extends EventTarget {
   bindPaneHandle(pane) {
     const title = pane.title;
     title.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0 || !title.draggable) return;
-      const el = document.activeElement;
-      if (!el || el === document.body) {
-        this.pressFocus = null;
-        return;
-      }
-      const selection = getSelection();
-      const range = selection.rangeCount && el.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null;
-      const field = typeof el.selectionStart === "number" ? [el.selectionStart, el.selectionEnd, el.selectionDirection] : null;
-      this.pressFocus = { el, range, field };
+      if (event.button === 0 && title.draggable) this.pressFocus = rememberFocus();
     });
     title.addEventListener("dragstart", (event) => {
       if (!title.draggable || !this.canMovePanes()) {
@@ -538,16 +554,7 @@ export class Workspace extends EventTarget {
   // Put focus back where it was before the title was pressed, if that was in
   // `pane`, caret and selection included. Returns whether it did.
   giveBackFocus(focus, pane) {
-    if (!focus?.el?.isConnected || !pane.el.contains(focus.el)) return false;
-    focus.el.focus({ preventScroll: true });
-    if (focus.field) {
-      try { focus.el.setSelectionRange(...focus.field); } catch { /* not a text field after all */ }
-    } else if (focus.range) {
-      const selection = getSelection();
-      selection.removeAllRanges();
-      selection.addRange(focus.range);
-    }
-    return document.activeElement === focus.el;
+    return Boolean(focus && pane.el.contains(focus.el) && focus.restore());
   }
 
   setMaximized(pane) {

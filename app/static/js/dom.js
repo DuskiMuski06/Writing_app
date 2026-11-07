@@ -105,6 +105,30 @@ export function announce(message) {
   setTimeout(() => { announcer.textContent = message; }, 30);
 }
 
+// Where focus is now, with its caret or selection, to put back later (after a
+// right-click menu, or a pane drag that took it away). null when nothing has it.
+export function rememberFocus() {
+  const el = document.activeElement;
+  if (!el || el === document.body) return null;
+  const selection = getSelection();
+  const range = selection.rangeCount && el.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null;
+  const field = typeof el.selectionStart === "number" ? [el.selectionStart, el.selectionEnd, el.selectionDirection] : null;
+  return {
+    el,
+    restore() {
+      if (!el.isConnected) return false;
+      el.focus({ preventScroll: true });
+      if (field) {
+        try { el.setSelectionRange(...field); } catch { /* not a text field after all */ }
+      } else if (range) {
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+      return document.activeElement === el;
+    },
+  };
+}
+
 export function uid(prefix = "") {
   return prefix + Math.random().toString(36).slice(2, 10);
 }
