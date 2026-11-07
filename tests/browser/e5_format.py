@@ -205,19 +205,21 @@ try:
         page.locator(f"{PANE} .rel-mode[data-mode=write]").click()
 
         # The chapter's language picks the quote marks.
-        page.locator(f"{PANE} .ms-toolbar").get_by_role("button", name="Language").click()
-        page.get_by_role("menuitemradio", name="(es-MX)").click()
-        page.wait_for_timeout(300)
-        page.locator(f"{PANE} .rel-mode[data-mode=read]").click()
-        read_text = page.locator(f"{PANE} .ms-read").inner_text().strip()
-        check("the chapter's language picks the quote marks: Spanish", read_text.startswith("«Word»"), read_text)
-        page.locator(f"{PANE} .rel-mode[data-mode=write]").click()
-        end = time.time() + 6
-        while time.time() < end and stored()["language"] != "es-MX":
-            page.wait_for_timeout(150)
-        exported = api.get(f"{W}/export/manuscript/{plan}").text
-        printed = api.get(f"/worlds/{world}/print/manuscript/{plan}").text
-        check("...in Markdown and print the same", "«Word» it’s — wait…" in exported and "«Word» it’s — wait…" in printed, exported[-100:])
+        # Every Spanish tag reads as English does; German shows the setting at work.
+        for tag, shown in (("es", "“Word” it’s — wait…"), ("es-ES", "“Word” it’s — wait…"), ("es-MX", "“Word” it’s — wait…"), ("de", "„Word“ it’s — wait…")):
+            page.locator(f"{PANE} .ms-toolbar").get_by_role("button", name="Language").click()
+            page.get_by_role("menuitemradio", name=f"({tag})").click()
+            page.wait_for_timeout(300)
+            page.locator(f"{PANE} .rel-mode[data-mode=read]").click()
+            read_text = page.locator(f"{PANE} .ms-read").inner_text().strip()
+            check(f"{tag}: Reading mode", read_text == shown, read_text)
+            page.locator(f"{PANE} .rel-mode[data-mode=write]").click()
+            end = time.time() + 6
+            while time.time() < end and stored()["language"] != tag:
+                page.wait_for_timeout(150)
+            exported = api.get(f"{W}/export/manuscript/{plan}").text
+            printed = api.get(f"/worlds/{world}/print/manuscript/{plan}").text
+            check(f"{tag}: Markdown and print the same", shown in exported and shown in printed, exported[-100:])
         check("the stored text is still what was typed", stored()["text"] == STORED, stored()["text"])
 
         # A dead key, typewriter on or off, is untouched: nothing here writes to the text.

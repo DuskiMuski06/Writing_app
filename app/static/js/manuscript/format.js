@@ -884,17 +884,15 @@ export function layoutState(text, from, to) {
 
 // --- smart punctuation (P5): shown in Reading mode, print and export, never stored ---
 
-const QUOTES = { guillemets: ["«", "»", "‘", "’"], de: ["„", "“", "‚", "‘"], plain: ["“", "”", "‘", "’"] };
+const QUOTES = { de: ["„", "“", "‚", "‘"], plain: ["“", "”", "‘", "’"] };
 const OPENING_AFTER = /[([{¿¡«“‘„‚—–\-"']/;
 const LETTER = /[\p{L}\p{N}]/u;
 
-// The quote marks for a language tag, by its first part and ignoring case; pt-PT apart from pt.
+// The quote marks for a language tag, by its first part and ignoring case. Every language,
+// Spanish included, uses “ ” with ‘ ’ inside, except German. No language gets « »; the
+// user decided (§18, P6). Guillemets someone types stay as typed.
 function quotesFor(language) {
-  const tag = String(language || "").toLowerCase();
-  if (tag === "pt-pt") return QUOTES.guillemets;
-  const first = tag.split("-")[0];
-  if (["es", "ca", "it", "fr"].includes(first)) return QUOTES.guillemets;
-  return first === "de" ? QUOTES.de : QUOTES.plain;
+  return String(language || "").toLowerCase().split("-")[0] === "de" ? QUOTES.de : QUOTES.plain;
 }
 
 function smartText(text, start, flat, quotes) {

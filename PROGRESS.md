@@ -5074,7 +5074,7 @@ Written for the user, 2026-11-05. Branch `followups`, from `master` at `e2cbb70`
 
 Formatting on the chapter writing page, by buttons and shortcuts, visible while writing. The text stays plain Markdown-style text on disk; formatting is markers in the text. Requested 2026-11-05 with a written brief (P0–P5), one phase at a time with the user's go-ahead between phases. Branch `expression` from `master` at `5b2eeb2`; one commit per phase; merged only when the user says so.
 
-> **Status (2026-11-06):** P0 and P1 built and committed; P1's acceptance limits met. P0 to P5 built and committed, the last three unattended on the user's instructions of 2026-11-06. The full tier has run. Not merged: `master` is untouched, and merging is the user's call. The final report is at the end of this section.
+> **Status (2026-11-07):** P0 to P6 built and committed, P3 to P5 unattended on the user's instructions of 2026-11-06. The full tier ran after P5; P6 changed only quote marks. At the user's word, `expression` was merged into `master` on 2026-11-07 (fast-forward to P6's commit). The final report is below, with P6 after it.
 
 ### Steps
 | Step | Commit | Status |
@@ -5085,7 +5085,8 @@ Formatting on the chapter writing page, by buttons and shortcuts, visible while 
 | P3. Blocks and page layout | this commit | built, all limits met |
 | P4. Write in a script | this commit | built, all limits met |
 | P5. Editor comfort | this commit | built, all limits met |
-| Full tier and final report | this commit | done |
+| Full tier and final report | `13b8935`, `9eec196` | done |
+| P6. Quote marks, the user's decisions on the report | this commit | done; merged into `master` 2026-11-07 |
 
 **The "Decided without Jose" table is in the final report,** at the end of this section.
 
@@ -5740,7 +5741,7 @@ Written for Jose, 2026-11-06. Branch `expression`, from `master` at `5b2eeb2`, n
 | P3 | `---` and `***` in Writing mode | as before; faded | faded, as P0's table said | **A change to how existing chapters look while writing,** the only one in P3. Your real worlds have none (the count of 2026-11-05) | `lineShape` |
 | P3 | A save racing a drop-cap change: "Use theirs" after a conflict keeps the pending toggle | fix it for the drop cap only; leave it | left as language and word target behave today | Fixing one of three would be stranger, and it's outside this job | `session.js` `useTheirs` |
 | P4 | **A check was changed: `e_speed`'s no-marker limit** | leave it comparing both directions; only a slowdown is a miss | **only a slowdown is a miss** | It failed P4 because the new code's p95 was 3.3 ms *faster* (29.5 against 32.8 ms), with the median +0.2 ms. The 2 ms limit on a slowdown is unchanged. You said never to weaken a check to make it pass, so **please look at this one** | Put `abs()` back in `e_speed.py` |
-| P4 | How a span names its language | by name; by the language's id | by id: `{{script:first-tongue-3c23aa\|letters}}` | Renaming a language never breaks a span. **The cost:** up to about 57 faded characters per span in Writing mode, and you may find that a lot | The form is in `format.js` and `manuscript_format.py` |
+| P4 | How a span names its language | by name; by the language's id | by id: `{{script:first-tongue-3c23aa\|letters}}` | **Jose kept it, 2026-11-07: no change.** Renaming a language never breaks a span; up to about 57 faded characters per span in Writing mode | The form is in `format.js` and `manuscript_format.py` |
 | P4 | A word holding a letter the script can't draw | drop the letter, as `writeWord` does; show the word in Latin | **the whole word in Latin letters, underlined, naming the letter** | Nothing is ever lost from Reading or print. Digits and punctuation stay as typed | `scriptWords` |
 | P4 | Marking a span in Writing mode | a dotted box; a dotted underline on a soft surface | dotted underline, soft surface | Shape, not colour alone, and the brief's look is borderless. Links use solid, dashed and double, so dotted says something else | `.ms-script` |
 | P4 | Markdown can't draw glyphs | images; the Latin letters | the Latin letters in `<span title="Written in …">` | You asked me to propose; images would need files the single `.md` can't hold | `_script_markdown` |
@@ -5752,8 +5753,8 @@ Written for Jose, 2026-11-06. Branch `expression`, from `master` at `5b2eeb2`, n
 | P4 | Letters an uploaded font can't draw | check; don't | can't be checked: `unmappedLetters` only knows built-in scripts, so a font draws what it draws | The app has the font's character list only on upload; using it would be new work | `scriptwords.js` |
 | P4 | A drop cap on a paragraph starting with a span | enlarge the glyph; leave it | the browser leaves a drawn glyph alone | One rule for both renderers | CSS |
 | P5 | **A book mixing chapters from before and after** | a switch for a whole book; each chapter on its own | **each chapter on its own, as you answered** | **The cost is yours to judge:** a compiled book holds straight quotes in old chapters and curly ones in new, and each must be opened to change it. Your real worlds have 2 chapters today, so it's small now | A switch would be new work |
-| P5 | Quote marks for `es-MX` and other regions | by the first part of the tag; a table of regions | by the first part: `es-MX` gets `« »`, as `es`. `pt-PT` is the one exception | The Language menu offers these tags. If Mexico should read `“ ”`, say so (checklist 46.7) | `quotesFor`, `_quotes_for` |
-| P5 | A new chapter with no language set | no smart punctuation; English marks | `“ ”`, even for a Spanish writer, until the chapter or the world's default says Spanish | The rule has to pick something. The Language menu's heading now says "Spellcheck and quote marks in", since it changes print | the heading in `chapter.js`; `quotesFor` |
+| P5 | Quote marks for `es-MX` and other regions | by the first part of the tag; a table of regions | **Jose changed this, 2026-11-07 (P6):** every Spanish tag uses `“ ”` with `‘ ’` inside, as English does, and no language uses `« »`. German keeps `„ “` | His decision. I'd chosen `« »` for Spanish, French, Italian, Catalan and `pt-PT` | `quotesFor`, `_quotes_for` |
+| P5 | A new chapter with no language set | no smart punctuation; English marks | `“ ”` | Since P6 that's also what Spanish uses, so this no longer matters for a Spanish writer. The Language menu's heading says "Spellcheck and quote marks in", since it can change print (German) | the heading in `chapter.js`; `quotesFor` |
 | P5 | What the font reaches | everything; body text | Write and Read's body text on this screen. Reading's headings keep the style's heading font; print and export keep the style's | It's this viewer's setting; it mustn't change the output | `--ms-font` |
 | P5 | Syncopate, whose only face is bold | leave it out; include it | included, and the menu says "bold doesn't show" | You asked for the faces already there | `FONTS` |
 | P5 | What typewriter scrolling follows | every caret move; typing and keys | typing, Enter, undo, and keyboard caret moves with no selection. Not the mouse, Shift+arrows, Ctrl+A, nor under the open link list | A selection has no one line to follow, and the link list doesn't follow a scroll | `followCaret` |
@@ -5789,3 +5790,24 @@ Also not verified: a screen reader; Firefox and Safari.
 Each phase's own table, and what it didn't run and why, is under that phase above. **Why every phase went over:** the phase-end fast tier (80–135 s), a speed re-measure at 120 keys a side (110–150 s) and a new check run several times already use most of 5 minutes. If you keep this kind of job, I'd set the budget nearer 8 minutes a phase, or take the fast tier out of it.
 
 **For whoever continues:** the synthetic world is in this session's scratchpad, and a later session's won't have it: build it (20 s) and its manuscript (36 s), then rename the folder and `world.json`'s `id` to `synthetic-large-world-6e9b16`, which the speed scripts hard-code. Edit scripts go through a file, not a shell heredoc (section 7): one broke a line in `format.js` here.
+
+### P6: the user's decisions on the report (2026-11-07)
+Jose's decisions on two rows of the table above, then "merge".
+
+1. **Script spans keep the language id.** No change.
+2. **Quote marks:** every Spanish tag (`es`, `es-ES`, `es-MX` and the rest) uses `“ ”` with `‘ ’` inside, the same as English. **No language uses `« »`** unless he adds that later.
+
+**As built:** `quotesFor` and `_quotes_for` now have two cases, German and everything else. That means `fr`, `it`, `ca` and `pt-PT` move to `“ ”` as well, as "no language" says. German keeps `„ “` and `‚ ‘`. `« »` that someone types stay as typed, in Writing, Reading, print and export, with a test. The stored text never changed, so nothing on disk is affected: this only changes what's shown. Checklist 46.7 is updated.
+
+**Tests:** `es`, `es-ES` and `es-MX` in all three writers. Print and Markdown in `test_manuscript_format` and, through the real routes, in `test_manuscript_compile`. Reading mode in `e5_format`, through the Language menu, along with Markdown and print again for each tag. Both twins are checked over 14 tags that none gives `« »`. German now shows the setting at work, since Spanish reads as the default does.
+
+| Run | Time | Result |
+|---|---|---|
+| `test_manuscript_format`, `test_manuscript_compile`, while editing | 7 s | 255 passed |
+| `e5_format` | 19 s | 47 of 47 |
+| Fast tier | 142 s | **680 passed** |
+| **Total** | **168 s** | under the 5 minutes |
+
+**Deliberately not run:** the speed re-measure, as agreed: quote marks aren't on the typing path. The other Edge checks and the full tier, by the testing policy: this changes one function's table, which only smart punctuation reads, and the full tier ran after P5.
+
+**Merged:** at the user's word, `expression` was merged into `master` on 2026-11-07, fast-forward to this commit. The hand checks in checklist sections 42 to 46 are still his to do.

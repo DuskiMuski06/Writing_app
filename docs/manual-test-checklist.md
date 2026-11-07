@@ -1015,7 +1015,7 @@ Open a chapter in a scratch world. Nothing here needs real text.
 
 **Smart punctuation**
 - [ ] **46.6** Write `"word"`, `it's`, `--`, `...` in a new chapter. Writing mode shows what you typed. **Read**, **Print…** and the exported Markdown show curly quotes, an em dash and an ellipsis.
-- [ ] **46.7** Set the chapter's language to Spanish: `«word»`. German: `„word“`. Check `¿"Qué"?` and `"Espera--"` read right. In es-MX too: say if you'd prefer “ ” there.
+- [ ] **46.7** Set the chapter's language to each of Spanish `es`, `es-ES` and `es-MX`: `“word”`, with `‘word’` inside, the same as English. German: `„word“`. Check `¿"Qué"?` and `"Espera--"` read right. No language turns quotes into `« »`, though ones you type yourself stay as typed.
 - [ ] **46.8** **Display → Smart punctuation (this chapter):** off, and Read shows straight quotes again at once. Reopen: it's remembered for the chapter.
 - [ ] **46.9** A chapter you wrote before this job has it off. A new one has it on. **A book mixing the two compiles mixed:** there's no switch for a whole book, so each chapter has to be set.
 - [ ] **46.10** Open the chapter's file or Version history: the stored text still has the straight quotes.

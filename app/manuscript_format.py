@@ -594,7 +594,6 @@ def plain_snippet(piece: dict[str, Any], utf16: Callable[[str, int], int]) -> di
 
 # --- smart punctuation (P5): shown in Reading mode, print and export, never stored ---
 
-_QUOTES_GUILLEMETS = ("«", "»", "‘", "’")
 _QUOTES_DE = ("„", "“", "‚", "‘")
 _QUOTES_PLAIN = ("“", "”", "‘", "’")
 _OPENING_AFTER = set("([{¿¡«“‘„‚—–-\"'")
@@ -604,14 +603,10 @@ _ELLIPSIS = re.compile(r"(?<!\.)\.{3}(?!\.)")
 
 
 def _quotes_for(language: str) -> tuple[str, str, str, str]:
-    """The quote marks for a language tag, by its first part and ignoring case; pt-PT apart from pt."""
-    tag = str(language or "").lower()
-    if tag == "pt-pt":
-        return _QUOTES_GUILLEMETS
-    first = tag.split("-")[0]
-    if first in ("es", "ca", "it", "fr"):
-        return _QUOTES_GUILLEMETS
-    return _QUOTES_DE if first == "de" else _QUOTES_PLAIN
+    """The quote marks for a language tag, by its first part and ignoring case. Every language,
+    Spanish included, uses “ ” with ‘ ’ inside, except German. No language gets « »; the
+    user decided (section 18, P6). Guillemets someone types stay as typed."""
+    return _QUOTES_DE if str(language or "").lower().split("-")[0] == "de" else _QUOTES_PLAIN
 
 
 def _letter(ch: str) -> bool:

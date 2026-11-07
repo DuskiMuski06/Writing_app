@@ -295,9 +295,17 @@ def test_the_chapters_language_or_the_worlds_chooses_the_quote_marks(client, wor
     p, [one] = plan(client, world, ["One"])
     write(client, world, p, one, '"a"')
     assert "“a”" in compiled(client, world, p).text
+    # Spanish, whatever the tag, reads as English does; German is what shows the setting at work.
     assert client.patch(api(world), json={"manuscript_language": "es-MX"}).status_code == 200
-    assert "«a»" in compiled(client, world, p).text
+    assert "“a”" in compiled(client, world, p).text
+    assert client.patch(api(world), json={"manuscript_language": "de"}).status_code == 200
+    assert "„a“" in compiled(client, world, p).text  # the world's default
     url = api(world, f"/documents/{p}/chapters/{one}/text")
+    for tag, shown in (("es", "“a”"), ("es-ES", "“a”"), ("es-MX", "“a”")):  # the chapter's own wins over the world's
+        current = client.get(url).json()
+        assert client.put(url, json={"text": '"a"', "base_revision": current["revision"], "language": tag}).status_code == 200
+        assert shown in compiled(client, world, p).text
+        assert shown in client.get(f"/worlds/{world['id']}/print/manuscript/{p}").text
     current = client.get(url).json()
     assert client.put(url, json={"text": '"a"', "base_revision": current["revision"], "language": "de"}).status_code == 200
     assert "„a“" in compiled(client, world, p).text

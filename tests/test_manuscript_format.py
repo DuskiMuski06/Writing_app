@@ -606,19 +606,23 @@ def test_a_script_span_prints_its_letters_until_it_is_drawn():
 SMART = [
     ("en", '"Word" and \'word\'', "“Word” and ‘word’"),
     ("", '"Word"', "“Word”"),
-    ("es", '"Palabra"', "«Palabra»"),
-    ("es-MX", '"Palabra"', "«Palabra»"),
-    ("ES", '"Palabra"', "«Palabra»"),
-    ("fr", '"mot"', "«mot»"),
+    ("es", '"Palabra" \'otra\'', "“Palabra” ‘otra’"),
+    ("es-ES", '"Palabra" \'otra\'', "“Palabra” ‘otra’"),
+    ("es-MX", '"Palabra" \'otra\'', "“Palabra” ‘otra’"),
+    ("ES", '"Palabra"', "“Palabra”"),
+    ("es", "«typed» stays", "«typed» stays"),
+    ("fr", '"mot"', "“mot”"),
+    ("it", '"parola"', "“parola”"),
+    ("ca", '"paraula"', "“paraula”"),
     ("pt", '"palavra"', "“palavra”"),
     ("pt-BR", '"palavra"', "“palavra”"),
-    ("pt-PT", '"palavra"', "«palavra»"),
+    ("pt-PT", '"palavra"', "“palavra”"),
     ("de", '"Wort" \'Wort\'', "„Wort“ ‚Wort‘"),
     ("en", "it's don't", "it’s don’t"),
     ("de", "it's", "it’s"),
-    ("es", '"Espera--"', "«Espera—»"),
-    ("es", '¿"Qué"?', "¿«Qué»?"),
-    ("es", '¡"Ya"!', "¡«Ya»!"),
+    ("es", '"Espera--"', "“Espera—”"),
+    ("es", '¿"Qué"?', "¿“Qué”?"),
+    ("es", '¡"Ya"!', "¡“Ya”!"),
     ("en", '("word")', "(“word”)"),
     ("en", '—"word"—', "—“word”—"),
     ("en", 'a--b---c', "a—b—c"),
@@ -693,19 +697,19 @@ def smart_print(language, text):
 
 def test_print_and_markdown_read_it_the_same_way():
     words = SmartWords("es")
-    assert '<p>«a» <strong>«b»</strong></p>' in smart_print("es", '"a" **"b"**')
-    assert "\n".join(fmt.markdown_text('"a" **"b"**', words, "*")) == '«a» **«b»**'
+    assert '<p>“a” <strong>“b”</strong></p>' in smart_print("es", '"a" **"b"**')
+    assert "\n".join(fmt.markdown_text('"a" **"b"**', words, "*")) == '“a” **“b”**'
     # After a line's prefix, as Reading mode and print read it.
-    assert "\n".join(fmt.markdown_text('>"word"', words, "*")) == ">«word»"
-    assert '<blockquote>«word»</blockquote>' in smart_print("es", '>"word"')
-    assert "\n".join(fmt.markdown_text('- "word"', words, "*")) == "- «word»"
-    assert "\n".join(fmt.markdown_text('# "word"', words, "*")) == "# «word»"
-    assert "\n".join(fmt.markdown_text('{center} "word"', words, "*")).strip() == '<p align="center">«word»</p>'
-    assert '<p class="pr-align-center">«word»</p>' in smart_print("es", '{center} "word"')
-    assert "«a»" in "\n".join(fmt.markdown_text('::: verse\n"a"\n:::', words, "*"))
-    assert "«a»" in "\n".join(fmt.markdown_text('::: epigraph\n"a"\n-- "b"\n:::', words, "*"))
-    assert "— «b»" in "\n".join(fmt.markdown_text('::: epigraph\n"a"\n-- "b"\n:::', words, "*"))
-    assert '<p class="pr-by">— «b»</p>' in smart_print("es", '::: epigraph\n"a"\n-- "b"\n:::')
+    assert "\n".join(fmt.markdown_text('>"word"', words, "*")) == ">“word”"
+    assert '<blockquote>“word”</blockquote>' in smart_print("es", '>"word"')
+    assert "\n".join(fmt.markdown_text('- "word"', words, "*")) == "- “word”"
+    assert "\n".join(fmt.markdown_text('# "word"', words, "*")) == "# “word”"
+    assert "\n".join(fmt.markdown_text('{center} "word"', words, "*")).strip() == '<p align="center">“word”</p>'
+    assert '<p class="pr-align-center">“word”</p>' in smart_print("es", '{center} "word"')
+    assert "“a”" in "\n".join(fmt.markdown_text('::: verse\n"a"\n:::', words, "*"))
+    assert "“a”" in "\n".join(fmt.markdown_text('::: epigraph\n"a"\n-- "b"\n:::', words, "*"))
+    assert "— “b”" in "\n".join(fmt.markdown_text('::: epigraph\n"a"\n-- "b"\n:::', words, "*"))
+    assert '<p class="pr-by">— “b”</p>' in smart_print("es", '::: epigraph\n"a"\n-- "b"\n:::')
 
 
 def test_a_spans_letters_and_the_text_itself_never_change():
@@ -715,7 +719,7 @@ def test_a_spans_letters_and_the_text_itself_never_change():
     blocks = fmt.smart_blocks(fmt.parse_blocks(f'"{span}"'), "es", smart_words)
     script = blocks[0]["kids"][1]
     assert script == {"k": "script", "language": "elv", "letters": "it's xax"}
-    assert blocks[0]["kids"][0] == "«" and blocks[0]["kids"][2] == "»"
+    assert blocks[0]["kids"][0] == "“" and blocks[0]["kids"][2] == "”"
     # Without the setting, not one character differs from before.
     plain = lambda raw: manuscript_links.flatten(raw)  # noqa: E731
     assert "\n".join(fmt.markdown_text('"a" it\'s -- wait...', plain, "*")) == '"a" it\'s -- wait...'
@@ -727,4 +731,29 @@ def test_a_quote_inside_markdown_comes_out_through_a_commonmark_parser():
     render = markdown_it.MarkdownIt("commonmark", {"html": True}).render
     words = SmartWords("es")
     out = render("\n".join(fmt.markdown_text('"**a**" {{script:e|b}}\n{center} "**c**"', words, "*")))
-    assert "«<strong>a</strong>»" in out and "«<strong>c</strong>»" in out, out
+    assert "“<strong>a</strong>”" in out and "“<strong>c</strong>”" in out, out
+
+
+# Every Spanish tag reads the same, in print and Markdown; e5_format checks Reading mode for
+# the same tags, through the Language menu. No language uses « » (the user's decision, P6).
+SPANISH_TEXT = '"Palabra" y \'otra\' ¿"Qué"? ¡"Ya"! "Espera--" it\'s...'
+SPANISH_SHOWN = "“Palabra” y ‘otra’ ¿“Qué”? ¡“Ya”! “Espera—” it’s…"
+
+
+@pytest.mark.parametrize("tag", ["es", "es-ES", "es-MX", "ES-mx", "es-419"])
+def test_every_spanish_tag_reads_like_english_in_print_and_markdown(tag):
+    words = SmartWords(tag)
+    assert smart_print(tag, SPANISH_TEXT) == f"<p>{SPANISH_SHOWN}</p>"
+    assert "\n".join(fmt.markdown_text(SPANISH_TEXT, words, "*")) == SPANISH_SHOWN
+    assert smart_print(tag, SPANISH_TEXT) == smart_print("en", SPANISH_TEXT)
+
+
+def test_no_language_gets_guillemets_in_either_twin():
+    tags = ["", "en", "en-GB", "es", "es-ES", "es-MX", "ca", "fr", "it", "pt", "pt-BR", "pt-PT", "nl", "de"]
+    text = '"a" \'b\''
+    code = f"""
+      import {{ parseBlocks, smartBlocks }} from {json.dumps(FORMAT_JS)};
+      console.log(JSON.stringify({json.dumps(tags)}.map((tag) => smartBlocks(parseBlocks({json.dumps(text)}), tag, (raw) => raw)[0].kids[0])));"""
+    want = ["„a“ ‚b‘" if tag == "de" else "“a” ‘b’" for tag in tags]
+    assert run_node(code) == want
+    assert [fmt.smart_blocks(fmt.parse_blocks(text), tag, smart_words)[0]["kids"][0] for tag in tags] == want
