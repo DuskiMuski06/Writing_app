@@ -204,7 +204,7 @@ export function chipEditor({
     } else {
       text = h("span", { class: "chip-text" }, value);
     }
-    const li = h("li", { class: "chip" }, text, button);
+    const li = h("li", { class: "chip", dataset: { singular } }, text, button);
     decorateChip(li, value);
     return li;
   }

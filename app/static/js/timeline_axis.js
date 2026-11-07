@@ -704,7 +704,7 @@ export class TimelineAxis {
     // "Undated" heads the entries without a date (and, as before S4, stays in the
     // tray while it's hidden); a timeline showing only undated scenes doesn't need it.
     const parts = list.length || !scenes.length ? [h("span", { class: "tla-undated-title" }, "Undated"), ...list.map((entry) => {
-      const button = h("button", { type: "button", class: "chip tla-undated-item" }, entry.title);
+      const button = h("button", { type: "button", class: "chip tla-undated-item", dataset: { entry: entry.id } }, entry.title);
       button.addEventListener("click", () => this.onEdit(entry));
       return button;
     })] : [];
@@ -714,7 +714,7 @@ export class TimelineAxis {
       const details = h("details", { class: "tla-undated-scenes" },
         h("summary", {}, `Undated scenes (${scenes.length})`),
         h("span", { class: "tla-undated-list" }, scenes.map((ref) => {
-          const button = h("button", { type: "button", class: "chip tla-undated-item", title: `A scene in ${ref.plan.title}` },
+          const button = h("button", { type: "button", class: "chip tla-undated-item", title: `A scene in ${ref.plan.title}`, dataset: { scene: ref.scene.id } },
             `${ref.number} ${ref.scene.title || "Untitled scene"}`);
           button.addEventListener("click", (event) => this.onOpenScene?.(ref, event));
           return button;

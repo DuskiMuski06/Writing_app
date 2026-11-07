@@ -86,7 +86,7 @@ export class MentionsHere {
     prev.addEventListener("click", () => this.jump(id, via, -1));
     next.addEventListener("click", () => this.jump(id, via, 1));
     open.addEventListener("click", () => this.view.ctx.open("card", id, { beside: true, focus: true }));
-    return h("li", { class: "ms-mention-row" },
+    return h("li", { class: "ms-mention-row", dataset: { card: id } },
       h("span", { class: "tone-icon", style: toneStyle(type) }, typeIcon(type, "icon small")),
       h("span", { class: "ms-mention-name" }, name),
       h("span", { class: "ms-link-count" }, `${count.toLocaleString()}×`),
@@ -176,7 +176,7 @@ export class LinkedFrom {
         icon("pen", "icon small"), h("span", { class: "ms-link-name" }, chapter.chapter_label));
       open.addEventListener("click", (event) => view.ctx.open("chapter", `${view.planId}~${chapter.chapter_id}`, {
         beside: event.ctrlKey || event.metaKey, focus: { at: row.at, length: row.length }, state: { title: chapter.chapter_label } }));
-      return h("li", { class: "ms-link-row", dataset: { state: "ok" } }, open,
+      return h("li", { class: "ms-link-row", dataset: { state: "ok", doc: `chapter:${view.planId}~${chapter.chapter_id}`, opens: "here" } }, open,
         h("span", { class: "ms-link-state" }, "Chapter"), h("span", { class: "ms-link-count" }, plural(chapter.count, "link")),
         h("p", { class: "ms-linked-snippet" }, emphasised(row.snippet, row.ranges, "mt-hit")));
     });
@@ -185,7 +185,7 @@ export class LinkedFrom {
       const open = h("button", { type: "button", class: "ms-link-jump", "aria-label": `${label}, in the planner. Open it there.` },
         icon("plan", "icon small"), h("span", { class: "ms-link-name" }, label));
       open.addEventListener("click", (event) => view.ctx.open("plan", view.planId, { beside: event.ctrlKey || event.metaKey, focus: { [note.target]: note.id } }));
-      rows.push(h("li", { class: "ms-link-row", dataset: { state: "ok" } }, open,
+      rows.push(h("li", { class: "ms-link-row", dataset: { state: "ok", doc: `plan:${view.planId}`, opens: "here" } }, open,
         h("span", { class: "ms-link-state" }, "Planner"), h("span", { class: "ms-link-count" }, plural(note.count, "link")),
         h("p", { class: "ms-linked-snippet" }, emphasised(note.snippet, note.ranges, "mt-hit"))));
     }

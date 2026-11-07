@@ -823,7 +823,7 @@ class TimelineView {
     const doc = this.ctx.store.getDoc("card", cardId);
     if (!doc) return null;
     const type = this.ctx.store.cardType(doc.type);
-    const button = h("button", { type: "button", class: "ref", style: toneStyle(type), title: "Open the card" },
+    const button = h("button", { type: "button", class: "ref", style: toneStyle(type), title: "Open the card", dataset: { card: cardId, opens: "beside" } },
       typeIcon(type, "icon small"), doc.title);
     button.addEventListener("click", () => this.ctx.open("card", cardId, { beside: true }));
     return button;

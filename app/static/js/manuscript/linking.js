@@ -276,7 +276,8 @@ export class ChapterLinks {
       "aria-label": `${state}: ${name}, ${uses}. Go to the next one in the text.`,
     }, h("span", { class: "ms-link-shape", "aria-hidden": "true" }), h("span", { class: "ms-link-name" }, name));
     jump.addEventListener("click", () => this.jump(group.key));
-    const row = h("li", { class: "ms-link-row", dataset: { state: found.state } },
+    const card = found.state === "ok" && found.targets[0]?.kind === "card" ? found.targets[0].id : null;
+    const row = h("li", { class: "ms-link-row", dataset: { state: found.state, ...(card ? { card } : {}), jumps: "1" } },
       jump, h("span", { class: "ms-link-state" }, state), h("span", { class: "ms-link-count" }, uses));
     if (found.state === "ambiguous") {
       const choices = h("div", { class: "ms-link-choices", role: "group", "aria-label": `Point ${name} at` },

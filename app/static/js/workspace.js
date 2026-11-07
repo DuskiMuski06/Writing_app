@@ -10,6 +10,7 @@
 // sizes change.
 import { h, icon, iconButton, uid, announce, rememberFocus } from "./dom.js";
 import { registerContextMenu } from "./contextmenu.js";
+import { itemMenuFor } from "./itemmenus.js";
 import { getKind } from "./kinds/index.js";
 import { closeMenu, isMenuOpenFor, openMenu } from "./menu.js";
 import { docKey } from "./store.js";
@@ -21,15 +22,6 @@ const EDGE = 48;      // px from either end of the pane row where a pane drag sc
 // A pane being dragged by its title. Its own type, never text/plain, so nothing
 // that takes text (or the sidebar's DRAG_TYPE, as the canvas does) can take it.
 export const PANE_DRAG_TYPE = "application/x-worldbuilder-pane";
-// Things inside a pane that stand for something else (a card, an entry, a
-// node): right-clicking one must not open the pane's menu, whose "Delete" would
-// mean the pane's own document. They keep the browser's menu until they get
-// their own (P3 of §19).
-const OWN_ITEMS = [
-  ".ref", ".chip", ".link-list li", ".mt-row", ".tag-card",
-  ".cv-tile", ".tla-item", ".tla-scene-dot", ".tla-ghost", ".tla-ov-row", ".tla-lane-head", ".tl-row", ".tl-quick-card",
-  ".rel-node", ".rel-outline li", ".fl-row", ".lx-row", ".ms-link-row", ".ms-mention-row", ".ms-scene", ".mx-mark",
-].join(", ");
 
 export class Workspace extends EventTarget {
   constructor({ store, tabsEl, panesEl, newTabButton, notify }) {
@@ -62,6 +54,8 @@ export class Workspace extends EventTarget {
     this.enablePaneDragging();
     // Right-click (or the Menu key) on a pane bar or a pane's background: the pane's ⋯ menu.
     registerContextMenu(panesEl, (target) => this.paneContextItem(target));
+    // A tab: Close tab, then its document's own menu.
+    registerContextMenu(tabsEl, (target) => this.tabContextItem(target));
     // Alt+Shift+Page Up / Page Down move the active pane, from anywhere. Caught
     // before the views (a grid or a timeline cursor reads Page Up whatever is held).
     document.addEventListener("keydown", (event) => this.onMoveKey(event), true);
@@ -328,15 +322,50 @@ export class Workspace extends EventTarget {
     this.layout();
   }
 
-  // What a right-click in the pane row is about (see contextmenu.js).
+  // What a right-click in the pane row is about (see contextmenu.js): an item
+  // inside the pane (itemmenus.js), else the pane itself. Something inside a
+  // pane that stands for another document never gets the pane's menu, whose
+  // "Delete" would mean the pane's own document.
   paneContextItem(target) {
     const pane = this.panes.find((p) => p.el.contains(target));
     if (!pane) return null;
-    if (!pane.bar.contains(target) && target.closest(OWN_ITEMS)) return false;
+    if (!pane.bar.contains(target)) {
+      const item = itemMenuFor(target, pane.body, { pane, workspace: this, ctx: this.ctx, view: pane.view });
+      if (item === false) return false;
+      if (item?.run) return { target: null, focus: null, open: () => { this.setActive(pane); item.run(); } };
+      if (item) {
+        // Choosing acts as a click there would: in this pane, made active first.
+        const activate = (items) => items.map((entry) => (entry.onSelect
+          ? { ...entry, onSelect: () => { this.setActive(pane); entry.onSelect(); } } : entry));
+        return {
+          target: item.target,
+          focus: item.focus,
+          open: (options) => openMenu(item.focus || item.target, activate(item.items()), { label: item.label, ...options }),
+        };
+      }
+    }
     return {
       target: pane.el,
       focus: pane.scroll,
       open: (options) => openMenu(pane.moreButton, this.paneMenu(pane), { label: "Pane actions", align: "end", ...options }),
+    };
+  }
+
+  tabContextItem(target) {
+    const el = target.closest(".tab");
+    const tab = el && this.tab(el.dataset.key);
+    if (!tab) return null;
+    const button = el.querySelector('[role="tab"]');
+    return {
+      target: el,
+      focus: button,
+      open: (options) => {
+        const doc = !this.isTransient(tab) && getKind(tab.kind)?.menuItems?.(tab.id, { ...this.ctx, anchor: button }) || [];
+        openMenu(button, [
+          { label: "Close tab", icon: "x", hint: "Delete", onSelect: () => this.closeTab(tab.key) },
+          ...(doc.length ? [{ separator: true }, ...doc] : []),
+        ], { label: `Tab ${this.tabTitle(tab)}`, ...options });
+      },
     };
   }
 

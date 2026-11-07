@@ -1,4 +1,8 @@
-"""P2 of the panes job in Edge: right-click menus where a menu already exists.
+"""P2 and P3 of the panes job in Edge: right-click menus where a menu already
+existed (P2), and on items that had none (P3: tabs, canvas tiles and notes,
+timeline entries and scenes, graph nodes, filter rows, words, matrix rows, card
+names, tag and alias chips, a card's other rows, a chapter's side, the new-tab
+page), each case with its order, separator and danger style.
 Pane bars and pane backgrounds of every kind give the pane's ⋯ menu; a card's
 hero image and gallery images their own; sidebar rows and folders the Menu key's
 menu; the planner's scenes and chapters theirs. The browser keeps its menu in
@@ -13,6 +17,7 @@ world, deleted at the end. Placeholder strings only.
 Usage: pa2_context.py [folder for screenshots]"""
 import io
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -35,6 +40,15 @@ results = []
 def check(name, ok, detail=""):
     results.append(bool(ok))
     print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if detail and not ok else ""))
+
+
+def wait_until(test, limit=6):
+    end = time.monotonic() + limit
+    while time.monotonic() < end:
+        if test():
+            return True
+        time.sleep(0.1)
+    return False
 
 
 def png(colour):
@@ -60,6 +74,17 @@ api.post(f"{W}/documents/{canvas}/items", json={"cards": [{"card_id": two, "x": 
 timeline = api.post(f"{W}/documents", json={"kind": "timeline", "title": "Context timeline"}).json()["id"]
 filt = api.post(f"{W}/documents", json={"kind": "filter", "title": "Context filter", "data": {}}).json()["id"]
 language = api.post(f"{W}/languages", data={"name": "Contextlang", "script": "none"}).json()["id"]
+# P3: what the item menus need.
+FA = api.put(f"{W}/calendar", json={"eras": [{"name": "First Age", "short": "FA", "length": 1200}]}).json()["eras"][0]["id"]
+api.patch(f"{W}/cards/{one}", json={"tags": ["fillertag", "Context card two"], "aliases": ["Filler alias"]})
+api.patch(f"{W}/cards/{filed}", json={"sections": [{"heading": "", "body": "Context card two was here."}]})
+api.post(f"{W}/documents/{plan}/scenes", json={"chapter_id": chapter, "title": "Dated scene", "cards": [two], "start": {"era": FA, "year": 20}})
+api.post(f"{W}/documents/{canvas}/notes", json={"notes": [{"text": "filler note", "x": 400, "y": 40}]})
+api.post(f"{W}/documents/{timeline}/entries", json={"title": "Dated filler", "card_id": two, "start": {"era": FA, "year": 10}})
+api.post(f"{W}/documents/{timeline}/entries", json={"title": "Undated filler"})
+api.post(f"{W}/languages/{language}/words", json={"spelling": "zub"})
+saved_tree = api.post(f"{W}/documents", json={"kind": "tree", "title": "Context tree"}).json()["id"]
+api.patch(f"{W}/documents/{saved_tree}", json={"data": {"mode": "graph"}})
 
 PANE_EL = "(key) => worldbuilder.workspace.panes.find((p) => p.tabKey === key)"
 ACTIVE = "worldbuilder.workspace.activePane?.tabKey"
@@ -103,13 +128,17 @@ try:
             return page.evaluate("window.__ctx.at(-1)")
 
         def right(locator, **kw):
+            # Scrolled into view first and settled: a scroll event arriving after the
+            # menu opens closes it (menu.js), and a real right-click doesn't scroll.
+            locator.scroll_into_view_if_needed()
+            page.wait_for_timeout(80)
             page.evaluate("window.__ctx.length = 0")
             locator.click(button="right", **kw)
             page.wait_for_timeout(120)
 
         def ours(label, name):
             ok = last() is True and page.locator(f"{MENU}[aria-label='{label}']").count() == 1
-            check(name, ok, f"prevented={last()} menus={page.locator(MENU).evaluate_all('ms => ms.map((m) => m.getAttribute(`aria-label`))')}")
+            check(name, ok, f"prevented={last()} menus={page.locator(MENU).evaluate_all('ms => ms.map((m) => m.getAttribute(`aria-label`))')} last error={errors[-1:] }")
             return ok
 
         def browsers(name):
@@ -178,8 +207,6 @@ try:
         browsers("...its title too")
         right(P1.locator(".gallery-caption").first)
         browsers("...a caption")
-        right(P1.locator(".ref").first)
-        browsers("a card name in Links (it stands for another card): the browser's menu until P3")
         heading = P1.locator(".links .links-head h3").first
         heading.evaluate("(el) => { const r = document.createRange(); r.selectNodeContents(el); getSelection().removeAllRanges(); getSelection().addRange(r); }")
         right(heading)
@@ -259,7 +286,8 @@ try:
         ours("Pane actions", "a canvas's empty board: the pane's menu")
         esc()
         right(page.locator(".pane .cv-tile").first)
-        browsers("...a card tile on it: the browser's menu until P3")
+        ours("Actions for Context card two", "...a card tile on it: its own menu, not the canvas's")
+        esc()
         right(page.locator(".pane .rel-toolbar"), position={"x": 4, "y": 4})
         ours("Pane actions", "...its toolbar: the pane's menu")
         esc()
@@ -329,6 +357,224 @@ try:
         m = page.locator(MENU).bounding_box() if page.locator(MENU).count() else None
         check("in the bottom-right corner: it opens up and left, on screen", m and m["y"] + m["height"] <= 900 - 7 and m["y"] >= 8
               and m["x"] + m["width"] <= 1500 - 7 and m["y"] + m["height"] <= corner[1] + 1, f"{m} at {corner}")
+        esc()
+
+        # ===================== P3: items with menus of their own =====================
+        def labels():
+            return page.locator(f"{MENU} .menu-label").all_inner_texts()
+
+        def sep_after(n):
+            """The n-th child of the menu is a separator (the document's menu follows)."""
+            return page.evaluate(f"document.querySelector('{MENU}').children[{n}]?.classList.contains('menu-sep')")
+
+        def last_danger(label):
+            el = page.locator(f"{MENU} .menu-item", has_text=label)
+            return el.count() == 1 and "danger" in (el.get_attribute("class") or "")
+
+        def card_menu_follows(n):
+            return sep_after(n) and "Duplicate card" in labels()
+
+        load()
+        open_doc("card", one)
+        page.wait_for_selector(".pane .gallery-item")
+        # --- a tab ---
+        right(page.locator(f".tab[data-key='card:{one}']"))
+        ours("Tab Context card one", "a tab: Close tab, then the card's menu")
+        check("...Close tab first, a separator, then the card's own items", labels()[0] == "Close tab" and card_menu_follows(1), str(labels()))
+        esc()
+        page.locator(f".tab[data-key='card:{one}'] [role=tab]").focus()
+        page.evaluate("window.__ctx.length = 0")
+        page.keyboard.press("ContextMenu")
+        page.wait_for_timeout(120)
+        check("...the Menu key on a tab: the same menu, no browser menu", page.locator(f"{MENU}[aria-label='Tab Context card one']").count() == 1
+              and page.evaluate("window.__ctx.every((p) => p)"))
+        esc()
+
+        # --- a card's own items: Links, tags, aliases, a tag naming a card ---
+        P1 = pane(f"card:{one}")
+        right(P1.locator(".links .ref").first)
+        ours("Actions for Context card two", "a card name in Links: its card's menu")
+        check("...Open, Open beside, Remove link (danger, last of its group), then the card's", labels()[:3] == ["Open", "Open beside", "Remove link"]
+              and last_danger("Remove link") and card_menu_follows(3), str(labels()))
+        esc()
+        right(P1.locator(".links .link-list li .relation").first)
+        ours("Actions for Context card two", "...the rest of the Links row: the same menu")
+        esc()
+        tag = P1.locator(".chip[data-singular='tag']", has_text="fillertag")
+        right(tag)
+        ours("Tag fillertag", "a tag chip: its menu")
+        check("...Filter by this tag, Add to the filter, Remove tag (danger)", labels() == ["Filter by this tag", "Add to the filter", "Remove tag"] and last_danger("Remove tag"), str(labels()))
+        page.locator(f"{MENU} .menu-item", has_text="Remove tag").click()
+        check("...Remove tag does what its × does", wait_until(lambda: "fillertag" not in api.get(f"{W}/cards/{one}").json()["card"]["tags"]), api.get(f"{W}/cards/{one}").json()["card"]["tags"])
+        right(P1.locator(".chip[data-singular='alias']").first)
+        ours("Alias Filler alias", "an alias chip: Remove alias")
+        check("...only that, in the danger style", labels() == ["Remove alias"] and last_danger("Remove alias"))
+        esc()
+        tag_card = P1.locator(".tag-card").first
+        if tag_card.count():
+            right(tag_card)
+            ours("Actions for Context card two", "a tag naming a card: that card's menu")
+            esc()
+        else:
+            check("a tag naming a card shows its button", False, "no .tag-card")
+
+        # --- card two: On timelines, Appears in, Mentioned in ---
+        open_doc("card", two)
+        P2 = pane(f"card:{two}")
+        page.wait_for_selector(".pane .backlinks .ref[data-doc^='timeline:']")
+        right(P2.locator(".ref[data-doc^='timeline:']").first)
+        ours("Actions for Context timeline", "On timelines: the timeline's menu")
+        check("...Open timeline beside, then the timeline's items", labels()[0] == "Open timeline beside" and sep_after(1), str(labels()))
+        esc()
+        page.wait_for_selector(".pane .ref[data-fk^='plan:']")
+        right(P2.locator(".ref[data-fk^='plan:']").first)
+        ours("Actions for Context plan", "Appears in, the plan: its menu")
+        check("...Open plan, Open plan beside, then the plan's items", labels()[:2] == ["Open plan", "Open plan beside"] and sep_after(2), str(labels()))
+        esc()
+        right(P2.locator(".ap-scene").first)
+        ours("Scene", "...a scene there: the ways to open it only")
+        check("...no plan menu after them", labels() == ["Open plan at this scene", "Open it beside"], str(labels()))
+        esc()
+        page.wait_for_selector(".pane .mt-row .ref", timeout=8000)
+        right(P2.locator(".mt-row .ref").first)
+        ours("Mentioned in", "Mentioned in: open it, then the source card's menu")
+        check("...Open, Open beside, then the card's", labels()[:2] == ["Open", "Open beside"] and card_menu_follows(2), str(labels()))
+        esc()
+
+        # --- the canvas: a card tile, a note, the selection ---
+        open_doc("canvas", canvas)
+        page.wait_for_selector(".pane .cv-tile.cv-note")
+        tile = page.locator(f".pane .cv-tile[data-card='{two}']")
+        note_tile = page.locator(".pane .cv-tile.cv-note")
+        right(tile)
+        ours("Actions for Context card two", "a card tile: its menu")
+        check("...Open beside, Select, Remove from canvas (danger, last), then the card's", labels()[:3] == ["Open beside", "Select", "Remove from canvas"]
+              and last_danger("Remove from canvas") and card_menu_follows(3), str(labels()))
+        esc()
+        right(note_tile)
+        ours("Note actions", "a note: its own actions")
+        check("...Edit note, Select, Delete note (danger)", labels() == ["Edit note", "Select", "Delete note"] and last_danger("Delete note"), str(labels()))
+        esc()
+        note_tile.click()
+        right(tile)
+        check("outside the selection: Remove acts on that tile only", "Remove from canvas" in labels(), str(labels()))
+        esc()
+        check("...and the selection is as it was", page.evaluate("[...worldbuilder.workspace.activePane.view.selected].length") == 1)
+        tile.click(modifiers=["Control"])
+        right(tile)
+        check("inside a selection: Remove 1 card and 1 note, as Delete", "Remove 1 card and 1 note from canvas" in labels(), str(labels()))
+        esc()
+        page.keyboard.press("Escape")  # clear the selection
+        before_items = len(api.get(f"{W}/documents/{canvas}").json()["data"]["items"])
+        right(tile)
+        page.locator(f"{MENU} .menu-item", has_text="Remove from canvas").click()
+        check("Remove from canvas takes it off, with Undo", wait_until(lambda: len(api.get(f"{W}/documents/{canvas}").json()["data"]["items"]) == before_items - 1)
+              and page.locator(".toast", has_text="Undo").count() >= 1)
+        page.locator(".toast button", has_text="Undo").first.click()
+        check("...and Undo puts it back", wait_until(lambda: len(api.get(f"{W}/documents/{canvas}").json()["data"]["items"]) == before_items))
+        page.wait_for_selector(f".pane .cv-tile[data-card='{two}']")
+        page.locator(f".pane .cv-tile[data-card='{two}']").focus()
+        page.evaluate("window.__ctx.length = 0")
+        page.keyboard.press("ContextMenu")
+        page.wait_for_timeout(120)
+        check("the Menu key on a tile: its menu, no browser menu", page.locator(f"{MENU}[aria-label='Actions for Context card two']").count() == 1
+              and page.evaluate("window.__ctx.every((p) => p)"))
+        esc()
+
+        # --- a timeline: on the axis, undated, in the list ---
+        api.patch(f"{W}/documents/{timeline}", json={"data": {"layout": "axis", "scene_plans": [plan]}})
+        open_doc("timeline", timeline)
+        page.wait_for_selector(".pane .tla-item")
+        right(page.locator(".pane .tla-item", has_text="Dated filler").first)
+        ours("Entry actions", "an entry on the axis: its actions")
+        check("...Edit entry…, Open linked card", labels() == ["Edit entry…", "Open linked card"], str(labels()))
+        esc()
+        right(page.locator(".pane .tla-item.tla-scene").first)
+        ours("Scene", "a scene on the axis: the ways to open it only")
+        check("...Open plan at this scene, Open it here", labels() == ["Open plan at this scene", "Open it here"], str(labels()))
+        esc()
+        right(page.locator(".pane .tla-undated-item[data-entry]").first)
+        ours("Entry actions", "an undated entry: its actions")
+        esc()
+        api.patch(f"{W}/documents/{timeline}", json={"data": {"layout": "list"}})
+        page.evaluate(f"worldbuilder.workspace.closeTab('timeline:{timeline}')")
+        open_doc("timeline", timeline)
+        page.wait_for_selector(".pane .tl-row[data-entry]")
+        right(page.locator(".pane .tl-row[data-entry] .tl-when").first)
+        ours("Entry actions", "an entry in the list: its actions")
+        check("...starting with Edit entry…", labels()[0] == "Edit entry…", str(labels()))
+        esc()
+        right(page.locator(".pane .tl-row .ref[data-card]").first)
+        ours("Actions for Context card two", "a card name in a timeline row: Open beside, then the card's")
+        check("...Open beside only (a click opens it beside)", labels()[0] == "Open beside" and card_menu_follows(1), str(labels()))
+        esc()
+
+        # --- the relation graph: a node, the selected card's name ---
+        open_doc("relations", "world")
+        page.wait_for_selector(f".pane .rel-node[data-id='{two}']")
+        right(page.locator(f".pane .rel-node[data-id='{two}']"))
+        ours("Actions for Context card two", "a node in the graph: its menu")
+        check("...Centre on this card, Open card beside, then the card's", labels()[:2] == ["Centre on this card", "Open card beside"] and card_menu_follows(2), str(labels()))
+        page.locator(f"{MENU} .menu-item", has_text="Centre on this card").click()
+        page.wait_for_timeout(300)
+        right(page.locator(".pane .rel-centre .ref"))
+        ours("Actions for Context card two", "...Centre on worked, and the selected card's name has its menu")
+        esc()
+        open_doc("tree", saved_tree)
+        page.wait_for_selector(f".pane .rel-node[data-id='{two}']")
+        right(page.locator(f".pane .rel-node[data-id='{two}']"))
+        ours("Actions for Context card two", "a node in a saved relation tree: the same menu")
+        check("...Centre on this card first", labels()[:2] == ["Centre on this card", "Open card beside"], str(labels()))
+        esc()
+
+        # --- a filter's rows, a language's words, the matrix ---
+        open_doc("filter", filt)
+        page.wait_for_selector(f".pane .fl-row[data-id='{two}']")
+        right(page.locator(f".pane .fl-row[data-id='{two}']"))
+        ours("Actions for Context card two", "a filter row: its card's menu")
+        check("...Open, Open beside, then the card's", labels()[:2] == ["Open", "Open beside"] and card_menu_follows(2), str(labels()))
+        esc()
+        page.locator(f".pane .fl-row[data-id='{two}']").focus()
+        page.keyboard.press("Shift+F10")
+        page.wait_for_timeout(120)
+        check("...Shift+F10 on it: the same menu", page.locator(f"{MENU}[aria-label='Actions for Context card two']").count() == 1)
+        esc()
+        open_doc("language", language)
+        page.wait_for_selector(".pane .lx-row")
+        right(page.locator(".pane .lx-row").first)
+        ours("Word", "a word in a language's list: Open word")
+        esc()
+        open_doc("plan", plan)
+        page.locator(".pane .rel-mode", has_text="Matrix").click()
+        page.wait_for_selector(f".pane .mx-rowhead[data-card='{two}']")
+        right(page.locator(f".pane .mx-rowhead[data-card='{two}']"))
+        ours("Actions for Context card two", "a card's row in the matrix: its menu")
+        esc()
+        right(page.locator(".pane .mx-cell").first)
+        browsers("...a matrix cell has no menu yet: the browser's")
+        page.locator(".pane .rel-mode", has_text="Board").click()
+
+        # --- a chapter's side panel ---
+        open_doc("chapter", f"{plan}~{chapter}")
+        page.wait_for_selector(".pane .ms-text")
+        page.locator(".pane .ms-text").click()
+        page.keyboard.press("Control+End")
+        page.keyboard.type(" Context card two waited.")
+        page.wait_for_selector(".pane .ms-mention-row", timeout=8000)
+        right(page.locator(".pane .ms-mention-row").first)
+        ours("Actions for Context card two", "a card in Mentions here: its menu")
+        check("...Previous, Next, Open card beside, then the card's", labels()[:3] == ["Previous mention", "Next mention", "Open card beside"] and card_menu_follows(3), str(labels()))
+        esc()
+        if page.locator(".pane .ms-scene").count():
+            right(page.locator(".pane .ms-scene").first)
+            ours("Scene", "a scene in the chapter's side: Open in planner")
+            esc()
+
+        # --- the new-tab page ---
+        page.evaluate("worldbuilder.workspace.newTab()")
+        page.wait_for_selector(".pane .quick-open-item")
+        right(page.locator(".pane .quick-open-item").first)
+        check("a recent document on the new-tab page: its menu", last() is True and labels()[:2] == ["Open", "Open beside"] and sep_after(2), str(labels()))
         esc()
 
         # --- the four styles, once: the target's outline and the menu ---

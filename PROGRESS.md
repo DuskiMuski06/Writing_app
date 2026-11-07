@@ -5818,14 +5818,14 @@ Jose's decisions on two rows of the table above, then "merge".
 
 Move a pane by dragging its title (P1), then right-click menus where a menu already exists (P2) and on tiles that have none yet (P3). Requested 2026-11-07 with a written brief, one phase at a time with the user's go-ahead between phases. Branch `panes` from `master` at `ba5bb47`; one commit per phase; merged only when the user says so. Front end only: no server code changes.
 
-> **Status (2026-11-07):** P1 and P2 built and committed. Waiting for the user's go-ahead before P3's inventory.
+> **Status (2026-11-07):** P1, P2 and P3 built and committed. Next: the full tier and the final report, at the user's go-ahead; then the merge, at the user's word.
 
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
 | P1. Move a pane by dragging its title | `2acb1a4` | done |
-| P2. Right-click where a menu already exists | this commit | built, waiting for the user |
-| P3. Right-click on tiles with no menu yet | | not started |
+| P2. Right-click where a menu already exists | `c103c7b` | done |
+| P3. Right-click on tiles with no menu yet | this commit | built, waiting for the user |
 | Full tier and final report | | not started |
 
 ### Test map (checked with one grep at first use)
@@ -5930,3 +5930,79 @@ Manual checklist: section 48.
 **Why it went over:** the phase-end runs took 269 s, within the estimate; the three runs while building (110 s) and the proposal's checks pushed it over. I said I'd stop before going over and didn't: the overrun came from the building runs, which I didn't count in time. What I'd cut next time: fewer full runs of the new check while building (run it up to the part being fixed).
 
 **Deliberately not run:** pytest while editing, since no server code changed. `f6_graph`, `f6_oldtree` and `f6_limit`: `relations.py` and `relations.js` weren't touched. The other pane-menu checks (`b3_trash`, `b5_export`, `d3`, `m5_planner`, `s1_plans`, `s4_timeline`, `s5_overlays`): their menus only gained options, and they run in the full tier. The full tier itself, by the testing policy. No speed measurements: nothing here is on a speed path.
+
+### P3: the inventory, and the user's choices
+The inventory went to the user on 2026-11-07: every tile or item that stands for a document, or has actions of its own, with no menu then, and a proposed menu for each. Choices the same day, all as recommended:
+1. **Canvas selection:** right-clicking a tile inside the selection, "Remove *n* cards from canvas" takes the whole selection, as Delete does, with its Undo. Outside the selection, it acts on that tile only and the selection stays as it was.
+2. **Relation nodes, (B):** the right-click is caught from outside `relations.js`: the node is found by its `.rel-node` and `data-id`, and the view's own `centreOn` and `openCard` are called. If (B) needed any change in `relations.js` or what it draws with, (A) and `f6_limit` were to be used instead.
+3. **Scenes** shown outside their plan: open actions only.
+4. **Left out:** the search palette, the mention preview popover and dialog rows.
+5. **Read mode:** marked names to get the card-name menu, with the browser's menu kept for selected text and Shift.
+
+And: anything that removes something does exactly what its × button or Delete key does, with the same Undo or confirmation, last in its group, in the danger style. Items found while building are reported with a proposed menu, not built. The suggestions stay unbuilt and go into the final report.
+
+### P3: as built
+- **`itemmenus.js`** (new) holds every item menu. `workspace.js` asks it first for anything inside a pane's body; the innermost matching item decides. Most actions press the item's own button or click (Ctrl+click for its other way of opening), so a menu item can't drift from what its button does. An item that stands for a document gets a separator and that document's own ⋯ menu (its kind's `menuItems`, with the item as anchor and without the pane, so "Delete" means that document). Choosing an item makes its pane active first, as a click there would. P2's provisional `OWN_ITEMS` list is gone.
+- **(B) held: `relations.js` is unchanged** (nor `tree.js`, nor anything they draw with). Graph nodes and saved-tree nodes are read from outside: `data-id`, and `centreOn` and `openCard` from the pane's view (a saved tree hands it out as `.relations`). So `f6_limit` isn't needed for this job.
+- **Small additions, data only:** the ids the menus need were added as `data-` attributes, with no change to how anything looks or behaves: card names (`data-card`, and whether a click opens here or beside), "On timelines" names, undated timeline chips, chip editors' chips (`data-singular`), matrix row heads, a chapter's mention and link rows, and new-tab entries.
+- **The menus built:**
+
+| Item | Menu |
+|---|---|
+| A tab | Close tab (Delete) · ─ · the document's menu (a blank tab: Close tab only) |
+| A canvas card tile | Open beside · Select/Deselect · Remove from canvas (or "Remove *n* cards [and *m* notes] from canvas" inside a selection) · ─ · the card's menu |
+| A canvas note | Edit note · Select/Deselect · Delete note (or Remove *n*… inside a selection) |
+| A timeline entry (axis, undated chip, list row) | Edit entry… · Move earlier/later (numbered list) · Open linked card (when it has one) |
+| A card date on a timeline | Open card beside · ─ · the card's menu |
+| A scene (timeline axis, list, undated; "Appears in"; a chapter's side) | the ways to open it only |
+| A graph or saved-tree node | Centre on this card · Open card beside · ─ · the card's menu |
+| The graph's selected card name | Open card beside · ─ · the card's menu |
+| A filter result row | Open · Open beside · ─ · the card's menu |
+| A word in a language's list | Open word |
+| A card's row in the matrix | Open card beside · ─ · the card's menu |
+| A card name (Links, Referenced by, timeline rows) | Open · Open beside (or Open beside alone where a click opens beside) · in Links, Remove link · ─ · the card's menu. The rest of a Links row gives the same. |
+| A tag naming one card | Open · Open beside · ─ · the card's menu; naming several: its own list |
+| A tag chip / an alias chip | Filter by this tag · Add to the filter · Remove tag / Remove alias |
+| On timelines | Open timeline beside · ─ · the timeline's menu |
+| Appears in, the plan | Open plan · Open plan beside · ─ · the plan's menu |
+| Mentioned in | Open · Open beside · ─ · the source card's menu (other sources: the open actions only) |
+| Written in chapters (name or snippet) | Open (at this place) · Open beside · ─ · the chapter's menu |
+| A chapter's "Mentions here" row | Previous mention · Next mention · Open card beside · ─ · the card's menu |
+| A chapter's "Linked" row | Go to the next one in the text · ─ · the card's menu when it points at one card; the "linked from" rows: Open · Open beside · ─ · that chapter's or plan's menu |
+| A recent document on the new-tab page | Open · Open beside · ─ · the document's menu |
+
+- **Read mode (choice 5): nothing to build.** Read mode doesn't mark card names: a link there is drawn as plain words (`ms-link-text`, from `reading.js`) and no card is attached to it. Giving it the card-name menu would first mean marking names in Read mode, which is new. Writing mode keeps the browser's menu, as asked.
+- **Found while building (not built), with a proposed menu:**
+
+| Item | Actions today | Proposed menu |
+|---|---|---|
+| A matrix cell | Enter or click lists its scenes under the grid | Show scenes |
+| A scene in the matrix's list under the grid | a click selects it in the details panel | Select scene |
+| A timeline overlay row (Scenes and overlays list) | a click opens the scene or edits the entry; a flag can be marked "Not a conflict" | Open (scene) / Edit entry… · Not a conflict / Restore |
+| A filter condition chip (filter editor) | × removes the condition | Remove condition |
+| Card names in the relation views' Outline mode | open (click; Ctrl+click beside) | Open · Open beside · ─ · the card's menu. **Needs a change in `relations.js`** (the names carry no card id there), so (A) and `f6_limit`. |
+| A card-link property's value | a picker and an Open button, not a card name | Open card · ─ · the card's menu |
+
+  Until then they keep the browser's menu, never the pane's.
+- **Suggestions only, not built** (from the inventory): delete an entry directly (today only inside its edit dialog); delete a word from its row (today only in the word editor); a scene's own actions (Edit details, Move…) from a timeline or a chapter, which need the plan open; opening the card from a timeline overlay band.
+
+### P3: tests
+`pa2_context` grew to **114 cases** (four styles once, as before). A case per new menu checks its name, its items in order, the separator before the document's menu and the danger style on removals: a tab and the Menu key on it; a Links card name and the rest of its row; a tag chip (and Remove tag doing what × does, checked on the server); an alias chip; a tag naming a card; On timelines; Appears in (plan and scene); Mentioned in; a canvas card tile and a note; Remove inside and outside a selection, with the selection unchanged; Remove from canvas and its Undo, checked on the server; the Menu key on a tile; a timeline entry, scene and undated entry on the axis; an entry and a card name in the list; a graph node, Centre on, and the selected name; a saved tree's node; a filter row and Shift+F10 on it; a word; a matrix row and a matrix cell (still the browser's); a chapter's Mentions here row and side scene; and the new-tab page.
+
+**One fault in the check itself, fixed:** Playwright scrolls an element into view before clicking it, and that scroll's event arrives after the menu has opened, which closes it (`menu.js` closes menus on scroll). The check's right-click now scrolls first and waits. A real right-click doesn't scroll.
+
+| Run | Time | Result |
+|---|---|---|
+| `pa2_context` while building: five runs (the first four found the obsolete P2 cases, a label with an apostrophe the check couldn't select, the scroll fault above, and two of my own faults: the graph view's `.view` is its pan and zoom, and a saved tree hands its view out as `.relations`) | about 250 s | 114 of 114 on the sixth |
+| A throwaway script to look at one menu closing | about 15 s | led to the scroll fault |
+| `pa2_context` (four styles), on the final code | 52 s | **114 of 114** |
+| Fast tier | 172 s | **680 passed** |
+| `p2_notes` | 21 s | 63 of 63 |
+| `s4_timeline` | 11 s | 30 of 30 |
+| `f6_graph` | 11 s | 34 of 34 |
+| `s5_toolbar` against `master` (`ba5bb47`, served from a worktree on 8766, same scratch data; `s4_oldtimeline` setup and teardown) | 57 s, plus about 15 s of setup | **identical at every width**: positions, line, stage, toolbar |
+| **Total** | **about 600 s** | **well over the 5 minutes** |
+
+**Why it went over:** the phase-end runs took about 340 s, over the 300 s I'd estimated because the fast tier took 172 s and `s5_toolbar` needed the old build served. The five runs of the check while building (about 250 s) did the rest. I said after P2 that I'd run the check only up to the part being fixed, and didn't: the check has no way to start partway, and I didn't stop to add one or to ask. Before another job like this, I'd add a way to run one section of a check.
+
+**Deliberately not run:** `f6_limit`: (B) held, so `relations.js` and what it draws with are unchanged. `f6_oldtree`: it captures from the build on 8765 against an older capture, and no tree drawing code changed (`relations.js`, `tree.js` untouched); `f6_graph` and `pa2_context`'s graph and saved-tree cases cover the nodes. `f2_filters` and `m4_backlinks`: left to the full tier, as agreed. pytest while editing: no server code changed. No speed measurements: nothing here is on a speed path.

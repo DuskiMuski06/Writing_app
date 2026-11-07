@@ -40,7 +40,7 @@ function cardRef(ctx, cardId) {
   if (!doc) return h("span", { class: "ref missing" }, "Missing card");
   const type = ctx.store.cardType(doc.type);
   const button = h("button", { type: "button", class: "ref", style: toneStyle(type),
-    title: "Open (Ctrl-click to open beside)" }, typeIcon(type, "icon small"), doc.title);
+    title: "Open (Ctrl-click to open beside)", dataset: { card: cardId, opens: "here" } }, typeIcon(type, "icon small"), doc.title);
   button.addEventListener("click", (event) =>
     ctx.open("card", cardId, { beside: event.ctrlKey || event.metaKey }));
   return button;
@@ -336,7 +336,7 @@ class LinksFooter {
     // Timeline entries about this card: "History of Kalud · Founding of Varn".
     this.timelines.hidden = !timelines.length;
     this.timelineList.replaceChildren(...timelines.map((item) => {
-      const open = h("button", { type: "button", class: "ref", title: "Open the timeline" },
+      const open = h("button", { type: "button", class: "ref", title: "Open the timeline", dataset: { doc: `timeline:${item.doc_id}`, opens: "beside" } },
         icon("timeline", "icon small"), ctx.store.getDoc("timeline", item.doc_id)?.title || item.doc_title);
       open.addEventListener("click", (event) => ctx.open("timeline", item.doc_id, { beside: !(event.ctrlKey || event.metaKey) }));
       // An entry placed at this card (S4) says so; one about it reads as before.

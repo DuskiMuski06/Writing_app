@@ -1051,3 +1051,15 @@ A scratch world with a card that has an image, a plan with a scene, and a folder
 - [ ] **48.6** While a right-click menu is open, its item (row, scene, image or pane) shows a thin outline in all four styles. The outline goes away when the menu closes.
 - [ ] **48.7** Right-click near the right edge and the bottom of the window: the menu opens away from the edge and stays whole.
 - [ ] **48.8** With a screen reader: a right-click or the Menu key reads the menu's name ("Pane actions", "Actions for *name*", "Scene actions") and its first item.
+
+## 49. Right-click menus on items (§19, P3)
+
+A scratch world with two cards linked, a tag and an alias on one, a canvas with a card and a note, a timeline with an entry, a plan with a scene, and a filter. Nothing here needs real text.
+
+- [ ] **49.1** Right-click a tab, a canvas tile, a timeline entry, a node in "Show relations", a filter row and a card name in Links. Each opens its own menu (the item's actions, then a line, then the document's menu), and Edge's menu never shows as well.
+- [ ] **49.2** On a canvas, select two tiles, then right-click one of them: "Remove 2 cards from canvas". Choose it: both go, and the toast's Undo brings both back. Right-click a third tile outside the selection: "Remove from canvas", and the selection is still the two.
+- [ ] **49.3** Remove link, Remove tag, Remove alias, Delete note: each does what its × or Delete does, with the same Undo or question. Each is last in its group, in the danger colour, in all four styles.
+- [ ] **49.4** Right-click a card name inside a card's Links: the menu is about *that* card ("Duplicate card" duplicates the linked card, not the one you're in).
+- [ ] **49.5** In a saved relation tree, right-click a node and choose "Centre on this card": the tree centres on it, as a click does.
+- [ ] **49.6** Select some words in a card's text and right-click, or Shift+right-click a tile: Edge's menu.
+- [ ] **49.7** With a screen reader: the Menu key on a tile, a tab and a filter row reads the menu's name and first item.

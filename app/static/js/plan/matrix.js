@@ -307,7 +307,7 @@ export class Matrix {
     const writtenIn = this.writtenOn && written.size ? `, written in ${plural(written.size, "chapter")}` : "";
     const head = h("div", { class: "mx-rowhead", role: "rowheader", tabindex: "-1", "aria-colindex": "1",
       "aria-label": `${doc.title}, ${plural(count, "scene")}${writtenIn}`, title: `${doc.title} (Enter opens it beside)`,
-      dataset: { r, c: -1 }, style: toneStyle(type) },
+      dataset: { r, c: -1, card: doc.id }, style: toneStyle(type) },
     h("span", { class: "mx-mark", "aria-hidden": "true" }, cardMark(this.store, doc)),
     h("span", { class: "mx-name", "aria-hidden": "true" }, doc.title),
     h("span", { class: "mx-n", "aria-hidden": "true" }, String(count)));
