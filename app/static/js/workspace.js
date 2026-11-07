@@ -16,6 +16,10 @@ import { docKey } from "./store.js";
 const tabDomId = (key) => `tab-${key.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
 const KEY_STEP = 32;  // px a focused gutter moves per arrow press
 const RECENT = 12;    // documents remembered for search's empty state (it shows 8)
+const EDGE = 48;      // px from either end of the pane row where a pane drag scrolls it
+// A pane being dragged by its title. Its own type, never text/plain, so nothing
+// that takes text (or the sidebar's DRAG_TYPE, as the canvas does) can take it.
+export const PANE_DRAG_TYPE = "application/x-worldbuilder-pane";
 
 export class Workspace extends EventTarget {
   constructor({ store, tabsEl, panesEl, newTabButton, notify }) {
@@ -45,6 +49,10 @@ export class Workspace extends EventTarget {
       if (tab && event.button === 1) this.closeTab(tab.dataset.key);
     });
     this.enableTabDragging();
+    this.enablePaneDragging();
+    // Alt+Shift+Page Up / Page Down move the active pane, from anywhere. Caught
+    // before the views (a grid or a timeline cursor reads Page Up whatever is held).
+    document.addEventListener("keydown", (event) => this.onMoveKey(event), true);
 
     store.addEventListener("documents", () => {
       this.renderTabs();
@@ -284,6 +292,7 @@ export class Workspace extends EventTarget {
     pane.el = h("section", { class: "pane", id }, pane.bar, pane.scroll);
     pane.el.addEventListener("pointerdown", () => this.setActive(pane));
     pane.el.addEventListener("focusin", () => this.setActive(pane));
+    this.bindPaneHandle(pane);
 
     this.panes.splice(index, 0, pane);
     // New panes share the width equally with the others.
@@ -293,6 +302,7 @@ export class Workspace extends EventTarget {
   }
 
   removePane(pane) {
+    if (this.paneDrag?.pane === pane) this.endPaneDrag();
     if (this.maximized === pane) this.setMaximized(null);
     pane.view?.destroy();
     pane.el.remove();
@@ -309,19 +319,235 @@ export class Workspace extends EventTarget {
     const tab = pane.tabKey ? this.tab(pane.tabKey) : null;
     const kind = tab ? getKind(tab.kind) : null;
     const kindItems = kind?.menuItems?.(tab.id, { ...this.ctx, pane }) || [];
+    const at = this.panes.indexOf(pane);
+    const locked = !this.canMovePanes();
     return [
       { label: "Open in split", icon: "columns", disabled: !tab || tab.kind === "newtab", onSelect: () => this.split(pane) },
+      { label: "Move pane left", icon: "arrow-left", hint: "Alt+Shift+PgUp", hintLabel: "Alt+Shift+Page Up",
+        disabled: locked || at <= 0, onSelect: () => this.movePane(pane, at - 1) },
+      { label: "Move pane right", icon: "arrow-right", hint: "Alt+Shift+PgDn", hintLabel: "Alt+Shift+Page Down",
+        disabled: locked || at >= this.panes.length - 1, onSelect: () => this.movePane(pane, at + 1) },
       ...kindItems,
     ];
   }
 
   renderPaneBar(pane) {
     const tab = pane.tabKey ? this.tab(pane.tabKey) : null;
+    this.syncPaneHandles();
     if (!tab) {
       pane.title.replaceChildren();
       return;
     }
     pane.title.replaceChildren(this.tabIcon(tab), h("span", { class: "pane-title-text" }, this.tabTitle(tab)));
+  }
+
+  // --- moving panes ---
+
+  // Panes can move when there are several and none is maximized (the others are hidden then).
+  canMovePanes() {
+    return this.panes.length > 1 && !this.maximized;
+  }
+
+  paneLabel(pane) {
+    const tab = pane.tabKey ? this.tab(pane.tabKey) : null;
+    return tab ? this.tabTitle(tab) : "The pane";
+  }
+
+  // A pane's title is its drag handle only while it can move.
+  syncPaneHandles() {
+    const movable = this.canMovePanes();
+    for (const pane of this.panes) {
+      const on = movable && Boolean(pane.tabKey);
+      pane.title.draggable = on;
+      pane.title.classList.toggle("is-handle", on);
+      if (on) pane.title.title = "Drag to move this pane";
+      else pane.title.removeAttribute("title");
+    }
+  }
+
+  // Put `pane` at position `to` (from 0). It becomes the active pane and the new
+  // order is saved with the workspace. `keep` is the pane that stays in the page
+  // while the others move around it (see layout()). Returns whether it moved.
+  movePane(pane, to, { keep = null } = {}) {
+    const from = this.panes.indexOf(pane);
+    if (from < 0 || !this.canMovePanes()) return false;
+    to = Math.max(0, Math.min(to, this.panes.length - 1));
+    if (to === from) return false;
+    this.panes.splice(from, 1);
+    this.panes.splice(to, 0, pane);
+    this.layout({ keep });
+    this.setActive(pane, { force: true });  // its "change" saves the order
+    announce(`Moved ${this.paneLabel(pane)} to position ${to + 1} of ${this.panes.length}.`);
+    return true;
+  }
+
+  onMoveKey(event) {
+    if ((event.key !== "PageUp" && event.key !== "PageDown") || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
+    // A dialog or an open menu has the keyboard; the move waits until it's closed.
+    if (document.querySelector("dialog[open], .menu[role='menu']")) return;
+    const pane = this.activePane;
+    if (!pane) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const from = this.panes.indexOf(pane);
+    const to = from + (event.key === "PageUp" ? -1 : 1);
+    if (this.panes.length < 2) announce("There's only one pane.");
+    else if (this.maximized) announce("Restore the pane to move it.");
+    else if (to < 0 || to >= this.panes.length) announce(`${this.paneLabel(pane)} is already at position ${from + 1} of ${this.panes.length}.`);
+    else this.movePane(pane, to);  // focus, and the caret, stay where they are
+  }
+
+  // Pressing the title takes focus from whatever had it (often text being written).
+  // It's remembered here, so a drag that changes nothing, or that moves this very
+  // pane, can give it back with its caret.
+  bindPaneHandle(pane) {
+    const title = pane.title;
+    title.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || !title.draggable) return;
+      const el = document.activeElement;
+      if (!el || el === document.body) {
+        this.pressFocus = null;
+        return;
+      }
+      const selection = getSelection();
+      const range = selection.rangeCount && el.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null;
+      const field = typeof el.selectionStart === "number" ? [el.selectionStart, el.selectionEnd, el.selectionDirection] : null;
+      this.pressFocus = { el, range, field };
+    });
+    title.addEventListener("dragstart", (event) => {
+      if (!title.draggable || !this.canMovePanes()) {
+        event.preventDefault();
+        return;
+      }
+      closeMenu();
+      event.dataTransfer.clearData();
+      event.dataTransfer.setData(PANE_DRAG_TYPE, pane.id);
+      event.dataTransfer.effectAllowed = "move";
+      this.paneDrag = { pane, focus: this.pressFocus || null };
+      pane.el.classList.add("is-moving");
+      // Changing the page under the pointer inside dragstart can end a drag at
+      // once in Chromium; a tick later is safe.
+      setTimeout(() => { if (this.paneDrag?.pane === pane) this.showDropLayer(); }, 0);
+    });
+    // No drop (Escape, a place that changes nothing, outside the row): as it was.
+    title.addEventListener("dragend", () => {
+      if (!this.paneDrag) return;
+      const { pane: dragged, focus } = this.paneDrag;
+      this.endPaneDrag();
+      this.giveBackFocus(focus, dragged);
+    });
+  }
+
+  // While a pane is dragged, one invisible layer covers the whole pane row, so
+  // no editor, caption, gallery or canvas underneath ever sees the drag. Anywhere
+  // over a pane counts: its left half is "before it", its right half "after it".
+  enablePaneDragging() {
+    this.paneDrag = null;
+    this.pressFocus = null;
+    this.dropMarker = h("div", { class: "pane-drop-marker" });
+    this.dropLayer = h("div", { class: "pane-drop-layer", "aria-hidden": "true" }, this.dropMarker);
+    const layer = this.dropLayer;
+    const ours = (event) => this.paneDrag && event.dataTransfer?.types.includes(PANE_DRAG_TYPE);
+
+    layer.addEventListener("dragover", (event) => {
+      if (!ours(event)) return;
+      event.preventDefault();
+      this.edgeScroll(event.clientX);
+      const slot = this.dropSlot(event.clientX);
+      const from = this.panes.indexOf(this.paneDrag.pane);
+      const still = slot === from || slot === from + 1;
+      // Where it already is: no marker, and the browser's "can't drop here" cursor.
+      event.dataTransfer.dropEffect = still ? "none" : "move";
+      this.showDropMarker(still ? null : slot);
+    });
+    layer.addEventListener("dragleave", (event) => {
+      if (!layer.contains(event.relatedTarget)) this.showDropMarker(null);
+    });
+    layer.addEventListener("drop", (event) => {
+      if (!ours(event)) return;
+      event.preventDefault();
+      const { pane, focus } = this.paneDrag;
+      const from = this.panes.indexOf(pane);
+      const slot = this.dropSlot(event.clientX);
+      this.endPaneDrag();
+      if (from < 0) return;
+      if (slot === from || slot === from + 1) {
+        this.giveBackFocus(focus, pane);
+        return;
+      }
+      // The pane whose text had the caret stays put, so its undo history survives.
+      const keep = (focus && this.panes.find((p) => p.el.contains(focus.el))) || null;
+      this.movePane(pane, slot > from ? slot - 1 : slot, { keep });
+      if (!this.giveBackFocus(focus, pane)) pane.scroll.focus({ preventScroll: true });
+    });
+    // Pointer events never arrive during a drag: one here means the drag ended unseen.
+    layer.addEventListener("pointermove", () => this.endPaneDrag());
+  }
+
+  showDropLayer() {
+    const rect = this.panesEl.getBoundingClientRect();
+    Object.assign(this.dropLayer.style, {
+      left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
+    });
+    this.showDropMarker(null);
+    document.body.append(this.dropLayer);
+  }
+
+  endPaneDrag() {
+    this.paneDrag = null;
+    this.pressFocus = null;
+    this.showDropMarker(null);
+    this.dropLayer.remove();
+    for (const pane of this.panes) pane.el.classList.remove("is-moving");
+  }
+
+  // Where a drop at x would put the pane, as a gap in the current order: 0 is
+  // before the first pane, panes.length after the last.
+  dropSlot(x) {
+    return this.panes.filter((pane) => {
+      const rect = pane.el.getBoundingClientRect();
+      return (rect.left + rect.right) / 2 < x;
+    }).length;
+  }
+
+  // One line in the gap where the pane would land (or at an outer edge).
+  showDropMarker(slot) {
+    const marker = this.dropMarker;
+    if (slot === null) {
+      marker.classList.remove("is-shown");
+      return;
+    }
+    const rects = this.panes.map((pane) => pane.el.getBoundingClientRect());
+    const x = slot === 0 ? rects[0].left
+      : slot === rects.length ? rects.at(-1).right
+        : (rects[slot - 1].right + rects[slot].left) / 2;
+    const layer = this.panesEl.getBoundingClientRect();
+    marker.style.left = `${Math.min(Math.max(x - layer.left, 1), layer.width - 1)}px`;
+    marker.classList.add("is-shown");
+  }
+
+  // Panes wider than the window: holding the drag near either end scrolls the row.
+  edgeScroll(x) {
+    const row = this.panesEl;
+    if (row.scrollWidth <= row.clientWidth) return;
+    const rect = row.getBoundingClientRect();
+    if (x < rect.left + EDGE) row.scrollLeft -= 16;
+    else if (x > rect.right - EDGE) row.scrollLeft += 16;
+  }
+
+  // Put focus back where it was before the title was pressed, if that was in
+  // `pane`, caret and selection included. Returns whether it did.
+  giveBackFocus(focus, pane) {
+    if (!focus?.el?.isConnected || !pane.el.contains(focus.el)) return false;
+    focus.el.focus({ preventScroll: true });
+    if (focus.field) {
+      try { focus.el.setSelectionRange(...focus.field); } catch { /* not a text field after all */ }
+    } else if (focus.range) {
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(focus.range);
+    }
+    return document.activeElement === focus.el;
   }
 
   setMaximized(pane) {
@@ -335,6 +561,7 @@ export class Workspace extends EventTarget {
       other.maximizeButton.title = isMax ? "Restore pane" : "Maximize pane";
       other.maximizeButton.querySelector("use").setAttribute("href", isMax ? "#i-restore" : "#i-maximize");
     }
+    this.syncPaneHandles();
     if (pane) this.setActive(pane);
     this.emitLayout();
   }
@@ -348,17 +575,57 @@ export class Workspace extends EventTarget {
     this.changed();
   }
 
-  // Rebuild the pane row: panes in order with a draggable gutter between each pair.
-  layout() {
-    const children = [];
+  // Put the pane row in order, with a draggable gutter between each pair.
+  //
+  // Taking a pane out of the page and putting it back resets every scroll
+  // position in it, drops its focus, and loses the undo history of the text in it
+  // (Edge does this even with moveBefore). So the row is never rebuilt: the gutters
+  // are, and the panes are only moved where they're out of order, around one pane
+  // that never moves. That's `keep`, or else the pane with the focus, so the text
+  // being written keeps its caret and its Ctrl+Z.
+  layout({ keep = null } = {}) {
+    const row = this.panesEl;
+    const els = this.panes.map((pane) => pane.el);
+    for (const child of [...row.children]) if (!els.includes(child)) child.remove();
+    const inRow = (pane) => pane?.el.parentNode === row;
+    const stay = (inRow(keep) && keep)
+      || this.panes.find((pane) => inRow(pane) && pane.el.contains(document.activeElement))
+      || this.panes.find(inRow);
+    const at = this.panes.indexOf(stay);
+    if (at < 0) {
+      row.append(...els);
+    } else {
+      for (let i = at - 1; i >= 0; i--) if (els[i].nextElementSibling !== els[i + 1]) this.placePane(els[i], els[i + 1]);
+      for (let i = at + 1; i < els.length; i++) if (els[i - 1].nextElementSibling !== els[i]) this.placePane(els[i], els[i - 1].nextElementSibling);
+    }
     this.panes.forEach((pane, index) => {
       pane.el.style.setProperty("--weight", pane.weight);
-      if (index > 0) children.push(this.gutter(this.panes[index - 1], pane));
-      children.push(pane.el);
+      if (index > 0) row.insertBefore(this.gutter(this.panes[index - 1], pane), pane.el);
     });
-    this.panesEl.replaceChildren(...children);
-    this.panesEl.classList.toggle("is-split", this.panes.length > 1);
+    row.classList.toggle("is-split", this.panes.length > 1);
+    this.syncPaneHandles();
     this.emitLayout();
+  }
+
+  // Move a pane within the row. moveBefore keeps its scroll positions and focus;
+  // where the browser lacks it, the pane is re-inserted and its scroll positions
+  // put back. A new pane is simply inserted.
+  placePane(el, before) {
+    const row = this.panesEl;
+    if (el.isConnected && typeof row.moveBefore === "function") {
+      try {
+        row.moveBefore(el, before);
+        return;
+      } catch { /* re-inserted below */ }
+    }
+    const scrolled = el.isConnected
+      ? [el, ...el.querySelectorAll("*")].filter((n) => n.scrollTop || n.scrollLeft).map((n) => [n, n.scrollTop, n.scrollLeft])
+      : [];
+    row.insertBefore(el, before);
+    for (const [n, top, left] of scrolled) {
+      n.scrollTop = top;
+      n.scrollLeft = left;
+    }
   }
 
   gutter(left, right) {

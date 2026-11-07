@@ -275,8 +275,9 @@ body.sidebar-collapsed .sidebar { border-right: 0; }
 }
 .panes.is-split .pane-bar { border-bottom-color: var(--hairline); }
 .panes.is-split .pane.is-active .pane-bar { box-shadow: inset 0 2px 0 var(--accent); }
+/* The title is only as wide as its name: it's the drag handle, and the empty bar beside it isn't. */
 .pane-title {
-  flex: 1; min-width: 0;
+  flex: 0 1 auto; min-width: 0;
   display: flex; align-items: center; gap: 7px;
   color: var(--text-muted); font-size: var(--text-sm);
   opacity: 0; transition: opacity 120ms ease;
@@ -287,6 +288,17 @@ body.sidebar-collapsed .sidebar { border-right: 0; }
 .pane-title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-status { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--text-muted); font-size: var(--text-sm); }
 .pane-controls { flex: none; display: flex; gap: 2px; }
+/* What the title's flex used to do: the status and the buttons sit at the right. */
+.pane-status:not(:empty), .pane-status:empty + .pane-controls { margin-left: auto; }
+.pane-title.is-handle { cursor: grab; user-select: none; }
+.pane.is-moving { opacity: .45; }
+/* Laid over the pane row while a pane is dragged (workspace.js enablePaneDragging). */
+.pane-drop-layer { position: fixed; z-index: 45; }
+.pane-drop-marker {
+  display: none; position: absolute; top: 6px; bottom: 6px; width: 2px; margin-left: -1px;
+  border-radius: 1px; background: var(--accent-2); pointer-events: none;
+}
+.pane-drop-marker.is-shown { display: block; }
 .pane-controls .icon-button { width: 28px; height: 28px; }
 .pane-controls .icon-button[aria-pressed="true"] { color: var(--accent); }
 

@@ -1019,3 +1019,19 @@ Open a chapter in a scratch world. Nothing here needs real text.
 - [ ] **46.8** **Display → Smart punctuation (this chapter):** off, and Read shows straight quotes again at once. Reopen: it's remembered for the chapter.
 - [ ] **46.9** A chapter you wrote before this job has it off. A new one has it on. **A book mixing the two compiles mixed:** there's no switch for a whole book, so each chapter has to be set.
 - [ ] **46.10** Open the chapter's file or Version history: the stored text still has the straight quotes.
+
+## 47. Moving panes (§19, P1)
+
+A scratch world with two or three cards. Nothing here needs real text.
+
+**What Playwright can't press or see**
+- [ ] **47.1** With two panes, press **Alt+Shift+Page Up** and **Alt+Shift+Page Down** with the real keyboard, in a card's text and on the sidebar. The pane moves, and Edge does nothing of its own: no tab switch, no menu bar, no favorites bar. Windows doesn't switch the keyboard layout (Alt+Shift alone does; with Page Up in between it shouldn't).
+- [ ] **47.2** The same with your Spanish keyboard's **left Alt**. With AltGr nothing should happen (AltGr counts as Ctrl+Alt).
+- [ ] **47.3** On a laptop keyboard without Page Up and Page Down keys: **Fn** with the arrow keys that carry them.
+- [ ] **47.4** With a screen reader (Narrator or NVDA): move a pane from its ⋯ menu. It reads "Moved *name* to position *n* of *m*." The menu reads the shortcut as "Alt+Shift+Page Up".
+
+**Dragging by hand**
+- [ ] **47.5** Drag a pane by its title onto the other pane. The marker line is easy to see in all four styles, and the pane lands where it showed. Esc during the drag, or dropping back on the pane itself, changes nothing.
+- [ ] **47.6** Type a sentence in a card, then drag *that* pane by its title somewhere else. The caret is back where you left it, and Ctrl+Z still undoes the sentence.
+- [ ] **47.7** Ctrl+click a card name to open it beside a long chapter or card you're writing in: the page you were on doesn't jump to the top, and Ctrl+Z still works in it.
+- [ ] **47.8** Firefox, if you use it: the same drag and the same open-beside. Firefox may lack the browser feature that keeps a moving pane intact; the app then puts its scroll position back itself.
