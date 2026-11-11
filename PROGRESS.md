@@ -392,6 +392,10 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 - For paste tests, dispatch a `ClipboardEvent('paste')` built from a `DataTransfer`.
 - `window.worldbuilder` exposes the store and workspace for assertions, e.g. `worldbuilder.store.sessions.get(id).status`.
 
+### Test times (updated 2026-11-11)
+- The fast tier (`pytest -m "not slow"`) takes 147 to 172 s for 680 tests. It was 91 to 135 s when the testing policy was written.
+- The full tier takes about 2,000 s without `f6_limit`, which adds about 800 s.
+
 ### Style of the codebase
 - Comments explain *why*, at about the density already present.
 - Escaping is by construction: `h()` and `textContent` only, never `innerHTML` with data.
@@ -5818,15 +5822,15 @@ Jose's decisions on two rows of the table above, then "merge".
 
 Move a pane by dragging its title (P1), then right-click menus where a menu already exists (P2) and on tiles that have none yet (P3). Requested 2026-11-07 with a written brief, one phase at a time with the user's go-ahead between phases. Branch `panes` from `master` at `ba5bb47`; one commit per phase; merged only when the user says so. Front end only: no server code changes.
 
-> **Status (2026-11-07):** P1, P2 and P3 built and committed. Next: the full tier and the final report, at the user's go-ahead; then the merge, at the user's word.
+> **Status (2026-11-11):** P1, P2 and P3 built and committed. The full tier ran on 2026-11-11 and found one fault from P1, fixed in the final commit. The final report is below. Not merged: the merge waits for the user's word.
 
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
 | P1. Move a pane by dragging its title | `2acb1a4` | done |
 | P2. Right-click where a menu already exists | `c103c7b` | done |
-| P3. Right-click on tiles with no menu yet | this commit | built, waiting for the user |
-| Full tier and final report | | not started |
+| P3. Right-click on tiles with no menu yet | `dbf8d2e` | done |
+| Full tier and final report | this commit | done; a fault from P1 fixed |
 
 ### Test map (checked with one grep at first use)
 The brief's row holds: `b3_trash`, `b4_history`, `b5_export`, `d3`, `m5_planner`, `p1_gallery`, `p2_notes` and `s1_plans` open the pane's ⋯ menu. **Add `s4_timeline` and `s5_overlays`:** they open it through `probes.open_scenes_menu` when the timeline's Overlays button doesn't fit. Every one picks menu items by name, none by position, so new items in that menu don't affect them. **Opening a pane beside** (changed in P1, see below) is driven by `d6`, `d6_layout`, `f5_marks`, `f7_click` and `m4_backlinks`.
@@ -5845,7 +5849,7 @@ Proposed 2026-11-07 after throwaway checks in Edge 157 (a filler page, and the a
 | Not moved (its neighbours move around it) | kept | kept | kept |
 
 ### P1: as built
-- **`layout()` no longer rebuilds the row.** It removes the old gutters and any pane that's gone, moves only the panes that are out of order, and puts new gutters between them. One pane never moves: the one passed as `keep`, or else the pane with the focus. Any order can be reached that way, so **the text being written always keeps its caret, scroll and Ctrl+Z**. Opening and closing panes no longer touches the panes already there. A pane that does have to move goes through `moveBefore` (scroll and focus kept); where the browser lacks it, it's re-inserted and its scroll positions are put back. **Known limit:** with three or more panes, a pane that has to move loses the Ctrl+Z history of its own text; Edge does that even with `moveBefore`. Never the one with the focus.
+- **`layout()` no longer rebuilds the row.** It removes the old gutters and any pane that's gone, moves only the panes that are out of order, and puts new gutters between them. One pane never moves: the one passed as `keep`, or else the pane with the focus. Any order can be reached that way, so **the text being written always keeps its scroll and Ctrl+Z, and its caret when a pane moves**. Opening and closing panes no longer touches the panes already there. (Corrected after the full tier: when a pane opens beside, the keyboard goes to the new pane, so the old pane's caret isn't kept; see "The full tier" below.) A pane that does have to move goes through `moveBefore` (scroll and focus kept); where the browser lacks it, it's re-inserted and its scroll positions are put back. **Known limit:** with three or more panes, a pane that has to move loses the Ctrl+Z history of its own text; Edge does that even with `moveBefore`. Never the one with the focus.
 - **The handle** is the pane's title, now only as wide as the name (the status and buttons still sit at the right). It's draggable, with a grab cursor and the tooltip "Drag to move this pane", only when there are several panes and none is maximized. With one pane the title is hidden as before. While a pane is maximized the title shows with a plain cursor and no tooltip, and can't be dragged.
 - **The drag** carries `application/x-worldbuilder-pane` with the pane's id and nothing else (`clearData()` first, and the title can't be selected as text). A tick after it starts, one invisible layer covers the pane row (`.pane-drop-layer`), so editors, captions, the gallery and the canvas never see it. Anywhere over a pane counts: its left half is "before it", its right half "after it". One 2 px marker in `--accent-2`, as the tab bar's, shows the gap where the pane will land; the dragged pane dims to 45%, like a dragged tab. Over the pane itself or the gaps right beside it there's no marker and the browser shows its "can't drop" cursor; that drop, Esc, or a drop outside the row changes nothing and gives the focus back. Near either end of an overflowing row, the drag scrolls it. A pane closed during the drag (a deletion in another window) ends it cleanly.
 - **Without the layer** (another window, or anywhere outside the row), nothing takes the type: the canvas and the sidebar accept only `DRAG_TYPE`, and the editors' drop handlers read only `text/plain`. Measured: a drop with only the pane type on a `contenteditable`, a `plaintext-only` field, an input and a textarea inserted nothing.
@@ -5859,7 +5863,7 @@ Proposed 2026-11-07 after throwaway checks in Edge 157 (a filler page, and the a
 **Possible follow-ups, not built:** dragging a tab from the tab bar onto a pane; dragging a pane into a new split; moving a pane to another window.
 
 ### P1: tests
-New Edge check **`pa1_move`** (all four styles once, 58 cases): opening beside and closing keep the other pane's scroll, focus and Ctrl+Z; one pane and a maximized pane with nothing to drag; the marker, and the layer over a card's text, mid-drag; drags between two and three panes, before and after, including over a card's text and over a canvas, with nothing inserted (in the page and on the server); drops that change nothing (over itself, the gap beside it); the caret and Ctrl+Z after dragging the pane that had them; widths kept; the tab bar's order kept; Move left/right by click and by keyboard, enabled and disabled, with the hint; Alt+Shift+Page Up/Down from inside text, at the ends and while maximized; every announcement; the order and weights after a reload; an old saved layout restoring as it did; and in each style the marker's contrast (3:1 against what's behind it), and names and contrast on the pane bars and the menu. Manual checklist: section 47.
+New Edge check **`pa1_move`** (all four styles once, 58 cases; 60 after the full tier's fix): opening beside and closing keep the other pane's scroll and Ctrl+Z (and, as first built, its focus); one pane and a maximized pane with nothing to drag; the marker, and the layer over a card's text, mid-drag; drags between two and three panes, before and after, including over a card's text and over a canvas, with nothing inserted (in the page and on the server); drops that change nothing (over itself, the gap beside it); the caret and Ctrl+Z after dragging the pane that had them; widths kept; the tab bar's order kept; Move left/right by click and by keyboard, enabled and disabled, with the hint; Alt+Shift+Page Up/Down from inside text, at the ends and while maximized; every announcement; the order and weights after a reload; an old saved layout restoring as it did; and in each style the marker's contrast (3:1 against what's behind it), and names and contrast on the pane bars and the menu. Manual checklist: section 47.
 
 | Run | Time | Result |
 |---|---|---|
@@ -6006,3 +6010,103 @@ And: anything that removes something does exactly what its × button or Delete k
 **Why it went over:** the phase-end runs took about 340 s, over the 300 s I'd estimated because the fast tier took 172 s and `s5_toolbar` needed the old build served. The five runs of the check while building (about 250 s) did the rest. I said after P2 that I'd run the check only up to the part being fixed, and didn't: the check has no way to start partway, and I didn't stop to add one or to ask. Before another job like this, I'd add a way to run one section of a check.
 
 **Deliberately not run:** `f6_limit`: (B) held, so `relations.js` and what it draws with are unchanged. `f6_oldtree`: it captures from the build on 8765 against an older capture, and no tree drawing code changed (`relations.js`, `tree.js` untouched); `f6_graph` and `pa2_context`'s graph and saved-tree cases cover the nodes. `f2_filters` and `m4_backlinks`: left to the full tier, as agreed. pytest while editing: no server code changed. No speed measurements: nothing here is on a speed path.
+
+### The full tier (2026-11-11)
+Run once, in the background, on fresh scratch data (a copy of the worlds folder plus a newly built synthetic world with its manuscript, 77 s to build). **2,003 s in all,** inside the reference. `f6_limit` was left out: `relations.js` and what it draws with didn't change (P3's option (B) held).
+
+| Part | Time | Result |
+|---|---|---|
+| All of pytest, the slow ones included | 392 s | **685 passed** |
+| 50 Edge checks (section 18's 48, `pa1_move`, `pa2_context`) | 912 s | 48 passing first time; 2 needed a look, below |
+| 16 speed scripts | 698 s | all ran; `e_speed` reported "not met", below |
+
+**The machine was slower than in section 18's run** (pytest 392 s against 303 s; a warm search 40 ms against 10 ms). For about the first 20 minutes I was also reading files for the next job's survey, which adds load.
+
+**What stopped, and what it was:**
+| Check | First run | What it was | After |
+|---|---|---|---|
+| `f2_filters` | 40 of 41 | A timing: typing to results on screen 667 ms against a 600 ms limit. Not this job's code. | 41 of 41 rerun once alone (435 ms) |
+| `f3_search` | 29 of 30 | **A real fault from P1,** the same on a rerun. With the keyboard in one pane and another opened beside it, the new pane was active but focus stayed in the old one. Anything that handed focus back (Ctrl+K then Esc, a menu closing) made the old pane active again, and the next document opened then replaced the pane being worked in. On `master` it replaced the pane beside it. | fixed, below; 30 of 30 |
+| `e_speed` | "not met" in two of three cases | Its limits are absolute, and `master`'s own code missed them in the same run (44.0 ms median against a limit of 35; this code 38.0). One case read slower than `master` (32.6 against 25.8 ms). | Rerun alone, 4 rounds: **all met**, this code 20.7 ms and `master` 20.8 ms. The machine's state, not this job. |
+
+**The fix (in this commit).** When a pane opens beside (or "Open in split") and the keyboard was in another pane, focus now goes to the new pane's panel, so the active pane and the keyboard always agree (`Workspace.focusFollows`). Focus outside the panes (the sidebar, a dialog) stays where it is, and a view that takes focus itself still does. **What this takes back from P1:** the pane you were in keeps its scroll position and its Ctrl+Z history, but **not its caret**: you click back into it, as before this job. P1's notes above and checklist 47.7 are corrected. `pa1_move` now checks that the keyboard goes with the new pane, that Ctrl+K then Esc leaves the active pane alone, and that Ctrl+Z still undoes after going back to the text (60 cases).
+
+**Rerun after the fix:** `f3_search` 30 of 30, `pa1_move` 60 of 60, `pa2_context` 114 of 114, `s4_timeline` 30 of 30, `p2_notes` 63 of 63, `f6_graph` 34 of 34, `f5_marks` 39 of 39. The rest of the tier wasn't rerun: every other check was written against `master`, where focus was dropped at that moment, so none depends on focus staying in the old pane. Reruns and probes took about 285 s.
+
+**Speed scripts, the main numbers** (all on the slower machine state; nothing here is on a path this job changed):
+| Script | Result |
+|---|---|
+| `e_speed.py 4 passage`, alone | this code 20.7 / 21.9 ms, `master` 20.8 / 22.5 ms (median / p95); closing key 36.7 ms p95 |
+| `m2_perf` | typing 26 ms, bare editor 20, ratio 1.27; open the long chapter 384 ms; pasting 50,000 words 216 ms, exact |
+| `m3_perf` | typing as it is 28 ms; with 1,000 links 42 ms (section 5's known item, unchanged) |
+| `s4_speed`, `s5_speed` | 100 entries: pan 35 ms; 2,000 entries: pan 659 ms, zoom 578 ms (section 5's known deferred item) |
+| `perf_reads`, `perf_search` | document list warm 43 ms; warm search 40 ms |
+| `perf_backups`, `perf_restore` | a backup 8.0 s; recovering one card 86 ms |
+| `f6_speed` | still reports a graph of 0 cards (section 5's known item) |
+
+**Not run in the tier:** `f6_limit` (no graph code changed); `f6_oldtree` and `s4_oldtimeline` (each compares with drawings from an older build; no tree or timeline drawing code changed; `s5_toolbar` ran against `master` in P3 and was identical).
+
+### Final report (P1–P3)
+Written for Jose, 2026-11-11. Branch `panes`, from `master` at `ba5bb47`, not merged.
+
+**1. What was built and committed**
+| Phase | Commit | What |
+|---|---|---|
+| P1 | `2acb1a4` | move a pane by dragging its title, from its ⋯ menu, or with Alt+Shift+Page Up/Down; opening and closing panes no longer reset the others |
+| P2 | `c103c7b` | right-click opens the menu an item already had (pane bars and backgrounds, sidebar rows and folders, the planner, gallery and hero images); the Menu key no longer opens Edge's menu on top |
+| P3 | `dbf8d2e` | menus for items that had none: tabs, canvas tiles and notes, timeline items, graph and tree nodes, filter rows, words, matrix rows, card names, chips, a card's and a chapter's rows, the new-tab page |
+| Final | this commit | the full tier, a fault it found in P1 (fixed), and this report |
+
+**Stored data:** nothing new. The saved workspace layout keeps its format (pane order was always saved), so a layout from before this job restores exactly as it did; `pa1_move` checks this. No server code changed; pytest's count is unchanged at 680 in the fast tier.
+
+**2. Fixed along the way (each was there before this job)**
+- **Opening or closing a pane reset the others.** Every "Open beside", "Open in split" and pane close rebuilt the pane row: the other panes scrolled back to the top, lost their focus, and Ctrl+Z no longer undid what had been typed in them. Now the panes already open keep their scroll position and their undo history (P1).
+- **The Menu key opened two menus** in the sidebar, the planner and the gallery: ours, then Edge's on top (P2).
+
+**3. Decided without Jose** (each is in its phase's section; say if any should change)
+| What | Decided | Why |
+|---|---|---|
+| Where the pane drag can drop | the whole pane, through a layer over the row; left half before, right half after | proposed and accepted; the layer keeps the drag off every editor |
+| The drop marker | one 2 px line in `--accent-2`, as the tab bar's; the dragged pane at 45% | the existing drag look, no new colour |
+| Focus after a move | dragged: the caret comes back if it was in that pane, else the pane's panel; from the menu: that pane's ⋯ button; by the shortcut: unchanged | the next move is one key away; typing is never interrupted |
+| When a pane opens beside | the keyboard goes to it, if it was in another pane (changed after the full tier, above) | the active pane and the keyboard must agree, or the next document opened can replace the pane being worked in |
+| A pane right-clicked | doesn't become active; it's shown as the menu's target | your rule that a right-click changes no selection |
+| A keyboard-opened menu | just under the focused element, or near the top-left inside it when it's tall (a pane) | there's no pointer to open at |
+| The target outline | 2 px inset in `--accent-2`, at least 3:1 in all four styles | the same colour as the drop marker |
+| Choosing from an item's menu | makes that item's pane active first | as a click there would; "Open" then opens beside the right pane |
+| Card names whose click opens beside (timelines, graph) | "Open beside" only, no "Open" | the menu offers what the item already does |
+| A selection mixing cards and notes | "Remove 2 cards and 1 note from canvas" | your wording, extended to notes |
+| A tag naming several cards | right-click opens its existing list, under its button | it already has that list; at the pointer would be a second way to draw it |
+| "Mentioned in" from a chapter, scene, word, entry or note | the open actions only, no document menu | only a card source carries its id in the row |
+
+**4. Not built, and why**
+- **Read-mode card names (your choice 5):** Read mode doesn't mark names; a link there is plain words with no card attached. Marking them would come first, and it's new.
+- **Card names in the relation views' Outline mode:** they carry no card id, so a menu needs a change in `relations.js`, which means (A) and `f6_limit` (about 800 s). They keep the browser's menu.
+- **Found while building** (each keeps the browser's menu, never the pane's; menus proposed in P3's section): matrix cells, the scene list under the matrix, the timeline's overlay rows, the filter editor's condition chips, a card-link property's value.
+- **Suggestions only, from the P3 inventory, as you asked:**
+  - delete an entry directly (today only inside its edit dialog);
+  - delete a word from its row (today only in the word editor);
+  - a scene's own actions (Edit details, Move…) from a timeline or a chapter, which need the plan open;
+  - opening the card from a timeline overlay band.
+- **P1's possible follow-ups:** dragging a tab from the tab bar onto a pane; dragging a pane into a new split; moving a pane to another window.
+- **Left out by your choice 4:** the search palette, the mention preview popover, dialog rows.
+
+**5. Known limits**
+- When a pane opens beside the one you're writing in, that one keeps its scroll position and Ctrl+Z history but not its caret: click back into it.
+- With three or more panes, a pane that has to move to reach the new order loses the Ctrl+Z history of its own text (Edge does that even with `moveBefore`). Never the pane that had the focus.
+- Firefox wasn't tried. Without `moveBefore` the app re-inserts a moving pane and puts its scroll back; checklist 47.8.
+- Playwright can't show whether Edge or Windows takes Alt+Shift+Page Up/Down, or that only one menu appears on screen: checklist 47.1–47.3 and 48.1–48.2.
+
+**6. Your hand checks:** checklist sections 47 (moving panes), 48 (right-click where menus existed) and 49 (item menus). Sections 42–46 from the last job are still yours too.
+
+**7. Testing time**
+| Phase | Tests | Budget | Note |
+|---|---|---|---|
+| P1 | about 460 s | 5 min | over: the five open-beside checks added by your answer 1 |
+| P2 | about 410 s | 5 min | over: three full runs of the new check while building |
+| P3 | about 600 s | 5 min | well over: five runs while building, and `s5_toolbar` against `master` |
+| Full tier | 2,003 s, plus about 285 s of reruns and probes | 1,620–2,090 s reference | inside, without `f6_limit` |
+
+**Reference times now:** the fast tier takes 147 to 172 s (680 tests); it was 91 to 135 s when the testing policy was written. The full tier took 2,003 s without `f6_limit`.
+
+**Why every phase went over:** the phase-end runs stayed near the budget; the runs of each new check while building did not. Each run starts at the top of the check. A way to run one section of a check (an argument naming where to start) would have cut each phase by two to four minutes; I'd add it before the next job like this, with your go-ahead.

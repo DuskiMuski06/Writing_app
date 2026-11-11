@@ -143,6 +143,7 @@ export class Workspace extends EventTarget {
       if (current && this.isTransient(current) && current.key !== key) this.tabs.splice(this.tabs.indexOf(current), 1);
     }
     this.show(pane, key, { focus });
+    if (beside && from) this.focusFollows(pane);
     return pane;
   }
 
@@ -151,6 +152,19 @@ export class Workspace extends EventTarget {
     if (!pane?.tabKey) return;
     const copy = this.addPane(this.panes.indexOf(pane) + 1);
     this.show(copy, pane.tabKey);
+    this.focusFollows(copy);
+  }
+
+  // A pane opened beside becomes the active one, so the keyboard comes with it
+  // when it was in another pane (to the new pane's panel, unless its view took
+  // focus itself). Left behind, focus would make the old pane active again as
+  // soon as anything handed focus back to it (a dialog or a menu closing), and
+  // the next document opened would replace the pane being worked in. The old
+  // pane keeps its scroll and its undo history; focus outside the panes (the
+  // sidebar, a dialog) stays where it is.
+  focusFollows(pane) {
+    const held = this.panes.some((other) => other !== pane && other.el.contains(document.activeElement));
+    if (held) pane.scroll.focus({ preventScroll: true });
   }
 
   newTab() {

@@ -1,6 +1,6 @@
 """P1 of the panes job in Edge: moving a pane by dragging its title, or from its
 menu or the keyboard. Opening and closing a pane beside text keeps that text's
-scroll, focus and undo. Drags between two and three panes, before and after; drops
+scroll and undo; the keyboard goes with the new, active pane. Drags between two and three panes, before and after; drops
 that change nothing; a drop over a card's text and over a canvas inserting nothing;
 nothing to drag with one pane or while one is maximized; Move pane left/right;
 Alt+Shift+Page Up/Down; the words announced; focus and caret after a move; widths
@@ -178,7 +178,18 @@ try:
         page.wait_for_function(f"{ORDER}.length === 2")
         page.wait_for_timeout(200)
         check("opening a pane beside: the other pane keeps its scroll", top > 1000 and page.evaluate(SCROLL, ONE) == top, f"{top} -> {page.evaluate(SCROLL, ONE)}")
-        check("...its text keeps the focus", page.evaluate(FOCUS) == "text" and page.evaluate(FOCUS_IN, ONE))
+        check("...the keyboard goes to the new pane, the active one", page.evaluate(FOCUS) == "panel" and page.evaluate(FOCUS_IN, TWO)
+              and page.evaluate("worldbuilder.workspace.activePane.tabKey") == TWO)
+        # Ctrl+K then Esc hands focus back to where it was: the active pane must not change.
+        page.keyboard.press("Control+k")
+        page.wait_for_selector(".sp-input")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(200)
+        check("...and stays there after the search box opens and closes", page.evaluate("worldbuilder.workspace.activePane.tabKey") == TWO
+              and page.evaluate(FOCUS_IN, TWO))
+        # Back to the text (the caret isn't kept: a click there places it anew).
+        page.evaluate(f"(key) => ({PANE_EL})(key).el.querySelector('.section-body').focus({{ preventScroll: true }})", ONE)
+        check("...back in the text, it hasn't scrolled", page.evaluate(FOCUS) == "text" and page.evaluate(SCROLL, ONE) == top, f"{page.evaluate(SCROLL, ONE)} vs {top}")
         page.keyboard.press("Control+z")
         check("...and Ctrl+Z still undoes what was typed", page.evaluate(SECTION, ONE).endswith("Filler line 299."), page.evaluate(SECTION, ONE)[-12:])
         page.evaluate(f"worldbuilder.workspace.closePane(({PANE_EL})('{TWO}'))")

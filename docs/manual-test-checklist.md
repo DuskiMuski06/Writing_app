@@ -1033,7 +1033,7 @@ A scratch world with two or three cards. Nothing here needs real text.
 **Dragging by hand**
 - [ ] **47.5** Drag a pane by its title onto the other pane. The marker line is easy to see in all four styles, and the pane lands where it showed. Esc during the drag, or dropping back on the pane itself, changes nothing.
 - [ ] **47.6** Type a sentence in a card, then drag *that* pane by its title somewhere else. The caret is back where you left it, and Ctrl+Z still undoes the sentence.
-- [ ] **47.7** Ctrl+click a card name to open it beside a long chapter or card you're writing in: the page you were on doesn't jump to the top, and Ctrl+Z still works in it.
+- [ ] **47.7** Ctrl+click a card name to open it beside a long chapter or card you're writing in: the page you were on doesn't jump to the top. Click back into it: Ctrl+Z still undoes what you typed. Then press Ctrl+K and Esc, and open a card from the sidebar: it replaces the pane beside, not the one you were writing in.
 - [ ] **47.8** Firefox, if you use it: the same drag and the same open-beside. Firefox may lack the browser feature that keeps a moving pane intact; the app then puts its scroll position back itself.
 
 ## 48. Right-click menus (§19, P2)
