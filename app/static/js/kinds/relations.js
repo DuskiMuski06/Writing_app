@@ -18,8 +18,15 @@
 // a saved filter matches. Everything the graph shows can be reached in the Outline.
 // A drawing that could freeze the tab (more than DRAW_ITEMS elements: cards and
 // lines) asks first, and "Show anyway" approves only the size it showed. A big
-// layout runs in slices so it never freezes the tab; selecting a card only
+// layout runs in a worker (workers/graphlayout.js; in slices on the page where
+// there's no worker), so it never freezes the tab; selecting a card only
 // re-lights it.
+//
+// What's in the page: the cards are buttons, as they always were, but in a big
+// drawing only the ones in view (and a margin) exist; the rest are put in as the
+// view reaches them (mountNodes). The lines are painted on one canvas the size of
+// the view (paintEdges), from a list that holds each line's path exactly as its
+// SVG element used to (edgeItems); a label is an element only while it shows.
 //
 // Two ways in. The live view ("Show relations") keeps its settings (layout, centre
 // card, depth, filters, zoom) in its tab's `tab.state`, saved with the workspace.
@@ -29,6 +36,9 @@
 // Dragging cards around only lasts until the layout is redrawn; keeping
 // positions is the canvas's job.
 import { api, urls } from "../api.js";
+import { forceLayout, forceSteps } from "../graphlayout.js";
+import { SpatialGrid } from "../spatialgrid.js";
+import { WorkerPool } from "../workerpool.js";
 import { announce, h, icon, iconButton, svg, toneStyle, typeIcon, uid } from "../dom.js";
 import { closeMenu, isMenuOpenFor, openMenu } from "../menu.js";
 import { tagGroups, tagKey } from "../tags.js";
@@ -37,7 +47,6 @@ import { getKind, registerKind } from "./index.js";
 const WORLD = "world";       // tab id of the whole-world view
 const COL_W = 250;           // tree: distance between columns
 const ROW_H = 64;            // tree: distance between rows
-const IDEAL = 170;           // graph: preferred length of a relation
 const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 2.5;
 const TREE_MIN_FIT = 0.75;   // a tree is never fitted smaller than this: labels stay readable
@@ -47,8 +56,11 @@ const MOST_CONNECTED = 10;   // cards in the "Most connected" list
 const TRAY_CELL = { w: 230, h: 52 };  // the isolated-cards tray's grid
 const TRAY_GAP = 120;        // between the graph and the tray
 const OUTLINE_FIRST = 50;    // rows of a long Outline list before "Show all"
-const SLICE_WORK = 20000;    // force layout: pairs of cards between checks of the clock
 const SLICE_MS = 12;         // a sliced layout works this long, then lets the browser draw
+const CULL_FROM = 200;       // a drawing of more cards than this keeps only those in view in the page
+const MOUNT_MARGIN = 300;    // px around the view where cards are still in the page
+const NODE_CELL = 256;       // grid cells (stage px) for finding the cards in view
+const EDGE_CELL = 1024;      // and the lines: they're long, so their cells are bigger
 // A drawing of more elements than this asks first (see render and drawSize). The
 // browser's time to build, style and paint a drawing grows with its elements:
 // each card is 5 (7 when hidden from readers), each line 3, or 4 with an
@@ -57,19 +69,17 @@ const SLICE_MS = 12;         // a sliced layout works this long, then lets the b
 // 32,000–38,000 took 1.1–2.0 s. At the worst rate, 25,000 elements is about
 // 1.7 s, leaving room for a small layout in the same frame.
 const DRAW_ITEMS = 25000;
-// A force layout of more cards than this runs in slices (layOutInSlices), so the
-// layout itself never freezes the tab; a smaller one runs at once. Unsliced, on
-// the synthetic world's densest lines: 100 cards 0.12 s, 200 0.5 s, 350 1.25 s.
+// A force layout of more cards than this runs off the page's thread (layOut), so
+// the layout itself never freezes the tab; a smaller one runs at once. At once,
+// on the synthetic world's densest lines: 100 cards 0.12 s, 200 0.5 s, 350 1.25 s.
 const SLICE_FROM = 100;
 
-export { svg };  // the canvas imports it from here
+// One pool for every relations view: a layout at a time per view, two at most.
+let layoutPool = null;
+const layoutWorkers = () => (layoutPool ??= new WorkerPool(new URL("../workers/graphlayout.js", import.meta.url), { size: 2, name: "graph-layout" }));
 
-// A stable number in [0, 1) per id, so layouts come out the same every time.
-function hash(text) {
-  let x = 2166136261;
-  for (const ch of text) x = Math.imul(x ^ ch.codePointAt(0), 16777619);
-  return (x >>> 0) / 4294967296;
-}
+export { svg };  // the canvas imports it from here
+export { forceLayout, forceSteps };  // the layout itself lives in graphlayout.js
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -225,119 +235,45 @@ function treeLayout(focus, edges, depth, typeOf, titleOf) {
   return new Map([...nodes].map(([id, node]) => [id, { x: node.col * COL_W, y: node.row * ROW_H, col: node.col }]));
 }
 
-// Force layout (Fruchterman–Reingold) for the whole world. `previous` positions
-// are kept as the starting point, so a refresh only nudges cards that changed.
-// Written as a generator so a big graph can be laid out a slice at a time
-// (RelationsView.layOutInSlices): now and then it yields how far it has got (0–1),
-// and it returns the positions. In one go (forceLayout) or in slices, it does the
-// same sums in the same order, so the cards land in exactly the same places.
-export function* forceSteps(ids, edges, previous, widthOf) {
-  const known = ids.filter((id) => previous.has(id));
-  const settled = known.length > 0 && known.length >= ids.length * 0.6;
-  const radius = (IDEAL * Math.sqrt(ids.length)) / 2;
-  const index = new Map(ids.map((id, i) => [id, i]));
-  const pos = ids.map((id, i) => {
-    const old = previous.get(id);
-    if (old) return { x: old.x, y: old.y };
-    const angle = (i / ids.length) * Math.PI * 2 + hash(id);
-    return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
-  });
-  if (settled) {
-    // A newcomer starts beside a card it's related to.
-    for (const edge of edges) {
-      for (const [mine, theirs] of [[edge.source, edge.target], [edge.target, edge.source]]) {
-        if (!previous.has(mine) && previous.has(theirs) && index.has(mine)) {
-          const anchor = previous.get(theirs);
-          const angle = hash(mine) * Math.PI * 2;
-          pos[index.get(mine)] = { x: anchor.x + Math.cos(angle) * IDEAL, y: anchor.y + Math.sin(angle) * IDEAL };
-        }
-      }
-    }
-  }
-  const links = edges.map((e) => [index.get(e.source), index.get(e.target)]).filter(([a, b]) => a != null && b != null);
-
-  const rounds = settled ? 80 : 320;
-  let heat = settled ? IDEAL * 0.3 : IDEAL * 1.5;
-  const cooling = heat / rounds;
-  let work = 0;  // pairs looked at since the last yield
-  for (let round = 0; round < rounds; round++) {
-    const push = pos.map(() => ({ x: 0, y: 0 }));
-    for (let a = 0; a < pos.length; a++) {
-      for (let b = a + 1; b < pos.length; b++) {
-        let dx = pos[a].x - pos[b].x;
-        let dy = pos[a].y - pos[b].y;
-        if (!dx && !dy) dx = hash(ids[a] + ids[b]) - 0.5;
-        const d = Math.max(Math.hypot(dx, dy), 1);
-        const force = (IDEAL * IDEAL) / d;
-        push[a].x += (dx / d) * force; push[a].y += (dy / d) * force;
-        push[b].x -= (dx / d) * force; push[b].y -= (dy / d) * force;
-      }
-      work += pos.length - a;
-      if (work >= SLICE_WORK) {
-        work = 0;
-        yield ((round + a / pos.length) / rounds) * 0.9;
-      }
-    }
-    for (const [a, b] of links) {
-      const dx = pos[a].x - pos[b].x;
-      const dy = pos[a].y - pos[b].y;
-      const d = Math.max(Math.hypot(dx, dy), 1);
-      const force = (d * d) / IDEAL;
-      push[a].x -= (dx / d) * force; push[a].y -= (dy / d) * force;
-      push[b].x += (dx / d) * force; push[b].y += (dy / d) * force;
-    }
-    pos.forEach((p, i) => {
-      // A gentle pull to the middle keeps separate clusters from drifting apart.
-      const x = push[i].x - p.x * 0.04;
-      const y = push[i].y - p.y * 0.04;
-      const length = Math.hypot(x, y) || 1;
-      const step = Math.min(length, heat);
-      p.x += (x / length) * step;
-      p.y += (y / length) * step;
-    });
-    heat = Math.max(heat - cooling, 1);
-  }
-
-  // Cards are wide and short; nudge apart any whose boxes still overlap.
-  for (let pass = 0; pass < 12; pass++) {
-    let moved = false;
-    for (let a = 0; a < pos.length; a++) {
-      for (let b = a + 1; b < pos.length; b++) {
-        const needX = (widthOf(ids[a]) + widthOf(ids[b])) / 2 + 16;
-        const dx = pos[b].x - pos[a].x;
-        const dy = pos[b].y - pos[a].y;
-        if (Math.abs(dx) < needX && Math.abs(dy) < 44) {
-          const shift = (44 - Math.abs(dy)) / 2 + 1;
-          const dir = dy >= 0 ? 1 : -1;
-          pos[a].y -= dir * shift;
-          pos[b].y += dir * shift;
-          moved = true;
-        }
-      }
-      work += pos.length - a;
-      if (work >= SLICE_WORK) {
-        work = 0;
-        yield 0.9 + ((pass + a / pos.length) / 12) * 0.1;
-      }
-    }
-    if (!moved) break;
-  }
-  return new Map(ids.map((id, i) => [id, pos[i]]));
-}
-
-// The same layout in one go.
-export function forceLayout(ids, edges, previous, widthOf) {
-  const steps = forceSteps(ids, edges, previous, widthOf);
-  for (;;) {
-    const { done, value } = steps.next();
-    if (done) return value;
-  }
-}
-
 // Where a line from a box's centre towards (dx, dy) leaves the box.
 export function boxExit(center, half, dx, dy) {
   const scale = Math.min(dx ? half.w / Math.abs(dx) : Infinity, dy ? half.h / Math.abs(dy) : Infinity);
   return { x: center.x + dx * scale, y: center.y + dy * scale };
+}
+
+// The lines' dashes (plain, a card-link property, a mention) and how long each
+// pattern is before it repeats.
+const DASHES = [[], [5, 4], [12, 6]];
+const DASH_PERIOD = [0, 9, 18];
+
+// The part of a segment [x1, y1, x2, y2] inside a box, or null when none is
+// (Liang–Barsky). With `period`, the cut near the start is moved back to a whole
+// number of periods from the segment's start, so a dash pattern begun at the cut
+// lines up with one begun at the start.
+export function clipSegment([x1, y1, x2, y2], left, top, right, bottom, period = 0) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, q] of [[-dx, x1 - left], [dx, right - x1], [-dy, y1 - top], [dy, bottom - y1]]) {
+    if (p === 0) {
+      if (q < 0) return null;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return null;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return null;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  if (period && t0 > 0) {
+    const length = Math.hypot(dx, dy);
+    t0 = (Math.floor((t0 * length) / period) * period) / length;
+  }
+  return [x1 + dx * t0, y1 + dy * t0, x1 + dx * t1, y1 + dy * t1];
 }
 
 // --- the view ---
@@ -366,7 +302,12 @@ export class RelationsView {
     this.positions = new Map();   // graph layout, kept between redraws so cards don't jump
     this.moved = new Map();       // cards dragged by hand since the last layout change
     this.layout = new Map();      // what's on screen now: id -> { x, y, col }
-    this.nodeEls = new Map();
+    this.nodeEls = new Map();     // the cards in the page now: id -> its button
+    this.drawnIds = [];           // every card of the drawing, in the page or not
+    this.drawnSet = new Set();
+    this.boxes = new Map();       // id -> { w, h }: a card's measured size (unscaled), once it's been in the page
+    this.nodeScale = new Map();   // id -> how much bigger it's drawn for its connections (absent: 1)
+    this.edgeItems = null;        // the lines: [{ edge, d, arrow, mid, lit, dimmed, … }]
     this.current = "";            // the node that takes Tab (roving tabindex)
     this.hover = "";
     this.fittedKey = null;
@@ -393,9 +334,14 @@ export class RelationsView {
     ctx.store.addEventListener("documents", this.onData);
     ctx.store.addEventListener("world", this.onData);
     this.resizeObserver = new ResizeObserver(() => {
-      if (this.edgesStale && !this.canvas.hidden) {
-        this.drawEdges();
-        this.applyLit();
+      if (!this.canvas.hidden) {
+        if (this.edgesStale) {
+          this.drawEdges();
+          this.applyLit();
+          this.applyGroup();
+        }
+        this.mountNodes();  // a bigger view shows more cards
+        this.paintSoon();
       }
       if (this.pendingFit) this.fit();
     });
@@ -468,13 +414,15 @@ export class RelationsView {
       this.zoomTools);
     this.summary = h("p", { class: "rel-summary" });
 
-    this.edgeLayer = svg("svg", { class: "rel-edges", "aria-hidden": "true" });
+    // The lines: one canvas the size of the view, under the stage (which pans and zooms).
+    this.lines = h("canvas", { class: "rel-lines", "aria-hidden": "true" });
+    this.inkProbe = h("span", { hidden: true });  // resolves the lines' colours from the theme
     this.labelLayer = h("div", { class: "rel-labels", "aria-hidden": "true" });
     this.nodeLayer = h("div", { class: "rel-nodes" });
-    this.stage = h("div", { class: "rel-stage" }, this.edgeLayer, this.labelLayer, this.nodeLayer);
+    this.stage = h("div", { class: "rel-stage" }, this.labelLayer, this.nodeLayer);
     const helpId = `${this.uid}-help`;
     this.canvas = h("div", { class: "rel-canvas", role: "group", "aria-label": "Relations", "aria-describedby": helpId },
-      this.stage,
+      this.lines, this.inkProbe, this.stage,
       h("p", { class: "visually-hidden", id: helpId },
         "Arrow keys move between related cards. Enter opens the card, Space centres on it. Plus and minus zoom, 0 fits everything in view."));
     this.message = h("div", { class: "rel-message", hidden: true });
@@ -743,7 +691,7 @@ export class RelationsView {
       const positionsKey = JSON.stringify([ids, shownEdges.map((e) => [e.source, e.target]), ids.map(widthOf)]);
       if (positionsKey !== this.positionsKey) {
         if (ids.length > SLICE_FROM) {
-          this.layOutInSlices(ids, shownEdges, widthOf, positionsKey);
+          this.layOut(ids, shownEdges, widthOf, positionsKey);
           return;
         }
         this.positions = forceLayout(ids, shownEdges, this.positions, widthOf);
@@ -873,20 +821,17 @@ export class RelationsView {
     if (hadFocus) this.focus();
   }
 
-  // Lay a big graph out a slice at a time, so the tab never freezes: the same
-  // steps as forceLayout, so the same result. Each slice works about SLICE_MS and
-  // is its own task, so the browser can draw a frame and take input between
-  // slices. (Waiting for animation frames instead starves the work when nothing
-  // on screen changes: browsers then run them rarely.) Progress shows in place
-  // of the graph, with Cancel.
-  layOutInSlices(ids, edges, widthOf, key) {
+  // Lay a big graph out without freezing the tab: in a worker, which runs the
+  // same steps as forceLayout, so the same result. Progress shows in place of
+  // the graph, with Cancel (the worker is stopped). Where a worker can't be
+  // started, the layout runs on the page a slice at a time instead (layOutInSlices).
+  layOut(ids, edges, widthOf, key) {
     this.canvas.hidden = true;
     this.outline.hidden = true;
     this.zoomTools.hidden = true;
     this.limitShown = null;
     // The widths as they are now: a card renamed meanwhile can't change them halfway.
-    const widths = new Map(ids.map((id) => [id, widthOf(id)]));
-    const steps = forceSteps(ids, edges, this.positions, (id) => widths.get(id));
+    const widths = ids.map((id) => widthOf(id));
     const bar = h("div", { class: "rel-progress-bar" });
     const meter = h("div", { class: "rel-progress", role: "progressbar", "aria-label": "Laying out the graph",
       "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" }, bar);
@@ -910,38 +855,87 @@ export class RelationsView {
     this.message.hidden = false;
     if (hadFocus) cancel.focus({ preventScroll: true });
     announce(`Laying out ${ids.length.toLocaleString()} cards. Cancel stops it.`);
-    const job = { channel: new MessageChannel() };
+
+    const job = { stop: null };
+    const progress = (value) => {
+      if (this.job !== job) return;
+      const done = Math.floor(value * 100);
+      bar.style.width = `${done}%`;
+      meter.setAttribute("aria-valuenow", String(done));
+      percent.textContent = `${done}%`;
+    };
+    const finish = (positions) => {
+      if (this.job !== job || !this.alive) return;
+      this.job = null;
+      this.positions = positions;
+      this.positionsKey = key;
+      const focusHere = this.message.contains(document.activeElement);
+      this.render();
+      if (focusHere) this.focus();
+      announce(`Laid out ${ids.length.toLocaleString()} cards.`);
+    };
+    this.job = job;
+    const onPage = () => this.layOutInSlices(job, ids, edges, widths, progress, finish);
+    let pool = null;
+    try {
+      pool = typeof Worker === "function" ? layoutWorkers() : null;
+    } catch {
+      pool = null;
+    }
+    if (!pool) {
+      onPage();
+      return;
+    }
+    const abort = new AbortController();
+    job.stop = () => abort.abort();
+    pool.run({
+      ids, widths,
+      pairs: edges.map((edge) => [edge.source, edge.target]),
+      previous: ids.filter((id) => this.positions.has(id)).map((id) => [id, this.positions.get(id).x, this.positions.get(id).y]),
+    }, { onProgress: progress, signal: abort.signal })
+      .then((placed) => finish(new Map(ids.map((id, index) => [id, { x: placed[index][0], y: placed[index][1] }]))))
+      .catch((error) => {
+        // Stopped on purpose, or the worker couldn't run (its script didn't load):
+        // then the page does the work itself.
+        if (this.job !== job || error.name === "AbortError" || !this.alive) return;
+        onPage();
+      });
+  }
+
+  // The same layout on the page, a slice at a time. Each slice works about
+  // SLICE_MS and is its own task, so the browser can draw a frame and take input
+  // between slices. (Waiting for animation frames instead starves the work when
+  // nothing on screen changes: browsers then run them rarely.)
+  layOutInSlices(job, ids, edges, widths, progress, finish) {
+    const width = new Map(ids.map((id, index) => [id, widths[index]]));
+    const steps = forceSteps(ids, edges, this.positions, (id) => width.get(id));
+    const channel = new MessageChannel();
     const tick = () => {
       if (this.job !== job || !this.alive) return;
       const until = performance.now() + SLICE_MS;
       let step;
       do step = steps.next(); while (!step.done && performance.now() < until);
       if (step.done) {
-        this.job = null;
-        this.positions = step.value;
-        this.positionsKey = key;
-        const focusHere = this.message.contains(document.activeElement);
-        this.render();
-        if (focusHere) this.focus();
-        announce(`Laid out ${ids.length.toLocaleString()} cards.`);
+        job.stop();
+        finish(step.value);
         return;
       }
-      const done = Math.floor(step.value * 100);
-      bar.style.width = `${done}%`;
-      meter.setAttribute("aria-valuenow", String(done));
-      percent.textContent = `${done}%`;
-      job.channel.port2.postMessage(null);
+      progress(step.value);
+      channel.port2.postMessage(null);
     };
-    job.channel.port1.onmessage = tick;
-    this.job = job;
-    job.channel.port2.postMessage(null);
+    job.stop = () => {
+      channel.port1.onmessage = null;
+      channel.port1.close();
+    };
+    channel.port1.onmessage = tick;
+    channel.port2.postMessage(null);
   }
 
   stopJob() {
     if (!this.job) return;
-    this.job.channel.port1.onmessage = null;
-    this.job.channel.port1.close();
+    const job = this.job;
     this.job = null;
+    job.stop?.();
   }
 
   // "N with no relations", "N groups", "Most connected": Graph and Outline.
@@ -1028,8 +1022,11 @@ export class RelationsView {
     this.summary.replaceChildren(...children);
   }
 
+  // The cards of a drawing. Up to CULL_FROM they're all put in the page, as they
+  // always were. Past that only the ones in view are (mountNodes, again whenever
+  // the view moves); every card still has its place (layout), its size (boxOf)
+  // and its turn in the keyboard's order.
   drawNodes(ids) {
-    const { store } = this.ctx;
     const hadFocus = this.nodeLayer.contains(document.activeElement) ? document.activeElement.dataset.id : "";
     const counts = new Map();
     for (const edge of this.visibleEdges()) {
@@ -1039,31 +1036,132 @@ export class RelationsView {
     this.relationCounts = counts;
     if (!ids.includes(this.current)) this.current = ids.includes(this.state.focus) ? this.state.focus : ids[0];
 
-    this.nodeEls = new Map();
-    this.nodeLayer.replaceChildren(...ids.map((id) => {
-      const doc = this.doc(id);
-      const type = store.cardType(doc?.type);
-      const at = this.layout.get(id);
-      const isFocus = id === this.state.focus;
-      const isolated = this.trayIds.has(id);
+    this.drawnIds = ids;
+    this.drawnSet = new Set(ids);
+    this.nodeOrder = new Map(ids.map((id, index) => [id, index]));
+    this.nodeScale = new Map();
+    for (const id of ids) {
       const d = this.stats?.degree.get(id);
-      const scale = this.state.sizeByDegree && !isolated && d ? scaleFor(d.links) : 1;
-      const node = h("button", {
-        type: "button",
-        class: `rel-node${isFocus ? " is-focus" : ""}${doc?.visible === false ? " is-hidden-card" : ""}${isolated ? " is-isolated" : ""}${scale !== 1 ? " is-sized" : ""}`,
-        tabindex: id === this.current ? "0" : "-1",
-        dataset: { id },
-        style: { ...toneStyle(type), left: `${at.x}px`, top: `${at.y}px`, ...(scale !== 1 ? { "--node-scale": scale.toFixed(3) } : {}) },
-        "aria-label": this.nodeLabel(id),
-      },
-        h("span", { class: "rel-node-icon" }, typeIcon(type, "icon small")),
-        h("span", { class: "rel-node-title" }, doc?.title || "Missing card"),
-        doc?.visible === false ? icon("eye-off", "icon small rel-node-flag") : null);
-      this.nodeEls.set(id, node);
-      return node;
-    }));
-    if (hadFocus && this.nodeEls.has(hadFocus)) this.nodeEls.get(hadFocus).focus({ preventScroll: true });
-    else if (hadFocus) this.nodeEls.get(this.current)?.focus({ preventScroll: true });
+      const scale = this.state.sizeByDegree && !this.trayIds.has(id) && d ? scaleFor(d.links) : 1;
+      // As the page gets it (--node-scale, three decimals): line ends and fitting use the same number.
+      if (scale !== 1) this.nodeScale.set(id, Number(scale.toFixed(3)));
+    }
+    this.cull = ids.length > CULL_FROM;
+    this.edgeItems = null;  // drawn next (drawEdges), from these cards' sizes
+    this.boxes = new Map();
+    this.nodeEls = new Map();
+    this.nodeLayer.replaceChildren();
+    this.grid = new SpatialGrid(NODE_CELL);
+    for (const id of ids) this.placeInGrid(id);
+    this.mountNodes(hadFocus);
+    if (hadFocus && this.drawnSet.has(hadFocus)) this.nodeFor(hadFocus)?.focus({ preventScroll: true });
+    else if (hadFocus) this.nodeFor(this.current)?.focus({ preventScroll: true });
+  }
+
+  // A card's button, with everything it shows now (selected, near, dimmed, the tab stop).
+  buildNode(id) {
+    const doc = this.doc(id);
+    const type = this.ctx.store.cardType(doc?.type);
+    const at = this.layout.get(id);
+    const isFocus = id === this.state.focus;
+    const isolated = this.trayIds.has(id);
+    const scale = this.nodeScale.get(id) || 1;
+    const near = this.near?.has(id) && !this.litIds?.has(id);
+    return h("button", {
+      type: "button",
+      class: `rel-node${isFocus ? " is-focus" : ""}${doc?.visible === false ? " is-hidden-card" : ""}${isolated ? " is-isolated" : ""}${scale !== 1 ? " is-sized" : ""}${near ? " is-near" : ""}${this.dimmedIds?.has(id) ? " is-dimmed" : ""}`,
+      tabindex: id === this.current ? "0" : "-1",
+      dataset: { id },
+      style: { ...toneStyle(type), left: `${at.x}px`, top: `${at.y}px`, ...(scale !== 1 ? { "--node-scale": scale.toFixed(3) } : {}) },
+      "aria-label": this.nodeLabel(id),
+    },
+      h("span", { class: "rel-node-icon" }, typeIcon(type, "icon small")),
+      h("span", { class: "rel-node-title" }, doc?.title || "Missing card"),
+      doc?.visible === false ? icon("eye-off", "icon small rel-node-flag") : null);
+  }
+
+  // A card's size on the stage before scaling: measured once it has been in the
+  // page; until then, the estimate the layout itself uses for its width.
+  boxOf(id) {
+    return this.boxes.get(id) || { w: Math.min(210, 46 + Math.min(this.title(id).length, 26) * 7.4), h: this.nodeHeight || 32 };
+  }
+
+  placeInGrid(id) {
+    const at = this.layout.get(id);
+    const box = this.boxOf(id);
+    const scale = this.nodeScale.get(id) || 1;
+    this.grid.insert(id, at.x - (box.w * scale) / 2, at.y - (box.h * scale) / 2, box.w * scale, box.h * scale);
+  }
+
+  // Put the cards in view in the page and take out those that have left it. The
+  // tab stop, the card with the focus and a card being dragged always stay.
+  // Cards go in in the drawing's order, so what overlaps what never depends on
+  // how the view got here.
+  mountNodes(keep = "") {
+    if (!this.grid) return;
+    let wanted = this.drawnIds;
+    if (this.cull) {
+      const found = [];
+      const width = this.canvas.clientWidth;
+      const height = this.canvas.clientHeight;
+      if (this.view && width && height) {
+        const { x, y, k } = this.view;
+        found.push(...this.grid.queryRect((-MOUNT_MARGIN - x) / k, (-MOUNT_MARGIN - y) / k, (width + MOUNT_MARGIN * 2) / k, (height + MOUNT_MARGIN * 2) / k));
+      }
+      const set = new Set(found);
+      const focused = this.nodeLayer.contains(document.activeElement) ? document.activeElement.dataset.id : "";
+      for (const id of [this.current, this.dragId, focused, keep]) if (id && this.drawnSet.has(id)) set.add(id);
+      wanted = [...set];
+      for (const [id, el] of this.nodeEls) {
+        if (set.has(id)) continue;
+        el.remove();
+        this.nodeEls.delete(id);
+      }
+    }
+    const fresh = wanted.filter((id) => !this.nodeEls.has(id));
+    if (!fresh.length) return;
+    fresh.sort((a, b) => this.nodeOrder.get(a) - this.nodeOrder.get(b));
+    let next = this.nodeLayer.firstChild;
+    for (const id of fresh) {
+      const order = this.nodeOrder.get(id);
+      while (next && this.nodeOrder.get(next.dataset.id) < order) next = next.nextSibling;
+      const el = this.buildNode(id);
+      this.nodeLayer.insertBefore(el, next);
+      this.nodeEls.set(id, el);
+    }
+    this.measure(fresh, { redraw: true });
+  }
+
+  // The sizes of cards in the page. A card whose size turns out different from
+  // what its lines were drawn with (the estimate, before it was ever in the
+  // page) has its lines put right.
+  measure(ids, { redraw = false } = {}) {
+    const changed = [];
+    for (const id of ids) {
+      const el = this.nodeEls.get(id);
+      const box = { w: el.offsetWidth, h: el.offsetHeight };
+      if (!box.w) {
+        this.edgesStale = true;  // not laid out (a hidden pane): measured when it shows
+        continue;
+      }
+      const old = this.boxOf(id);
+      this.boxes.set(id, box);
+      this.nodeHeight = box.h;
+      if (old.w !== box.w || old.h !== box.h) changed.push(id);
+    }
+    for (const id of changed) this.placeInGrid(id);
+    if (redraw && changed.length && this.edgeItems) this.refreshEdges(changed);
+  }
+
+  // A card's button, putting it in the page first when it's out of view: it
+  // becomes the tab stop, which always is.
+  nodeFor(id) {
+    if (!id || !this.drawnSet.has(id)) return null;
+    if (!this.nodeEls.has(id)) {
+      this.setCurrent(id);
+      this.mountNodes(id);
+    }
+    return this.nodeEls.get(id) || null;
   }
 
   // A card's spoken name in the graph: title, type, "centre", its relations (and
@@ -1079,93 +1177,262 @@ export class RelationsView {
   }
 
   // Lines between cards, with an arrowhead for one-way relations and a label
-  // reading from source to target. Field relations are dashed.
+  // reading from source to target. Field relations are dashed. Each line is an
+  // item holding what its SVG element used to: the path, the arrowhead's path,
+  // and where its label sits. paintEdges draws the ones in view.
   drawEdges() {
-    // A card drawn bigger for its connections (--node-scale) has a bigger box.
-    const scaleOf = (el) => Number(el.style.getPropertyValue("--node-scale")) || 1;
-    const half = new Map([...this.nodeEls].map(([id, el]) => [id, { w: (el.offsetWidth / 2) * scaleOf(el) + 4, h: (el.offsetHeight / 2) * scaleOf(el) + 4 }]));
-    this.edgesStale = [...this.nodeEls.values()].some((el) => !el.offsetWidth);
-    const paths = [];
-    const labels = [];
-    this.edgeEls = [];
+    this.edgesStale = false;
+    this.measure([...this.nodeEls.keys()]);
     // Several relations between the same two cards fan out instead of overlapping.
     const pairKey = (e) => [e.source, e.target].sort().join("|");
     const pairs = new Map();
     for (const edge of this.shownEdges) pairs.set(pairKey(edge), [...(pairs.get(pairKey(edge)) || []), edge]);
+    this.edgeItems = [];
+    this.edgesOf = new Map();  // card id -> the lines that end at it
+    this.edgeGrid = new SpatialGrid(EDGE_CELL);
+    const labels = [];
+    const tree = this.state.mode === "tree";
     for (const edge of this.shownEdges) {
-      const a = this.layout.get(edge.source);
-      const b = this.layout.get(edge.target);
-      if (!a || !b) continue;
+      if (!this.layout.get(edge.source) || !this.layout.get(edge.target)) continue;
       // A mention link reads "7 mentions (2 by tag)" and always points one way.
       const mention = edge.kind === "mention";
       const type = mention ? { label: mentionText(edge.text, edge.tag), symmetric: false } : this.typeOf(edge);
-      let start, end, c1, c2;
-      if (this.state.mode === "tree" && a.col !== b.col) {
-        const dir = Math.sign(b.x - a.x);
-        start = { x: a.x + dir * half.get(edge.source).w, y: a.y };
-        end = { x: b.x - dir * half.get(edge.target).w, y: b.y };
-        const mid = (start.x + end.x) / 2;
-        c1 = { x: mid, y: start.y };
-        c2 = { x: mid, y: end.y };
-      } else if (this.state.mode === "tree") {
-        // Same column: bow out to the side, away from the centre.
-        const out = (a.col >= 0 ? 1 : -1);
-        start = { x: a.x + out * half.get(edge.source).w, y: a.y };
-        end = { x: b.x + out * half.get(edge.target).w, y: b.y };
-        const bow = out * (50 + Math.abs(b.y - a.y) * 0.25);
-        c1 = { x: start.x + bow, y: start.y };
-        c2 = { x: end.x + bow, y: end.y };
-      } else {
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        start = boxExit(a, half.get(edge.source), dx, dy);
-        end = boxExit(b, half.get(edge.target), -dx, -dy);
-        c1 = { x: start.x + (end.x - start.x) / 3, y: start.y + (end.y - start.y) / 3 };
-        c2 = { x: start.x + ((end.x - start.x) * 2) / 3, y: start.y + ((end.y - start.y) * 2) / 3 };
-      }
       const siblings = pairs.get(pairKey(edge));
-      if (siblings.length > 1) {
-        // Offset both control points sideways; the sign follows a fixed pair order so
-        // edges pointing either way between the two cards still spread apart.
-        const offset = (siblings.indexOf(edge) - (siblings.length - 1) / 2) * FAN * (4 / 3);
-        const [first] = [edge.source, edge.target].sort();
-        const flip = first === edge.source ? 1 : -1;
-        const dx = end.x - start.x;
-        const dy = end.y - start.y;
-        const length = Math.hypot(dx, dy) || 1;
-        const nx = (-dy / length) * offset * flip;
-        const ny = (dx / length) * offset * flip;
-        c1 = { x: c1.x + nx, y: c1.y + ny };
-        c2 = { x: c2.x + nx, y: c2.y + ny };
-      }
-      const classes = `rel-edge${edge.origin === "field" ? " is-field" : ""}${mention ? " is-mention" : ""}`;
-      const group = svg("g", { class: classes });
-      group.append(svg("path", { d: `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`, class: "rel-line" }));
-      if (!type.symmetric) {
-        const angle = Math.atan2(end.y - c2.y, end.x - c2.x);
-        const size = 8;
-        const p1 = { x: end.x - size * Math.cos(angle - 0.45), y: end.y - size * Math.sin(angle - 0.45) };
-        const p2 = { x: end.x - size * Math.cos(angle + 0.45), y: end.y - size * Math.sin(angle + 0.45) };
-        group.append(svg("path", { d: `M${end.x},${end.y} L${p1.x},${p1.y} L${p2.x},${p2.y} Z`, class: "rel-arrow" }));
-      }
-      paths.push(group);
-      // Labels sit on the curve. In a tree, lines bunch up where they leave a card
-      // with many relations, so each label moves toward its outer card, where the
-      // rows are spread apart; elsewhere it sits at the middle.
-      let t = 0.5;
-      if (this.state.mode === "tree" && a.col !== b.col) t = Math.abs(b.col) > Math.abs(a.col) ? 0.72 : 0.28;
-      const u = 1 - t;
-      const mid = {
-        x: u * u * u * start.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * end.x,
-        y: u * u * u * start.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * end.y,
+      const item = {
+        edge, index: this.edgeItems.length, mention, field: edge.origin === "field", arrowed: !type.symmetric, text: type.label,
+        fan: siblings.length > 1 ? siblings.indexOf(edge) - (siblings.length - 1) / 2 : 0,
+        lit: false, dimmed: false, label: null,
       };
-      const label = h("span", { class: `rel-edge-label${edge.origin === "field" ? " is-field" : ""}${mention ? " is-mention" : ""}`,
-        style: { left: `${mid.x}px`, top: `${mid.y}px` } }, type.label);
-      labels.push(label);
-      this.edgeEls.push({ edge, group, label });
+      this.shapeEdge(item);
+      this.edgeItems.push(item);
+      for (const id of new Set([edge.source, edge.target])) {
+        if (!this.edgesOf.has(id)) this.edgesOf.set(id, []);
+        this.edgesOf.get(id).push(item);
+      }
+      // A tree labels every relation; the graph only those of the card in hand
+      // (applyLit makes and removes those).
+      if (tree) labels.push(this.labelFor(item));
     }
-    this.edgeLayer.replaceChildren(...paths);
     this.labelLayer.replaceChildren(...labels, this.trayLabel || []);
+    this.readInk();
+    this.paintSoon();
+  }
+
+  // One line's shape, from where its two cards are and how big: the path (as its
+  // SVG element had it), the arrowhead, where the label sits, and the box that
+  // holds it all (for finding the lines in view).
+  shapeEdge(item) {
+    const { edge } = item;
+    const a = this.layout.get(edge.source);
+    const b = this.layout.get(edge.target);
+    // A card drawn bigger for its connections (--node-scale) has a bigger box.
+    const half = (id) => {
+      const box = this.boxOf(id);
+      const scale = this.nodeScale.get(id) || 1;
+      return { w: (box.w / 2) * scale + 4, h: (box.h / 2) * scale + 4 };
+    };
+    const tree = this.state.mode === "tree";
+    let start, end, c1, c2;
+    if (tree && a.col !== b.col) {
+      const dir = Math.sign(b.x - a.x);
+      start = { x: a.x + dir * half(edge.source).w, y: a.y };
+      end = { x: b.x - dir * half(edge.target).w, y: b.y };
+      const mid = (start.x + end.x) / 2;
+      c1 = { x: mid, y: start.y };
+      c2 = { x: mid, y: end.y };
+    } else if (tree) {
+      // Same column: bow out to the side, away from the centre.
+      const out = (a.col >= 0 ? 1 : -1);
+      start = { x: a.x + out * half(edge.source).w, y: a.y };
+      end = { x: b.x + out * half(edge.target).w, y: b.y };
+      const bow = out * (50 + Math.abs(b.y - a.y) * 0.25);
+      c1 = { x: start.x + bow, y: start.y };
+      c2 = { x: end.x + bow, y: end.y };
+    } else {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      start = boxExit(a, half(edge.source), dx, dy);
+      end = boxExit(b, half(edge.target), -dx, -dy);
+      c1 = { x: start.x + (end.x - start.x) / 3, y: start.y + (end.y - start.y) / 3 };
+      c2 = { x: start.x + ((end.x - start.x) * 2) / 3, y: start.y + ((end.y - start.y) * 2) / 3 };
+    }
+    if (item.fan) {
+      // Offset both control points sideways; the sign follows a fixed pair order so
+      // edges pointing either way between the two cards still spread apart.
+      const offset = item.fan * FAN * (4 / 3);
+      const [first] = [edge.source, edge.target].sort();
+      const flip = first === edge.source ? 1 : -1;
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const length = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / length) * offset * flip;
+      const ny = (dx / length) * offset * flip;
+      c1 = { x: c1.x + nx, y: c1.y + ny };
+      c2 = { x: c2.x + nx, y: c2.y + ny };
+    }
+    item.d = `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`;
+    // A graph's line that doesn't fan out is straight (its control points lie on
+    // it): painted as a segment, which costs far less than a curve.
+    item.straight = !tree && !item.fan ? [start.x, start.y, end.x, end.y] : null;
+    const corners = [start, c1, c2, end];
+    item.arrow = "";
+    item.tip = null;
+    if (item.arrowed) {
+      const angle = Math.atan2(end.y - c2.y, end.x - c2.x);
+      const size = 8;
+      const p1 = { x: end.x - size * Math.cos(angle - 0.45), y: end.y - size * Math.sin(angle - 0.45) };
+      const p2 = { x: end.x - size * Math.cos(angle + 0.45), y: end.y - size * Math.sin(angle + 0.45) };
+      item.arrow = `M${end.x},${end.y} L${p1.x},${p1.y} L${p2.x},${p2.y} Z`;
+      item.tip = [end.x, end.y, p1.x, p1.y, p2.x, p2.y];
+      corners.push(p1, p2);
+    }
+    // Labels sit on the curve. In a tree, lines bunch up where they leave a card
+    // with many relations, so each label moves toward its outer card, where the
+    // rows are spread apart; elsewhere it sits at the middle.
+    let t = 0.5;
+    if (tree && a.col !== b.col) t = Math.abs(b.col) > Math.abs(a.col) ? 0.72 : 0.28;
+    const u = 1 - t;
+    item.mid = {
+      x: u * u * u * start.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * end.x,
+      y: u * u * u * start.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * end.y,
+    };
+    item.path = null;  // a curve's Path2D, made when first painted
+    if (item.label) Object.assign(item.label.style, { left: `${item.mid.x}px`, top: `${item.mid.y}px` });
+    // A curve stays inside the box of its four points.
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const point of corners) {
+      minX = Math.min(minX, point.x);
+      maxX = Math.max(maxX, point.x);
+      minY = Math.min(minY, point.y);
+      maxY = Math.max(maxY, point.y);
+    }
+    this.edgeGrid.insert(item.index, minX - 2, minY - 2, maxX - minX + 4, maxY - minY + 4);
+  }
+
+  // A line's label, as an element (made once; shown by its classes).
+  labelFor(item) {
+    item.label ??= h("span", { class: `rel-edge-label${item.field ? " is-field" : ""}${item.mention ? " is-mention" : ""}`,
+      style: { left: `${item.mid.x}px`, top: `${item.mid.y}px` } }, item.text);
+    item.label.classList.toggle("is-lit", item.lit);
+    item.label.classList.toggle("is-dimmed", item.dimmed);
+    return item.label;
+  }
+
+  // The lines of these cards again (one was moved by hand, or measured for the
+  // first time), and nothing else.
+  refreshEdges(ids) {
+    const done = new Set();
+    for (const id of ids) {
+      for (const item of this.edgesOf?.get(id) || []) {
+        if (done.has(item)) continue;
+        done.add(item);
+        this.shapeEdge(item);
+      }
+    }
+    if (done.size) this.paintSoon();
+  }
+
+  // The lines' colours, from the theme (they were CSS on the SVG lines).
+  readInk() {
+    const read = (name) => {
+      this.inkProbe.style.color = `var(${name})`;
+      return getComputedStyle(this.inkProbe).color;
+    };
+    this.ink = { edge: read("--edge"), dim: read("--edge-dim"), lit: read("--accent-2") };
+  }
+
+  paintSoon() {
+    if (this.paintFrame) return;
+    this.paintFrame = requestAnimationFrame(() => {
+      this.paintFrame = 0;
+      this.paintEdges();
+    });
+  }
+
+  // Paint the lines in view, as the stylesheet drew the SVG ones: 1.5 px in the
+  // edge colour; dimmed when another card's lines are lit, or outside a chosen
+  // group; lit lines 2 px in the second accent; card-link properties dashed 5 4,
+  // mentions 12 6. Dimmed lines go first and lit ones last, so a lit line is
+  // never crossed out by a dim one.
+  //
+  // Two things keep this fast (measured on 1,500 lines at 100%: 70 ms a frame
+  // without them, under 14 with). Each line is stroked on its own: the browser
+  // draws a single segment on the graphics card, but works through one path of
+  // many lines on the processor. And a straight line is cut to the view first;
+  // a dashed one is cut a whole number of dashes from its start, so its dashes
+  // stay where they are as the view moves.
+  paintEdges() {
+    const width = this.canvas.clientWidth;
+    const height = this.canvas.clientHeight;
+    if (this.canvas.hidden || !width || !height || !this.view) return;
+    const ratio = window.devicePixelRatio || 1;
+    const [pw, ph] = [Math.round(width * ratio), Math.round(height * ratio)];
+    if (this.lines.width !== pw || this.lines.height !== ph) {
+      this.lines.width = pw;
+      this.lines.height = ph;
+    }
+    const ctx = this.lines.getContext("2d");
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, pw, ph);
+    if (!this.edgeItems?.length || !this.ink) return;
+    const { x, y, k } = this.view;
+    ctx.setTransform(ratio * k, 0, 0, ratio * k, ratio * x, ratio * y);
+    // The view in stage pixels, and a little more (a line's own thickness).
+    const pad = 4 / k;
+    const [left, top, right, bottom] = [-x / k - pad, -y / k - pad, (width - x) / k + pad, (height - y) / k + pad];
+    // The lines in view, sorted into looks (colour, thickness, dashes).
+    const looks = new Map();
+    for (const index of this.edgeGrid.queryRect(left, top, right - left, bottom - top)) {
+      const item = this.edgeItems[index];
+      const tone = item.dimmed || (this.hasLit && !item.lit) ? 0 : item.lit ? 2 : 1;
+      const dash = item.mention ? 2 : item.field ? 1 : 0;
+      const key = tone * 8 + (item.lit ? 4 : 0) + dash;
+      let look = looks.get(key);
+      if (!look) {
+        look = { key, colour: [this.ink.dim, this.ink.edge, this.ink.lit][tone], width: item.lit ? 2 : 1.5, dash, items: [] };
+        looks.set(key, look);
+      }
+      look.items.push(item);
+    }
+    for (const look of [...looks.values()].sort((a, b) => a.key - b.key)) {
+      ctx.setLineDash(DASHES[look.dash]);
+      ctx.lineWidth = look.width;
+      ctx.strokeStyle = look.colour;
+      ctx.fillStyle = look.colour;
+      for (const item of look.items) {
+        if (item.straight) {
+          const cut = clipSegment(item.straight, left, top, right, bottom, DASH_PERIOD[look.dash]);
+          if (cut) {
+            ctx.beginPath();
+            ctx.moveTo(cut[0], cut[1]);
+            ctx.lineTo(cut[2], cut[3]);
+            ctx.stroke();
+          }
+        } else {
+          ctx.stroke(item.path ??= new Path2D(item.d));
+        }
+        const tip = item.tip;
+        if (tip && tip[0] >= left - 8 && tip[0] <= right + 8 && tip[1] >= top - 8 && tip[1] <= bottom + 8) {
+          ctx.beginPath();
+          ctx.moveTo(tip[0], tip[1]);
+          ctx.lineTo(tip[2], tip[3]);
+          ctx.lineTo(tip[4], tip[5]);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+  }
+
+  // The lines as the checks read them (they were elements once): each line's
+  // classes as its element carried them, its path with its arrowhead's, and its
+  // label with where it sits.
+  edgeSummary() {
+    return (this.edgeItems || []).map((item) => ({
+      classes: `rel-edge${item.field ? " is-field" : ""}${item.mention ? " is-mention" : ""}${item.lit ? " is-lit" : ""}${item.dimmed ? " is-dimmed" : ""}`,
+      d: item.arrow ? `${item.d} ${item.arrow}` : item.d,
+      arrow: Boolean(item.arrow), label: item.text, left: `${item.mid.x}px`, top: `${item.mid.y}px`,
+    }));
   }
 
   // The cards with no relations, in a tidy grid under the graph: not part of the
@@ -1199,12 +1466,13 @@ export class RelationsView {
   applyGroup() {
     const group = this.state.group && this.stats.groups.find((g) => g.key === this.state.group);
     const members = group ? new Set(group.ids) : null;
+    this.dimmedIds = members ? new Set(this.drawnIds.filter((id) => !members.has(id))) : null;
     for (const [id, el] of this.nodeEls) el.classList.toggle("is-dimmed", Boolean(members) && !members.has(id));
-    for (const { edge, group: g, label } of this.edgeEls || []) {
-      const out = Boolean(members) && !(members.has(edge.source) && members.has(edge.target));
-      g.classList.toggle("is-dimmed", out);
-      label.classList.toggle("is-dimmed", out);
+    for (const item of this.edgeItems || []) {
+      item.dimmed = Boolean(members) && !(members.has(item.edge.source) && members.has(item.edge.target));
+      item.label?.classList.toggle("is-dimmed", item.dimmed);
     }
+    this.paintSoon();
   }
 
   // Selecting a card in the graph only changes what's lit: no new layout, nothing
@@ -1212,7 +1480,7 @@ export class RelationsView {
   // (a filter hides it once it isn't): then the caller draws everything.
   relight(id) {
     const old = this.state.focus;
-    if (this.state.mode !== "graph" || this.canvas.hidden || (id && !this.nodeEls.has(id))) return false;
+    if (this.state.mode !== "graph" || this.canvas.hidden || (id && !this.drawnSet.has(id))) return false;
     if (old && !this.inScope(old, { asFocus: false })) return false;
     this.state.focus = id;
     for (const key of [old, id]) {
@@ -1228,18 +1496,31 @@ export class RelationsView {
   }
 
   // Graph: the selected card (and the one under the pointer or keyboard) light up
-  // their relations and show their labels.
+  // their relations and show their labels. (In the graph a label is an element
+  // only while its line is lit.)
   applyLit() {
-    const lit = new Set([this.state.mode === "graph" ? this.state.focus : "", this.hover].filter(Boolean));
+    const graph = this.state.mode === "graph";
+    const lit = new Set([graph ? this.state.focus : "", this.hover].filter(Boolean));
     const near = new Set();
-    for (const { edge, group, label } of this.edgeEls || []) {
-      const on = lit.has(edge.source) || lit.has(edge.target);
-      group.classList.toggle("is-lit", on);
-      label.classList.toggle("is-lit", on);
-      if (on) near.add(edge.source).add(edge.target);
+    for (const item of this.edgeItems || []) {
+      const on = lit.has(item.edge.source) || lit.has(item.edge.target);
+      if (on) near.add(item.edge.source).add(item.edge.target);
+      if (on === item.lit && (item.label || !on || !graph)) continue;
+      item.lit = on;
+      if (!graph || on) {
+        const label = this.labelFor(item);
+        if (!label.isConnected) this.labelLayer.insertBefore(label, this.trayLabel?.isConnected ? this.trayLabel : null);
+      } else if (item.label) {
+        item.label.remove();
+        item.label = null;
+      }
     }
+    this.litIds = lit;
+    this.near = near;
+    this.hasLit = lit.size > 0;
     for (const [id, el] of this.nodeEls) el.classList.toggle("is-near", near.has(id) && !lit.has(id));
     this.stage.classList.toggle("has-lit", lit.size > 0);
+    this.paintSoon();
   }
 
   renderOutline(edges) {
@@ -1362,6 +1643,8 @@ export class RelationsView {
     this.canvas.style.setProperty("--grid", `${24 * k}px`);
     this.canvas.style.backgroundPosition = `${x}px ${y}px`;
     this.zoomLabel.textContent = `${Math.round(k * 100)}%`;
+    this.mountNodes();  // the cards the view has reached
+    this.paintSoon();
   }
 
   setView(view, { persist = true } = {}) {
@@ -1385,20 +1668,21 @@ export class RelationsView {
   fit(only = null) {
     const width = this.canvas.clientWidth;
     const height = this.canvas.clientHeight;
-    if (!width || !height || !this.nodeEls.size) {
+    if (!width || !height || !this.drawnIds.length || this.edgesStale) {
       this.pendingFit = true;  // not laid out yet (hidden pane): fit once it has a size
       return;
     }
     this.pendingFit = false;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const [id, el] of this.nodeEls) {
+    for (const id of this.drawnIds) {
       if (only && !only.has(id)) continue;
       const at = this.layout.get(id);
-      const s = Number(el.style.getPropertyValue("--node-scale")) || 1;
-      minX = Math.min(minX, at.x - (el.offsetWidth * s) / 2);
-      maxX = Math.max(maxX, at.x + (el.offsetWidth * s) / 2);
-      minY = Math.min(minY, at.y - (el.offsetHeight * s) / 2);
-      maxY = Math.max(maxY, at.y + (el.offsetHeight * s) / 2);
+      const box = this.boxOf(id);
+      const s = this.nodeScale.get(id) || 1;
+      minX = Math.min(minX, at.x - (box.w * s) / 2);
+      maxX = Math.max(maxX, at.x + (box.w * s) / 2);
+      minY = Math.min(minY, at.y - (box.h * s) / 2);
+      maxY = Math.max(maxY, at.y + (box.h * s) / 2);
     }
     const pad = 48;
     const k = Math.min(1.2, (width - pad * 2) / Math.max(maxX - minX, 1), (height - pad * 2) / Math.max(maxY - minY, 1));
@@ -1453,13 +1737,14 @@ export class RelationsView {
           // Move the card by hand; lasts until the layout is redrawn.
           const id = node.dataset.id;
           const at = { x: origin.x + dx / view.k, y: origin.y + dy / view.k };
+          this.dragId = id;  // stays in the page while it's dragged
           this.moved.set(id, at);
           this.layout.set(id, { ...this.layout.get(id), ...at });
           if (this.state.mode === "graph") this.positions.set(id, at);
           node.style.left = `${at.x}px`;
           node.style.top = `${at.y}px`;
-          this.drawEdges();
-          this.applyLit();
+          this.placeInGrid(id);
+          this.refreshEdges([id]);  // only its own lines change
         } else {
           this.setView({ ...view, x: view.x + dx, y: view.y + dy });
         }
@@ -1469,6 +1754,7 @@ export class RelationsView {
         window.removeEventListener("pointerup", end);
         window.removeEventListener("pointercancel", end);
         canvas.classList.remove("is-dragging-node", "is-panning");
+        this.dragId = "";
         if (dragging && node) this.suppressClick = true;
       };
       window.addEventListener("pointermove", move);
@@ -1523,9 +1809,9 @@ export class RelationsView {
       } else if (event.key === "0") {
         event.preventDefault();
         this.fit();
-      } else if (event.key === "Home" && this.state.focus && this.nodeEls.has(this.state.focus)) {
+      } else if (event.key === "Home" && this.state.focus && this.drawnSet.has(this.state.focus)) {
         event.preventDefault();
-        this.nodeEls.get(this.state.focus).focus();
+        this.nodeFor(this.state.focus).focus();
       } else if (event.key === "Escape" && this.state.mode === "graph" && this.state.focus) {
         event.preventDefault();
         event.stopPropagation();
@@ -1580,8 +1866,8 @@ export class RelationsView {
       return along + across * 2;
     };
     const best = (ids) => ids.map((id) => [id, score(id)]).filter(([, s]) => s < Infinity).sort((a, b) => a[1] - b[1])[0]?.[0];
-    const target = best([...related]) || best([...this.nodeEls.keys()].filter((id) => id !== fromId));
-    if (target) this.nodeEls.get(target).focus();
+    const target = best([...related].filter((id) => this.drawnSet.has(id))) || best(this.drawnIds.filter((id) => id !== fromId));
+    if (target) this.nodeFor(target).focus();
   }
 
   // --- actions ---
@@ -1605,7 +1891,7 @@ export class RelationsView {
     }
     this.save();
     if (!relit) this.render();
-    if (keepFocus && id) this.nodeEls.get(id)?.focus({ preventScroll: true });
+    if (keepFocus && id) this.nodeFor(id)?.focus({ preventScroll: true });
     announce(id ? `${this.state.mode === "graph" ? "Selected" : "Centred on"} ${this.title(id)}.` : "Showing the whole world.");
   }
 
@@ -1650,13 +1936,13 @@ export class RelationsView {
     if (group) {
       const first = [...group.ids].sort((a, b) => (this.stats.degree.get(b)?.links || 0) - (this.stats.degree.get(a)?.links || 0))[0];
       this.current = first;
-      this.nodeEls.get(first)?.focus({ preventScroll: true });
+      this.nodeFor(first)?.focus({ preventScroll: true });
     }
   }
 
   // "Most connected": select the card in the graph.
   selectHub(id) {
-    const relit = this.state.mode === "graph" && (id === this.state.focus ? Boolean(this.nodeEls.get(id)) && !this.canvas.hidden : this.relight(id));
+    const relit = this.state.mode === "graph" && (id === this.state.focus ? this.drawnSet.has(id) && !this.canvas.hidden : this.relight(id));
     if (!relit) {
       this.state.mode = "graph";
       this.state.focus = id;
@@ -1665,7 +1951,7 @@ export class RelationsView {
     this.save();
     if (!relit) this.render();
     this.scrollIntoView(id);
-    this.nodeEls.get(id)?.focus({ preventScroll: true });
+    this.nodeFor(id)?.focus({ preventScroll: true });
     announce(`Selected ${this.title(id)}: ${this.degreeText(id)}.`);
   }
 
@@ -1802,8 +2088,8 @@ export class RelationsView {
       this.focusWhenReady = true;
       return;
     }
-    const node = this.nodeEls.get(this.current);
-    if (node && !this.canvas.hidden) node.focus();
+    const node = this.canvas.hidden ? null : this.nodeFor(this.current);
+    if (node) node.focus();
     else this.modeButtons.find((b) => b.classList.contains("is-on"))?.focus();
   }
 
@@ -1812,6 +2098,7 @@ export class RelationsView {
     this.stopJob();
     clearTimeout(this.loadTimer);
     clearTimeout(this.viewTimer);
+    cancelAnimationFrame(this.paintFrame);
     this.resizeObserver.disconnect();
     const { store } = this.ctx;
     store.removeEventListener("card", this.onData);

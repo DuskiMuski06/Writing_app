@@ -23,11 +23,21 @@ api = httpx.Client(base_url=BASE, timeout=60)
 SIGNATURE = """() => {
   const pane = document.querySelector('.pane.is-active');
   const round = (n) => Math.round(n * 10) / 10;
+  const view = worldbuilder.workspace.activePane?.view;
+  const lines = (view?.relations || view)?.edgeSummary?.();
+  const probe = document.createElement('span');
+  const css = (side, value) => { probe.style[side] = value; return probe.style[side]; };
   return {
     nodes: [...pane.querySelectorAll('.rel-node')].map((n) => [n.dataset.id, round(parseFloat(n.style.left)), round(parseFloat(n.style.top)),
       n.offsetWidth, n.offsetHeight, n.className, n.getAttribute('aria-label')]).sort(),
-    edges: [...pane.querySelectorAll('.rel-edge')].map((g) => [g.getAttribute('class'), [...g.querySelectorAll('path')].map((p) => p.getAttribute('d')).join(' ')]).sort(),
-    labels: [...pane.querySelectorAll('.rel-edge-label')].map((l) => [l.textContent, l.style.left, l.style.top]).sort(),
+    // Since the maps-performance job the lines are painted on a canvas: the view
+    // lists them (edgeSummary) with the classes and paths their elements had, and
+    // each label's place. Older builds are read from their elements. A place is
+    // passed through a style, as the browser wrote the elements' own.
+    edges: lines ? lines.map((l) => [l.classes, l.d]).sort()
+      : [...pane.querySelectorAll('.rel-edge')].map((g) => [g.getAttribute('class'), [...g.querySelectorAll('path')].map((p) => p.getAttribute('d')).join(' ')]).sort(),
+    labels: lines ? lines.map((l) => [l.label, css('left', l.left), css('top', l.top)]).sort()
+      : [...pane.querySelectorAll('.rel-edge-label')].map((l) => [l.textContent, l.style.left, l.style.top]).sort(),
     summary: pane.querySelector('.rel-summary')?.textContent || '',
     transform: pane.querySelector('.rel-stage')?.style.transform || '',
     // The relation sections only: F6 adds its own sections (Most connected, Groups, …) after them.

@@ -1063,3 +1063,27 @@ A scratch world with two cards linked, a tag and an alias on one, a canvas with 
 - [ ] **49.5** In a saved relation tree, right-click a node and choose "Centre on this card": the tree centres on it, as a click does.
 - [ ] **49.6** Select some words in a card's text and right-click, or Shift+right-click a tile: Edge's menu.
 - [ ] **49.7** With a screen reader: the Menu key on a tile, a tab and a filter row reads the menu's name and first item.
+
+## 50. Speed groundwork: sidebar, timeline, graph (§20, Phase 1)
+
+A scratch world with a few hundred cards is best (`python -m tests.synthetic_world <scratch folder>` writes one of 2,000 with placeholder names). Nothing here needs real text. Headless Edge measures script and frame times, not what your screen shows: these are the checks only your screen can make.
+
+**The sidebar (only the rows in view are in the page)**
+- [ ] **50.1** Scroll the list with the wheel, and by dragging the scrollbar fast from top to bottom and back. Rows are always there: never an empty stretch, never a row out of place.
+- [ ] **50.2** Arrow down through the list past the bottom of the view, then End, then Home. Tab away and Shift+Tab back: you return to the row you left.
+- [ ] **50.3** Drag a card from far down the list up to a folder near the top (hold it near the top edge so the list scrolls). It lands in the folder.
+- [ ] **50.4** The browser's own Ctrl+F no longer finds a card that isn't in view in the sidebar. The sidebar's search box and Ctrl+K do. (Known, section 20.)
+- [ ] **50.5** With a screen reader: a row reads its place in its list ("70 of 212").
+
+**The timeline (only what's in view is in the page; a pan slides what's drawn)**
+- [ ] **50.6** Pan by dragging and with the wheel: entries, ticks and bars move together, with no flicker and nothing left behind. A long bar crossing the edge keeps its name inside the view.
+- [ ] **50.7** On a timeline tall enough to scroll, scroll the stacks up and down: labels appear as they come into view.
+- [ ] **50.8** With the arrow keys, walk from an entry in view to ones that aren't: the view follows. "← n earlier" and "n later →" still count and jump.
+
+**The graph (lines painted on a canvas; cards in the page only while in view, past 200 cards)**
+- [ ] **50.9** Open "Show relations" for the whole world in each of the four styles. The lines look as they did: thin, in the edge colour; a card-link property's line short-dashed; arrowheads on one-way relations; a selected or hovered card's lines in the second accent, with their labels, and the rest dimmed.
+- [ ] **50.10** Zoom in and out, and try Edge's own zoom at 125% and 150% (or a high-resolution screen): the lines stay sharp at every size.
+- [ ] **50.11** Drag a card: its lines follow it. Turn on Mentions: long-dashed arrows; the dashes don't crawl along the lines as you pan.
+- [ ] **50.12** In a graph of more than 200 cards, zoom in and pan: the cards are there as the view reaches them.
+- [ ] **50.13** In a graph of more than 100 cards, change a filter so it lays out again: the progress bar and Cancel show, and you can type in another pane while it works.
+- [ ] **50.14** How panning feels on your screen, zoomed out, in Ember Tide against Classic. (In headless Edge, Ember Tide's glass behind each card is what's left of the time: section 20, "Left as it is".)

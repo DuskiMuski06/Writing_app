@@ -428,15 +428,16 @@ async def move_entry(world_id: str, doc_id: str, entry_id: str, payload: dict[st
 
 
 @router.get("/worlds/{world_id}/documents/{doc_id}/card-dates")
-async def timeline_card_dates(world_id: str, doc_id: str):
+def timeline_card_dates(world_id: str, doc_id: str):
     """The cards' World date values this timeline shows (its `card_dates` fields),
-    plus every World date field the world has, for choosing them."""
+    plus every World date field the world has, for choosing them. A plain `def`
+    (threadpool) reading the card snapshot; the timeline itself is read from its file."""
     world = world_store.get_world(world_id)
     doc = _timeline_or_404(world_id, doc_id)
     keys = doc.data.get("card_dates", [])
     return {
         "fields": [{"key": k, "label": v} for k, v in timelines.date_field_keys(world).items()],
-        "items": timelines.card_dates(world, card_store.all_cards(world_id), keys),
+        "items": timelines.card_dates(world, snapshot.cards(world_id), keys),
     }
 
 
@@ -712,11 +713,12 @@ def search_world(
 
 
 @router.get("/worlds/{world_id}/tags")
-async def list_tags(world_id: str):
+def list_tags(world_id: str):
     """Every tag in use with its card count, spellings that differ only by case
-    or accents grouped together (see app/tags.py)."""
+    or accents grouped together (see app/tags.py). A plain `def` (threadpool)
+    reading the card snapshot."""
     world_store.get_world(world_id)
-    return {"tags": tag_rules.groups(card.tags for card in card_store.all_cards(world_id))}
+    return {"tags": tag_rules.groups(card.tags for card in snapshot.cards(world_id))}
 
 
 def _retag_payload(result: dict[str, Any]) -> dict[str, Any]:

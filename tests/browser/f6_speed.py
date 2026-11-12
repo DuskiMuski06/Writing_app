@@ -37,14 +37,29 @@ ANYWAY = """() => { const b = [...document.querySelectorAll('.pane.is-active .re
 DRAWN = "!document.querySelector('.pane.is-active .rel-canvas').hidden && document.querySelectorAll('.pane.is-active .rel-node').length > 0"
 
 
-def opened(page, before=0):
+# The cards the view has laid out (drawn or not: cards out of view aren't in the page).
+CARDS = "worldbuilder.workspace.activePane.view.layout.size"
+
+
+# Wait for the drawing, going ahead when it asks first. A big layout shows its
+# progress in the same message box, with no "Show anyway": that isn't a drawing
+# yet (this script used to take it for one, and reported a graph of 0 cards).
+def settle(page):
+    page.wait_for_function(f"({DRAWN}) || document.querySelector('.pane.is-active .rel-message:not([hidden])')", timeout=120000)
+    for _ in range(3):
+        if not page.evaluate(ANYWAY):
+            break
+        page.wait_for_timeout(50)
+    page.wait_for_function(DRAWN, timeout=600000)
+
+
+def opened(page):
     page.evaluate("window.__t0 = performance.now()")
     page.evaluate("worldbuilder.workspace.open('relations', 'world')")
-    page.wait_for_function(f"document.querySelectorAll('.pane.is-active .rel-node').length > {before} || document.querySelector('.pane.is-active .rel-message:not([hidden])')", timeout=120000)
-    if page.evaluate(ANYWAY):
-        page.wait_for_function(DRAWN, timeout=120000)
+    settle(page)
+    took = page.evaluate("performance.now() - window.__t0")
     page.wait_for_timeout(50)
-    return page.evaluate("performance.now() - window.__t0"), page.evaluate("document.querySelectorAll('.pane.is-active .rel-node').length")
+    return took, page.evaluate(CARDS)
 
 
 def timed(page, script):
@@ -61,11 +76,21 @@ with sync_playwright() as p:
     print(f"--- {label}")
     took, nodes = opened(page)
     print(f"open the whole-world graph: {took:.0f} ms to a drawn layout ({nodes} cards)")
+    if not nodes:
+        sys.exit("no graph was drawn: nothing to measure")
     page.evaluate("document.querySelector('.pane.is-active .rel-canvas').focus()")
     pan = page.evaluate(FRAMES, ["pan", 40])
     zoom = page.evaluate(FRAMES, ["zoom", 20])
     print(f"pan: median {pan['median']:.1f} ms, p90 {pan['p90']:.1f}, worst {pan['worst']:.1f} per frame")
     print(f"zoom: median {zoom['median']:.1f} ms, p90 {zoom['p90']:.1f}, worst {zoom['worst']:.1f} per frame")
+    # Zoomed in to 100% on the middle of the graph: only part of it is in view.
+    page.evaluate("(() => { const v = worldbuilder.workspace.activePane.view; v.setView({ x: v.canvas.clientWidth / 2, y: v.canvas.clientHeight / 2, k: 1 }); })()")
+    page.wait_for_timeout(300)
+    near = page.evaluate(FRAMES, ["pan", 40])
+    print(f"pan at 100%: median {near['median']:.1f} ms, p90 {near['p90']:.1f}, worst {near['worst']:.1f} per frame "
+          f"({page.evaluate('document.querySelectorAll(`.pane.is-active .rel-node`).length')} cards in the page)")
+    page.evaluate("worldbuilder.workspace.activePane.view.fit()")
+    page.wait_for_timeout(300)
     select = timed(page, "document.querySelector('.pane.is-active .rel-node').click()")
     print(f"select a card: {select:.0f} ms")
     if layers:
@@ -75,12 +100,12 @@ with sync_playwright() as p:
             ("mentions layer on", "await worldbuilder.workspace.activePane.view.toggleMentions()"),
             ("mentions layer off", "await worldbuilder.workspace.activePane.view.toggleMentions()"),
         ):
-            took = timed(page, script)
-            if page.evaluate(ANYWAY):  # asked first: time going ahead, to the drawing
-                page.evaluate("window.__t1 = performance.now()")
-                page.wait_for_function(DRAWN, timeout=600000)
-                took += page.evaluate("performance.now() - window.__t1")
-            print(f"{name}: {took:.0f} ms ({page.evaluate('document.querySelectorAll(`.pane.is-active .rel-node`).length')} cards drawn)")
+            page.evaluate("window.__t1 = performance.now()")
+            page.evaluate(f"(async () => {{ {script}; }})()")
+            page.wait_for_timeout(30)
+            settle(page)
+            took = page.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(performance.now() - window.__t1))))")
+            print(f"{name}: {took:.0f} ms ({page.evaluate(CARDS)} cards laid out, {page.evaluate('document.querySelectorAll(`.pane.is-active .rel-node`).length')} in the page)")
             if name == "mentions layer on":
                 pan = page.evaluate(FRAMES, ["pan", 40])
                 print(f"  pan with mentions: median {pan['median']:.1f} ms, p90 {pan['p90']:.1f}, worst {pan['worst']:.1f}")

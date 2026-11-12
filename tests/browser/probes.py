@@ -93,3 +93,15 @@ def open_scenes_menu(page, pane=".pane.is-active"):
         page.locator(f"{pane} button[aria-label='More actions']").click()
         page.locator("[role=menu] [role=menuitem]", has_text="Scenes and overlays").click()
     page.wait_for_selector("[role=menu][aria-label='Scenes and overlays']")
+
+# Bring a document's row into the sidebar's view. Since the virtual list
+# (maps-performance, Phase 1) a row out of view isn't in the page, so a check that
+# looks at a particular row in a long list scrolls to it first, as a person would.
+# Takes [kind, id]; false when the list doesn't hold that document.
+SHOW_ROW = """([kind, id]) => {
+  const sidebar = worldbuilder.sidebar;
+  const entry = sidebar.order[sidebar.orderIndex.get(`${kind}:${id}`)];
+  if (!entry) return false;
+  entry.section.reveal(entry.index);
+  return true;
+}"""

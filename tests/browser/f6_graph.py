@@ -20,6 +20,14 @@ W = f"/api/worlds/{world}"
 results = []
 
 
+# The mention lines the active relations view draws. The lines are painted on a
+# canvas since the maps-performance job; the view lists them (edgeSummary) with the
+# classes their SVG elements carried. (A saved tree's pane hands its view out as
+# .relations.)
+MENTION_LINES = ("((v) => ((v?.relations || v)?.edgeSummary?.() || []).filter((l) => l.classes.split(' ').includes('is-mention')))"
+                 "(worldbuilder.workspace.activePane?.view)")
+
+
 def check(name, ok, detail=""):
     results.append(bool(ok))
     print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if detail and not ok else ""))
@@ -122,11 +130,11 @@ try:
         check("before the mentions layer, Writer is a card with no relations", node(writer).get_attribute("class").count("is-isolated") == 1)
         page.locator(f"{pane} .rel-filter").click()
         page.locator(".menu .menu-item", has_text="Mentions").click()
-        page.wait_for_selector(f"{pane} .rel-edge.is-mention")
+        page.wait_for_function(MENTION_LINES + ".length > 0")
         page.keyboard.press("Escape")
         page.wait_for_timeout(300)
-        check("the mentions layer draws dashed arrows (and announces them)", page.locator(f"{pane} .rel-edge.is-mention").count() == 1
-              and page.locator(f"{pane} .rel-edge.is-mention .rel-arrow").count() == 1 and "mention link" in announced(), announced())
+        check("the mentions layer draws dashed arrows (and announces them)", len(page.evaluate(MENTION_LINES)) == 1
+              and page.evaluate(MENTION_LINES)[0]["arrow"] is True and "mention link" in announced(), announced())
         check("isolated is measured over the layers that are on: Writer isn't any more",
               node(writer).get_attribute("class").count("is-isolated") == 0 and "2 with no relations" in extras.inner_text(), extras.inner_text())
         node(hub).click()
@@ -204,7 +212,7 @@ try:
         check("Save as tree keeps the new options", data["size_by_degree"] is True and data["mentions"] is True
               and data["show_isolated"] is True and data["group"], str({k: data[k] for k in ("size_by_degree", "mentions", "show_isolated", "group")}))
         page.reload()
-        page.wait_for_selector(f"{pane} .rel-edge.is-mention", timeout=15000)
+        page.wait_for_function(MENTION_LINES + ".length > 0", timeout=15000)
         check("...and they're back after a reload", page.locator(f"{pane} .rel-node.is-isolated").count() == 2
               and page.locator(f"{pane} .rel-node.is-dimmed").count() > 0)
 

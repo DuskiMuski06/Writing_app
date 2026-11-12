@@ -275,7 +275,8 @@ try:
           const t0 = performance.now(); const groups = tag.tagGroups(worldbuilder.store); const t1 = performance.now();
           sb.filterByTag(groups[1].tag); const t2 = performance.now();
           sb.filterByTag(groups[0].tag, { add: true }); const t3 = performance.now();
-          const shown = document.querySelectorAll('#doc-list .doc-item').length;
+          // (Listed, not in the page: only the rows in view are in the page since the virtual list.)
+          const shown = sb.drawnKeys.size;
           sb.clearFilters(); sb.render(); const t4 = performance.now();
           return { groups: t1 - t0, filter: t2 - t1, add: t3 - t2, clear: t4 - t3, shown, tags: groups.length };
         }""")

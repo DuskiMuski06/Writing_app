@@ -19,7 +19,7 @@ from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-from s4_oldtimeline import DOCS, SIGNATURE  # noqa: E402
+from s4_oldtimeline import DOCS, SIGNATURE, in_view, strays  # noqa: E402
 
 WIDTHS = {"narrow": 1000, "medium": 1250, "s4-check (where S4 moved the line)": 1400, "wide": 1700}
 KEYS = ("items", "ticks", "line", "stageTop", "toolbarHeight", "caps", "undated", "edges", "list", "summary")
@@ -46,8 +46,12 @@ def capture(port, width):
     return out
 
 
+# Entries are compared where they can be seen (s4_oldtimeline.in_view: an entry
+# out of view is no longer in the page); anything else this build draws must be
+# drawn as the reference draws it.
 def differences(a, b):
-    return [(doc, key) for doc in DOCS for key in KEYS if a[doc][key] != b[doc][key]]
+    found = [(doc, key) for doc in DOCS for key in KEYS if in_view(a[doc])[key] != in_view(b[doc])[key]]
+    return found + [(doc, "items") for doc in DOCS if strays(a[doc], b[doc]) and (doc, "items") not in found]
 
 
 ok = True

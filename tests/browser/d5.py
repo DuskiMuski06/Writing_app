@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 repo, scratch = Path(sys.argv[1]), Path(sys.argv[2])
 sys.path[:0] = [str(repo), str(repo / "tests"), str(Path(__file__).resolve().parent)]
 from conftest import build_font, build_png  # noqa: E402
-from probes import CONTRAST, UNNAMED  # noqa: E402
+from probes import CONTRAST, SHOW_ROW, UNNAMED  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE)
@@ -76,6 +76,9 @@ try:
         name = page.locator(f"{ACTIVE} .lx-settings .lx-name-input")
         name.press("End"); page.keyboard.type("x")
         saved(page)
+        # (The first world may hold thousands of cards: the language's row is far down the list.)
+        page.wait_for_function("[...worldbuilder.store.documents.values()].some((d) => d.title === 'Testlangx')", timeout=8000)
+        page.evaluate(SHOW_ROW, ["language", A["id"]])
         check("rename saves; tab and sidebar follow", lang()["title"] == "Testlangx"
               and page.locator(".tab.is-selected .tab-title").inner_text() == "Testlangx"
               and page.locator('.doc-item[data-kind="language"]', has_text="Testlangx").count() == 1)
@@ -96,6 +99,8 @@ try:
         page.locator(f"{ACTIVE} .lx-settings .lx-icon-row input[type=file]").set_input_files(str(png))
         page.wait_for_selector(f"{ACTIVE} .lx-icon-static img")
         first_icon = lang()["data"]["icon"]["id"]
+        page.wait_for_function("[...worldbuilder.store.documents.values()].some((d) => d.kind === 'language' && d.thumb)", timeout=15000)
+        page.evaluate(SHOW_ROW, ["language", A["id"]])
         page.wait_for_selector('.doc-item[data-kind="language"] img.doc-thumb')
         check("icon uploaded: preview and sidebar thumbnail", True)
         page.locator(f"{ACTIVE} .lx-settings .lx-icon-row button", has_text="Remove").click()

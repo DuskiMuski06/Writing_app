@@ -221,6 +221,11 @@ body.sidebar-collapsed .sidebar { border-right: 0; }
 }
 .doc-group-head .count { font-weight: 500; letter-spacing: 0; }
 .doc-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+/* Only the rows in view are in the page (virtuallist.js): the list keeps its
+   full height, and each row is placed by its index. */
+.doc-items.is-virtual { display: block; position: relative; }
+.doc-items.is-virtual > li { position: absolute; left: 0; right: 0; }
+.doc-items.is-virtual > li > .doc-item { height: 100%; }
 .doc-item, .quick-open-item {
   width: 100%;
   display: flex; align-items: center; gap: 10px;
@@ -931,6 +936,7 @@ mark.mt-hit { background: none; color: var(--text); font-weight: 700; text-decor
 }
 .folder-rename:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--accent); }
 .doc-items.in-folder { margin-left: 13px; padding-left: 8px; border-left: 1px solid var(--hairline); }
+.doc-items.is-virtual.in-folder > li { left: 8px; }  /* placed rows ignore the list's padding */
 .folder-empty { margin: 2px 0 6px 30px; font-style: italic; }
 
 .doc-item.is-dragging { opacity: .45; }
@@ -1140,6 +1146,10 @@ select.rel-depth { font-size: var(--text-sm); }
 .rel-canvas.is-panning { cursor: grabbing; }
 .rel-canvas.is-dragging-node, .rel-canvas.is-dragging-node .rel-node { cursor: grabbing; }
 .rel-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+/* The relations view's lines: one canvas the size of the view, painted by
+   relations.js with the colours and dashes of the rules below (which still style
+   the canvas kind's SVG lines). */
+.rel-lines { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
 .rel-edges { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
 .rel-line { fill: none; stroke: var(--edge); stroke-width: 1.5; }
 .rel-arrow { fill: var(--edge); }
@@ -1256,6 +1266,9 @@ select.rel-depth { font-size: var(--text-sm); }
 /* Over an empty stretch of the line: it can be clicked to start an entry. */
 .tla-body.is-over-line { cursor: pointer; }
 .tla-canvas { position: relative; overflow: hidden; }
+/* The entries, and the line's caps: each a layer with no size of its own, placed
+   at the canvas's corner, so a pan can slide everything in it at once. */
+.tla-slide { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 /* Lines and ticks are drawn shapes: at least 3:1 against the page. */
 .tla-line { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px solid var(--edge-axis); }
 .tla-cap { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%; background: var(--text-muted); }

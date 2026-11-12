@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from app import documents, search
 from app.storage import cards as card_store
-from app.storage import changes, paths, snapshot
+from app.storage import changes, docsnapshot, paths, snapshot
 from tests.conftest import build_png
 
 pytestmark = pytest.mark.slow
@@ -30,6 +30,7 @@ def big(tmp_path_factory):
     old = paths.DATA_DIR
     world_id = synthetic_world.build(data)
     snapshot.reset()
+    docsnapshot.reset()
     changes.reset()
     search.reset()
     from app.main import app
@@ -37,6 +38,7 @@ def big(tmp_path_factory):
         yield client, world_id, data
     paths.DATA_DIR = old
     snapshot.reset()
+    docsnapshot.reset()
     search.reset()
 
 
@@ -162,6 +164,7 @@ def test_writes_never_read_from_the_cache(big, monkeypatch):
 def test_a_cold_build_is_done_once_however_many_wait(big, monkeypatch):
     client, w, data = big
     snapshot.reset()
+    docsnapshot.reset()
     reads = []
     real = snapshot.read_json
     monkeypatch.setattr(snapshot, "read_json", lambda path: reads.append(path) or real(path))
@@ -180,6 +183,7 @@ def test_a_save_during_a_sweep_is_not_undone(big, monkeypatch):
     client, w, data = big
     card = card_store.all_cards(w)[3]
     snapshot.reset()
+    docsnapshot.reset()
     real = snapshot.read_json
     saved = threading.Event()
 

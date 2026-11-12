@@ -24,7 +24,7 @@ from typing import Any
 
 from app import doc_kinds, fonts, lexicon
 from app.models import Document, Word, WordRelation, new_id, utcnow
-from app.storage import docs, history, images, paths, worlds
+from app.storage import docs, docsnapshot, history, images, paths, worlds
 from app.storage.atomic import read_json, write_bytes, write_json
 from app.storage.worlds import NotFound
 from app.validation import MAX_DEFINITION, MAX_WORD_RELATIONS, clean_spelling
@@ -325,6 +325,7 @@ def delete_language(world_id: str, language_id: str) -> str:
         ids = {w.id for w in language_words(world_id, language_id)}
         entry = trash.open_entry(world_id, "document", language_id, language.title, doc_kind="language", words=len(ids))
         entry.move_in(f"documents/{language_id}.json")
+        docsnapshot.forget(world_id, language_id)
         entry.move_in(f"languages/{language_id}")
     removed: list[dict] = []
     with history.forced("sweep"):

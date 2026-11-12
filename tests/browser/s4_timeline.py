@@ -111,6 +111,11 @@ try:
         check("the Scenes and overlays menu lists the story plans first", options[:2] == ["A prequel", "Book one"], str(options))
         menu.locator("[role=menuitemcheckbox]", has_text="Book one").click()
         page.keyboard.press("Escape")
+        # The scenes' dates lie outside the view the entries were fitted to, and what's
+        # out of view is no longer in the page (maps-performance, Phase 1): the lane's
+        # name shows at once; "Whole timeline" (0) brings the scenes into view.
+        page.wait_for_selector(f"{PANE} .tla-lane-head")
+        page.evaluate("worldbuilder.workspace.activePane.view.axis.fit()")
         page.wait_for_selector(f"{PANE} .tla-scene")
         check("the choice is saved with the timeline", api.get(TL).json()["data"]["scene_plans"] == [book["id"]])
         check("a lane names the plan", [t.lower() for t in page.locator(f"{PANE} .tla-lane-head").all_inner_texts()] == ["scenes · book one"])

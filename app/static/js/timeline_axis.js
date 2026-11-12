@@ -22,8 +22,15 @@
 // The stacking rules live in timeline_layout.js. Dates become x as
 // `x = view.x + position(calendar, date) * view.k` (calendar.js): view.k is px per
 // year (per step on an order-only timeline), view.x where the time line's 0 sits.
-// Everything is redrawn from scratch on each change, which is plenty fast for a
-// few hundred entries and keeps the code simple.
+// Everything is laid out on each change (the stacking of every label and bar, so
+// nothing ever shifts), but only what's in view is put in the page: entries
+// whose boxes reach into the visible part of the stage, plus a margin
+// (inWindow), and the entry that takes Tab. Scrolling the stacks up or down
+// draws the entries that come into view. A pan that stays inside the margin
+// draws no entry again: the entries and the line's caps slide as two layers
+// (shiftStage), and only the ticks, the overlays and the names inside bars that
+// cross an edge are brought up to date. Entries are kept sorted by date, so the
+// counts and lookups by position are binary searches (firstFrom).
 //
 // Mouse: drag the background to pan (wheel or Shift+wheel too), Ctrl+wheel to
 // zoom at the pointer, drag a dot or a bar to move it, drag a bar's ends to
@@ -58,6 +65,8 @@ const LINE_HIT = 10;        // px above and below the line that count as "on the
 const DOT_CLEAR = 12;       // px around an existing dot where the dot, not the line, takes the click
 const FIT_PAD = 150;        // fit leaves this much each side: labels are centred on their dots
 const REVEAL_MARGIN = 120;  // a focused entry closer than this to an edge scrolls into view
+const WINDOW_X = 300;       // entries this far outside the view sideways are still drawn (or half the width)
+const WINDOW_Y = 400;       // and at least this far above and below (or one stage height)
 const NICE = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 50000, 100000];
 
 // A label pill's width, estimated from its text (an icon adds 20px).
@@ -75,6 +84,8 @@ export class TimelineAxis {
     this.draft = null;  // { pos, date } while an entry is being started on the line
     this.uid = uid("axis-");
     this.items = [];
+    this.byKey = new Map();  // key -> its place in items
+    this.endsBy = [];
     this.view = null;
     this.current = "";
 
@@ -109,6 +120,14 @@ export class TimelineAxis {
       else if (this.sizeKey() !== this.drawnSize) this.draw();  // not when already drawn at this size
     });
     this.resizeObserver.observe(this.body);
+    // Scrolling the stacks: draw what has come into view, once the scroll has used
+    // up half the margin drawn around the last view. Not while an entry is dragged
+    // (its preview lives in the element).
+    this.stage.addEventListener("scroll", () => {
+      if (!this.view || !this.window || this.body.classList.contains("is-dragging-item")) return;
+      if (Math.abs(this.stage.scrollTop - this.window.scrollTop) < this.window.marginY / 2) return;
+      this.drawStage();
+    }, { passive: true });
   }
 
   get width() {
@@ -171,6 +190,11 @@ export class TimelineAxis {
       }
     }
     this.items = items.sort((a, b) => a.start - b.start || a.label.localeCompare(b.label));
+    this.byKey = new Map(this.items.map((item, index) => [item.key, index]));
+    // The latest end of the entries up to each one: with it, "everything that
+    // ended before here" is a prefix of the list.
+    let latest = -Infinity;
+    this.endsBy = this.items.map((item) => (latest = Math.max(latest, item.end ?? item.start)));
     this.undatedEntries = mode === "sequence" ? [] : entries.filter((e) => !e.start || position(calendar, e.start) == null);
     this.undatedScenes = mode === "sequence" ? [] : scenes.filter((r) => !r.scene.start || position(calendar, r.scene.start) == null);
     // The saved view is used once, when the axis first gets its data; after that
@@ -204,7 +228,7 @@ export class TimelineAxis {
   setView(view, { quiet = false } = {}) {
     const [min, max] = this.limits();
     this.view = { x: view.x, k: Math.min(max, Math.max(min, view.k)) };
-    this.draw();
+    this.draw({ pan: true });
     if (!quiet) this.onViewChange?.(this.view);
   }
 
@@ -246,6 +270,18 @@ export class TimelineAxis {
     return this.view.x + pos * this.view.k;
   }
 
+  // The first entry starting at or after a position (items are sorted by start).
+  firstFrom(pos) {
+    let low = 0;
+    let high = this.items.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (this.items[mid].start < pos) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  }
+
   resolution() {
     const months = this.calendar?.months?.length || 0;
     if (!months) return "year";
@@ -261,9 +297,20 @@ export class TimelineAxis {
     return `${this.body.clientWidth}x${this.stage.clientHeight}`;
   }
 
-  draw() {
+  // pan: the view may only have moved sideways (setView). When it has, at the
+  // same zoom and size and by less than the margin drawn around the last full
+  // drawing, that drawing is slid instead of made again.
+  draw({ pan = false } = {}) {
     if (!this.view || !this.width || !this.calendar) return;
-    this.drawnSize = this.sizeKey();
+    const size = this.sizeKey();
+    const d = this.drawn;
+    if (pan && d && d.k === this.view.k && d.size === size && this.drawnSize === size && d.items === this.items
+      && Math.abs(this.view.x - d.x) <= d.marginX && this.stage.scrollTop === d.scrollTop) {
+      this.shiftStage();
+      this.drawEdges();
+      return;
+    }
+    this.drawnSize = size;
     this.drawStage();
     this.drawEdges();
     this.drawUndated();
@@ -370,22 +417,33 @@ export class TimelineAxis {
     const axisY = Math.max(above, Math.round(height * 0.42));
     this.axisY = axisY;
     this.canvas.style.height = `${Math.max(axisY + below, height)}px`;
+    // What's drawn: boxes that reach into the stage's visible part, plus a margin.
+    // The entry with the Tab stop (or the focus) always is, wherever it sits.
+    const scrollTop = this.stage.scrollTop;
+    const marginY = Math.max(WINDOW_Y, height);
+    const marginX = Math.max(WINDOW_X, Math.round(this.width / 2));
+    this.window = { scrollTop, marginY };
+    const inWindow = (item, left, width, top, boxHeight) => item.key === this.current || item.key === hadFocus
+      || (left < this.width + marginX && left + width > -marginX && top < scrollTop + height + marginY && top + boxHeight > scrollTop - marginY);
 
-    const nodes = [];
-    // The line, with caps where the timeline's entries begin and end.
-    nodes.push(h("div", { class: "tla-line", style: { top: `${axisY}px` }, "aria-hidden": "true" }));
+    // The canvas, back to front: the line; its caps (a layer that slides with a
+    // pan); the ticks; the scene lanes' names; the entries (the other sliding
+    // layer); the overlays; and the note shown when there's nothing dated.
+    const line = h("div", { class: "tla-line", style: { top: `${axisY}px` }, "aria-hidden": "true" });
+    const caps = [];
     if (this.items.length) {
       const [from, to] = this.extent();
       for (const pos of new Set([from, to])) {
-        nodes.push(h("span", { class: "tla-cap", style: { left: `${this.pxOf(pos)}px`, top: `${axisY}px` }, "aria-hidden": "true" }));
+        caps.push(h("span", { class: "tla-cap", style: { left: `${this.pxOf(pos)}px`, top: `${axisY}px` }, "aria-hidden": "true" }));
       }
     }
-    for (const tick of this.tickMarks()) {
-      nodes.push(h("div", { class: `tla-tick${tick.era ? " is-era" : ""}`, style: { left: `${tick.px}px`, top: `${axisY}px` }, "aria-hidden": "true" },
-        tick.px >= 0 ? h("span", { class: "tla-tick-label" }, tick.era ? [h("strong", {}, tick.era), h("br"), tick.label] : tick.label) : null));
-    }
+    this.capLayer = h("div", { class: "tla-slide" }, caps);
+    this.tickEls = this.tickNodes();
 
     this.itemEls = new Map();
+    this.spanEls = [];  // the bars drawn: their names follow the view's edges
+    const nodes = [];
+    const heads = [];
     const button = (item, props, children) => {
       const el = h("button", {
         type: "button",
@@ -404,6 +462,7 @@ export class TimelineAxis {
     for (const { item, x, width, tier } of [...points].sort((a, b) => b.tier - a.tier)) {
       const lift = STEM + tier * TIER_H;
       const top = axisY - lift - PILL_H;
+      if (!inWindow(item, x - width / 2, width, top, lift + PILL_H + 5)) continue;
       nodes.push(button(item, {
         class: `tla-item tla-point${item.card ? " is-card" : ""}${item.entry?.start?.approx ? " is-approx" : ""}`,
         style: { left: `${x - width / 2}px`, top: `${top}px`, width: `${width}px`, height: `${lift + PILL_H + 5}px`, ...item.look?.tone },
@@ -419,28 +478,30 @@ export class TimelineAxis {
     for (const { item, row } of spans) {
       const left = this.pxOf(item.start);
       const width = Math.max(this.pxOf(item.end) - left, 8);
-      // The name stays within the part of the bar that's on screen.
-      const hiddenLeft = Math.max(0, -left);
-      const hiddenRight = Math.max(0, left + width - this.width);
-      const visible = width - hiddenLeft - hiddenRight;
-      nodes.push(button(item, {
+      if (!inWindow(item, left, width, axisY + TICK_ROW + row * (BAR_H + BAR_GAP), BAR_H)) continue;
+      const fit = this.spanFit(left, width);
+      const text = h("span", { class: "tla-span-text", style: { left: `${fit.hiddenLeft}px`, right: `${fit.hiddenRight}px` } }, item.label);
+      const el = button(item, {
         // Too narrow for its name: the bar alone (the name is in its tooltip and label).
-        class: `tla-item tla-span${item.entry?.start?.approx ? " is-approx" : ""}${visible < 56 ? " is-narrow" : ""}${item.look ? " has-tone" : ""}`,
+        class: `tla-item tla-span${item.entry?.start?.approx ? " is-approx" : ""}${fit.narrow ? " is-narrow" : ""}${item.look ? " has-tone" : ""}`,
         style: { left: `${left}px`, top: `${axisY + TICK_ROW + row * (BAR_H + BAR_GAP)}px`, width: `${width}px`, ...item.look?.tone },
         dataset: { key: item.key, left: String(left), width: String(width) },
       }, [
         h("span", { class: "tla-handle is-start", dataset: { handle: "start" } }),
-        h("span", { class: "tla-span-text", style: { left: `${hiddenLeft}px`, right: `${hiddenRight}px` } }, item.label),
+        text,
         h("span", { class: "tla-handle is-end", dataset: { handle: "end" } }),
-      ]));
+      ]);
+      this.spanEls.push({ el, text, left, width });
+      nodes.push(el);
     }
 
     // Scene lanes: each plan's name, then its scenes in rows.
     let laneTop = axisY + TICK_ROW + (rows ? rows * (BAR_H + BAR_GAP) + 16 : 0);
     for (const lane of lanes) {
-      nodes.push(h("div", { class: "tla-lane-head", style: { top: `${laneTop}px` }, "aria-hidden": "true" },
+      heads.push(h("div", { class: "tla-lane-head", style: { top: `${laneTop}px` }, "aria-hidden": "true" },
         h("span", { class: "tla-lane-name" }, `Scenes · ${lane.plan.title}`)));
       for (const { item, left, width, row } of lane.placed) {
+        if (!inWindow(item, left, width, laneTop + LANE_HEAD + row * (SCENE_H + SCENE_GAP), SCENE_H)) continue;
         nodes.push(button(item, {
           class: `tla-item tla-scene${item.end != null ? " is-span" : ""}${item.sceneRef.scene.start?.approx ? " is-approx" : ""}`,
           style: { left: `${left}px`, top: `${laneTop + LANE_HEAD + row * (SCENE_H + SCENE_GAP)}px`, width: `${width}px` },
@@ -448,19 +509,65 @@ export class TimelineAxis {
       }
       laneTop += LANE_HEAD + lane.rows * (SCENE_H + SCENE_GAP) + 10;
     }
-    this.drawOverlays(nodes, blocks, laneTop);
+    this.itemLayer = h("div", { class: "tla-slide" }, nodes);
+    this.overlayBlocksDrawn = { blocks, top: laneTop };
+    this.overlayEls = [];
+    this.drawOverlays(this.overlayEls, blocks, laneTop);
 
-    if (!own.length) {
-      nodes.push(h("p", { class: "tla-empty", style: { top: `${axisY + TICK_ROW}px` } },
-        this.mode === "sequence" ? "No entries yet." : "Nothing dated to show yet. Click the line to add an entry at that date."));
-    }
-    this.canvas.replaceChildren(...nodes);
+    const empty = own.length ? null : h("p", { class: "tla-empty", style: { top: `${axisY + TICK_ROW}px` } },
+      this.mode === "sequence" ? "No entries yet." : "Nothing dated to show yet. Click the line to add an entry at that date.");
+    this.canvas.replaceChildren(...[line, this.capLayer, ...this.tickEls, ...heads, this.itemLayer, ...this.overlayEls, empty].filter(Boolean));
+    // What this drawing was made for: a pan within marginX of it only slides it.
+    this.drawn = { x: this.view.x, k: this.view.k, size: this.sizeKey(), items: this.items, marginX, scrollTop };
     this.ghost.hidden = true;  // stale after a pan or zoom; the next pointer move shows it again
     this.placeDraft();
     this.placeCursor();
     // Focus goes back to the same entry; that isn't the user moving to it, so the
     // view stays where it is (see reveal).
     if (hadFocus) this.restoreFocus(hadFocus);
+  }
+
+  tickNodes() {
+    return this.tickMarks().map((tick) => h("div", { class: `tla-tick${tick.era ? " is-era" : ""}`, style: { left: `${tick.px}px`, top: `${this.axisY}px` }, "aria-hidden": "true" },
+      tick.px >= 0 ? h("span", { class: "tla-tick-label" }, tick.era ? [h("strong", {}, tick.era), h("br"), tick.label] : tick.label) : null));
+  }
+
+  // How much of a bar is on screen: its name stays within that part, and a part
+  // too narrow for a name shows the bar alone.
+  spanFit(left, width) {
+    const hiddenLeft = Math.max(0, -left);
+    const hiddenRight = Math.max(0, left + width - this.width);
+    return { hiddenLeft, hiddenRight, narrow: width - hiddenLeft - hiddenRight < 56 };
+  }
+
+  // The view moved sideways within the margin of the last full drawing: slide the
+  // entries and caps to where a full drawing would put them, and draw again only
+  // what depends on the view's edges (the ticks, the overlays, bars' names).
+  shiftStage() {
+    const shift = this.view.x - this.drawn.x;
+    const transform = shift ? `translateX(${shift}px)` : "";
+    this.capLayer.style.transform = transform;
+    this.itemLayer.style.transform = transform;
+    for (const { el, text, left, width } of this.spanEls) {
+      const fit = this.spanFit(left + shift, width);
+      text.style.left = `${fit.hiddenLeft}px`;
+      text.style.right = `${fit.hiddenRight}px`;
+      el.classList.toggle("is-narrow", fit.narrow);
+    }
+    // Ticks sit just after the caps' layer; overlays just after the entries'.
+    const swap = (old, fresh, layer) => {
+      for (const el of old) el.remove();
+      const before = layer.nextSibling;
+      for (const el of fresh) this.canvas.insertBefore(el, before);
+      return fresh;
+    };
+    this.tickEls = swap(this.tickEls, this.tickNodes(), this.capLayer);
+    const fresh = [];
+    this.drawOverlays(fresh, this.overlayBlocksDrawn.blocks, this.overlayBlocksDrawn.top);
+    this.overlayEls = swap(this.overlayEls, fresh, this.itemLayer);
+    this.ghost.hidden = true;
+    this.placeDraft();
+    this.placeCursor();
   }
 
   // --- overlays (S5) ---
@@ -669,13 +776,29 @@ export class TimelineAxis {
     }
   }
 
+  // The entries wholly before the view and those starting after it. Both come
+  // from the sorted list: those after are its tail; those before are among the
+  // entries that start before the view (a span among them may still reach in).
   offscreen() {
     const from = this.posAt(0);
     const to = this.posAt(this.width);
-    return {
-      before: this.items.filter((i) => (i.end ?? i.start) < from),
-      after: this.items.filter((i) => i.start > to),
-    };
+    let after = this.firstFrom(to);
+    while (after < this.items.length && this.items[after].start <= to) after += 1;
+    const startsBefore = this.firstFrom(from);
+    // Up to here every entry has ended before the view (endsBy never goes down).
+    let low = 0;
+    let high = startsBefore;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (this.endsBy[mid] < from) low = mid + 1;
+      else high = mid;
+    }
+    const before = this.items.slice(0, low);
+    for (let i = low; i < startsBefore; i += 1) {
+      const item = this.items[i];
+      if ((item.end ?? item.start) < from) before.push(item);
+    }
+    return { before, after: this.items.slice(after) };
   }
 
   drawEdges() {
@@ -694,7 +817,17 @@ export class TimelineAxis {
     const target = direction < 0 ? before.at(-1) : after[0];
     if (!target) return;
     this.setView({ ...this.view, x: this.width / 3 - target.start * this.view.k });
-    this.itemEls.get(target.key)?.focus({ preventScroll: true });
+    this.elFor(target.key)?.focus();  // (scrolls the stacks to it when it's above or below)
+  }
+
+  // An entry's element, drawing it first when it's out of view: it becomes the
+  // Tab stop, which is always drawn.
+  elFor(key) {
+    if (!this.itemEls?.has(key) && this.byKey?.has(key) && this.view) {
+      this.current = key;
+      this.drawStage();
+    }
+    return this.itemEls?.get(key) || null;
   }
 
   drawUndated() {
@@ -762,7 +895,12 @@ export class TimelineAxis {
     const y = event.clientY - this.canvas.getBoundingClientRect().top;
     if (Math.abs(y - this.axisY) > LINE_HIT) return null;
     const x = event.clientX - this.body.getBoundingClientRect().left;
-    if (this.items.some((item) => item.end == null && Math.abs(this.pxOf(item.start) - x) < DOT_CLEAR)) return null;
+    // A dot within DOT_CLEAR of the pointer: only entries starting that near.
+    for (let i = this.firstFrom(this.posAt(x - DOT_CLEAR - 1)); i < this.items.length; i += 1) {
+      const item = this.items[i];
+      if (this.pxOf(item.start) - x >= DOT_CLEAR) break;
+      if (item.end == null && Math.abs(this.pxOf(item.start) - x) < DOT_CLEAR) return null;
+    }
     return this.snapAt(x);
   }
 
@@ -808,7 +946,7 @@ export class TimelineAxis {
   // --- interaction ---
 
   itemFor(el) {
-    return this.items.find((i) => i.key === el?.dataset.key) || null;
+    return this.items[this.byKey.get(el?.dataset.key)] || null;
   }
 
   bind() {
@@ -872,6 +1010,9 @@ export class TimelineAxis {
           return;
         }
         this.suppressClick = true;  // the click that ends a drag isn't a click on the entry
+        // That click comes at once, if at all: released off the entry, there is none,
+        // and the flag must not wait for (and swallow) a later Enter on some entry.
+        setTimeout(() => { this.suppressClick = false; }, 0);
         if (item.entry) this.commitDrag(item, handle, upEvent.clientX - startX);
       };
       window.addEventListener("pointermove", move);
@@ -912,7 +1053,7 @@ export class TimelineAxis {
     body.addEventListener("keydown", (event) => {
       if (inPopover(event)) return;
       const el = event.target.closest(".tla-item");
-      const index = this.items.findIndex((i) => i.key === el?.dataset.key);
+      const index = this.byKey.get(el?.dataset.key) ?? -1;
       let next = null;
       if (event.key === "ArrowRight" && index >= 0) next = this.items[index + 1];
       else if (event.key === "ArrowLeft" && index >= 0) next = this.items[index - 1];
@@ -923,7 +1064,7 @@ export class TimelineAxis {
       else if (event.key === "0") this.fit();
       else return;
       event.preventDefault();
-      if (next) this.itemEls.get(next.key)?.focus();
+      if (next) this.elFor(next.key)?.focus();
     });
   }
 
@@ -987,7 +1128,7 @@ export class TimelineAxis {
 
   // Make an entry the axis's Tab stop without focusing it (say, one just added).
   makeCurrent(key) {
-    const el = this.itemEls?.get(key);
+    const el = this.elFor(key);
     if (!el) return;
     this.itemEls.get(this.current)?.setAttribute("tabindex", "-1");
     this.current = key;
@@ -997,7 +1138,7 @@ export class TimelineAxis {
   // Focus one entry (say, after its dialog closes), bringing it into view.
   // False when it isn't on the axis (filtered out, or undated).
   focusKey(key) {
-    const el = this.itemEls?.get(key);
+    const el = this.elFor(key);
     el?.focus();
     return Boolean(el);
   }

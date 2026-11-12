@@ -13,6 +13,12 @@
 // clicking a tag chip anywhere calls filterByTag. Tags compare ignoring case and
 // accents (tags.js), so the filter keeps whichever spelling was chosen.
 //
+// Only the rows in view are in the page (virtuallist.js): a world of 2,000 cards
+// redraws as fast as one of 20. Every row still has its place in `order`, the
+// list in reading order, which is what the keyboard moves through; the row with
+// the tab stop and a row being dragged stay in the page wherever the list is
+// scrolled to, so neither the focus nor the drag is ever dropped.
+//
 // Emits "change" when something worth remembering changes (collapsed, sort,
 // filters, closed folders); persist.js saves it.
 import { api, urls } from "./api.js";
@@ -25,6 +31,7 @@ import { registerContextMenu } from "./contextmenu.js";
 import { docKey } from "./store.js";
 import { tagGroups, tagKey } from "./tags.js";
 import { openTagManager } from "./tagmanager.js";
+import { VirtualList } from "./virtuallist.js";
 
 // Documents dragged from the list: onto a folder here, or a card onto a canvas.
 export const DRAG_TYPE = "application/x-worldbuilder-doc";
@@ -35,7 +42,11 @@ const TAG_MODES = { any: "Any of these tags", all: "All of these tags" };
 export class Sidebar extends EventTarget {
   constructor({ store, workspace, root, notify }) {
     super();
-    this.buttons = new Map();  // key → its item button, as last drawn
+    this.buttons = new Map();  // key → its item button, for the rows in the page now
+    this.order = [];           // every row in reading order: { el, folder } for a folder head, { key, doc, kind, section, index } for a document
+    this.orderIndex = new Map();  // document key → its place in order
+    this.roving = null;        // the row that takes Tab
+    this.draggingKey = null;   // the document being dragged
     this.store = store;
     this.workspace = workspace;
     this.root = root;
@@ -63,10 +74,10 @@ export class Sidebar extends EventTarget {
     this.search.addEventListener("keydown", (event) => {
       if (event.key === "ArrowDown") {
         event.preventDefault();
-        this.items()[0]?.focus();
+        this.focusEntry(this.order[0]);
       } else if (event.key === "Enter") {
-        const first = this.list.querySelector(".doc-item");
-        if (first) this.openItem(first, event.ctrlKey || event.metaKey);
+        const first = this.order.find((entry) => entry.doc);
+        if (first) this.workspace.open(first.doc.kind, first.doc.id, { beside: event.ctrlKey || event.metaKey });
       } else if (event.key === "Escape" && this.search.value) {
         event.preventDefault();
         this.search.value = "";
@@ -76,9 +87,10 @@ export class Sidebar extends EventTarget {
     });
 
     this.list.addEventListener("keydown", (event) => this.onListKey(event));
+    this.virtual = new VirtualList(this.list);
     this.list.addEventListener("focusin", (event) => {
       const item = event.target.closest(".doc-item, .folder-head");
-      if (item) this.setRoving(item);
+      if (item) this.setRoving(this.entryOf(item));
     });
     this.list.addEventListener("click", (event) => {
       const item = event.target.closest(".doc-item");
@@ -394,7 +406,7 @@ export class Sidebar extends EventTarget {
   focusFolder(folderId) {
     const head = this.list.querySelector(`.folder-head[data-folder="${CSS.escape(folderId)}"]`);
     if (head) {
-      this.setRoving(head);
+      this.setRoving(this.entryOf(head));
       head.focus();
     }
   }
@@ -424,10 +436,15 @@ export class Sidebar extends EventTarget {
       event.dataTransfer.setData("text/plain", item.textContent.trim());
       event.dataTransfer.effectAllowed = "copyMove";  // move into a folder, copy onto a canvas
       item.classList.add("is-dragging");
+      // The row stays in the page while it's dragged, however far the list scrolls:
+      // a row taken out mid-drag would never hear the drag end.
+      this.draggingKey = docKey(item.dataset.kind, item.dataset.id);
     });
     this.list.addEventListener("dragend", () => {
       clear();
       this.list.querySelector(".doc-item.is-dragging")?.classList.remove("is-dragging");
+      this.draggingKey = null;
+      this.virtual.refresh();
     });
     this.list.addEventListener("dragover", (event) => {
       const zone = target(event);
@@ -455,6 +472,7 @@ export class Sidebar extends EventTarget {
 
   // --- the list ---
 
+  // The rows in the page now (documents in view, and every folder head).
   items() {
     return [...this.list.querySelectorAll(".doc-item, .folder-head")];
   }
@@ -467,11 +485,35 @@ export class Sidebar extends EventTarget {
     return item.classList.contains("folder-head") ? `folder:${item.dataset.folder}` : docKey(item.dataset.kind, item.dataset.id);
   }
 
+  entryKey(entry) {
+    return entry.el ? `folder:${entry.folder}` : entry.key;
+  }
+
+  // A row's place in `order`, from its element.
+  entryOf(item) {
+    if (!item) return null;
+    if (item.classList.contains("folder-head")) return this.order.find((entry) => entry.el === item) || null;
+    return this.order[this.orderIndex.get(docKey(item.dataset.kind, item.dataset.id))] || null;
+  }
+
+  // A row's button (a folder's head, a document's item), if it's in the page.
+  entryEl(entry) {
+    return entry ? entry.el || entry.section.element(entry.index)?.firstElementChild || null : null;
+  }
+
+  // Move the keyboard to a row. A row out of view is drawn first (the tab stop
+  // always is); the browser then scrolls to it as it does for any focused element.
+  focusEntry(entry) {
+    if (!entry) return;
+    this.setRoving(entry);
+    this.entryEl(entry)?.focus();
+  }
+
   onListKey(event) {
     if (event.target.closest(".folder-rename")) return;
-    const items = this.items();
+    const items = this.order;
     const current = event.target.closest(".doc-item, .folder-head");
-    const index = items.indexOf(current);
+    const index = current ? items.indexOf(this.entryOf(current)) : -1;
     if (index < 0) return;
     const isFolder = current.classList.contains("folder-head");
     let next = null;
@@ -519,13 +561,50 @@ export class Sidebar extends EventTarget {
       default: return;
     }
     event.preventDefault();
-    this.setRoving(next);
-    next.focus();
+    this.focusEntry(next);
   }
 
-  setRoving(target) {
-    for (const item of this.items()) item.tabIndex = item === target ? 0 : -1;
-    this.focusKey = target ? this.itemKey(target) : null;
+  // The one row that takes Tab. A document's row is kept in the page while it
+  // does, wherever the list is scrolled to.
+  setRoving(entry) {
+    if (this.roving && this.roving !== entry) {
+      const old = this.entryEl(this.roving);
+      if (old) old.tabIndex = -1;
+    }
+    this.roving = entry || null;
+    this.focusKey = entry ? this.entryKey(entry) : null;
+    if (!entry) return;
+    if (!entry.el && !entry.section.element(entry.index)) this.virtual.refresh();
+    const el = this.entryEl(entry);
+    if (el) el.tabIndex = 0;
+  }
+
+  // The rows a list keeps in the page whatever is in view: the tab stop and a
+  // row being dragged.
+  pinnedIn(section) {
+    const pinned = [];
+    for (const key of [this.focusKey, this.draggingKey]) {
+      const entry = key == null ? null : this.order[this.orderIndex.get(key)];
+      if (entry && entry.section === section) pinned.push(entry.index);
+    }
+    return pinned;
+  }
+
+  // What a row measures, so the lists know their height without drawing every
+  // row: a row with a picture is taller than one with an icon. Measured from two
+  // sample rows, since fonts and sizes differ between styles.
+  measureRows() {
+    const sample = (thumb) => h("li", {}, h("button", { type: "button", class: "doc-item", tabindex: "-1" },
+      thumb ? h("img", { class: "doc-thumb", alt: "", width: 24, height: 30 }) : h("span", { class: "doc-thumb is-icon" }),
+      h("span", { class: "doc-title" }, "M")));
+    const probe = h("ul", { class: "doc-items", role: "list", "aria-hidden": "true", style: { position: "absolute", visibility: "hidden", left: "0", right: "0" } },
+      sample(false), sample(true));
+    this.list.append(probe);
+    const [plain, pictured] = [...probe.children].map((li) => li.firstChild.offsetHeight);
+    const gap = parseFloat(getComputedStyle(probe).rowGap) || 0;
+    probe.remove();
+    // Not laid out (the sidebar is hidden): the stylesheet's own sizes.
+    this.rowSize = plain ? { plain, pictured, gap } : { plain: 36, pictured: 40, gap: 1 };
   }
 
   // Of the workspace, the list shows only which of its documents are open and which
@@ -558,7 +637,6 @@ export class Sidebar extends EventTarget {
 
   render() {
     const activeKey = this.workspace.activeKey();
-    const shown = this.workspace.shownKeys();
     const searching = Boolean(this.query.trim()) || this.filtered;
     const all = [...this.store.documents.values()];
     const docs = all.filter((doc) => this.matches(doc));
@@ -566,6 +644,10 @@ export class Sidebar extends EventTarget {
     this.drawnKeys = new Set(docs.map((doc) => docKey(doc.kind, doc.id)));
     this.drawnView = this.viewSignature();
     this.buttons = new Map();
+    this.order = [];
+    this.orderIndex = new Map();
+    this.virtual.clear();
+    this.measureRows();
 
     if (this.filtered) {
       const clear = h("button", { type: "button", class: "link-button" }, "Clear");
@@ -595,10 +677,10 @@ export class Sidebar extends EventTarget {
         const inside = ofKind.filter((doc) => doc.folder_id === folder.id);
         // Empty folders show under Cards only, unless something of this kind is in them.
         if (!inside.length && (searching || kind.name !== "card")) continue;
-        body.push(this.folderBlock(folder, inside, kind, activeKey, shown, searching));
+        body.push(this.folderBlock(folder, inside, kind, searching));
       }
       const loose = ofKind.filter((doc) => !known.has(doc.folder_id));
-      if (loose.length) body.push(this.itemList(loose, kind, activeKey, shown));
+      if (loose.length) body.push(this.itemList(loose, kind));
       if (!ofKind.length && !body.length) body.push(h("p", { class: "doc-empty" }, `No ${kind.label.toLowerCase()} yet.`));
 
       const head = h("h2", { class: "doc-group-head", dataset: { dropFolder: "" } },
@@ -618,20 +700,24 @@ export class Sidebar extends EventTarget {
 
     const renameInput = this.list.querySelector(".folder-rename");
     if (renameInput) {
+      this.roving = null;
+      this.virtual.refresh();
       renameInput.focus();
       renameInput.select();
       return;
     }
-    const items = this.items();
-    const keep = items.find((item) => this.itemKey(item) === this.focusKey)
-      || items.find((item) => item.getAttribute("aria-current") === "true")
-      || items[0];
+    const keep = this.order.find((entry) => this.entryKey(entry) === this.focusKey)
+      || this.order.find((entry) => entry.key === activeKey)
+      || this.order[0];
+    this.roving = null;  // the old rows are gone
+    this.focusKey = keep ? this.entryKey(keep) : null;
+    this.virtual.refresh();  // draws the rows in view, and the tab stop's
     this.setRoving(keep || null);
     // Re-rendering replaces the buttons; put keyboard focus back where it was.
-    if (hadFocus) keep?.focus({ preventScroll: true });
+    if (hadFocus) this.entryEl(keep)?.focus({ preventScroll: true });
   }
 
-  folderBlock(folder, docs, kind, activeKey, shown, searching) {
+  folderBlock(folder, docs, kind, searching) {
     const open = searching || !this.closedFolders.has(folder.id);
     const listId = `folder-${kind.name}-${folder.id}`;
     let label;
@@ -681,28 +767,48 @@ export class Sidebar extends EventTarget {
     const row = this.renaming === folder.id
       ? h("div", { class: "folder-row is-renaming", dataset: { dropFolder: folder.id } }, icon("folder", "icon small"), label)
       : h("div", { class: "folder-row", dataset: { dropFolder: folder.id } }, head, more);
+    if (this.renaming !== folder.id) this.order.push({ el: head, folder: folder.id });
     return h("div", { class: "folder" },
       row,
       open ? (docs.length
-        ? this.itemList(docs, kind, activeKey, shown, listId, folder.id)
+        ? this.itemList(docs, kind, listId, folder.id)
         : h("p", { class: "doc-empty folder-empty", id: listId, dataset: { dropFolder: folder.id } }, "Empty. Drag cards or other documents here."))
         : null);
   }
 
-  itemList(docs, kind, activeKey, shown, id = null, folderId = "") {
-    return h("ul", { class: `doc-items${folderId ? " in-folder" : ""}`, role: "list", id, dataset: folderId ? { dropFolder: folderId } : {} },
-      docs.map((doc) => h("li", {}, this.item(doc, kind, activeKey, shown, folderId))));
+  // A list of documents. Its rows are drawn as they come into view, and each
+  // says its place in the whole list (a screen reader can't count rows that
+  // aren't in the page).
+  itemList(docs, kind, id = null, folderId = "") {
+    const list = h("ul", { class: `doc-items is-virtual${folderId ? " in-folder" : ""}`, role: "list", id, dataset: folderId ? { dropFolder: folderId } : {} });
+    const { plain, pictured, gap } = this.rowSize;
+    const section = this.virtual.add(list, {
+      count: docs.length,
+      gap,
+      heightOf: (index) => (docs[index].thumb ? pictured : plain),
+      render: (index) => h("li", { "aria-setsize": String(docs.length), "aria-posinset": String(index + 1) }, this.item(docs[index], kind, folderId)),
+      release: (index) => this.buttons.delete(docKey(docs[index].kind, docs[index].id)),
+      pinned: () => this.pinnedIn(section),
+    });
+    docs.forEach((doc, index) => {
+      const key = docKey(doc.kind, doc.id);
+      this.orderIndex.set(key, this.order.length);
+      this.order.push({ key, doc, kind, section, index });
+    });
+    return list;
   }
 
-  item(doc, kind, activeKey, shown, folderId) {
+  item(doc, kind, folderId) {
     const key = docKey(doc.kind, doc.id);
+    const activeKey = this.workspace.activeKey();
     const thumb = doc.thumb
       ? h("img", { class: "doc-thumb", src: doc.thumb, alt: "", width: 24, height: 30, loading: "lazy", decoding: "async" })
       : h("span", { class: "doc-thumb is-icon", style: kind.docTone?.(doc, this.store) || {} },
           kind.docIcon?.(doc, this.store) || icon(kind.icon, "icon small"));
     const classes = ["doc-item"];
-    if (shown.has(key) && key !== activeKey) classes.push("is-shown");
+    if (key !== activeKey && this.workspace.shownKeys().has(key)) classes.push("is-shown");
     if (doc.visible === false) classes.push("is-hidden-doc");
+    if (key === this.draggingKey) classes.push("is-dragging");
     const button = h("button", {
       type: "button",
       class: classes.join(" "),
@@ -710,7 +816,7 @@ export class Sidebar extends EventTarget {
       draggable: "true",
       "aria-current": key === activeKey ? "true" : null,
       title: `${doc.title}\nCtrl-click or middle-click to open beside`,
-      tabindex: "-1",
+      tabindex: key === this.focusKey ? "0" : "-1",
     }, thumb, h("span", { class: "doc-title" }, doc.title),
       doc.visible === false ? h("span", { class: "doc-hidden", title: "Hidden", "aria-label": "hidden" }, icon("eye-off", "icon small")) : null);
     this.buttons.set(key, button);

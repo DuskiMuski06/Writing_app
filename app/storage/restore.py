@@ -58,7 +58,7 @@ from pydantic import ValidationError
 from app import doc_kinds
 from app.lexicon import new_word_id
 from app.models import Card, ChapterText, Document, Word, World, new_id, utcnow
-from app.storage import atomic, backups, changes, history, paths, snapshot
+from app.storage import atomic, backups, changes, docsnapshot, history, paths, snapshot
 
 log = logging.getLogger("worldbuilder.restore")
 
@@ -460,6 +460,7 @@ def _reset_indexes() -> None:
     """Every in-memory view of the worlds forgets what it knew (after a swap)."""
     from app import appearances, mentions, search
     snapshot.reset()
+    docsnapshot.reset()
     search.reset()
     mentions.reset()
     appearances.reset()

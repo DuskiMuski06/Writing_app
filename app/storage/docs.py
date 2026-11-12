@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from app import doc_kinds
 from app.models import Document, new_id, utcnow
-from app.storage import history, paths, worlds
+from app.storage import docsnapshot, history, paths, worlds
 from app.storage.atomic import read_json, write_json
 from app.storage.worlds import NotFound
 
@@ -63,6 +63,7 @@ def save_doc(world_id: str, doc: Document) -> Document:
     path, data = paths.document_file(world_id, doc.id), doc.model_dump(mode="json")
     history.before_save(world_id, "document", doc.id, path, data)  # the version being replaced, if it's kept
     write_json(path, data)
+    docsnapshot.note(world_id, doc.id, data)  # the read-only snapshot keeps what was written; writes never read it
     return doc
 
 
@@ -83,7 +84,7 @@ def all_docs(world_id: str) -> list[Document]:
         data = read_json(path)
         if data is not None and data.get("kind") in doc_kinds.KINDS:
             docs.append(Document.model_validate(data))
-    docs.sort(key=lambda d: d.title.lower())
+    docs.sort(key=lambda d: (d.title.lower(), d.id))  # ties by id, not by the file system (as docsnapshot.docs)
     return docs
 
 
@@ -237,6 +238,7 @@ def delete_doc(world_id: str, doc_id: str) -> str:
     with doc_lock(world_id, doc_id):
         entry = trash.open_entry(world_id, "document", doc_id, doc.title, doc_kind=doc.kind)
         entry.move_in(f"documents/{doc_id}.json")
+        docsnapshot.forget(world_id, doc_id)
         if doc.kind == "plan":
             entry.move_in(f"manuscript/{doc_id}")  # its chapters' written text goes with it
     worlds.touch(world_id)

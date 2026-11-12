@@ -40,6 +40,8 @@ SIGNATURE = """() => {
       round(n.style.width), round(n.style.height), n.getAttribute('aria-label'), n.textContent]).sort() : [],
     ticks: shown ? [...pane.querySelectorAll('.tla-tick')].map((t) => [t.className, round(t.style.left), t.textContent]) : [],
     line: shown ? pane.querySelector('.tla-line')?.style.top || '' : '',
+    // The axis's width: entries wholly outside it needn't be in the page (see in_view).
+    viewWidth: shown ? pane.querySelector('.tla-body').clientWidth : 0,
     // Where the drawing sits in the window: the stage's top (moves if the toolbar gains a row).
     stageTop: shown ? Math.round(pane.querySelector('.tla-stage').getBoundingClientRect().top) : null,
     toolbarHeight: pane.querySelector('.rel-toolbar')?.offsetHeight || 0,
@@ -102,9 +104,34 @@ def capture(world, out, width=1400):
             page.wait_for_function("document.querySelector('.pane.is-active .tla-item, .pane.is-active .tl-list > *')", timeout=15000)
             page.wait_for_timeout(1200)
             result[doc_id] = page.evaluate(SIGNATURE)
+            # And with everything brought into view (not saved): a timeline whose saved
+            # view leaves its entries off-screen is compared entry by entry here.
+            if result[doc_id]["viewWidth"]:
+                page.evaluate("worldbuilder.workspace.activePane.view.axis.fit({ quiet: true })")
+                page.wait_for_timeout(300)
+                result[f"{doc_id} (fitted)"] = page.evaluate(SIGNATURE)
         browser.close()
     Path(out).write_text(json.dumps(result, indent=1), encoding="utf-8")
     print(f"captured {len(result)} timelines: " + ", ".join(f"{k}: {len(v['items'])} items, {len(v['list'])} list rows" for k, v in result.items()))
+
+
+def in_view(sig):
+    """Only the entries in view. Since the maps-performance job (Phase 1) the axis
+    puts an entry in the page only while it's in view or within a margin of it, so
+    an entry far off-screen, which older builds drew anyway, is no longer there.
+    What can be seen is what's compared; `not_drawn_in_view` and `strays` (below)
+    check the rest: nothing in view may be missing, and anything extra that is
+    drawn (in the margin) must be drawn exactly as the older build drew it."""
+    width = sig.get("viewWidth") or 0
+    sig = dict(sig)
+    sig["items"] = [item for item in sig["items"] if item[2] < width and item[2] + item[4] > 0]
+    return sig
+
+
+def strays(before, after):
+    """Entries the newer build drew that the older one drew differently, or not at all."""
+    known = {json.dumps(item) for item in before["items"]}
+    return [item for item in after["items"] if json.dumps(item) not in known]
 
 
 def relative(sig):
@@ -123,6 +150,14 @@ def compare(a, b):
     after = {k: relative(v) for k, v in json.loads(Path(b).read_text(encoding="utf-8")).items()}
     same = True
     for doc_id in before:
+        extra = strays(before[doc_id], after[doc_id])
+        if extra:
+            same = False
+            print(f"DIFFERENT {doc_id}: drawn now but not so before: {str(extra)[:500]}")
+        left_out = len(before[doc_id]["items"]) - len(after[doc_id]["items"])
+        before[doc_id], after[doc_id] = in_view(before[doc_id]), in_view(after[doc_id])
+        if left_out:
+            print(f"{doc_id}: {left_out} entries out of view are no longer in the page; {len(after[doc_id]['items'])} in view compared")
         if before[doc_id]["line"] != after[doc_id]["line"]:
             print(f"line {doc_id}: {before[doc_id]['line']} before, {after[doc_id]['line']} after (the stage's height changed with the toolbar)")
         for key in ("items", "ticks", "caps", "undated", "edges", "list", "summary"):
