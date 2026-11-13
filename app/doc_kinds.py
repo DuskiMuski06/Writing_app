@@ -10,7 +10,7 @@ from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError, model_serializer
 
-from app import lexicon
+from app import lexicon, maps
 from app.filters import FilterSpec
 
 
@@ -279,6 +279,8 @@ KINDS: dict[str, type[BaseModel]] = {
     # A saved filter: the spec itself (app/filters.py), run live when it's opened.
     "filter": FilterSpec,
     "plan": PlanData,
+    # A painted map: the manifest (app/maps.py). Its cells and overlays are files of their own.
+    "map": maps.MapData,
 }
 
 # Data keys that only their own endpoints may change (a whole-list PATCH would let
@@ -290,6 +292,7 @@ MANAGED: dict[str, set[str]] = {
     "language": {"icon", "font"},
     # Renaming a status renames it on scenes too, so the list has its own endpoint.
     "plan": {"chapters", "statuses"},
+    "map": maps.MANAGED,
 }
 
 
@@ -307,6 +310,7 @@ def _check_plan(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
 CHECKS: dict[str, Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, str]]]] = {
     "language": _check_language,
     "plan": _check_plan,
+    "map": maps.check_map,
 }
 
 

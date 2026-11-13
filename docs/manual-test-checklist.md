@@ -1087,3 +1087,35 @@ A scratch world with a few hundred cards is best (`python -m tests.synthetic_wor
 - [ ] **50.12** In a graph of more than 200 cards, zoom in and pan: the cards are there as the view reaches them.
 - [ ] **50.13** In a graph of more than 100 cards, change a filter so it lays out again: the progress bar and Cancel show, and you can type in another pane while it works.
 - [ ] **50.14** How panning feels on your screen, zoomed out, in Ember Tide against Classic. (In headless Edge, Ember Tide's glass behind each card is what's left of the time: section 20, "Left as it is".)
+
+## 51. Maps: opening and looking (§20, Phase 2)
+
+**Nothing of the map in the browser was run before this list was written** (your choice of tests for Phase 2): the Edge check `map1_open` and the speed script `map_speed` exist but haven't been run. Until they are, everything here is a first look, and a fault here is likely rather than rare. A scratch world is best: `python -m tests.synthetic_world <scratch folder>` then `python -m tests.synthetic_world <scratch folder> --map <world id>` adds a painted 4096 × 4096 map with placeholder names. Painting comes in Phase 3, so a map made with New map stays a blank sheet for now.
+
+**Making and opening**
+- [ ] **51.1** The sidebar has a Maps group, and the quick-create row a New map button. It asks for a name, a width and a height (64 to 4096 cells); a size outside that is refused in words.
+- [ ] **51.2** The new map opens in a tab as a blank sheet with a thin border, its size under the toolbar. It can sit in a pane beside a card.
+- [ ] **51.3** The synthetic map opens: something shows within about a second and a half, and all of it within about four. Areas of flat colour, one per terrain (texture, edges and shading come in Phases 3 and 4).
+
+**Looking around**
+- [ ] **51.4** Drag to pan; also with the middle button. The arrow keys pan (Shift further). The map can't be dragged wholly out of view.
+- [ ] **51.5** The mouse wheel zooms where the pointer is, one step a notch: 12.5%, 25%, 50%, 100%, 200%, 300%, 400%, 600%, 800%, 1200%, 1600%. Plus and minus do the same; 0 fits the whole map; the percentage in the toolbar opens a menu of the steps.
+- [ ] **51.6** **On a touchpad:** two fingers pan, a pinch zooms. (The page can't ask what kind of device a scroll came from; it guesses from how the scroll arrives. If a wheel ever pans or a touchpad ever zooms by steps, say which mouse or touchpad.) This differs from the canvas and the graph, where the wheel pans and Ctrl+wheel zooms, because the brief asks for wheel zoom here.
+- [ ] **51.7** At 100% and above every cell is a sharp square, the same size as its neighbours, with no blur, also at Windows display scaling of 125% and 150%. (Zoom counts screen pixels, so at 150% scaling a map at 100% looks smaller than you might expect.)
+- [ ] **51.8** Below 100% the picture is still crisp: no smeared colours between two terrains.
+- [ ] **51.9** Panning at each zoom is smooth on your screen, including across parts not seen yet (they show coarse for a moment, then sharpen).
+- [ ] **51.10** The minimap (bottom right) shows when part of the map is out of view, with a frame around what's in view; clicking or dragging on it moves the view.
+- [ ] **51.11** Cell grid, at 600% and above: a line between cells. In all four styles the grid, the sheet and the border can be told apart.
+- [ ] **51.12** Close the map and open it again, and reload the page: it's where you left it, at the same zoom, with the grid as it was.
+
+**One editor at a time**
+- [ ] **51.13** Open the same map in a second pane (and in a second window). The second says it's being edited elsewhere and offers "Take over editing"; the first says nothing. Take over: the notice changes sides. Close the editing pane: the other stops saying it. (There is nothing to edit yet but the size; this is the groundwork for painting.)
+
+**Resize, delete**
+- [ ] **51.14** The pane's ⋯ menu has Rename, Move to folder, Resize map and Delete map, and no Duplicate or Version history.
+- [ ] **51.15** Resize the synthetic map larger with each corner kept in place: the picture stays whole and sits where the choice says. Then smaller: it asks first, saying how much is cut off and that it can't be undone. Cancel leaves everything as it was.
+- [ ] **51.16** Delete a map, then Undo from the toast; also restore one from the trash later. It comes back with its picture.
+
+**Your real data folder (OneDrive)**
+- [ ] **51.17** Once painting exists (Phase 3) this matters more, but note now: a map's picture is in `maps/<map id>/` as files of up to about half a megabyte, and OneDrive uploads each one that a save rewrites. Save times were measured on a scratch folder outside OneDrive (section 20).
+- [ ] **51.18** Make a backup with a map in the world, and look at the backup list: the world's line counts its maps (only maps with something painted or placed are counted).

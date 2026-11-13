@@ -13,7 +13,7 @@ import pytest
 from conftest import build_png
 
 from app import export
-from app.storage import paths
+from app.storage import docs as doc_store, maps as map_store, paths
 
 
 def api(world, path=""):
@@ -80,6 +80,49 @@ def rich_world(client, world):
     w2 = client.post(api(world, f"/languages/{lang['id']}/words"), json={"spelling": "plok"}).json()["word"]
     client.post(api(world, f"/languages/{lang['id']}/words/{w2['id']}/relations"), json={"type": "derived_from", "target_word_id": w1["id"]})
     return {"a": a, "b": b, "plan": plan, "timeline": timeline, "lang": lang, "folder": folder}
+
+
+def a_map(world_id, title, pins=(), stamps=0, parent="", size=64):
+    doc = map_store.create_map(world_id, title, size, size)
+    if parent:
+        doc_store.edit_data(world_id, doc.id, lambda data: data.update(parent_map_id=parent))
+    layers = [{"id": "layer-0001", "name": "Layer 01", "pins": list(pins)}] if pins else []
+    map_store.save_overlays(world_id, doc.id, {"layers": layers, "stamps": [
+        {"id": f"stamp-{n:04d}", "stamp": "stamp-a", "x": n, "y": n} for n in range(1, stamps + 1)]})
+    return doc
+
+
+# --- maps ---
+
+def test_the_readme_lists_maps_and_each_has_its_size_parent_pins_and_stamp_count(client, world):
+    a = client.post(api(world, "/cards"), json={"type": "character", "title": "Card 0001"}).json()
+    parent = a_map(world["id"], "Map 01", size=128)
+    a_map(world["id"], "Map 02", parent=parent.id, stamps=3, pins=[
+        {"id": "pin-0001", "x": 10.4, "y": 20.6, "card_id": a["id"]},
+        {"id": "pin-0002", "x": 5, "y": 6, "map_id": parent.id},
+        {"id": "pin-0003", "x": 7, "y": 8}])
+    archive, answer = download(client, [world])
+    root = "Testworld"
+    assert answer.headers["x-export-problems"] == "0"
+    files = texts(archive)
+    readme = files[f"{root}/README.md"]
+    assert "## Maps (2)" in readme and "[Map 01](<Maps/Map 01.md>)" in readme and "[Map 02](<Maps/Map 02.md>)" in readme
+    assert files[f"{root}/Maps/Map 01.md"] == "# Map 01\n\nSize: 128 x 128 cells\n\nStamps: 0\n"
+    text = files[f"{root}/Maps/Map 02.md"]
+    assert "Size: 64 x 64 cells" in text and "Parent map: [Map 01](<Map 01.md>)" in text
+    assert "## Pins: Layer 01" in text and "- [Card 0001](<../Cards/Card 0001.md>) (10, 21)" in text
+    assert "- [Map 01](<Map 01.md>) (5, 6)" in text and "- (not linked) (7, 8)" in text and text.rstrip().endswith("Stamps: 3")
+    assert broken_links(archive) == []
+    assert not [n for n in archive.namelist() if n.endswith((".png", ".bin"))]
+
+
+def test_two_maps_with_one_title_get_distinct_files(client, world):
+    a_map(world["id"], "Map 01")
+    a_map(world["id"], "Map 01")
+    archive, _ = download(client, [world])
+    found = sorted(n for n in archive.namelist() if "/Maps/" in n)
+    assert found == ["Testworld/Maps/Map 01 (2).md", "Testworld/Maps/Map 01.md"]
+    assert broken_links(archive) == []
 
 
 # --- names ---

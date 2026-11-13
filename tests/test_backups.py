@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 from conftest import build_font, build_png
 
-from app import __version__, migrations
-from app.storage import atomic, backups, changes, paths
+from app import __version__, map_format, migrations
+from app.storage import atomic, backups, changes, maps as map_store, paths
 
 
 def api(world, path=""):
@@ -46,6 +46,25 @@ def seed(client, world):
     return ids
 
 
+def paint_map(world_id, title="Map 01", card_id=""):
+    """A 128 x 128 map with ground and political chunks (one political keyframe
+    too), a pin and a stamp in its overlays, and a terrain library; the document."""
+    doc = map_store.create_map(world_id, title, 128, 128)
+    ground = map_format.ground_raw(bytes([1]) * map_format.CELLS, bytes([200]) * map_format.CELLS)
+    political = bytes([3]) * map_format.RAW_SIZE
+    map_store.save_chunks(world_id, doc.id, map_format.write_chunk_pack(
+        map_format.GROUND, [(0, 0, map_format.pack_chunk(ground)), (1, 1, map_format.pack_chunk(ground))]))
+    map_store.save_chunks(world_id, doc.id, map_format.write_chunk_pack(
+        map_format.POLITICAL, [(1, 0, map_format.pack_chunk(political))]))
+    keyframe = paths.map_layer_dir(world_id, doc.id, "political", "kf-0001")
+    atomic.write_bytes(keyframe / "r.0.0.bin", map_format.write_region(map_format.POLITICAL, {0: map_format.pack_chunk(political)}))
+    map_store.save_overlays(world_id, doc.id, {"layers": [{"id": "layer-0001", "name": "Layer 01", "pins": [
+        {"id": "pin-0001", "x": 10.4, "y": 20.6, "card_id": card_id}]}], "stamps": [{"id": "stamp-0001", "stamp": "stamp-a", "x": 1, "y": 2}]})
+    atomic.write_bytes(paths.map_terrains_file(world_id), json.dumps({"terrains": [
+        {"id": "terrain-a", "name": "Terrain A", "ramp": ["#112233", "#445566", "#778899"]}]}).encode())
+    return doc
+
+
 def live_files(world_dir):
     out = {}
     for path in world_dir.rglob("*"):
@@ -69,6 +88,32 @@ def wait(job, limit=60):
 
 
 # --- round trip ---
+
+def test_a_painted_map_is_backed_up_whole_with_its_regions_stored(client, world):
+    seed(client, world)
+    doc = paint_map(world["id"])
+    resize = paths.maps_dir(world["id"]) / f"{doc.id}.resize"  # leftovers of a resize that must stay out
+    atomic.write_bytes(resize / "ground" / "r.0.0.bin", b"x")
+    atomic.write_bytes(paths.maps_dir(world["id"]) / f"{doc.id}.old" / "overlays.json", b"{}")
+    atomic.write_bytes(paths.map_dir(world["id"], doc.id) / "resize.json", b"{}")
+    record = backups.create("manual")
+    assert record["status"] == "verified" and record["worlds"][0]["maps"] == 1
+
+    path = backups.backups_dir() / record["name"]
+    content = zipped(record)
+    prefix = f"worlds/{world['id']}/"
+    mine = {k[len(prefix):]: v for k, v in content.items() if k.startswith(prefix + "maps/") or k.startswith(prefix + "map_library/")}
+    expected = {k: v for k, v in live_files(paths.world_dir(world["id"])).items()
+                if (k.startswith("maps/") or k.startswith("map_library/")) and ".resize/" not in k and ".old/" not in k and not k.endswith("/resize.json")}
+    assert mine == expected and len([k for k in mine if k.endswith(".bin")]) == 3
+    assert f"maps/{doc.id}/political/kf-0001/r.0.0.bin" in mine and "map_library/terrains.json" in mine
+    assert not [k for k in content if ".resize" in k or ".old/" in k or k.endswith("/resize.json")]
+    with zipfile.ZipFile(path) as archive:
+        kinds = {i.filename: i.compress_type for i in archive.infolist() if i.filename.endswith((".bin", ".json"))}
+    assert all(kind == zipfile.ZIP_STORED for name, kind in kinds.items() if name.endswith(".bin"))
+    assert any(kind == zipfile.ZIP_DEFLATED for name, kind in kinds.items() if name.endswith("overlays.json"))
+    assert backups.verify_file(path) == []
+
 
 def test_a_backup_holds_every_world_byte_for_byte_and_verifies(client, world):
     seed(client, world)
@@ -379,7 +424,7 @@ def test_folder_copies_are_listed_read_only_and_only_manual_zips_deleted(client,
     rows = {r["name"]: r for r in client.get("/api/backups").json()["backups"]}
     old = rows["worlds-20261001-210130"]
     assert old["kind"] == "pre-migration" and old["folder"] and not old["deletable"] and old["status"] == "folder copy"
-    assert old["worlds"] == [{"id": "w-old", "name": "Old", "cards": 1, "documents": 0, "words": 0}]
+    assert old["worlds"] == [{"id": "w-old", "name": "Old", "cards": 1, "documents": 0, "words": 0, "maps": 0}]
     assert rows[manual["name"]]["deletable"] and not rows[automatic["name"]]["deletable"]
 
     assert client.delete(f"/api/backups/{automatic['name']}").status_code == 409

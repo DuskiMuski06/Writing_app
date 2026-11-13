@@ -218,7 +218,7 @@ export function openDataDialog(ctx) {
         del.addEventListener("click", () => remove(record));
         actions.push(del);
       }
-      const worlds = record.worlds.map((w) => h("li", {}, h("strong", {}, w.name), `: ${plural(w.cards, "card")}, ${plural(w.documents, "document")}, ${plural(w.words, "word")}`));
+      const worlds = record.worlds.map((w) => h("li", {}, h("strong", {}, w.name), `: ${plural(w.cards, "card")}, ${plural(w.documents, "document")}, ${plural(w.words, "word")}${w.maps ? `, ${plural(w.maps, "map")}` : ""}`));
       return h("tr", { dataset: { name: record.name } },
         h("th", { scope: "row" }, when(record.created)),
         h("td", {}, KIND_LABELS[record.kind] || record.kind),

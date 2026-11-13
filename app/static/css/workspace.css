@@ -2509,3 +2509,45 @@ body.ms-focus .sidebar { display: none; }
 }
 .cv-note-field { min-height: 3em; max-height: 340px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 1.45; }
 .cv-note-error { font-size: var(--text-sm); line-height: 1.4; }
+
+/* --- Maps (kinds/map.js, map/view.js) --- */
+.map-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.map-view .rel-toolbar { padding: 12px 18px 6px; }
+.map-view .rel-summary { padding: 0 20px 8px; }
+.map-view > .pane-message { padding: 0 20px; }
+.map-surface {
+  position: relative; flex: 1; min-height: 0; overflow: hidden;
+  touch-action: none; cursor: grab;
+  border-top: 1px solid var(--hairline);
+}
+.map-surface.is-panning { cursor: grabbing; }
+/* The picture is drawn in the canvas's own pixels, one cell a whole number of them. */
+.map-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.map-canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.map-mini {
+  position: absolute; right: 12px; bottom: 12px;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius-sm);
+  background: var(--surface-raised); box-shadow: var(--shadow);
+  image-rendering: pixelated; cursor: pointer; touch-action: none;
+}
+.map-notice {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  margin: 0 18px 8px; padding: 8px 12px;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius-control);
+  background: var(--surface-raised); color: var(--text); font-size: var(--text-sm);
+}
+.map-notice[hidden] { display: none; }
+.map-notice > span { flex: 1 1 240px; }
+.map-size-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.form-hint { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.map-anchor { margin: 0; padding: 0; border: 0; }
+.map-anchor legend { padding: 0; margin-bottom: 6px; color: var(--text-muted); font-size: var(--text-ui); }
+.map-anchor-grid { display: inline-grid; grid-template-columns: repeat(3, 28px); gap: 4px; }
+.map-anchor-grid label { position: relative; display: block; width: 28px; height: 28px; }
+.map-anchor-grid input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.map-anchor-grid span {
+  display: block; width: 100%; height: 100%;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius-sm); background: var(--field-bg);
+}
+.map-anchor-grid input:checked + span { background: var(--accent); border-color: var(--accent); }
+.map-anchor-grid input:focus-visible + span { box-shadow: var(--focus-ring); }

@@ -404,6 +404,12 @@ def _restore_doc(world_id: str, folder: Path, record: dict) -> dict:
                 from app.storage import history, manuscript
                 manuscript.retarget_plan(world_id, old, doc_id)
                 history.follow_plan_chapters(world_id, old, doc_id, old_in_use=True)
+    # A map's painted cells and overlays went with it.
+    if (folder / "maps" / old).is_dir():
+        if paths.map_dir(world_id, doc_id).exists():
+            notes.append("Its painted cells couldn't go back: there are already map files under that id. They're still in the trash.")
+        else:
+            _take_back(folder, root, f"maps/{old}", f"maps/{doc_id}")
     if as_copy:
         _history_follows(world_id, "document", old, doc_id)
     return {"kind": "document", "doc_kind": data.get("kind", ""), "id": doc_id, "title": data.get("title", ""),

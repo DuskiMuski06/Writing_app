@@ -8,8 +8,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import migrations
-from app.routes import api, backups as backup_routes, export as export_routes, history as history_routes, images, manuscript as manuscript_routes, lexicon, pages, plans, trash as trash_routes, types
-from app.storage import atomic, backups, paths, restore
+from app.routes import api, backups as backup_routes, export as export_routes, history as history_routes, images, manuscript as manuscript_routes, lexicon, maps as map_routes, pages, plans, trash as trash_routes, types
+from app.storage import atomic, backups, maps as map_store, paths, restore
 from app.storage.paths import InvalidId
 from app.storage.worlds import NotFound
 from app.templating import templates
@@ -35,6 +35,7 @@ class RevalidatedStaticFiles(StaticFiles):
 async def lifespan(_: FastAPI):
     paths.worlds_dir().mkdir(parents=True, exist_ok=True)
     restore.recover_interrupted()  # a replace a crash stopped half-way: the original goes back
+    map_store.recover_interrupted()  # a map resize a crash stopped: finished or undone
     migrations.migrate()  # backs up every world first if anything needs rewriting
     backups.start_scheduler()  # automatic backups, in the background (startup isn't held up)
     yield
@@ -80,6 +81,7 @@ app.include_router(images.router)
 app.include_router(api.router)
 app.include_router(lexicon.router)
 app.include_router(plans.router)
+app.include_router(map_routes.router)
 app.include_router(backup_routes.router)
 app.include_router(backup_routes.recover_router)
 app.include_router(trash_routes.router)

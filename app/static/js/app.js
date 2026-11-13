@@ -5,6 +5,7 @@ import "./kinds/relations.js";
 import "./kinds/tree.js";
 import "./kinds/timeline.js";
 import "./kinds/canvas.js";
+import "./kinds/map.js";
 import "./kinds/language.js";
 import "./kinds/filter.js";
 import "./kinds/plan.js";

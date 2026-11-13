@@ -1,0 +1,460 @@
+"""A map's files: its region files (the painted cells) and overlays.json.
+
+The map itself is a document of kind "map" (storage/docs.py): its manifest is the
+document's data, and everything here lives in <world>/maps/<map id>/, which
+goes to the trash and comes back with the document.
+
+- Saving painted cells rewrites only the region files that hold a changed chunk,
+  each written whole and atomically. Chunks arrive already compressed and are
+  stored as they came, after checking that each one inflates to a chunk.
+- A chunk whose stored checksum doesn't match is damaged: it's left out when the
+  file is read, and the file it's in is never rewritten until the caller says to
+  (`overwrite_damaged`), so a save can't silently finish the damage.
+- Resizing builds the whole map again in a folder beside it and swaps the two;
+  a swap a crash stopped half-way is finished or undone at the next start
+  (recover_interrupted).
+
+One lock per map (the document's) covers every change here, with the manifest.
+"""
+
+import json
+import os
+import secrets
+import shutil
+from array import array
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+from app import doc_kinds, map_format, maps
+from app.map_format import CELLS, CHUNK, GROUND, POLITICAL, REGION_SIDE
+from app.models import Document
+from app.storage import atomic, docs, paths, worlds
+from app.storage.worlds import NotFound
+
+LAYER_KINDS = {"ground": GROUND, "political": POLITICAL}
+KIND_LAYERS = {kind: layer for layer, kind in LAYER_KINDS.items()}
+_RESIZING, _OLD, _MARKER = ".resize", ".old", "resize.json"
+
+
+class MapError(ValueError):
+    """A request the map can't take, in words for the person."""
+
+
+class Damaged(Exception):
+    """Region files touched by a change hold damaged chunks (or can't be read at
+    all). Nothing was written."""
+
+    def __init__(self, layer: str, chunks: list[list[int]], regions: list[list[int]]):
+        super().__init__("damaged map chunks")
+        self.layer, self.chunks, self.regions = layer, chunks, regions
+
+
+class CropsContent(Exception):
+    """A resize would cut off painted cells or placed things, and wasn't confirmed."""
+
+    def __init__(self, lost: dict[str, int]):
+        super().__init__("the resize cuts off content")
+        self.lost = lost
+
+
+class OverlaysConflict(Exception):
+    def __init__(self, current: dict[str, Any]):
+        super().__init__("the overlays have changed since the revision being edited")
+        self.current = current
+
+
+def get_map(world_id: str, map_id: str) -> Document:
+    doc = docs.get_doc(world_id, map_id)
+    if doc.kind != "map":
+        raise NotFound(f"map {map_id!r} not found")
+    return doc
+
+
+def create_map(world_id: str, title: str, width: int, height: int, folder_id: str = "") -> Document:
+    """A new, unpainted map. It has no files of its own until something is painted."""
+    data = {"width": maps.clean_side(width, "width"), "height": maps.clean_side(height, "height"),
+            "seed": secrets.randbits(32)}
+    return docs.create_doc(world_id, "map", title, data, folder_id)
+
+
+# --- region files ---
+
+def region_list(world_id: str, map_id: str) -> dict[str, list[list[int]]]:
+    """Which region files each layer has: {"ground": [[rx, ry], …], "political": […]}."""
+    found: dict[str, list[list[int]]] = {}
+    for layer in paths.MAP_LAYERS:
+        found[layer] = sorted(_regions_in(paths.map_layer_dir(world_id, map_id, layer)))
+    return found
+
+
+def _regions_in(folder: Path) -> list[list[int]]:
+    if not folder.is_dir():
+        return []
+    regions = []
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            match = paths.REGION_FILE.match(entry.name)
+            if match and entry.is_file():
+                regions.append([int(match.group(1)), int(match.group(2))])
+    return regions
+
+
+def region_bytes(world_id: str, map_id: str, layer: str, rx: int, ry: int) -> bytes:
+    """A region file as it is on disk; the reader checks each chunk (map/format.js)."""
+    try:
+        return atomic.read_bytes(paths.region_file(world_id, map_id, layer, rx, ry))
+    except FileNotFoundError:
+        raise NotFound(f"map region {rx}.{ry} not found")
+
+
+def _read_region(path: Path, kind: int) -> map_format.Region | None:
+    """The region at `path`, None if there's no file. A file that isn't a region of
+    this kind and shape raises FormatError."""
+    try:
+        data = atomic.read_bytes(path)
+    except FileNotFoundError:
+        return None
+    region = map_format.read_region(data)
+    if region.kind != kind or region.side != REGION_SIDE:
+        raise map_format.FormatError("This region file doesn't belong to this layer.")
+    return region
+
+
+def save_chunks(world_id: str, map_id: str, body: bytes, overwrite_damaged: bool = False) -> dict[str, Any]:
+    """Store the chunks of a chunk pack (map_format). An empty chunk makes that
+    chunk absent again. Raises FormatError (not a chunk pack), MapError (a chunk
+    outside the map) or Damaged; in each case nothing was written."""
+    kind, items = map_format.read_chunk_pack(body)
+    layer = KIND_LAYERS[kind]
+    with docs.doc_lock(world_id, map_id):
+        doc = get_map(world_id, map_id)
+        across, down = maps.chunks_across(doc.data["width"]), maps.chunks_across(doc.data["height"])
+        by_region: dict[tuple[int, int], dict[int, bytes]] = defaultdict(dict)
+        for cx, cy, payload in items:
+            if cx >= across or cy >= down:
+                raise MapError("A chunk in this save is outside the map.")
+            rx, ry, index = map_format.region_of(cx, cy)
+            by_region[(rx, ry)][index] = payload
+        # Every touched file is read and checked before any is written.
+        files: dict[Path, bytes] = {}
+        bad_chunks: list[list[int]] = []
+        bad_regions: list[list[int]] = []
+        for (rx, ry), changed in sorted(by_region.items()):
+            path = paths.region_file(world_id, map_id, layer, rx, ry)
+            chunks: dict[int, bytes] = {}
+            try:
+                region = _read_region(path, kind)
+            except map_format.FormatError:
+                region = None
+                bad_regions.append([rx, ry])
+            if region is not None:
+                chunks = dict(region.chunks)
+                bad_chunks += [[rx * REGION_SIDE + i % REGION_SIDE, ry * REGION_SIDE + i // REGION_SIDE]
+                               for i in region.corrupt if i not in changed]
+            for index, payload in changed.items():
+                if payload:
+                    chunks[index] = payload
+                else:
+                    chunks.pop(index, None)
+            files[path] = map_format.write_region(kind, chunks)
+        if (bad_chunks or bad_regions) and not overwrite_damaged:
+            raise Damaged(layer, bad_chunks, bad_regions)
+        for path, data in files.items():
+            atomic.write_bytes(path, data)
+    worlds.touch(world_id)
+    return {"layer": layer, "chunks": len(items), "regions": [list(key) for key in sorted(by_region)]}
+
+
+# --- overlays.json ---
+
+def _pretty(value: Any, pad: str = "") -> str:
+    """JSON with one line per item (a pin, a stamp), so a file of 20,000 stamps
+    can still be read by hand and is half the size indent=2 would make it."""
+    if isinstance(value, dict) and any(isinstance(v, list) for v in value.values()):
+        inner = pad + "  "
+        parts = [f"{inner}{json.dumps(key)}: {_pretty(v, inner)}" for key, v in value.items()]
+        return "{\n" + ",\n".join(parts) + "\n" + pad + "}"
+    if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
+        inner = pad + "  "
+        return "[\n" + ",\n".join(inner + _pretty(v, inner) for v in value) + "\n" + pad + "]"
+    return json.dumps(value, ensure_ascii=False, separators=(", ", ": "))
+
+
+def overlays_bytes(data: dict[str, Any]) -> bytes:
+    return (_pretty(data) + "\n").encode("utf-8")
+
+
+def get_overlays(world_id: str, map_id: str) -> dict[str, Any]:
+    """The map's overlays, checked; a map with nothing placed has no file yet."""
+    get_map(world_id, map_id)
+    return maps.clean_overlays(atomic.read_json(paths.map_overlays_file(world_id, map_id)) or {})
+
+
+def save_overlays(world_id: str, map_id: str, data: Any, base_revision: int | None = None) -> dict[str, Any]:
+    """Replace the overlays. Raises maps.InvalidOverlays, or OverlaysConflict when
+    `base_revision` isn't the revision on disk."""
+    with docs.doc_lock(world_id, map_id):
+        get_map(world_id, map_id)
+        path = paths.map_overlays_file(world_id, map_id)
+        current = atomic.read_json(path) or {}
+        revision = current.get("revision", 0) if isinstance(current, dict) else 0
+        if base_revision is not None and base_revision != revision:
+            raise OverlaysConflict(maps.clean_overlays(current))
+        cleaned = maps.clean_overlays(data)
+        cleaned["revision"] = revision + 1
+        atomic.write_bytes(path, overlays_bytes(cleaned))
+    worlds.touch(world_id)
+    return cleaned
+
+
+# --- resize ---
+
+class _Plane:
+    """One value per cell for a whole layer, padded to whole chunks: `size` bytes
+    a cell, rows of `across * CHUNK` cells."""
+
+    def __init__(self, across: int, down: int, size: int, fill: int = 0):
+        self.across, self.down, self.size = across, down, size
+        self.row = across * CHUNK * size
+        self.cells = bytearray(bytes([fill]) * (self.row * down * CHUNK)) if fill else bytearray(self.row * down * CHUNK)
+
+    def put_chunk(self, cx: int, cy: int, raw: bytes) -> None:
+        width = CHUNK * self.size
+        start = cy * CHUNK * self.row + cx * width
+        for r in range(CHUNK):
+            at = start + r * self.row
+            self.cells[at:at + width] = raw[r * width:(r + 1) * width]
+
+    def chunk(self, cx: int, cy: int) -> bytes:
+        width = CHUNK * self.size
+        start = cy * CHUNK * self.row + cx * width
+        return b"".join(self.cells[start + r * self.row:start + r * self.row + width] for r in range(CHUNK))
+
+    def painted(self, x0: int, y0: int, x1: int, y1: int) -> int:
+        """Cells that aren't 0 in the rectangle (x1 and y1 excluded)."""
+        if x1 <= x0 or y1 <= y0:
+            return 0
+        count = 0
+        for y in range(y0, y1):
+            row = self.cells[y * self.row + x0 * self.size:y * self.row + x1 * self.size]
+            count += (x1 - x0) - (row.count(0) if self.size == 1 else array("H", bytes(row)).count(0))
+        return count
+
+    def copy_from(self, other: "_Plane", dx: int, dy: int, width: int, height: int, old_width: int, old_height: int) -> None:
+        """The other plane's picture, moved by (dx, dy) cells, wherever it lands
+        inside this one's width x height."""
+        x0, x1 = max(0, dx), min(width, old_width + dx)
+        y0, y1 = max(0, dy), min(height, old_height + dy)
+        if x1 <= x0:
+            return
+        for y in range(y0, y1):
+            src = (y - dy) * other.row + (x0 - dx) * self.size
+            dst = y * self.row + x0 * self.size
+            self.cells[dst:dst + (x1 - x0) * self.size] = other.cells[src:src + (x1 - x0) * self.size]
+
+
+def _load_layer(folder: Path, kind: int, planes: list[_Plane], layer: str) -> None:
+    """Every chunk of a layer's region files into the planes (ground: terrain and
+    elevation; political: one). Damage is an error: a resize rewrites every file."""
+    bad_chunks, bad_regions = [], []
+    across, down = planes[0].across, planes[0].down
+    for rx, ry in sorted(_regions_in(folder)):
+        try:
+            region = _read_region(folder / f"r.{rx}.{ry}.bin", kind)
+        except map_format.FormatError:
+            bad_regions.append([rx, ry])
+            continue
+        if region is None:
+            continue
+        bad_chunks += [[rx * REGION_SIDE + i % REGION_SIDE, ry * REGION_SIDE + i // REGION_SIDE] for i in region.corrupt]
+        for index, payload in region.chunks.items():
+            cx, cy = rx * REGION_SIDE + index % REGION_SIDE, ry * REGION_SIDE + index // REGION_SIDE
+            if cx >= across or cy >= down:
+                continue  # beyond the map: nothing shows it
+            raw = map_format.unpack_chunk(payload)
+            if kind == GROUND:
+                planes[0].put_chunk(cx, cy, raw[:CELLS])
+                planes[1].put_chunk(cx, cy, raw[CELLS:])
+            else:
+                planes[0].put_chunk(cx, cy, raw)
+    if bad_chunks or bad_regions:
+        raise Damaged(layer, bad_chunks, bad_regions)
+
+
+def _region_files(folder: Path, kind: int, planes: list[_Plane], default: bytes) -> dict[Path, bytes]:
+    """The planes as region files; chunks that read as an absent one are left out."""
+    regions: dict[tuple[int, int], dict[int, bytes]] = defaultdict(dict)
+    for cy in range(planes[0].down):
+        for cx in range(planes[0].across):
+            raw = b"".join(plane.chunk(cx, cy) for plane in planes)
+            if raw != default:
+                rx, ry, index = map_format.region_of(cx, cy)
+                regions[(rx, ry)][index] = map_format.pack_chunk(raw)
+    return {folder / f"r.{rx}.{ry}.bin": map_format.write_region(kind, chunks) for (rx, ry), chunks in regions.items()}
+
+
+def _political_folders(folder: Path) -> list[str]:
+    """The political layer's folders: "base" and, later, each keyframe's."""
+    political = folder / "political"
+    if not political.is_dir():
+        return []
+    return sorted(entry.name for entry in os.scandir(political) if entry.is_dir())
+
+
+def resize(world_id: str, map_id: str, width: int, height: int, anchor: str = "nw", confirm: bool = False) -> Document:
+    """Extend or crop the map; `anchor` says which part of the old picture stays
+    put. Raises MapError, Damaged, or CropsContent when painted cells, pins or
+    stamps would be cut off and `confirm` isn't set."""
+    width, height = maps.clean_side(width, "width"), maps.clean_side(height, "height")
+    if anchor not in maps.ANCHORS:
+        raise MapError("Unknown anchor.")
+    with docs.doc_lock(world_id, map_id):
+        get_map(world_id, map_id)
+        folder = paths.map_dir(world_id, map_id)
+        _settle(world_id, map_id)   # a resize a crash stopped is finished or undone first
+        doc = get_map(world_id, map_id)
+        old_w, old_h = doc.data["width"], doc.data["height"]
+        if (old_w, old_h) == (width, height):
+            return doc
+        if not folder.exists():   # nothing painted or placed yet: only the size changes
+            doc = _set_size(world_id, doc, width, height)
+            worlds.touch(world_id)
+            return doc
+        staged = folder.with_name(folder.name + _RESIZING)
+        dx, dy = maps.anchor_offset(anchor, old_w, width, 0), maps.anchor_offset(anchor, old_h, height, 1)
+        old_across, old_down = maps.chunks_across(old_w), maps.chunks_across(old_h)
+        across, down = maps.chunks_across(width), maps.chunks_across(height)
+        elevation = doc.data["default_elevation"]
+        kept = (max(0, -dx), max(0, -dy), min(old_w, width - dx), min(old_h, height - dy))  # of the old picture
+        lost = {"cells": 0, "territory": 0, "pins": 0, "stamps": 0}
+        files: dict[Path, bytes] = {}
+
+        layers = [("ground", "ground", GROUND)] + [
+            ("political", f"political/{name}", POLITICAL) for name in _political_folders(folder)]
+        for layer, rel, kind in layers:
+            if not _regions_in(folder / rel):
+                continue
+            sizes = [(1, 0), (1, elevation)] if kind == GROUND else [(2, 0)]
+            before = [_Plane(old_across, old_down, size, fill) for size, fill in sizes]
+            _load_layer(folder / rel, kind, before, layer)
+            gone = before[0].painted(0, 0, old_w, old_h) - before[0].painted(*kept)
+            lost["cells" if kind == GROUND else "territory"] += gone
+            after = [_Plane(across, down, size, fill) for size, fill in sizes]
+            for old, new in zip(before, after):
+                new.copy_from(old, dx, dy, width, height, old_w, old_h)
+            files.update(_region_files(staged / rel, kind, after, map_format.default_raw(kind, elevation)))
+            del before, after
+
+        overlays = atomic.read_json(folder / "overlays.json")
+        if overlays is not None:
+            overlays = maps.clean_overlays(overlays)
+            for layer_ in overlays["layers"]:
+                moved = [{**pin, "x": pin["x"] + dx, "y": pin["y"] + dy} for pin in layer_["pins"]]
+                layer_["pins"] = [pin for pin in moved if 0 <= pin["x"] <= width and 0 <= pin["y"] <= height]
+                lost["pins"] += len(moved) - len(layer_["pins"])
+            moved = [{**stamp, "x": stamp["x"] + dx, "y": stamp["y"] + dy} for stamp in overlays["stamps"]]
+            # A stamp is placed by its top-left cell and may hang over the top or left
+            # edge: it's cut off only when even the largest stamp would be wholly outside.
+            reach = -maps.MAX_STAMP_SIDE
+            overlays["stamps"] = [stamp for stamp in moved if reach < stamp["x"] < width and reach < stamp["y"] < height]
+            lost["stamps"] += len(moved) - len(overlays["stamps"])
+            overlays["revision"] += 1
+            files[staged / "overlays.json"] = overlays_bytes(overlays)
+
+        if any(lost.values()) and not confirm:
+            raise CropsContent(lost)
+
+        # The new size goes in with the new files, so a swap that stops half-way
+        # can be finished: these files are only right for that size.
+        files[staged / _MARKER] = json.dumps({"width": width, "height": height}).encode("utf-8")
+        try:
+            atomic.write_staged(files)
+        except BaseException:
+            shutil.rmtree(staged, ignore_errors=True)
+            raise
+        old = folder.with_name(folder.name + _OLD)
+        atomic._retrying(lambda: os.rename(folder, old))
+        atomic._retrying(lambda: os.rename(staged, folder))
+        doc = _finish_resize(world_id, doc, width, height)
+    worlds.touch(world_id)
+    return doc
+
+
+def _set_size(world_id: str, doc: Document, width: int, height: int) -> Document:
+    doc.data = doc_kinds.clean_data("map", {**doc.data, "width": width, "height": height})
+    return docs.save_doc(world_id, doc)
+
+
+def _finish_resize(world_id: str, doc: Document, width: int, height: int) -> Document:
+    """After the swap: the manifest takes the new size, then the marker and the
+    old files go."""
+    folder = paths.map_dir(world_id, doc.id)
+    doc = _set_size(world_id, doc, width, height)
+    try:
+        (folder / _MARKER).unlink()
+    except FileNotFoundError:
+        pass
+    old = folder.with_name(folder.name + _OLD)
+    if old.exists():
+        atomic._retrying(lambda: shutil.rmtree(old))
+    return doc
+
+
+def _settle(world_id: str, map_id: str) -> str:
+    """Finish or undo a resize of this map that a crash stopped. Called under the
+    map's lock. Returns what was done ("" = nothing to do)."""
+    folder = paths.map_dir(world_id, map_id)
+    staged, old = folder.with_name(folder.name + _RESIZING), folder.with_name(folder.name + _OLD)
+    done = ""
+    if old.exists() and not folder.exists():
+        # Stopped between the two renames: the map is as it was.
+        atomic._retrying(lambda: os.rename(old, folder))
+        done = "put the map's files back"
+    elif old.exists():
+        marker = atomic.read_json(folder / _MARKER)
+        try:
+            if not isinstance(marker, dict):
+                raise KeyError(_MARKER)
+            _finish_resize(world_id, get_map(world_id, map_id), marker["width"], marker["height"])
+            done = "finished a resize"
+        except (NotFound, KeyError, ValueError):
+            shutil.rmtree(old, ignore_errors=True)   # nothing left to finish it for
+            done = "removed a resize's leftovers"
+    if staged.exists():
+        shutil.rmtree(staged, ignore_errors=True)   # never swapped in: the map is as it was
+        done = done or "dropped an unfinished resize"
+    return done
+
+
+def recover_interrupted() -> list[str]:
+    """Resizes a crash stopped, in every world: one that hadn't swapped its folders
+    yet is dropped (the map is as it was); one that had is finished. Returns what
+    was done, for the log."""
+    done: list[str] = []
+    root = paths.worlds_dir()
+    if not root.is_dir():
+        return done
+    for world in sorted(p for p in root.iterdir() if p.is_dir()):
+        folder = world / "maps"
+        if not folder.is_dir():
+            continue
+        names = {entry.name[:-len(suffix)] for entry in folder.iterdir()
+                 for suffix in (_RESIZING, _OLD) if entry.name.endswith(suffix)}
+        for map_id in sorted(names):
+            try:
+                with docs.doc_lock(world.name, map_id):
+                    what = _settle(world.name, map_id)
+            except (paths.InvalidId, OSError):
+                continue
+            if what:
+                done.append(f"{world.name}/{map_id}: {what}")
+    return done
+
+
+# --- the terrain library ---
+
+def terrains(world_id: str) -> dict[str, Any]:
+    """The world's terrains, checked; {"terrains": []} when it has none yet."""
+    data = atomic.read_json(paths.map_terrains_file(world_id))
+    return maps.TerrainLibrary.model_validate(data or {}).model_dump(mode="json")

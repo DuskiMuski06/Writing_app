@@ -327,6 +327,7 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 - **Marks in timeline entries' notes:** they're counted in "Mentioned in" and not marked. If you want them marked; it was outside P3, the card editor.
 - **Typing with 1,000 links in a long chapter** measured 41 ms on mains on 2026-11-05, over the 30 ms target, and the same on the code before the job (§17): when it feels slow on a real chapter, or if the machine's other numbers come back to §16's.
 - **`f6_speed`** reported a graph of 0 cards: fixed in §20 (Phase 1), where graph speed was measured again.
+- **`map1_open` and `map_speed` have never been run** (§20, Phase 2: the fast tier only, by the user's choice): the map's pane is unverified in a browser and the pan, zoom, opening and memory targets are unmeasured. They run before Phase 3 if the user says so, and in the final full tier at the latest.
 
 **Deferred from Finding (§13), Story planning (§14) and World styles (§12), each with its trigger:**
 - **Cheaper drawing for big graphs** (partly done in §20, Phase 1: the lines are painted on a canvas, cards are in the page only while in view, and the layout runs in a worker; what's left is the blur behind each card, a look, still yours to decide) (F6 (c): fewer elements per card, or drawing in slices so Cancel works while drawing): a real world of about 1,000 cards where you use the mentions layer. Until then a drawing over 25,000 elements asks first and says it may freeze the tab (§14, "The graph's size question"); an approved one is an accepted known limit.
@@ -393,7 +394,7 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 - `window.worldbuilder` exposes the store and workspace for assertions, e.g. `worldbuilder.store.sessions.get(id).status`.
 
 ### Test times (updated 2026-11-11)
-- The fast tier (`pytest -m "not slow"`) takes 147 to 187 s (690 tests since §20's Phase 1; 187 s on 2026-11-12). It was 91 to 135 s when the testing policy was written.
+- The fast tier (`pytest -m "not slow"`) takes 147 to 187 s (820 tests since §20's Phase 2; 162 s on 2026-11-13). It was 91 to 135 s when the testing policy was written.
 - The full tier takes about 2,000 s without `f6_limit`, which adds about 800 s.
 
 ### Style of the codebase
@@ -6117,15 +6118,16 @@ Written for Jose, 2026-11-11. Branch `panes`, from `master` at `ba5bb47`, not me
 
 Two parts, from a written brief of 2026-11-11: (A) make the existing views faster with nothing else changed, and (B) maps painted in the app as pixel art, linked to cards and to the timeline. Phases 0 to 7, one or more commits per phase, the user's go-ahead between phases. The plan and the user's decisions are in `MAPS_PLAN.md` (Phase 0, 2026-11-11). Branch `maps-performance` from `master` at `4674f56`, which is `panes` merged by fast-forward on 2026-11-12 at the user's word ("Merge panes, then branch"). Not merged: merges are the user's call.
 
-> **Status (2026-11-12):** Phase 1 (performance groundwork) built and committed. Phase 2 (map storage and engine) waits for the go-ahead.
+> **Status (2026-11-13):** Phase 2 (map storage and engine) built and committed. Its server side is tested; **its pane has not been run in a browser yet** (`map1_open` and `map_speed` are written and unrun, by the user's choice of tests). Phase 3 (painting) waits for the go-ahead.
 
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
 | Phase 0. Survey and plan (`MAPS_PLAN.md`) | in Phase 1's commit | done 2026-11-11 |
-| Phase 1. Performance groundwork | this commit | done 2026-11-12 |
-| Phase 2. Map storage and engine | | next |
-| Phases 3–7 | | |
+| Phase 1. Performance groundwork | `f95bd3b` | done 2026-11-12 |
+| Phase 2. Map storage and engine | this commit | built 2026-11-13; not yet run in a browser |
+| Phase 3. Painting | | next |
+| Phases 4–7 | | |
 
 ### Module → tests and Edge checks (started here; every new module is added)
 There was no single table before: each job's brief carried its own. This one covers what this job adds or changes.
@@ -6139,7 +6141,13 @@ There was no single table before: each job's brief carried its own. This one cov
 | `static/js/timeline_axis.js` | `test_timelines` (the stacking rules, unchanged) | `s4_timeline`, `s5_overlays`, `s5_echo`, `s4_oldtimeline`, `s5_toolbar`, `b5_export`, `pa2_context` | `s4_speed`, `s5_speed` |
 | `static/js/graphlayout.js` (new), `static/js/workers/graphlayout.js` (new) | `test_shared_js` (`perf_test.mjs`) | `f6_oldtree`, `f6_limit` (full tier) | `f6_speed` |
 | `static/js/kinds/relations.js` | `test_shared_js` (the line clipping), `test_graph` (the server's side) | `f6_graph`, `f6_oldtree`, `f6_limit` (full tier), `d2regress`, `styles_extremes`, `pa2_context` | `f6_speed` |
-| `static/js/spatialgrid.js`, `lrucache.js`, `workerpool.js` (new) | `test_shared_js` (`tests/js/shared_test.mjs`) | through `f6_graph` (grid, pool); `lrucache.js` has no user yet (Phase 2) | |
+| `static/js/spatialgrid.js`, `lrucache.js`, `workerpool.js` (new) | `test_shared_js` (`tests/js/shared_test.mjs`) | through `f6_graph` (grid, pool); `lrucache.js` and the pool through `map1_open` (`map/renderer.js`) | |
+| `app/map_format.py`, `static/js/map/format.js` (new, Phase 2) | `test_map_format` (new; also runs `tests/js/map_format_test.mjs`, each side reading the other's bytes) | `map1_open` (new; not yet run) | `map_speed` (new; not yet run) |
+| `app/maps.py`, `storage/maps.py`, `routes/maps.py` (new); `storage/paths.py`, `doc_kinds.py`, `storage/docs.py`, `storage/trash.py`, `main.py`, `search.py` | `test_maps` (new) | `map1_open` | `map_speed` (saves) |
+| `storage/backups.py`, `storage/restore.py`, `export.py` (maps); `backups.js`, `restore.js` (the count) | `test_backups`, `test_restore`, `test_export` | `b1_backups`, `b2_restore`, `b5_export` | |
+| `static/js/map/tiles.js`, `map/model.js`, `map/session.js` (new) | `test_map_js` (new; `tests/js/map_test.mjs`) | `map1_open` | `map_speed` |
+| `static/js/map/renderer.js`, `map/view.js`, `kinds/map.js`, `workers/mapchunks.js` (new); `workspace.css`, `partials/icons.html`, `trash.js`, `app.js` | none: they need a page | `map1_open` | `map_speed` |
+| `tests/synthetic_world.py` (`--map`) | | builds the map `map1_open` and `map_speed` open | |
 
 ### Phase 1: baseline (before any change, 2026-11-12)
 Measured on the code at `4674f56`, served from a git worktree, on scratch data: a copy of the worlds folder plus the synthetic world (2,012 cards; built once this job, 73 s with its manuscript, kept and copied). Headless Edge, mains power. Two gaps were filled first, as the plan said: nothing measured the sidebar (new script `tests/browser/pf1_speed.py`), and `f6_speed` reported a graph of 0 cards. **`f6_speed`'s fault:** a layout of more than 100 cards shows its progress in the message box, and the script took that box for a finished drawing. It now waits for the drawing, and also pans at 100% zoom.
@@ -6306,3 +6314,104 @@ All on the synthetic world (2,012 cards), headless Edge, mains, 2026-11-12; "bef
 - **All four styles:** only Ember Tide, as the policy says; the sidebar, the timeline and the graph aren't new surfaces. The lines' colours are read from each style's own tokens; checklist 50.9 covers the look.
 
 **Before another phase like this:** keep the tally from the first run, and ask at 8 minutes, not at 32.
+
+### Phase 2: as built (2026-11-13)
+
+> **Not verified in a browser.** By the user's choice of tests for this phase (fast tier only), the Edge check `map1_open` and the speed script `map_speed` were written but never run, and nothing else was opened in Edge. The server side is covered by pytest; the map's arithmetic, its cells in memory and the one-editor rule are covered by Node tests; the pane itself (`map/view.js`, `map/renderer.js`, `kinds/map.js`, `workers/mapchunks.js`, the CSS) has only been read, not run. Both scripts run in the final full tier at the latest.
+
+**The formats** (`app/map_format.py`, and its twin `static/js/map/format.js`; both read and write the same bytes, checked against each other by a test).
+- **A region file** is the brief's format with the user's change: magic `WMRG`, version 1, chunk size 64, **8 chunks a side** (read from the header, never assumed), kind (1 ground, 2 political), a table of 64 entries (offset, length, CRC-32), then each chunk's zlib stream. A chunk is always 8,192 raw bytes: 4,096 terrain bytes then 4,096 elevation bytes, or 4,096 little-endian `u16` territory values.
+- **The CRC is of the stored (compressed) bytes,** so a file can be checked without inflating anything. A chunk that fails it, or whose table entry points outside the file, is listed as damaged and left out; the rest of the file reads normally.
+- **A chunk pack** is what the browser sends to save: magic `WMCH`, the kind, a count, then for each chunk its place in the map and its zlib stream (empty: the chunk becomes absent again). The server inflates each one with a ceiling of 8,192 bytes before storing it as it came.
+
+**The manifest and the other files** (`app/maps.py`).
+- **A map is a document of kind `map`** (decision 2). Its `data`: width and height (64 to 4096), default elevation (128), sea level, light direction, seed, the terrain table (cell value n is `terrains[n-1]`, an id in the world's library; at most 255), the territory table (number, card, colour), parent map, where the view was left (the cell in the middle and the zoom), and whether the cell grid is on.
+- **Only their own endpoints change** the size (resize), the seed, the two tables and the parent map; the generic document PATCH refuses them. The tables and the parent get their endpoints with painting (Phase 3), the political layer (Phase 6) and nested maps (Phase 5).
+- **`maps/<id>/overlays.json`:** a revision, overlay layers (id, name, visible, locked, opacity, pins) and stamp instances (id, library stamp, top-left cell, flip). Pins and stamps are defined now because the synthetic map needs them; regions, paths, labels and rivers are added by Phases 4 and 5. It is written with one line per pin or stamp, so a file of 20,000 stamps is about 1.9 MB and can still be read by hand (`indent=2` would roughly double it).
+- **`map_library/terrains.json`:** each terrain's id, name, ramp of 3 to 6 colours, blend priority, water flag and optional outline colour. Phase 2 only reads it; the built-in terrains and editing are Phase 3.
+
+**Storage** (`storage/maps.py`, `storage/paths.py`).
+- **Saving chunks** rewrites only the region files that hold a changed chunk, each written whole through `atomic.write_bytes` (temp file, `fsync`, `os.replace`). Every touched file is read and checked before any is written.
+- **A damaged chunk is never silently written over:** a save into a region file that holds one (or that can't be read at all) is refused with 409 and the damaged chunks' places, unless the save itself replaces that chunk or is sent again with `overwrite_damaged`.
+- **Resize** (extend or crop, nine anchors) builds every layer again in `maps/<id>.resize/`, then swaps the folders and saves the new size. A resize that would cut off painted cells, territory, pins or stamps is refused with the counts until it's confirmed. A swap a crash stopped half-way is finished or undone at the next start (`recover_interrupted`, called beside the restore's own).
+- **A map with nothing painted or placed has no folder,** only its document.
+- **One lock per map** (the document's) covers chunk saves, overlays and resize.
+
+**The API** (`routes/maps.py`): `POST /maps` (name and size), `GET /maps/{id}` (the manifest, which region files exist, the world's terrains), `GET /maps/{id}/regions/{layer}/{rx}/{ry}` (a region file as it is on disk, never cached), `PUT /maps/{id}/chunks` (a chunk pack), `GET` and `PUT /maps/{id}/overlays` (a stale save is refused with the current overlays), `POST /maps/{id}/resize`, `GET /map-library/terrains`. Listing, renaming, moving to a folder and deleting are the documents' own endpoints, since a map is one.
+
+**Data safety.**
+- **Trash:** deleting a map moves its document and `maps/<id>/` into one trash entry; restoring brings both back, as a copy under a new id if the id was taken meanwhile.
+- **No version history and no Duplicate** (decisions 4 and 8): a map's saves keep no versions, and its menu has neither item.
+- **Backups** already copy every file; region files are stored uncompressed in the zip (they're compressed already), a resize's working folders are left out, and each world's line counts its maps.
+- **Restore** has a rule for every new file: `overlays.json` and `terrains.json` against their models; a region file by its name, its header, the layer its folder says, every chunk's CRC, and every chunk inflating. A map is recovered from a backup as a copy with its folder, as a language is.
+- **Markdown export:** the README lists the maps, and each gets `Maps/<title>.md` with its size, its parent, its pins by layer (linked to their cards) and a count of stamps.
+
+**In the browser** (none of it run yet; see the note above).
+- **`map/tiles.js`:** the zoom steps (12.5% to 1600%) and how cells become pixels. The picture is made of 64-pixel tiles. At 100% and above a tile is one chunk, drawn enlarged by a whole number with smoothing off. Below 100% each halving has its own tiles, where a pixel takes the terrain most of its cells have (on a tie, the one that got to that count first), never a blend.
+- **`workers/mapchunks.js`** (through `workerpool.js`): inflates a region file into planes of cells, and turns cells into tile pictures (`ImageBitmap`s), 16 to a job.
+- **`map/model.js`:** the whole map's cells in typed arrays (terrain, elevation, and territory once there is any: 64 MiB at 4096 × 4096), the chunks changed since the last save, and the damaged chunks.
+- **`map/renderer.js`:** one canvas. A frame draws only the tiles in view from an LRU cache with a byte budget (`lrucache.js`, 96 MB); a tile not made yet is drawn from a coarser one. The coarsest level is made for the whole map as it loads and kept: it is the fallback and the minimap. Changed cells mark their tiles stale, and the old picture stays up until the new one arrives. Optional cell lines from 600%.
+- **`map/view.js`:** the pane. Regions load nearest the middle of the view first. Drag, middle-drag and arrow keys pan; the wheel zooms at the pointer; a touchpad's two fingers pan and its pinch zooms; plus, minus and 0; a minimap; where the view was left is saved after a pause.
+- **`map/session.js`:** one editor per map across panes and windows over a `BroadcastChannel`. The others say "being edited in another pane or window", offer Take over editing (the editor saves first, then lets go), load what the editor saves, and one of them takes over when the editor closes.
+- **`kinds/map.js`:** the Maps group, New map (name, width, height), Resize map (size and a 3 × 3 choice of what stays put; a question before anything is cut off), delete.
+- **Phase 2 draws each terrain as one flat colour** (the middle of its ramp). Elevation, the political layer, pins and stamps are loaded and kept in memory but not drawn; they are Phases 3 to 6.
+
+**The synthetic map** (`python -m tests.synthetic_world <data dir> --map <world id>`, built by a Sonnet agent to a written brief): 4096 × 4096, every cell painted from seeded noise in 12 terrains ("Terrain A" to "Terrain L") with elevation, a political layer of 50 territories, 2,000 pins linked to cards and 20,000 stamps, titled "Map 01". Built once (4.4 s) into a copy of the kept 2,000-card world, and kept.
+
+| | |
+|---|---|
+| Ground layer | 64 region files, 8.1 MB in all (86 to 137 KB each; this noise compresses well, and cells with no pattern at all would reach about 0.5 MB a file) |
+| Political layer | 64 files, 0.2 MB |
+| `overlays.json` | 1.9 MB |
+
+### Phase 2: deviations from the brief and the plan, and why
+1. **Region files of 8 × 8 chunks, the manifest in the document, check names `map1_open`…:** the user's decisions of 2026-11-11 (`MAPS_PLAN.md`), not the brief's 16 × 16, `manifest.json` and `m1_map_open`.
+2. **Zoom counts the screen's own pixels, not CSS pixels.** On a display scaled to 125% or 150% a CSS pixel isn't a whole number of screen pixels, so cells would come out uneven; counting screen pixels keeps every cell a sharp square. The cost: at 150% scaling, 100% looks two-thirds the size.
+3. **The wheel zooms, as the brief says; in the canvas and the graph it pans and Ctrl+wheel zooms.** Two-finger scrolling on a touchpad arrives as the same event as a wheel, so the page guesses: whole notches straight up or down are a mouse. This needs your hands (checklist 51.6). If you'd rather the map followed the other views, it's a small change.
+4. **The pan and zoom target was not measured,** and nor were the opening times or the memory: `map_speed` wasn't run (your choice of tests). The brief's acceptance asks for the pan target measured in this phase; it is outstanding.
+5. **`map_library/terrains.json` is read-only for now,** and the map's terrain table has no endpoint yet (Phase 3). `map1_open` writes both files into the scratch data by hand.
+6. **`app/map_library.py` wasn't added** (the plan lists it for Phase 3); the terrain model is in `app/maps.py`. **`map/tiles.js` is one file more than the plan lists,** so the arithmetic is shared by the page and the worker and can run under Node.
+7. **A save that touches several region files isn't one transaction.** Each file is whole or untouched, but a crash between two leaves part of a stroke saved.
+8. **Each chunk save also touches `world.json`** (its "last changed" time), as every other save does; backups and the worlds list read it.
+9. **A resize can't be undone** and isn't in the trash; cropping asks first. A stamp hanging over the top or left edge is kept while any stamp of the largest size (128 cells) could still show.
+10. **Backups count maps by their folders,** so a map with nothing painted or placed isn't counted (counting exactly would mean reading every document file for each count). The line reads "3 documents, 1 map", though a map is also one of the documents.
+11. **The same map in two panes doesn't follow the other's view:** an overview beside a close-up is the point. Where a map was left is saved by whichever pane moved last.
+12. **A map resized in one window while another window has unsaved changes** reloads there and drops them. Today only resize itself changes a map, and it saves first in its own window; Phase 3's autosave keeps the gap to a second and a half.
+13. **`overlays.json` is replaced whole on a save** (with a revision check). Phase 5 can add finer endpoints if moving one pin of 2,000 turns out too heavy.
+
+### Phase 2: measured
+| What | Measured | Target |
+|---|---|---|
+| Save one chunk (a typical stroke), at the storage layer | median 31 ms, 95th percentile 43 ms, worst 47 ms (25 saves) | under 100 ms |
+| Save four chunks in two region files | median 44 ms, 95th percentile 64 ms, worst 65 ms (25 saves) | under 100 ms |
+| Build the synthetic map (once) | 4.4 s | |
+| Pan and zoom at every step; opening; memory | **not measured** (`map_speed` not run) | 55 frames a second, 95th percentile under 25 ms; 1.5 s and 4 s; 300 MB |
+
+The save times are `storage.maps.save_chunks` called directly on a scratch copy outside OneDrive: reading the region file, checking it, writing it whole with `fsync`, and touching `world.json`. The request and the answer over HTTP are not in them (`map_speed` times those). By the arithmetic, memory for an open 4096 × 4096 map is 64 MiB of cells plus at most 96 MB of tile pictures plus the page's own heap, inside the 300 MB target; that is a sum, not a measurement.
+
+### Phase 2: open questions
+1. **The wheel** (deviation 3): keep wheel-zoom on the map, or follow the canvas and the graph?
+2. **Zoom in screen pixels** (deviation 2): right for pixel art, but say if 100% looking smaller on a scaled display bothers you.
+3. **A crop is final.** Should a resize that cuts something off first put the map as it was into the trash, so it can be brought back for 60 days? It would cost a copy of the map's files at each crop.
+4. **When to run `map1_open` and `map_speed`:** before Phase 3 builds on the pane, or at the final full tier? Phase 3's own check (`map2_paint`) will run the same pane, so faults would surface there, but mixed with painting's.
+5. **Still open from Phase 1:** graph labels as elements; the glass blur behind graph cards; the graph's size question; sliding timeline overlays on a pan. `f6_limit` still needs adapting before the final full tier.
+
+### Phase 2: tests
+**Budget: 5 minutes. Spent: about 250 s (4 minutes 10 seconds).** At 72 s, with the fast tier alone needing about 200 s, I asked what to run; you chose the fast tier only.
+
+| Run | Time | Result |
+|---|---|---|
+| `test_map_format` while it was written (Sonnet agent) | 4 s | 13 passed |
+| `test_backups`, `test_restore`, `test_export` while maps were wired in (Sonnet agent) | 35 s | 88 passed |
+| `test_maps` while it was written (Sonnet agent) | 33 s | 109 passed and 1 expected failure, which was a real fault: a stamp hanging over the top-left edge was dropped by a plain extension. Fixed; the test now passes as an ordinary one |
+| `test_map_js` while it was written (Sonnet agent) | 13 s | 29 tests passed. It questioned one tie-break in `tiles.js`: the comment was wrong, not the code, and both now say the same |
+| **Phase end: fast tier, once** | 162 s | **820 passed** (690 before: 13 new in `test_map_format`, 110 in `test_maps`, 1 in `test_map_js` running 29 Node tests, 6 in `test_backups`, `test_restore` and `test_export`) |
+| Save times at the storage layer (one script, 50 saves) | 2 s | the table above |
+| **Total** | **about 250 s (4 minutes 10 seconds)** | |
+
+**Deliberately not run** (your choice, to stay inside the budget):
+- **`map1_open`** (new, 44 cases, Ember Tide): written, compiles, never run. It also checks the synthetic map against the opening targets.
+- **`map_speed`** (new): written, never run. Pan and zoom at every step, opening, memory, saves over HTTP.
+- **`b1_backups`, `b2_restore`, `b5_export`** (the brief's "existing backup/export check"): their Python changed and is covered by the new pytest tests; their pages changed by one line each (the count of maps in a world's line).
+- **The slow pytest tests and every other Edge check:** the full tier.
+- **All four styles** (`map0_styles`): Phase 3, as the brief says.

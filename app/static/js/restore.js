@@ -13,7 +13,7 @@ import { dialogShell } from "./dialogs.js";
 const POLL_MS = 400;
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "an unknown date");
-const counts = (w) => `${plural(w.cards, "card")}, ${plural(w.documents, "document")}, ${plural(w.words, "word")}`;
+const counts = (w) => `${plural(w.cards, "card")}, ${plural(w.documents, "document")}, ${plural(w.words, "word")}${w.maps ? `, ${plural(w.maps, "map")}` : ""}`;
 
 function liveRegion() {
   const live = h("p", { class: "visually-hidden", role: "status", "aria-live": "polite" });

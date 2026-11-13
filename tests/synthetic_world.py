@@ -22,6 +22,9 @@ What it holds (the sizes the finding-and-connecting brief asks for):
   like the rest): written text for the 100-chapter plan, exactly
   MANUSCRIPT_WORDS words a chapter, and one chapter of LONG_CHAPTER_WORDS words
   in the other plan
+- with --map <world id> (--map-side N, default 4096; added to a world already
+  built): one fully painted map, "Map 01", with 12 terrains, 50 territories over
+  the whole picture, 2,000 pins and 20,000 stamps (fewer on a smaller map)
 
 Section text now and then repeats another card's title or alias, or a dictionary
 word, so mention and detection scans have something to find.
@@ -312,12 +315,201 @@ def add_manuscript(data_dir: Path, world_id: str, seed: int = 7) -> dict[str, in
     return written
 
 
+MAP_SIDE = 4096
+MAP_TERRAINS = 12
+MAP_TERRITORIES = 50
+MAP_PINS = 2000
+MAP_STAMPS = 20000
+MAP_STAMP_KINDS = 8
+LOW = 256  # the territories' Voronoi grid
+
+
+def _hex(r: float, g: float, b: float) -> str:
+    return "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
+
+
+def _noise(rng: random.Random, side: int, sizes: tuple, alphas: tuple):
+    """Smooth noise as a greyscale image: small random images, each stretched to
+    side x side with bicubic resampling and blended in, coarse to fine."""
+    from PIL import Image
+    acc = None
+    for n, alpha in zip(sizes, alphas):
+        n = max(2, min(n, side))
+        small = Image.frombytes("L", (n, n), bytes(rng.randrange(256) for _ in range(n * n)))
+        big = small.resize((side, side), Image.BICUBIC)
+        acc = big if acc is None else Image.blend(acc, big, alpha)
+    return acc
+
+
+def _plane_chunks(plane: bytes, side: int, width: int):
+    """Yield (cx, cy, raw bytes of that chunk) from a plane of `width` bytes a
+    cell, cut by slicing rows."""
+    from app.map_format import CHUNK
+    row = side * width
+    step = CHUNK * width
+    for cy in range(side // CHUNK):
+        for cx in range(side // CHUNK):
+            start = cy * CHUNK * row + cx * step
+            yield cx, cy, b"".join(plane[start + r * row:start + r * row + step] for r in range(CHUNK))
+
+
+def _write_layer(world_id: str, map_id: str, layer: str, keyframe: str, kind: int, chunks) -> tuple[int, int]:
+    """Group packed chunks into region files and write them. Returns (files, bytes)."""
+    from app import map_format
+    from app.storage import atomic, paths
+    regions: dict[tuple[int, int], dict[int, bytes]] = {}
+    for cx, cy, payload in chunks:
+        rx, ry, index = map_format.region_of(cx, cy)
+        regions.setdefault((rx, ry), {})[index] = payload
+    total = 0
+    for (rx, ry), held in sorted(regions.items()):
+        data = map_format.write_region(kind, held)
+        atomic.write_bytes(paths.region_file(world_id, map_id, layer, rx, ry, keyframe), data)
+        total += len(data)
+    return len(regions), total
+
+
+def add_map(data_dir: Path, world_id: str, seed: int = 7, side: int = MAP_SIDE) -> dict:
+    """One fully painted map, "Map 01", added to a world already built: ground
+    (terrain and elevation from seeded smooth noise), a political layer of 50
+    territories, pins linked to cards, and stamps. Smaller `side`s scale the pins
+    and stamps down. Returns a summary."""
+    import colorsys
+    import time
+    from PIL import Image, ImageOps
+    from app import doc_kinds, map_format, maps
+    from app.map_format import GROUND, POLITICAL
+    from app.models import Document, new_id
+    from app.storage import atomic, paths
+    from app.storage import docs as doc_store
+    from app.storage import maps as map_store
+
+    started = time.perf_counter()
+    paths.DATA_DIR = Path(data_dir).resolve()
+    if not (isinstance(side, int) and 64 <= side <= 4096 and side % 64 == 0):
+        raise ValueError("The side must be a multiple of 64 from 64 to 4096.")
+    if not paths.world_dir(world_id).is_dir():
+        raise ValueError(f"There is no world folder for {world_id!r} in {paths.DATA_DIR}.")
+    for doc in doc_store.all_docs(world_id):
+        if doc.kind == "map" and doc.title == "Map 01":
+            raise ValueError(f"The world already has a map titled 'Map 01' ({doc.id}); not adding a second.")
+    card_ids = sorted(p.stem for p in paths.cards_dir(world_id).glob("*.json"))
+    if not card_ids:
+        raise ValueError("The world has no cards to link pins and territories to.")
+    rng = random.Random(seed * 1000 + 5)
+
+    # The terrain library: 12 terrains, two of them water. An existing file is kept.
+    terrain_ids = [f"terrain-{chr(97 + i)}" for i in range(MAP_TERRAINS)]
+    library_path = paths.map_terrains_file(world_id)
+    existing = atomic.read_json(library_path)
+    if existing is not None:
+        have = [t.get("id") for t in existing.get("terrains", [])] if isinstance(existing, dict) else []
+        if sorted(have) != sorted(terrain_ids):
+            raise ValueError(f"{library_path} exists but does not hold exactly {terrain_ids[0]} to {terrain_ids[-1]}; left alone.")
+    else:
+        terrains = []
+        for i, tid in enumerate(terrain_ids):
+            hue = (0.58 if i == 0 else 0.5) if i < 2 else ((i - 2) * 0.09 + 0.02) % 1.0
+            ramp = [_hex(*colorsys.hls_to_rgb(hue, light, 0.55)) for light in (0.25, 0.4, 0.55, 0.72)]
+            terrains.append({"id": tid, "name": f"Terrain {chr(65 + i)}", "ramp": ramp, "priority": i, "is_water": i < 2})
+        library = maps.TerrainLibrary.model_validate({"terrains": terrains}).model_dump(mode="json")
+        atomic.write_json(library_path, library)
+
+    territories = [{"id": n + 1, "card_id": card_ids[n % len(card_ids)],
+                    "color": _hex(*colorsys.hls_to_rgb(rng.random(), rng.uniform(0.35, 0.65), 0.6))}
+                   for n in range(MAP_TERRITORIES)]
+    manifest = doc_kinds.clean_data("map", {
+        "width": side, "height": side, "seed": seed, "default_elevation": 128, "sea_level": 0,
+        "terrains": terrain_ids, "territories": territories})
+    doc = Document(id=new_id("Map 01"), kind="map", title="Map 01", data=manifest)
+    map_id = doc.id
+
+    # Ground: elevation is smooth noise, evened out so each band covers about the
+    # same area. The two lowest bands are the water terrains; the rest is ten bands
+    # of elevation mixed with a second noise field, so borders wander.
+    elevation = ImageOps.equalize(_noise(rng, side, (6, 12, 24, 48, 96, 192), (0, 0.4, 0.3, 0.22, 0.15, 0.1)))
+    other = ImageOps.equalize(_noise(rng, side, (5, 10, 20, 40, 80), (0, 0.4, 0.3, 0.2, 0.12)))
+    water = elevation.point([1 if v < 21 else 2 if v < 43 else 0 for v in range(256)])
+    land = ImageOps.equalize(Image.blend(elevation, other, 0.4)).point([3 + v * 10 // 256 for v in range(256)])
+    sea = elevation.point([0 if v < 43 else 255 for v in range(256)])
+    terrain_plane = Image.composite(land, water, sea).tobytes()
+    elevation_plane = elevation.tobytes()
+    del water, land, sea, other, elevation
+
+    # Territories: nearest of 50 seed points on a LOW x LOW grid, borders bent by
+    # a noise field, then stretched to the map's size.
+    low = min(LOW, side)
+    seeds = [(rng.uniform(0, low), rng.uniform(0, low)) for _ in range(MAP_TERRITORIES)]
+    bend_x = list(_noise(rng, low, (4, 8, 16), (0, 0.4, 0.3)).tobytes())
+    bend_y = list(_noise(rng, low, (4, 8, 16), (0, 0.4, 0.3)).tobytes())
+    amp = low * 0.1 / 128
+    labels = bytearray(low * low)
+    for _attempt in range(30):
+        for y in range(low):
+            for x in range(low):
+                i = y * low + x
+                px, py = x + (bend_x[i] - 128) * amp, y + (bend_y[i] - 128) * amp
+                labels[i] = 1 + min(range(MAP_TERRITORIES), key=lambda s: (seeds[s][0] - px) ** 2 + (seeds[s][1] - py) ** 2)
+        missing = [s for s in range(MAP_TERRITORIES) if (s + 1) not in labels]
+        if not missing:
+            break
+        for s in missing:  # a seed that won no cell is put somewhere else, deterministically
+            seeds[s] = (rng.uniform(0, low), rng.uniform(0, low))
+    else:
+        # Still short: hand each missing value one cell taken from the biggest territory.
+        for s in [s for s in range(MAP_TERRITORIES) if (s + 1) not in labels]:
+            counts = {v: labels.count(v) for v in set(labels)}
+            labels[labels.index(max(counts, key=counts.get))] = s + 1
+    low_plane = Image.frombytes("L", (low, low), bytes(labels)).resize((side, side), Image.NEAREST).tobytes()
+    political_plane = bytearray(side * side * 2)
+    political_plane[0::2] = low_plane
+    political_plane = bytes(political_plane)
+
+    # Region files.
+    ground_chunks = ((cx, cy, map_format.pack_chunk(map_format.ground_raw(t, e)))
+                     for (cx, cy, t), (_, _, e) in zip(_plane_chunks(terrain_plane, side, 1), _plane_chunks(elevation_plane, side, 1)))
+    ground_files, ground_bytes = _write_layer(world_id, map_id, "ground", "base", GROUND, ground_chunks)
+    political_chunks = ((cx, cy, map_format.pack_chunk(raw)) for cx, cy, raw in _plane_chunks(political_plane, side, 2))
+    political_files, political_bytes = _write_layer(world_id, map_id, "political", "base", POLITICAL, political_chunks)
+
+    # Overlays.
+    factor = (side / MAP_SIDE) ** 2
+    pin_count, stamp_count = max(1, round(MAP_PINS * factor)), max(1, round(MAP_STAMPS * factor))
+    pins = [{"id": f"pin-{n + 1:04d}", "x": round(rng.uniform(0, side), 2), "y": round(rng.uniform(0, side), 2),
+             "icon": "", "color": _hex(*colorsys.hls_to_rgb(rng.random(), 0.5, 0.7)),
+             "card_id": card_ids[n % len(card_ids)]} for n in range(pin_count)]
+    stamps = [{"id": f"stamp-{n + 1:05d}", "stamp": f"stamp-{rng.randint(1, MAP_STAMP_KINDS):02d}",
+               "x": rng.randrange(side), "y": rng.randrange(side), "flip": rng.random() < 0.5} for n in range(stamp_count)]
+    overlays = maps.clean_overlays({"layers": [{"id": "layer-01", "name": "Layer 01", "pins": pins}], "stamps": stamps})
+    overlay_data = map_store.overlays_bytes(overlays)
+    atomic.write_bytes(paths.map_overlays_file(world_id, map_id), overlay_data)
+
+    doc_store.save_doc(world_id, doc)  # last, so a map that shows up in the list is whole
+    summary = {
+        "map_id": map_id, "side": side,
+        "ground_files": ground_files, "ground_bytes": ground_bytes,
+        "political_files": political_files, "political_bytes": political_bytes,
+        "overlays_bytes": len(overlay_data), "pins": pin_count, "stamps": stamp_count,
+        "seconds": round(time.perf_counter() - started, 1),
+    }
+    print(summary)
+    return summary
+
+
 def main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("data_dir", type=Path, help="a scratch data/worlds folder (never the real data)")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--manuscript", metavar="WORLD_ID", help="add the written chapters to a world already built")
+    parser.add_argument("--map", metavar="WORLD_ID", help="add one fully painted map to a world already built")
+    parser.add_argument("--map-side", type=int, default=MAP_SIDE, help="the map's side in cells (a multiple of 64, up to 4096)")
     args = parser.parse_args(argv)
+    if args.map:
+        try:
+            add_map(args.data_dir, args.map, args.seed, args.map_side)
+        except ValueError as exc:
+            sys.exit(f"Not added: {exc}")
+        return
     if args.manuscript:
         written = add_manuscript(args.data_dir, args.manuscript, args.seed)
         print(f"{len(written)} chapters, {sum(written.values()):,} words")

@@ -1,5 +1,5 @@
 """Saved documents other than cards: relation trees, timelines, canvases, languages,
-saved filters and story plans.
+saved filters, story plans and maps.
 
 One JSON file per document in data/worlds/<world>/documents/. Writes follow the
 same rules as cards: atomic, one lock per document for read-modify-write, and a
@@ -61,7 +61,8 @@ def save_doc(world_id: str, doc: Document) -> Document:
     doc.revision += 1
     doc.updated_at = utcnow()
     path, data = paths.document_file(world_id, doc.id), doc.model_dump(mode="json")
-    history.before_save(world_id, "document", doc.id, path, data)  # the version being replaced, if it's kept
+    if doc.kind != "map":  # a map keeps no versions: its picture is in files a version wouldn't hold
+        history.before_save(world_id, "document", doc.id, path, data)  # the version being replaced, if it's kept
     write_json(path, data)
     docsnapshot.note(world_id, doc.id, data)  # the read-only snapshot keeps what was written; writes never read it
     return doc
@@ -211,6 +212,8 @@ def duplicate_doc(world_id: str, doc_id: str, copy_text: bool = False) -> Docume
         # Word ids are unique across the world (links name only the id), so a
         # copied language's words would clash with the originals.
         raise NotDuplicable("Languages can't be duplicated.")
+    if source.kind == "map":
+        raise NotDuplicable("Maps can't be duplicated.")
     title = clean_title(f"Copy of {source.title}")[:MAX_TITLE]
     copy = source.model_copy(deep=True, update={
         "id": new_id(title), "title": title, "created_at": utcnow(), "revision": 0,
@@ -241,5 +244,7 @@ def delete_doc(world_id: str, doc_id: str) -> str:
         docsnapshot.forget(world_id, doc_id)
         if doc.kind == "plan":
             entry.move_in(f"manuscript/{doc_id}")  # its chapters' written text goes with it
+        if doc.kind == "map":
+            entry.move_in(f"maps/{doc_id}")  # its painted cells and overlays go with it
     worlds.touch(world_id)
     return entry.close([])

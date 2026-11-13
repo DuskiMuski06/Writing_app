@@ -101,6 +101,58 @@ def chapter_text_file(world_id: str, plan_id: str, chapter_id: str) -> Path:
     return plan_manuscript_dir(world_id, plan_id) / f"{check_id(chapter_id)}.json"
 
 
+# A map (a document of kind "map") keeps its painted cells and its overlays in its
+# own folder, as a language keeps its words: <world>/maps/<map id>/. The cells are
+# in region files (app/map_format.py), one folder per layer.
+def maps_dir(world_id: str) -> Path:
+    return world_dir(world_id) / "maps"
+
+
+def map_dir(world_id: str, map_id: str) -> Path:
+    return maps_dir(world_id) / check_id(map_id)
+
+
+def map_overlays_file(world_id: str, map_id: str) -> Path:
+    return map_dir(world_id, map_id) / "overlays.json"
+
+
+MAP_LAYERS = ("ground", "political")
+REGION_FILE = re.compile(r"^r\.(\d{1,2})\.(\d{1,2})\.bin$")
+
+
+def map_layer_rel(layer: str, keyframe: str = "base") -> str:
+    """A layer's folder inside the map's folder: "ground", or "political/<keyframe>"
+    (the base layer, or a timeline keyframe's changed chunks)."""
+    if layer == "ground":
+        return "ground"
+    if layer == "political":
+        return f"political/{check_id(keyframe)}"
+    raise InvalidId(f"invalid map layer: {layer!r}")
+
+
+def map_layer_dir(world_id: str, map_id: str, layer: str, keyframe: str = "base") -> Path:
+    return map_dir(world_id, map_id) / map_layer_rel(layer, keyframe)
+
+
+def region_file(world_id: str, map_id: str, layer: str, rx: int, ry: int, keyframe: str = "base") -> Path:
+    # Region numbers reach here from the URL: whole numbers in the range a 4096-cell
+    # map can have, so the name is always one this app writes.
+    if isinstance(rx, bool) or isinstance(ry, bool) or not isinstance(rx, int) or not isinstance(ry, int) \
+            or not (0 <= rx < 64 and 0 <= ry < 64):
+        raise InvalidId(f"invalid map region: {rx!r}, {ry!r}")
+    return map_layer_dir(world_id, map_id, layer, keyframe) / f"r.{rx}.{ry}.bin"
+
+
+# Each world's libraries, shared by all its maps: terrains, and later stamps, pin
+# icons and patterns.
+def map_library_dir(world_id: str) -> Path:
+    return world_dir(world_id) / "map_library"
+
+
+def map_terrains_file(world_id: str) -> Path:
+    return map_library_dir(world_id) / "terrains.json"
+
+
 _LANGUAGE_FILE = re.compile(
     r"^[a-f0-9]{12}(\.thumb\.webp|\.chars\.json|\.(png|jpg|webp|gif|ttf|otf|woff|woff2))$"
 )

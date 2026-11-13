@@ -1,0 +1,589 @@
+// A map in a pane: loads its cells, draws them (renderer.js), and lets the
+// view be moved about.
+//
+// Mouse: drag to pan (also the middle button, or Space and drag); the wheel
+// zooms at the pointer through the zoom steps; two fingers on a touchpad pan and
+// a pinch zooms. Keyboard, with the map focused: arrows pan, plus and minus
+// zoom, 0 fits the whole map. The minimap in the corner shows where the view is
+// and moves it.
+//
+// Only one open view of a map edits it (session.js); the others say so, offer
+// to take over, and load what the editor saves.
+import { ApiError, api, urls } from "../api.js";
+import { docUrl } from "../docactions.js";
+import { announce, h, icon, iconButton, uid } from "../dom.js";
+import { openMenu } from "../menu.js";
+import { WorkerPool } from "../workerpool.js";
+import { CHUNK, REGION_SIDE, buildChunkPack, packChunk } from "./format.js";
+import { LAYER_KINDS, MapModel } from "./model.js";
+import { MapRenderer } from "./renderer.js";
+import { MapSession } from "./session.js";
+import { ZOOMS, paletteColour } from "./tiles.js";
+
+const SAVE_DELAY = 600;        // ms before where the view was left is saved, as for other views
+const PAN_KEY = 64;            // px an arrow key pans (Shift: four times)
+const MINI = 160;              // px, the minimap's longer side
+const WHEEL_NOTCH = 100;       // wheel distance for one zoom step
+const TOUCHPAD_HOLD = 300;     // ms a scroll gesture keeps being read as a touchpad's
+const REGION_CELLS = REGION_SIDE * CHUNK;
+
+let chunkPool = null;
+const chunkWorkers = () => (chunkPool ??= new WorkerPool(new URL("../workers/mapchunks.js", import.meta.url), { name: "map-chunks" }));
+
+const percent = (zoom) => `${zoom * 100}%`;
+const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
+
+export class MapView {
+  constructor(container, id, ctx) {
+    Object.assign(this, { id, ctx });
+    this.uid = uid("map-");
+    this.alive = true;
+    this.doc = null;
+    this.model = null;
+    this.renderer = null;
+    this.session = null;
+    this.overlays = null;
+    this.loaded = false;
+    this.pendingRegions = new Set();   // ground regions still to load, "rx.ry"
+    this.reloads = new Set();          // loads of what another view saved, still on their way
+    this.pendingView = false;
+    this.timing = { start: performance.now(), firstFrame: 0, loaded: 0 };
+    this.build(container);
+
+    const view = this;
+    this.flusher = {
+      flush: async () => {
+        await view.save();
+        await view.flushView();
+      },
+      get pending() { return view.pendingView || Boolean(view.model?.unsaved); },
+    };
+    ctx.store.flushers.add(this.flusher);
+    // Resized somewhere (here or in another window): everything is loaded again.
+    this.onDocument = (event) => {
+      const { doc, origin } = event.detail;
+      if (doc.id !== this.id || !this.doc) return;
+      const resized = doc.data.width !== this.doc.data.width || doc.data.height !== this.doc.data.height;
+      if (origin !== this) this.doc = doc;
+      this.label();
+      if (resized) this.load();
+    };
+    ctx.store.addEventListener("document", this.onDocument);
+    this.resizeObserver = new ResizeObserver(() => this.resized());
+    this.resizeObserver.observe(this.surface);
+    this.load();
+  }
+
+  get url() {
+    return `${urls.world(this.ctx.store.worldId)}/maps/${encodeURIComponent(this.id)}`;
+  }
+
+  // --- building ---
+
+  build(container) {
+    this.gridButton = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "false" }, "Cell grid");
+    this.gridButton.addEventListener("click", () => this.setGrid(!this.renderer?.grid));
+    const zoomOut = iconButton("minus", "Zoom out", { class: "icon-button" });
+    const zoomIn = iconButton("plus", "Zoom in", { class: "icon-button" });
+    const fit = iconButton("maximize", "Fit the whole map", { class: "icon-button" });
+    zoomOut.addEventListener("click", () => this.zoomStep(-1));
+    zoomIn.addEventListener("click", () => this.zoomStep(1));
+    fit.addEventListener("click", () => this.fit({ announce: true }));
+    this.zoomButton = h("button", { type: "button", class: "rel-zoom-label cv-zoom-button", "aria-haspopup": "menu", "aria-expanded": "false" }, "100%");
+    this.zoomButton.addEventListener("click", () => openMenu(this.zoomButton, ZOOMS.map((zoom) => ({
+      label: percent(zoom), onSelect: () => this.zoomTo(zoom),
+    })), { label: "Zoom" }));
+    this.zoomTools = h("div", { class: "rel-zoom", role: "group", "aria-label": "Zoom" }, zoomOut, this.zoomButton, zoomIn, fit);
+
+    this.summary = h("p", { class: "rel-summary" });
+    this.takeButton = h("button", { type: "button", class: "button ghost small" }, "Take over editing");
+    this.takeButton.addEventListener("click", () => this.takeOver());
+    this.notice = h("div", { class: "map-notice", role: "status", hidden: true },
+      icon("eye", "icon small"), h("span", {}, "This map is being edited in another pane or window. Here it can only be looked at."), this.takeButton);
+
+    const helpId = `${this.uid}-help`;
+    this.canvas = h("canvas", { class: "map-canvas", tabindex: "0", role: "application", "aria-describedby": helpId });
+    this.mini = h("canvas", { class: "map-mini", "aria-hidden": "true", hidden: true });
+    this.probe = h("span", { hidden: true });   // resolves the drawing's colours from the theme
+    this.surface = h("div", { class: "map-surface" }, this.canvas, this.mini, this.probe,
+      h("p", { class: "visually-hidden", id: helpId },
+        "Arrow keys move the view, with Shift further. Plus and minus zoom, 0 fits the whole map. "
+        + "Drag to move the view; the wheel zooms where the pointer is."));
+    this.message = h("p", { class: "pane-message" }, "Loading…");
+    this.root = h("div", { class: "map-view" },
+      h("div", { class: "rel-toolbar" }, this.gridButton, h("span", { class: "rel-spacer" }), this.zoomTools),
+      this.summary, this.notice, this.message, this.surface);
+    container.append(this.root);
+    this.bind();
+  }
+
+  label() {
+    const title = this.doc?.title || "Map";
+    this.canvas.setAttribute("aria-label", `Map: ${title}`);
+  }
+
+  colours() {
+    const read = (name) => {
+      this.probe.style.color = `var(${name})`;
+      return getComputedStyle(this.probe).color;
+    };
+    return { paper: read("--surface"), edge: read("--hairline-strong"), grid: read("--edge-dim"), frame: read("--accent"), unknown: read("--text-disabled") };
+  }
+
+  // A terrain byte's colour: for now the middle of its terrain's ramp. A byte
+  // the map's table doesn't explain is drawn in a plain theme colour.
+  palette(colours) {
+    const palette = new Uint32Array(256);
+    const byId = new Map(this.terrains.map((terrain) => [terrain.id, terrain]));
+    const unknown = paletteColour(toHex(colours.unknown));
+    const table = this.doc.data.terrains;
+    for (let value = 1; value < 256; value += 1) {
+      const terrain = byId.get(table[value - 1]);
+      palette[value] = terrain ? paletteColour(terrain.ramp[Math.floor(terrain.ramp.length / 2)]) : unknown;
+    }
+    return palette;
+  }
+
+  // --- loading ---
+
+  async load() {
+    const run = this.run = (this.run || 0) + 1;
+    const current = () => this.alive && this.run === run;
+    this.loaded = false;
+    this.timing = { start: performance.now(), firstFrame: 0, loaded: 0 };
+    let payload;
+    try {
+      payload = await api.get(this.url);
+    } catch (error) {
+      this.message.hidden = false;
+      this.message.textContent = `Couldn't open this map. ${error.message}`;
+      return;
+    }
+    if (!current()) return;
+    this.message.hidden = true;
+    this.doc = payload.document;
+    this.terrains = payload.terrains;
+    this.label();
+    const data = this.doc.data;
+    this.renderer?.destroy();
+    this.model = new MapModel(data);
+    this.tokens = this.colours();
+    this.renderer = new MapRenderer(this.canvas, this.model, chunkWorkers(), {
+      palette: this.palette(this.tokens),
+      colours: this.tokens,
+      ready: (x, y, size) => this.cellsReady(x, y, size),
+      onFrame: () => this.afterFrame(),
+    });
+    this.renderer.resize();
+    this.renderer.grid = data.grid;
+    this.showGrid();
+    if (data.view) this.renderer.centreOn(data.view.x, data.view.y, data.view.zoom);
+    else this.renderer.fit();
+    this.startSession();
+
+    const ground = payload.regions.ground, political = payload.regions.political;
+    this.pendingRegions = new Set(ground.map(([rx, ry]) => `${rx}.${ry}`));
+    this.total = ground.length + political.length;
+    this.done = 0;
+    this.summarise();
+    this.renderer.invalidateCells(0, 0, this.model.width, this.model.height);
+    // Nearest the middle of the view first, so what's looked at shows first.
+    const middle = this.renderer.centre;
+    const near = ([rx, ry]) => ((rx + 0.5) * REGION_CELLS - middle.x) ** 2 + ((ry + 0.5) * REGION_CELLS - middle.y) ** 2;
+    const jobs = [
+      ...[...ground].sort((a, b) => near(a) - near(b)).map(([rx, ry]) => this.loadRegion("ground", rx, ry, current)),
+      ...[...political].sort((a, b) => near(a) - near(b)).map(([rx, ry]) => this.loadRegion("political", rx, ry, current)),
+      api.get(`${this.url}/overlays`).then((overlays) => { if (current()) this.overlays = overlays; }),
+    ];
+    const results = await Promise.allSettled(jobs);
+    if (!current()) return;
+    this.loaded = true;
+    this.summarise();
+    this.renderer.requestDraw();   // one more frame, so "loaded" is noted even if the overlays came last
+    const failed = results.filter((result) => result.status === "rejected");
+    if (failed.length) {
+      this.ctx.notify(`Couldn't load part of this map. ${failed[0].reason?.message || ""}`, { action: "Retry", run: () => this.load() });
+    }
+    if (this.model.damaged.length) this.reportDamage();
+    if (this.focusWhenReady) this.focus();
+  }
+
+  async loadRegion(layer, rx, ry, current = () => this.alive) {
+    try {
+      const response = await fetch(`${this.url}/regions/${layer}/${rx}/${ry}`);
+      if (!response.ok) throw new ApiError(response.status, response.status === 404 ? "A part of the map is missing." : response.statusText);
+      const buffer = await response.arrayBuffer();
+      if (!current()) return;
+      const region = await chunkWorkers().run({ op: "region", buffer, defaultElevation: this.model.defaultElevation }, { transfer: [buffer] });
+      if (!current()) return;
+      const cells = this.model.putRegion(rx, ry, region);
+      if (layer === "ground") this.pendingRegions.delete(`${rx}.${ry}`);
+      if (cells && layer === "ground") this.renderer.invalidateCells(cells.x, cells.y, cells.width, cells.height);
+    } finally {
+      if (current()) {
+        if (layer === "ground") this.pendingRegions.delete(`${rx}.${ry}`);
+        this.done += 1;
+        this.summarise();
+        this.renderer.requestDraw();
+      }
+    }
+  }
+
+  // Whether the cells of a square are all there to draw from.
+  cellsReady(x, y, size) {
+    if (!this.pendingRegions.size) return true;
+    for (let ry = Math.floor(y / REGION_CELLS); ry <= Math.floor((y + size - 1) / REGION_CELLS); ry += 1) {
+      for (let rx = Math.floor(x / REGION_CELLS); rx <= Math.floor((x + size - 1) / REGION_CELLS); rx += 1) {
+        if (this.pendingRegions.has(`${rx}.${ry}`)) return false;
+      }
+    }
+    return true;
+  }
+
+  summarise() {
+    if (!this.model) return;
+    const size = `${this.model.width.toLocaleString()} × ${this.model.height.toLocaleString()} cells`;
+    this.summary.textContent = this.loaded || !this.total ? size : `${size}. Loading: ${this.done} of ${this.total} parts…`;
+  }
+
+  reportDamage() {
+    const where = this.model.damaged.slice(0, 6).map(({ layer, cx, cy }) => `${layer} ${cx},${cy}`).join("; ");
+    const more = this.model.damaged.length > 6 ? "; and more" : "";
+    this.ctx.notify(`${plural(this.model.damaged.length, "part")} of this map's saved picture ${this.model.damaged.length === 1 ? "is" : "are"} damaged and `
+      + `${this.model.damaged.length === 1 ? "shows" : "show"} as unpainted (${where}${more}). The files are left as they are.`);
+  }
+
+  afterFrame() {
+    if (!this.timing.firstFrame && (this.renderer.base.size || !this.total)) this.timing.firstFrame = performance.now() - this.timing.start;
+    if (!this.timing.loaded && this.loaded && !this.renderer.pending) this.timing.loaded = performance.now() - this.timing.start;
+    this.zoomButton.textContent = percent(this.renderer.zoom);
+    this.drawMini();
+  }
+
+  // --- the view: zoom, pan, where it was left ---
+
+  zoomStep(direction, px, py) {
+    this.renderer?.zoomStep(direction, px, py);
+    this.viewChanged();
+  }
+
+  zoomTo(zoom) {
+    this.renderer?.zoomAt(zoom);
+    this.viewChanged();
+    announce(`Zoom ${percent(zoom)}.`);
+  }
+
+  fit({ announce: say = false } = {}) {
+    if (!this.renderer) return;
+    this.renderer.fit();
+    this.viewChanged();
+    if (say) announce(`The whole map, at ${percent(this.renderer.zoom)}.`);
+  }
+
+  panBy(dx, dy) {
+    this.renderer?.panBy(dx, dy);
+    this.viewChanged();
+  }
+
+  setGrid(on) {
+    if (!this.renderer) return;
+    this.renderer.grid = on;
+    this.showGrid();
+    this.renderer.requestDraw();
+    this.viewChanged();
+    announce(on ? "Cell grid on. It shows from 600%." : "Cell grid off.");
+  }
+
+  showGrid() {
+    this.gridButton.setAttribute("aria-pressed", String(this.renderer.grid));
+    this.gridButton.classList.toggle("is-on", this.renderer.grid);
+  }
+
+  viewChanged() {
+    this.pendingView = true;
+    clearTimeout(this.viewTimer);
+    this.viewTimer = setTimeout(() => this.flushView(), SAVE_DELAY);
+  }
+
+  // Where the view is goes into the map's settings; last write wins, as it is
+  // only where one pane happened to be looking.
+  async flushView() {
+    clearTimeout(this.viewTimer);
+    if (!this.pendingView || !this.renderer || !this.doc) return;
+    this.pendingView = false;
+    const { x, y } = this.renderer.centre;
+    const data = { view: { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, zoom: this.renderer.zoom }, grid: this.renderer.grid };
+    try {
+      const doc = await api.patch(docUrl(this.ctx, this.id), { data });
+      this.doc = doc;
+      this.ctx.store.setDocument(doc, this);
+    } catch {
+      // Not worth a message: the map itself is unaffected.
+    }
+  }
+
+  resized() {
+    if (this.renderer?.resize()) this.renderer.requestDraw();
+  }
+
+  // --- the minimap ---
+
+  drawMini() {
+    const { renderer, model, mini } = this;
+    const scale = window.devicePixelRatio || 1;
+    const whole = model.width * renderer.zoom <= this.canvas.width && model.height * renderer.zoom <= this.canvas.height
+      && renderer.left >= 0 && renderer.top >= 0
+      && renderer.left + model.width * renderer.zoom <= this.canvas.width && renderer.top + model.height * renderer.zoom <= this.canvas.height;
+    mini.hidden = whole;   // nothing to find while the whole map is in view
+    if (whole) return;
+    const per = MINI / Math.max(model.width, model.height);   // CSS px a cell
+    const width = Math.max(1, Math.round(model.width * per)), height = Math.max(1, Math.round(model.height * per));
+    if (mini.width !== Math.round(width * scale) || mini.height !== Math.round(height * scale)) {
+      mini.width = Math.round(width * scale);
+      mini.height = Math.round(height * scale);
+      mini.style.width = `${width}px`;
+      mini.style.height = `${height}px`;
+    }
+    const ctx = mini.getContext("2d");
+    const cell = per * scale;   // canvas px a cell
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = this.tokens.paper;
+    ctx.fillRect(0, 0, mini.width, mini.height);
+    renderer.drawOverview(ctx, cell);
+    const from = renderer.cellAt(0, 0), to = renderer.cellAt(this.canvas.width, this.canvas.height);
+    const x0 = Math.max(0, from.x) * cell, y0 = Math.max(0, from.y) * cell;
+    const x1 = Math.min(model.width, to.x) * cell, y1 = Math.min(model.height, to.y) * cell;
+    ctx.strokeStyle = this.tokens.frame;
+    ctx.lineWidth = Math.max(2, Math.round(1.5 * scale));
+    ctx.strokeRect(x0 + 1, y0 + 1, Math.max(2, x1 - x0 - 2), Math.max(2, y1 - y0 - 2));
+  }
+
+  miniTo(event) {
+    const box = this.mini.getBoundingClientRect();
+    const per = MINI / Math.max(this.model.width, this.model.height);
+    this.renderer.centreOn((event.clientX - box.left) / per, (event.clientY - box.top) / per);
+    this.viewChanged();
+  }
+
+  // --- input ---
+
+  bind() {
+    const { canvas } = this;
+    const scale = () => window.devicePixelRatio || 1;
+    const at = (event) => {
+      const box = canvas.getBoundingClientRect();
+      return [(event.clientX - box.left) * scale(), (event.clientY - box.top) * scale()];
+    };
+
+    canvas.addEventListener("pointerdown", (event) => {
+      if (!this.renderer || (event.button !== 0 && event.button !== 1)) return;
+      event.preventDefault();   // the middle button would start the browser's own scrolling
+      canvas.focus({ preventScroll: true });
+      canvas.setPointerCapture(event.pointerId);
+      this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      this.surface.classList.add("is-panning");
+    });
+    canvas.addEventListener("pointermove", (event) => {
+      if (!this.drag || event.pointerId !== this.drag.id) return;
+      this.panBy((event.clientX - this.drag.x) * scale(), (event.clientY - this.drag.y) * scale());
+      this.drag.x = event.clientX;
+      this.drag.y = event.clientY;
+    });
+    const end = (event) => {
+      if (!this.drag || event.pointerId !== this.drag.id) return;
+      this.drag = null;
+      this.surface.classList.remove("is-panning");
+    };
+    canvas.addEventListener("pointerup", end);
+    canvas.addEventListener("pointercancel", end);
+    canvas.addEventListener("auxclick", (event) => event.preventDefault());
+
+    // A mouse wheel moves in whole notches and only up or down; anything else
+    // is a touchpad, whose two fingers pan. Ctrl (a pinch) always zooms.
+    this.wheel = { sum: 0, touchpad: 0 };
+    canvas.addEventListener("wheel", (event) => {
+      if (!this.renderer) return;
+      event.preventDefault();
+      const [px, py] = at(event);
+      const notched = event.deltaMode !== 0
+        || (event.deltaX === 0 && Number.isInteger(event.wheelDeltaY) && event.wheelDeltaY !== 0 && event.wheelDeltaY % 120 === 0);
+      const now = performance.now();
+      const touchpad = !notched || now - this.wheel.touchpad < TOUCHPAD_HOLD;
+      if (!notched) this.wheel.touchpad = now;
+      if (!event.ctrlKey && !event.metaKey && touchpad) {
+        this.panBy(-event.deltaX * scale(), -event.deltaY * scale());
+        return;
+      }
+      const notch = event.deltaMode === 0 ? WHEEL_NOTCH : 1;
+      this.wheel.sum += event.ctrlKey && touchpad ? event.deltaY * 4 : event.deltaY;   // a pinch reports small distances
+      while (Math.abs(this.wheel.sum) >= notch) {
+        const direction = this.wheel.sum < 0 ? 1 : -1;
+        this.wheel.sum += direction * notch;
+        this.zoomStep(direction, px, py);
+      }
+    }, { passive: false });
+
+    canvas.addEventListener("keydown", (event) => {
+      if (!this.renderer || event.ctrlKey || event.metaKey || event.altKey) return;
+      const step = PAN_KEY * (event.shiftKey ? 4 : 1) * scale();
+      const arrows = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+      if (arrows[event.key]) this.panBy(...arrows[event.key]);
+      else if (event.key === "+" || event.key === "=") this.zoomStep(1);
+      else if (event.key === "-" || event.key === "_") this.zoomStep(-1);
+      else if (event.key === "0") this.fit({ announce: true });
+      else if (event.key === " ") { /* held for panning; never scrolls the page */ }
+      else return;
+      event.preventDefault();
+    });
+
+    this.mini.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      this.mini.setPointerCapture(event.pointerId);
+      this.miniDrag = event.pointerId;
+      this.miniTo(event);
+    });
+    this.mini.addEventListener("pointermove", (event) => {
+      if (this.miniDrag === event.pointerId) this.miniTo(event);
+    });
+    const miniEnd = () => { this.miniDrag = null; };
+    this.mini.addEventListener("pointerup", miniEnd);
+    this.mini.addEventListener("pointercancel", miniEnd);
+  }
+
+  // --- editing: who may, and saving ---
+
+  get editing() {
+    return Boolean(this.session?.editing);
+  }
+
+  startSession() {
+    if (this.session) return;
+    this.session = new MapSession(this.ctx.store.worldId, this.id, { beforeRelease: () => this.save() });
+    this.session.addEventListener("state", () => this.showState());
+    this.session.addEventListener("saved", (event) => this.reloadRegions(event.detail));
+    this.session.start();
+    // Until an editor answers (a quarter of a second), nothing says "view only".
+    this.stateTimer = setTimeout(() => this.showState(), 400);
+  }
+
+  showState() {
+    if (!this.alive) return;
+    const waiting = this.session.asked;
+    this.notice.hidden = this.editing || waiting;
+    this.root.classList.toggle("is-view-only", !this.editing && !waiting);
+  }
+
+  async takeOver() {
+    this.takeButton.disabled = true;
+    try {
+      await this.session.takeOver();
+      await Promise.allSettled([...this.reloads]);   // what the other view saved last is in before anything is painted
+      announce("You are editing this map here now.");
+      this.canvas.focus({ preventScroll: true });
+    } finally {
+      this.takeButton.disabled = false;
+      this.showState();
+    }
+  }
+
+  // The editor saved these region files: load them again.
+  async reloadRegions({ layer, regions }) {
+    if (!this.model || !Array.isArray(regions) || !(layer in LAYER_KINDS)) return;
+    const run = this.run;
+    const load = Promise.allSettled(regions.map(([rx, ry]) => this.loadRegion(layer, rx, ry, () => this.alive && this.run === run)));
+    this.reloads.add(load);
+    await load;
+    this.reloads.delete(load);
+  }
+
+  // Change cells: [{ x, y, terrain?, elevation?, territory? }]. Only the editing
+  // view may. Returns how many cells changed. (Painting tools build on this.)
+  paint(changes) {
+    // Not while cells another view saved are still loading: they'd land on top.
+    if (!this.editing || !this.model || this.reloads.size) return 0;
+    let count = 0, x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+    for (const { x, y, terrain, elevation, territory } of changes) {
+      let changed = false;
+      if (terrain !== undefined) changed = this.model.setTerrain(x, y, terrain) || changed;
+      if (elevation !== undefined) changed = this.model.setElevation(x, y, elevation) || changed;
+      if (territory !== undefined) changed = this.model.setTerritory(x, y, territory) || changed;
+      if (!changed) continue;
+      count += 1;
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    }
+    if (count) this.renderer.invalidateCells(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    return count;
+  }
+
+  // Send the changed chunks. One save runs at a time; a chunk changed again
+  // while it was on its way goes with the next. Resolves true when nothing is
+  // left unsaved.
+  save(options = {}) {
+    this.saving = (this.saving || Promise.resolve()).then(() => this.saveNow(options));
+    return this.saving;
+  }
+
+  async saveNow({ overwriteDamaged = false } = {}) {
+    if (!this.model) return true;
+    for (const layer of ["ground", "political"]) {
+      if (!this.model.dirty[layer].size) continue;
+      const { chunks, putBack } = this.model.takeDirty(layer);
+      try {
+        const items = await Promise.all(chunks.map(async ({ cx, cy }) => {
+          const raw = this.model.chunkRaw(layer, cx, cy);
+          return { cx, cy, payload: raw ? await packChunk(raw) : null };
+        }));
+        const response = await fetch(`${this.url}/chunks${overwriteDamaged ? "?overwrite_damaged=1" : ""}`, {
+          method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: buildChunkPack(LAYER_KINDS[layer], items),
+        }).catch(() => { throw new ApiError(0, "Can't reach the server."); });
+        const answer = await response.json().catch(() => null);
+        if (!response.ok) throw new ApiError(response.status, answer?.detail ?? response.statusText);
+        this.session?.saved(layer, answer.regions);
+      } catch (error) {
+        putBack();
+        if (error.status === 409 && error.detail?.damaged) {
+          // Never written over without a yes: saving would finish the damage.
+          this.ctx.notify("Part of this map's saved picture is damaged, so your changes weren't saved. Saving anyway leaves the damaged parts unpainted.",
+            { action: "Save anyway", run: () => this.save({ overwriteDamaged: true }) });
+        } else {
+          this.ctx.notify(`Couldn't save the map. ${error.message}`, { action: "Retry", run: () => this.save() });
+        }
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // --- pane hooks ---
+
+  focus() {
+    if (!this.renderer) {
+      this.focusWhenReady = true;
+      return;
+    }
+    this.canvas.focus({ preventScroll: true });
+  }
+
+  destroy() {
+    this.alive = false;
+    clearTimeout(this.stateTimer);
+    const flushed = this.flusher.flush();
+    flushed.catch(() => {}).finally(() => {
+      this.ctx.store.flushers.delete(this.flusher);
+      this.session?.close();   // only once what was unsaved has gone out
+      this.renderer?.destroy();
+    });
+    this.resizeObserver.disconnect();
+    this.ctx.store.removeEventListener("document", this.onDocument);
+    this.root.remove();
+  }
+}
+
+// "rgb(r, g, b)" or "rgba(…)" as the browser reports a colour, as "#rrggbb".
+function toHex(colour) {
+  const parts = (colour.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+  if (parts.length < 3) return "#808080";
+  // color(srgb r g b) reports fractions; rgb() reports 0 to 255.
+  const scaled = colour.startsWith("color(") ? parts.map((part) => part * 255) : parts;
+  return `#${scaled.map((part) => Math.max(0, Math.min(255, Math.round(part))).toString(16).padStart(2, "0")).join("")}`;
+}

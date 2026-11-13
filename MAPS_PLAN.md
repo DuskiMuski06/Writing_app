@@ -2,7 +2,7 @@
 
 Written 2026-11-11 from a read-only survey of the code and `PROGRESS.md` (Phase 0), then updated the same day with your decisions. No code has changed yet.
 
-`panes` was merged into `master` on 2026-11-12 (fast-forward, at your word), and `maps-performance` was branched from it the same day. Each phase's record is in `PROGRESS.md`, section 20.
+`panes` was merged into `master` on 2026-11-12 (fast-forward, at your word), and `maps-performance` was branched from it the same day. Each phase's record is in `PROGRESS.md`, section 20. Phase 2 was built on 2026-11-13; where it differs from this plan is listed there ("Phase 2: deviations").
 
 ## 1. Decided (your answers, 2026-11-11)
 

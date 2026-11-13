@@ -13,10 +13,10 @@ import zipfile
 
 import pytest
 from conftest import build_png
-from test_backups import live_files, seed
+from test_backups import live_files, paint_map, seed
 
 from app.models import Card, Document, Word
-from app.storage import atomic, backups, paths, restore
+from app.storage import atomic, backups, maps as map_store, paths, restore
 
 
 def api(world, path=""):
@@ -236,6 +236,109 @@ def test_a_file_that_fails_its_checksum_or_model_is_named_and_nothing_swapped(cl
     result = job.report["worlds"][0]
     assert not result["ok"] and result["problems"][0].startswith(f"{card} doesn't fit the app's format")
     assert len(client.get("/api/worlds").json()) == 1
+
+
+# --- painted maps ---
+
+def with_changes(record, changes):
+    """The backup's zip with files replaced or added (path inside the world ->
+    bytes), listed in the manifest as they are."""
+    import hashlib
+    with zipfile.ZipFile(backups.backups_dir() / record["name"]) as archive:
+        content = {n: archive.read(n) for n in archive.namelist()}
+    prefix = f"worlds/{record['worlds'][0]['id']}/"
+    for rel, data in changes.items():
+        content[prefix + rel] = data
+    manifest = json.loads(content["manifest.json"])
+    manifest["files"] = [{"path": n, "size": len(d), "sha256": hashlib.sha256(d).hexdigest()} for n, d in content.items() if n != "manifest.json"]
+    content["manifest.json"] = json.dumps(manifest).encode()
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        for n, d in content.items():
+            archive.writestr(n, d)
+    return out.getvalue()
+
+
+def refusal(client, world, record, rel, data):
+    """The problems a restore finds when `rel` holds `data` instead."""
+    name = upload(client, with_changes(record, {rel: data})).json()["name"]
+    job = run(name, [{"world": world["id"], "mode": "new"}])
+    result = job.report["worlds"][0]
+    assert not result["ok"]
+    return result["problems"]
+
+
+def test_a_painted_map_restores_identical_and_counted(client, world):
+    seed(client, world)
+    doc = paint_map(world["id"])
+    record = backups.create("manual")
+    before = live_files(paths.world_dir(world["id"]))
+    contents = client.get(f"/api/backups/{record['name']}/contents").json()
+    assert contents["worlds"][0]["maps"] == 1 and contents["worlds"][0]["current"]["maps"] == 1
+    job = run(record["name"], [{"world": world["id"], "mode": "new"}])
+    assert job.state == "done", job.error
+    result = job.report["worlds"][0]
+    assert result["ok"] and result["maps"] == 1
+    restored = live_files(paths.world_dir(result["world_id"]))
+    assert {k: v for k, v in restored.items() if k != "world.json"} == {k: v for k, v in before.items() if k != "world.json"}
+    assert any(k.startswith(f"maps/{doc.id}/ground/") and k.endswith(".bin") for k in restored)
+
+
+def test_map_files_the_app_never_writes_or_that_are_damaged_are_refused_by_name(client, world):
+    doc = paint_map(world["id"])
+    record = backups.create("manual")
+    base = f"maps/{doc.id}"
+    ground = (paths.map_dir(world["id"], doc.id) / "ground" / "r.0.0.bin").read_bytes()
+    political = (paths.map_dir(world["id"], doc.id) / "political" / "base" / "r.0.0.bin").read_bytes()
+
+    flipped = bytearray(ground)
+    flipped[-1] ^= 0xFF  # a byte of the last chunk's payload: its checksum fails
+    problems = refusal(client, world, record, f"{base}/ground/r.0.0.bin", bytes(flipped))
+    assert len(problems) == 1 and f"{base}/ground/r.0.0.bin doesn't fit the app's format" in problems[0] and "chunk" in problems[0]
+
+    problems = refusal(client, world, record, f"{base}/ground/r.0.0.bin", political)  # a political file in the ground folder
+    assert "isn't a ground region" in problems[0]
+    problems = refusal(client, world, record, f"{base}/political/kf-0001/r.0.0.bin", ground)
+    assert "isn't a political region" in problems[0]
+    for name in ("r.x.y.bin", "r.99.0.bin", "r.0.64.bin", "notes.txt"):
+        problems = refusal(client, world, record, f"{base}/ground/{name}", ground)
+        assert len(problems) == 1 and f"{base}/ground/{name} doesn't fit" in problems[0]
+    problems = refusal(client, world, record, f"{base}/political/Bad.Id/r.0.0.bin", ground)
+    assert problems and "Bad.Id" in problems[0]
+    problems = refusal(client, world, record, f"{base}/extra.dat", b"x")
+    assert "not a file the app keeps in a world" in problems[0] and f"{base}/extra.dat" in problems[0]
+    problems = refusal(client, world, record, f"{base}/overlays.json", json.dumps({"layers": [{"id": "A b"}]}).encode())
+    assert f"{base}/overlays.json doesn't fit" in problems[0] and "layers.0.id" in problems[0]
+    problems = refusal(client, world, record, f"{base}/overlays.json", b"not json")
+    assert f"{base}/overlays.json doesn't fit" in problems[0]
+    terrains = json.dumps({"terrains": [{"id": "terrain-a", "name": "Terrain A", "ramp": ["#112233"]}]}).encode()
+    problems = refusal(client, world, record, "map_library/terrains.json", terrains)
+    assert "map_library/terrains.json doesn't fit" in problems[0]
+    assert len(client.get("/api/worlds").json()) == 1  # nothing was restored
+
+
+def test_recover_a_map_as_a_copy_with_its_folder(client, world):
+    seed(client, world)
+    doc = paint_map(world["id"])
+    record = backups.create("manual")
+    listing = client.get(f"/api/backups/{record['name']}/worlds/{world['id']}/items", params={"target": world["id"]}).json()["items"]
+    assert any(i["id"] == doc.id and i["doc_kind"] == "map" and i["exists"] for i in listing)
+
+    copy = client.post(api(world, "/recover"), json={"source": record["name"], "world": world["id"], "kind": "document", "id": doc.id, "mode": "copy"}).json()
+    assert copy["id"] != doc.id and copy["title"] == "Restored: Map 01" and copy["doc_kind"] == "map"
+    old, new = paths.map_dir(world["id"], doc.id), paths.map_dir(world["id"], copy["id"])
+
+    def files(folder):
+        return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    assert files(new) == files(old) and len(files(new)) == 4  # three region files and the overlays
+    assert map_store.get_map(world["id"], copy["id"]).data["width"] == 128
+    taken = client.post(api(world, "/recover"), json={"source": record["name"], "world": world["id"], "kind": "document", "id": doc.id, "mode": "original"})
+    assert taken.status_code == 422 and "restore it as a copy" in taken.json()["detail"]
+
+    client.delete(api(world, f"/documents/{doc.id}"))
+    shutil.rmtree(old, ignore_errors=True)
+    back = client.post(api(world, "/recover"), json={"source": record["name"], "world": world["id"], "kind": "document", "id": doc.id, "mode": "original"}).json()
+    assert back["id"] == doc.id and files(old) == files(new)
 
 
 # --- safety around the swap ---

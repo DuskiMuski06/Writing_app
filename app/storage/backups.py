@@ -6,8 +6,9 @@ folder, like the migration's folder copies), holding `worlds/<world id>/…` and
 world's counts, and every file's size and SHA-256.
 
 Safety rules, in the order a backup meets them:
-- **What's copied:** every file of every world, except `.tmp` files, a world's
-  `trash/` (never live data), symlinks and junctions, and the backups folder and
+- **What's copied:** every file of every world, except `.tmp` files, a map's
+  resize leftovers (`maps/<id>.resize`, `maps/<id>.old`, `maps/<id>/resize.json`),
+  a world's `trash/` (never live data), symlinks and junctions, and the backups folder and
   the second location wherever they are (even inside the data folder).
 - **A consistent copy:** each file is read under its reading turn (atomic.py), so
   no half-written save is copied. A world is copied again (up to TRIES times) if
@@ -56,7 +57,9 @@ KEEP_DAILY = timedelta(days=30)   # then the newest of each day,
 KEEP_WEEKLY = timedelta(days=183)  # then the newest of each week; older ones go
 MAX_LABEL = 80
 WORLD_SKIP = {"trash"}         # folders at a world's top level that are never copied
-STORED = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".ttf", ".otf", ".woff", ".woff2"}  # already compressed
+RESIZE_FOLDERS = (".resize", ".old")   # beside a map's folder, while a resize runs (storage/maps.py)
+RESIZE_MARKER = "resize.json"          # inside a map's folder, the same
+STORED = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".ttf", ".otf", ".woff", ".woff2", ".bin"}  # already compressed (.bin: map regions)
 
 _NAME = re.compile(r"^backup-(\d{8})-(\d{6})(?:-(\d+))?-(automatic|manual|pre-restore|pre-migration)\.zip$")
 _FOLDER = re.compile(r"^worlds-(\d{8})-(\d{6})$")
@@ -202,8 +205,12 @@ def _scan(world_dir: Path, excluded: list[str] | None = None) -> list[_Entry]:
             if entry.is_dir(follow_symlinks=False):
                 if (not rel and entry.name in WORLD_SKIP) or _is_excluded(_key(entry.path), excluded):
                     continue
+                if rel == "maps/" and entry.name.endswith(RESIZE_FOLDERS):
+                    continue  # a resize's working copy: the map's own folder is the real one
                 walk(entry.path, f"{rel}{entry.name}/")
             elif entry.is_file(follow_symlinks=False) and not entry.name.endswith(".tmp"):
+                if entry.name == RESIZE_MARKER and rel.startswith("maps/") and rel.count("/") == 2:
+                    continue
                 try:
                     stat = entry.stat(follow_symlinks=False)
                 except OSError:
@@ -245,6 +252,10 @@ def fingerprints() -> dict[str, str]:
 def _counts(world_dir: Path) -> dict:
     def jsons(folder: Path) -> int:
         return sum(1 for p in folder.glob("*.json")) if folder.is_dir() else 0
+    maps_dir = world_dir / "maps"
+    # A map has a folder once something is painted or placed; a resize's leftovers
+    # (`<id>.resize`, `<id>.old`) aren't maps. Counting folders reads no document.
+    maps = sum(1 for p in maps_dir.iterdir() if p.is_dir() and not p.name.endswith(RESIZE_FOLDERS)) if maps_dir.is_dir() else 0
     words = sum(jsons(lang / "words") for lang in (world_dir / "languages").glob("*")) if (world_dir / "languages").is_dir() else 0
     name = world_dir.name
     try:
@@ -253,7 +264,7 @@ def _counts(world_dir: Path) -> dict:
     except (OSError, ValueError):
         pass
     return {"id": world_dir.name, "name": name, "cards": jsons(world_dir / "cards"),
-            "documents": jsons(world_dir / "documents"), "words": words}
+            "documents": jsons(world_dir / "documents"), "words": words, "maps": maps}
 
 
 # --- copying one world consistently ---
@@ -457,7 +468,7 @@ def _record(path: Path) -> dict:
         "created": (manifest or {}).get("created") or _when(match.group(1), match.group(2)).isoformat(timespec="seconds"),
         "label": (manifest or {}).get("label", ""),
         "status": (manifest or {}).get("status") or "damaged",
-        "worlds": [{k: w.get(k) for k in ("id", "name", "cards", "documents", "words", "consistent")}
+        "worlds": [{k: w.get(k) for k in ("id", "name", "cards", "documents", "words", "maps", "consistent")}
                    for w in (manifest or {}).get("worlds", [])],
         "missing": (manifest or {}).get("missing", []),
         "app_version": (manifest or {}).get("app_version", ""),

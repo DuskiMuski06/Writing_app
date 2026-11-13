@@ -40,7 +40,7 @@ from app.storage import changes, docs as doc_store, lexicon as lexicon_store, pa
 DEFAULT_LIMIT = 40
 MAX_LIMIT = 100
 KINDS = ("card", "word", "event", "scene", "chapter", "note", "doc")
-DOC_LABELS = {"tree": "Relation tree", "timeline": "Timeline", "canvas": "Canvas", "language": "Language", "filter": "Saved filter", "plan": "Story plan"}
+DOC_LABELS = {"tree": "Relation tree", "timeline": "Timeline", "canvas": "Canvas", "language": "Language", "filter": "Saved filter", "plan": "Story plan", "map": "Map"}
 
 # Ranking tiers (lower is better).
 EXACT, PREFIX, WORD_PREFIX, ALIAS, TITLE_SUB, TAG, HEADING, BODY = range(8)

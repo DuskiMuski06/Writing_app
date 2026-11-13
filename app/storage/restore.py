@@ -13,7 +13,8 @@ zip is treated as untrusted, ours included, since its folder is the user's:
 - a manifest is required, every file must be listed in it, and each file read is
   checked against its size and SHA-256.
 Then every file of a world is checked against the app's own models (world.json,
-cards, documents with their kind's data, words) or its file-name rules (pictures,
+cards, documents with their kind's data, words, a map's overlays and library
+terrains, every chunk of every map region) or its file-name rules (pictures,
 language files). Anything else is refused and named.
 
 Restoring a world:
@@ -29,7 +30,8 @@ so the original is never left half-replaced. While a replace runs, requests for
 that world get 503 "being restored" (the gate below, used by main.py). A swap
 interrupted by a crash is put back at the next start (`recover_interrupted`).
 
-Recovering an item: a card, a document or a word from a backup, browsed and
+Recovering an item: a card, a document (a language with its words and files, a
+map with its folder) or a word from a backup, browsed and
 previewed read-only, comes back into the current world as a copy ("Restored:
 <title>", a new id, pictures and language files included), or with its original
 id when that id is free. References from other items aren't re-created; the
@@ -55,7 +57,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app import doc_kinds
+from app import doc_kinds, map_format, maps
 from app.lexicon import new_word_id
 from app.models import Card, ChapterText, Document, Word, World, new_id, utcnow
 from app.storage import atomic, backups, changes, docsnapshot, history, paths, snapshot
@@ -77,6 +79,7 @@ _IMAGE = re.compile(r"^images/([^/]+)/([^/]+)$")
 _WORD = re.compile(r"^languages/([^/]+)/words/([^/]+)\.json$")
 _LANG_FILE = re.compile(r"^languages/([^/]+)/files/([^/]+)$")
 _HISTORY = re.compile(r"^history/(card|document|word|world)/([^/]+)/([^/]+)$")  # B4
+_MAP_FILE = re.compile(r"^maps/([^/]+)/(overlays\.json|ground/([^/]+)|political/([^/]+)/([^/]+))$")  # a map's own files
 _CHAPTER_TEXT = re.compile(r"^manuscript/([^/]+)/([^/]+)\.json$")  # a chapter's written text (manuscript)
 _CHAPTER_HISTORY = re.compile(r"^history/chapter/([^/]+)/([^/]+)/([^/]+)$")
 _UPLOAD = re.compile(r"^upload-([0-9a-f]{16})$")
@@ -387,6 +390,10 @@ def _check_file(rel: str, data: bytes) -> None:
             raise ValueError("its id or language isn't its folder and file name")
     elif m := _LANG_FILE.match(rel):
         paths.language_file("w", paths.check_id(m.group(1)), m.group(2))
+    elif m := _MAP_FILE.match(rel):
+        _check_map_file(m, data)
+    elif rel == "map_library/terrains.json":
+        maps.TerrainLibrary.model_validate_json(data)
     elif m := _CHAPTER_TEXT.match(rel):
         text = ChapterText.model_validate_json(data)
         if text.plan_id != paths.check_id(m.group(1)) or text.chapter_id != paths.check_id(m.group(2)):
@@ -408,9 +415,46 @@ def _check_file(rel: str, data: bytes) -> None:
         raise ValueError("not a file the app keeps in a world")
 
 
+def _check_map_file(m: re.Match, data: bytes) -> None:
+    """overlays.json against its model; a region file by its name, its header, the
+    layer its folder says, and every chunk (checksum, then inflating)."""
+    paths.check_id(m.group(1))
+    if m.group(2) == "overlays.json":
+        try:
+            maps.clean_overlays(json.loads(data))
+        except maps.InvalidOverlays as error:
+            raise ValueError("; ".join(f"{k}: {v}" for k, v in list(error.errors.items())[:3])) from None
+        return
+    if m.group(3) is not None:
+        layer, name = "ground", m.group(3)
+    else:
+        layer, name = "political", m.group(5)
+        paths.check_id(m.group(4))  # the keyframe
+    match = paths.REGION_FILE.match(name)
+    if not match or not all(0 <= int(n) < 64 for n in match.groups()):
+        raise ValueError("not a region file name")
+    try:
+        region = map_format.read_region(data)
+        if region.kind != {"ground": map_format.GROUND, "political": map_format.POLITICAL}[layer] or region.side != map_format.REGION_SIDE:
+            raise map_format.FormatError(f"it isn't a {layer} region")
+        if region.corrupt:
+            raise map_format.FormatError(f"chunk {region.corrupt[0]} fails its checksum")
+        for index, payload in region.chunks.items():
+            try:
+                map_format.unpack_chunk(payload)
+            except map_format.FormatError:
+                raise map_format.FormatError(f"chunk {index} isn't a valid block of cells") from None
+    except map_format.FormatError as error:
+        raise ValueError(str(error)) from None
+
+
+def _map_ids(rels) -> int:
+    return len({m.group(1) for r in rels if (m := _MAP_FILE.match(r))})
+
+
 def _counts(files: dict[str, bytes]) -> dict:
     return {"cards": sum(1 for r in files if _CARD.match(r)), "documents": sum(1 for r in files if _DOC.match(r)),
-            "words": sum(1 for r in files if _WORD.match(r))}
+            "words": sum(1 for r in files if _WORD.match(r)), "maps": _map_ids(files)}
 
 
 def contents(name: str) -> dict:
@@ -422,12 +466,12 @@ def contents(name: str) -> dict:
             entry = source.world_entry(world_id) if isinstance(source, ZipSource) else {}
             rels = source.files(world_id)
             counts = {"cards": sum(1 for r in rels if _CARD.match(r)), "documents": sum(1 for r in rels if _DOC.match(r)),
-                      "words": sum(1 for r in rels if _WORD.match(r))}
+                      "words": sum(1 for r in rels if _WORD.match(r)), "maps": _map_ids(rels)}
             backup_name = entry.get("name") or _world_name(source, world_id)
             current = None
             live = paths.worlds_dir() / world_id
             if (live / "world.json").is_file():
-                current = {"name": backups._counts(live)["name"], **{k: v for k, v in backups._counts(live).items() if k in ("cards", "documents", "words")},
+                current = {"name": backups._counts(live)["name"], **{k: v for k, v in backups._counts(live).items() if k in ("cards", "documents", "words", "maps")},
                            "updated_at": (atomic.read_json(live / "world.json") or {}).get("updated_at", "")}
             out.append({"id": world_id, "name": backup_name, **counts, "consistent": entry.get("consistent", True), "current": current})
         return {"source": name, "label": source.label, "created": source.created, "worlds": out,
@@ -762,6 +806,8 @@ def recover(name: str, world_id: str, kind: str, item_id: str, target: str, mode
             doc = Document.model_validate_json(data)
             if doc.kind == "language":
                 return _recover_language(source, world_id, doc, target, mode, folders, notes, doc_store, word_store, world_store)
+            if doc.kind == "map":
+                return _recover_map(source, world_id, doc, target, mode, folders, notes, doc_store, world_store)
             return _recover_doc(doc, target, mode, folders, notes, doc_store, world_store)
         word = Word.model_validate_json(data)
         return _recover_word(word, target, mode, notes, word_store)
@@ -873,6 +919,37 @@ def _recover_language(source, world_id, doc: Document, target, mode, folders, no
         doc_store.save_doc(target, doc)
     world_store.touch(target)
     notes.append(f"With its {len(words)} words.")
+    return {"kind": "document", "doc_kind": doc.kind, "id": doc.id, "title": doc.title, "notes": notes}
+
+
+def _recover_map(source, world_id, doc: Document, target, mode, folders, notes, doc_store, world_store) -> dict:
+    """The map with its folder (painted cells and overlays), a file at a time: a
+    full map is thousands of region files, none held longer than its own write."""
+    old_id = doc.id
+    prefix = f"maps/{old_id}/"
+    rels = [r for r in source.files(world_id) if r.startswith(prefix) and _MAP_FILE.match(r)]
+    if mode == "original":
+        if paths.document_file(target, doc.id).exists() or paths.map_dir(target, doc.id).exists():
+            raise RestoreError("A map with that id is in this world now; restore it as a copy.")
+    else:
+        doc.id = new_id(doc.title)
+        while paths.document_file(target, doc.id).exists() or paths.map_dir(target, doc.id).exists():
+            doc.id = new_id(doc.title)
+        doc.title = _restored_title(doc.title)
+    if doc.folder_id and doc.folder_id not in folders:
+        notes.append("Its folder isn't in this world, so it's at the top level.")
+        doc.folder_id = ""
+    for rel in rels:
+        data = source.read(world_id, rel)
+        _check_file(rel, data)
+        atomic.write_bytes(paths.map_dir(target, doc.id) / rel[len(prefix):], data)
+    doc.revision = 0
+    doc.created_at = utcnow()
+    with doc_store.doc_lock(target, doc.id):
+        doc_store.save_doc(target, doc)
+    world_store.touch(target)
+    notes.append(f"With its {len(rels)} files of painted cells and overlays.")
+    notes.append("Its parent map and the maps its pins lead to are as they were; they aren't re-created.")
     return {"kind": "document", "doc_kind": doc.kind, "id": doc.id, "title": doc.title, "notes": notes}
 
 

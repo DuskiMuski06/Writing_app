@@ -11,6 +11,7 @@ The zip holds a folder per world:
     <World>/Timelines/<folder>/<title>.md    dated tables
     <World>/Canvases/<folder>/<title>.md     a canvas's notes, only if it has any
     <World>/Dictionaries/<folder>/<title>.md
+    <World>/Maps/<folder>/<title>.md         a map's size, parent and pins (no picture)
     <World>/Manuscripts/<plan title>.md      each plan's written chapters, compiled
                                              (app/compile.py: titles, "* * *" breaks)
     <World>/images/<card>/<picture>
@@ -44,6 +45,7 @@ from datetime import datetime
 from typing import Any, Iterable
 
 from app import canvases, compile as compile_text
+from app import maps as map_rules
 from app import plans as plan_rules
 from app import relations as relation_rules
 from app import world_calendar
@@ -60,8 +62,8 @@ MAX_SEGMENT = 60    # characters, for a file or folder name
 MAX_WORLD = 30      # characters, for a world's folder (and the zip's name)
 RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(10)), *(f"LPT{i}" for i in range(10))}
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
-EXPORTED_KINDS = ("plan", "timeline", "language")
-KIND_DIRS = {"card": "Cards", "plan": "Plans", "timeline": "Timelines", "language": "Dictionaries", "canvas": "Canvases"}
+EXPORTED_KINDS = ("plan", "timeline", "language", "map")
+KIND_DIRS = {"card": "Cards", "plan": "Plans", "timeline": "Timelines", "language": "Dictionaries", "map": "Maps", "canvas": "Canvases"}
 ROLE_NAMES = {"pov": "point of view", "place": "place", "cards": "present", "card_id": "card", "place_id": "place"}
 
 
@@ -134,7 +136,7 @@ def _table(headers: list[str], rows: list[list[str]]) -> list[str]:
 
 @dataclass
 class Item:
-    kind: str           # card, plan, timeline, language
+    kind: str           # card, plan, timeline, language, map
     id: str
     title: str
     path: str           # inside the zip
@@ -412,6 +414,33 @@ def canvas_markdown(ex: WorldExport, doc: Document, here: str) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def map_markdown(ex: WorldExport, doc: Document, here: str) -> str:
+    """A map's size, its parent, and the pins of each overlay layer with what they
+    lead to; stamps are only counted. The picture isn't part of this."""
+    lines = [f"# {_inline(doc.title)}", "", f"Size: {doc.data.get('width')} x {doc.data.get('height')} cells", ""]
+    parent = ex.items.get(("map", doc.data.get("parent_map_id") or ""))
+    if parent:
+        lines += [f"Parent map: {ex.link(here, 'map', parent.id, parent.title)}", ""]
+    overlays = map_rules.clean_overlays(atomic.read_json(paths.map_overlays_file(ex.world.id, doc.id)) or {})
+    for layer in overlays["layers"]:
+        if not layer["pins"]:
+            continue
+        lines += [f"## Pins: {_inline(layer['name'] or layer['id'])}", ""]
+        for pin in layer["pins"]:
+            card = ex.cards.get(pin["card_id"])
+            target = ex.items.get(("map", pin["map_id"]))
+            if card:
+                what = ex.link(here, "card", card.id, card.title)
+            elif target:
+                what = ex.link(here, "map", target.id, target.title)
+            else:
+                what = "(not linked)"
+            lines.append(f"- {what} ({round(pin['x'])}, {round(pin['y'])})")
+        lines.append("")
+    lines += [f"Stamps: {len(overlays['stamps'])}", ""]
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def _when(world: World, start: Any, end: Any) -> str:
     if not start and not end:
         return ""
@@ -586,7 +615,7 @@ def readme_markdown(ex: WorldExport, when: str, files: list[Item], manuscripts: 
               f"{'included' if ex.include_hidden else 'left out, with every reference to them'}. "
               "A canvas is exported only if it has notes.", ""]
     lines += ["- [Reference: calendar, card types, relation types](<Reference.md>)", ""]
-    for kind, heading in (("card", "Cards"), ("plan", "Plans"), ("timeline", "Timelines"), ("canvas", "Canvases"), ("language", "Dictionaries")):
+    for kind, heading in (("card", "Cards"), ("plan", "Plans"), ("timeline", "Timelines"), ("canvas", "Canvases"), ("language", "Dictionaries"), ("map", "Maps")):
         listed = [i for i in files if i.kind == kind]
         if listed:
             lines += [f"## {heading} ({len(listed)})", ""] + [f"- {ex.link(here, kind, i.id, i.title)}" for i in listed] + [""]
@@ -607,6 +636,8 @@ def render(ex: WorldExport, item: Item) -> str:
         return timeline_markdown(ex, item.obj, item.path)
     if item.kind == "canvas":
         return canvas_markdown(ex, item.obj, item.path)
+    if item.kind == "map":
+        return map_markdown(ex, item.obj, item.path)
     return dictionary_markdown(ex, item.obj, item.path)
 
 

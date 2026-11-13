@@ -14,7 +14,7 @@ import { confirmDialog, dialogShell, formDialog } from "./dialogs.js";
 import { download } from "./export.js";
 
 const KIND_NAMES = { card: "Card", word: "Word", world: "World", chapter: "Chapter, with its written text" };
-const DOC_NAMES = { plan: "Story plan", timeline: "Timeline", canvas: "Canvas", tree: "Relation tree", filter: "Saved filter", language: "Language" };
+const DOC_NAMES = { plan: "Story plan", timeline: "Timeline", canvas: "Canvas", tree: "Relation tree", filter: "Saved filter", language: "Language", map: "Map" };
 const when = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" }) : "");
 const kindName = (item) => {
