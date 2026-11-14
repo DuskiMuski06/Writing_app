@@ -1,12 +1,13 @@
-// Map modules (map/tiles.js, map/model.js, map/session.js) under Node, run by
+// Map modules (map/tiles.js, map/terrain.js's downsample, map/model.js, map/session.js) under Node, run by
 // tests/test_map_js.py. Prints "ok" last when every check passes; a line starting
 // "KNOWN:" before it marks a suspected bug that is recorded but doesn't fail.
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import {
   ZOOMS, MAX_LEVEL, TILE, levelOf, tileCells, tilePixels, tileCount, stepZoom,
-  fitZoom, visibleTiles, tilePixelsOf, paletteColour,
+  fitZoom, visibleTiles,
 } from "../../app/static/js/map/tiles.js";
+import { downsample, pixel as paletteColour } from "../../app/static/js/map/terrain.js";
 import { MapModel, regionsOf, LAYER_KINDS } from "../../app/static/js/map/model.js";
 import { MapSession } from "../../app/static/js/map/session.js";
 import { CHUNK, CELLS, RAW_SIZE, GROUND, POLITICAL } from "../../app/static/js/map/format.js";
@@ -119,6 +120,16 @@ test("visibleTiles", () => {
 const palette = new Uint32Array(256);
 for (let v = 1; v < 256; v += 1) palette[v] = (0xff000000 | (v * 37 & 255) << 16 | (v * 11 & 255) << 8 | v) >>> 0;
 const asWords = (bytes) => new Uint32Array(bytes.buffer, bytes.byteOffset, TILE * TILE);
+
+// A tile through a flat palette: each pixel the colour of the terrain most of
+// its cells have (terrain.js's downsample; the texture and edges that go on top
+// are tested in map_render_test.mjs).
+function tilePixelsOf(cells, level, colours) {
+  const grid = level ? downsample(cells, TILE << level, TILE, TILE, 1 << level) : cells;
+  const out = new Uint32Array(TILE * TILE);
+  for (let i = 0; i < out.length; i += 1) out[i] = colours[grid[i]];
+  return new Uint8ClampedArray(out.buffer);
+}
 
 test("tilePixelsOf level 0", () => {
   const cells = new Uint8Array(CELLS);

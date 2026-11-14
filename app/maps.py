@@ -49,6 +49,17 @@ def _color(value: str | None) -> str:
     return check_color(value) or ""
 
 
+MAX_PATTERN_SIDE = 32     # px: the largest a terrain's pattern can be
+LIBRARY_PICTURE = re.compile(r"^[a-f0-9]{12}\.png$")   # only names the app itself gives an upload
+
+
+def _library_picture(value: str) -> str:
+    value = str(value or "")
+    if value and not LIBRARY_PICTURE.match(value):
+        raise ValueError("not a picture the app stored")
+    return value
+
+
 class MapView(BaseModel):
     """Where a map was left: the cell at the middle of the view, and the zoom."""
     x: float = Field(default=0, ge=-MAX_SIDE, le=2 * MAX_SIDE)
@@ -264,11 +275,19 @@ class Terrain(BaseModel):
     priority: int = Field(default=0, ge=0, le=1000)   # the higher one's edge is drawn over the lower
     is_water: bool = False
     outline: str = ""   # "" = none: the edge is a mix of both terrains instead
+    # An uploaded picture repeated over the terrain instead of the ramp's texture
+    # (map_library/patterns/<file>); the ramp still colours its edges.
+    pattern: str = ""
 
     @field_validator("id")
     @classmethod
     def _own(cls, value: str) -> str:
         return _id(value, "a terrain's id", allow_empty=False)
+
+    @field_validator("pattern")
+    @classmethod
+    def _picture(cls, value: str) -> str:
+        return _library_picture(value)
 
     @field_validator("ramp")
     @classmethod
@@ -288,3 +307,35 @@ class TerrainLibrary(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     terrains: list[Terrain] = Field(default_factory=list, max_length=2000)
+
+
+# --- map_library/stamps.json ---
+
+class Stamp(BaseModel):
+    """One of a world's own stamps: an uploaded picture, one of its pixels a cell
+    (map_library/stamps/<file>). The built-in stamps are the app's own data."""
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    name: str = Field(min_length=1, max_length=80)
+    file: str
+    width: int = Field(ge=1, le=MAX_STAMP_SIDE)
+    height: int = Field(ge=1, le=MAX_STAMP_SIDE)
+
+    @field_validator("id")
+    @classmethod
+    def _own(cls, value: str) -> str:
+        return _id(value, "a stamp's id", allow_empty=False)
+
+    @field_validator("file")
+    @classmethod
+    def _picture(cls, value: str) -> str:
+        if not value:
+            raise ValueError("a stamp needs its picture")
+        return _library_picture(value)
+
+
+class StampLibrary(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    stamps: list[Stamp] = Field(default_factory=list, max_length=2000)

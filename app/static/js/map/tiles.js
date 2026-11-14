@@ -1,12 +1,12 @@
 // The arithmetic of a map's picture, shared by the page and the worker (and run
-// under Node by the tests): zoom steps, the tiles a view needs, and how cells
-// become pixels.
+// under Node by the tests): zoom steps and the tiles a view needs. How cells
+// become pixels is map/terrain.js.
 //
 // The picture is drawn from square tiles of TILE x TILE pixels. At 100% and
 // above (level 0) a tile is one chunk, a pixel a cell, and the tile is drawn
 // enlarged by a whole number. Below 100% each level halves the picture: at
 // level n a tile covers 2^n chunks a side and a pixel stands for 2^n x 2^n
-// cells, taking the terrain most of them have (never a blend of colours).
+// cells, taking the terrain most of them have (never a blend of two terrains).
 import { CHUNK } from "./format.js";
 
 export const TILE = CHUNK;   // px a side
@@ -63,51 +63,4 @@ export function visibleTiles({ left, top, zoom, viewWidth, viewHeight, width, he
     x1: Math.min(across, Math.ceil((viewWidth - left) / size)),
     y1: Math.min(down, Math.ceil((viewHeight - top) / size)),
   };
-}
-
-// A tile's pixels as RGBA bytes.
-//   cells: the terrain of the tileCells(level)-square area the tile covers
-//   palette: Uint32Array(256), a terrain's colour as the 4 bytes R, G, B, A in
-//     memory order (0 for unpainted: left clear, so the paper shows)
-// Level 0 is one pixel a cell. Above it, each pixel takes the terrain most of
-// its cells have; on a tie, the one that got to that count first, reading
-// across then down.
-export function tilePixelsOf(cells, level, palette) {
-  const out = new Uint32Array(TILE * TILE);
-  if (level === 0) {
-    for (let i = 0; i < out.length; i += 1) out[i] = palette[cells[i]];
-    return new Uint8ClampedArray(out.buffer);
-  }
-  const step = 1 << level, side = TILE * step;
-  const counts = new Uint16Array(256);
-  for (let py = 0; py < TILE; py += 1) {
-    for (let px = 0; px < TILE; px += 1) {
-      let best = 0, bestCount = 0;
-      const row0 = py * step * side + px * step;
-      for (let dy = 0; dy < step; dy += 1) {
-        const row = row0 + dy * side;
-        for (let dx = 0; dx < step; dx += 1) {
-          const value = cells[row + dx];
-          const count = counts[value] += 1;
-          if (count > bestCount) {
-            best = value;
-            bestCount = count;
-          }
-        }
-      }
-      for (let dy = 0; dy < step; dy += 1) {
-        const row = row0 + dy * side;
-        for (let dx = 0; dx < step; dx += 1) counts[cells[row + dx]] = 0;
-      }
-      out[py * TILE + px] = palette[best];
-    }
-  }
-  return new Uint8ClampedArray(out.buffer);
-}
-
-// "#rrggbb" as a palette entry (see tilePixelsOf), fully opaque.
-export function paletteColour(hex) {
-  const value = parseInt(hex.slice(1), 16);
-  const bytes = new Uint8Array([value >> 16 & 255, value >> 8 & 255, value & 255, 255]);
-  return new Uint32Array(bytes.buffer)[0];
 }

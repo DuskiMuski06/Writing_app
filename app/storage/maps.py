@@ -209,6 +209,39 @@ def save_overlays(world_id: str, map_id: str, data: Any, base_revision: int | No
     return cleaned
 
 
+def patch_stamps(world_id: str, map_id: str, add: Any, remove: Any) -> dict[str, Any]:
+    """Place and take away stamps without sending the whole file: `add` is stamp
+    instances (one with an id already placed replaces it), `remove` is ids (one
+    that isn't there is passed over, so sending a change twice does no harm).
+    Only what's added is checked; the rest is kept as the file has it. Raises
+    maps.InvalidOverlays."""
+    from pydantic import ValidationError
+    if not isinstance(add, list) or not isinstance(remove, list) or not all(isinstance(r, str) for r in remove):
+        raise maps.InvalidOverlays({"stamps": "add must be a list of stamps and remove a list of ids."})
+    try:
+        fresh = [maps.StampInstance.model_validate(item).model_dump(mode="json") for item in add]
+    except ValidationError as exc:
+        raise maps.InvalidOverlays({"add": exc.errors()[0]["msg"]})
+    if len({s["id"] for s in fresh}) != len(fresh):
+        raise maps.InvalidOverlays({"add": "Two stamps have the same id."})
+    with docs.doc_lock(world_id, map_id):
+        get_map(world_id, map_id)
+        path = paths.map_overlays_file(world_id, map_id)
+        current = atomic.read_json(path)
+        if not isinstance(current, dict) or not isinstance(current.get("stamps"), list) \
+                or not isinstance(current.get("revision"), int):
+            current = maps.clean_overlays(current or {})   # no file yet, or one that isn't as the app writes it
+        gone = set(remove) | {s["id"] for s in fresh}
+        kept = [s for s in current["stamps"] if not (isinstance(s, dict) and s.get("id") in gone)]
+        if len(kept) + len(fresh) > maps.MAX_STAMPS:
+            raise maps.InvalidOverlays({"stamps": f"A map can hold {maps.MAX_STAMPS:,} stamps at most."})
+        current["stamps"] = kept + fresh
+        current["revision"] += 1
+        atomic.write_bytes(path, overlays_bytes(current))
+    worlds.touch(world_id)
+    return {"revision": current["revision"], "stamps": len(current["stamps"])}
+
+
 # --- resize ---
 
 class _Plane:
@@ -476,11 +509,3 @@ def recover_interrupted() -> list[str]:
             if what:
                 done.append(f"{world.name}/{map_id}: {what}")
     return done
-
-
-# --- the terrain library ---
-
-def terrains(world_id: str) -> dict[str, Any]:
-    """The world's terrains, checked; {"terrains": []} when it has none yet."""
-    data = atomic.read_json(paths.map_terrains_file(world_id))
-    return maps.TerrainLibrary.model_validate(data or {}).model_dump(mode="json")

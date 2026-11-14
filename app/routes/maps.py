@@ -10,24 +10,34 @@ document can't hold goes through the endpoints here:
 - GET    /maps/{id}/regions/{layer}/{rx}/{ry}  one region file, as it is on disk
 - PUT    /maps/{id}/chunks                   changed chunks (a chunk pack, map_format)
 - GET, PUT /maps/{id}/overlays
+- POST   /maps/{id}/stamps                   place and take away stamps, a few at a time
+- POST   /maps/{id}/terrains                 add a terrain to the map's table
 - POST   /maps/{id}/resize
-- GET    /map-library/terrains
+- GET, POST /map-library/terrains            the world's terrains; a new one of its own
+- PATCH, DELETE /map-library/terrains/{id}
+- PUT, DELETE /map-library/terrains/{id}/pattern
+- GET, POST /map-library/stamps              the world's stamps; an uploaded one
+- PATCH, DELETE /map-library/stamps/{id}
+- GET    /map-library/stamps/{id}/picture
 
 Region files and chunk packs are binary (application/octet-stream); the rest is JSON.
 """
 
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException, Query, Request
+from fastapi import APIRouter, Body, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 
-from app import map_format, maps
+from app import map_format, map_library, maps
 from app.models import Document
 from app.storage import docs as doc_store
+from app.storage import images as image_store
+from app.storage import map_library as library_store
 from app.storage import maps as map_store
 from app.storage import trash as trash_store
 from app.storage import worlds as world_store
+from app.uploads import read_upload
 
 router = APIRouter(prefix="/api/worlds/{world_id}", tags=["maps"])
 
@@ -67,10 +77,13 @@ def create_map(world_id: str, payload: dict[str, Any] = Body(...)):
 def open_map(world_id: str, map_id: str):
     """The manifest, which region files exist, and the world's terrains."""
     doc = map_store.get_map(world_id, map_id)
+    library = library_store.terrains(world_id)
     return JSONResponse({
         "document": doc.model_dump(mode="json"),
         "regions": map_store.region_list(world_id, map_id),
-        "terrains": map_store.terrains(world_id)["terrains"],
+        "terrains": library["terrains"],
+        "shore": library["shore"],
+        "foam": library["foam"],
         "zooms": list(maps.ZOOMS),
     })
 
@@ -149,7 +162,126 @@ def resize_map(world_id: str, map_id: str, payload: dict[str, Any] = Body(...)):
         raise _damaged(exc)
 
 
+@router.post("/maps/{map_id}/stamps")
+def patch_stamps(world_id: str, map_id: str, payload: dict[str, Any] = Body(...)):
+    """Body: {"add": [stamp instances], "remove": [ids]}. Answers the overlays' new revision."""
+    try:
+        return map_store.patch_stamps(world_id, map_id, payload.get("add", []), payload.get("remove", []))
+    except maps.InvalidOverlays as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+@router.post("/maps/{map_id}/terrains", response_model=Document)
+def use_terrain(world_id: str, map_id: str, payload: dict[str, Any] = Body(...)):
+    """Body: {"terrain": id}. The terrain joins the map's table (if it isn't in it
+    already), so cells can hold its number. Answers the map."""
+    try:
+        return library_store.use_terrain(world_id, map_id, str(payload.get("terrain") or ""))
+    except map_library.LibraryError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+# --- the world's library ---
+
+def _in_use(exc: library_store.InUse, what: str) -> HTTPException:
+    names = ", ".join(exc.titles[:5]) + (" and more" if len(exc.titles) > 5 else "")
+    return HTTPException(409, {"message": f"That {what} is used on {names}, so it can't be deleted.", "maps": exc.titles})
+
+
 @router.get("/map-library/terrains")
 def list_terrains(world_id: str):
     world_store.get_world(world_id)
-    return JSONResponse(map_store.terrains(world_id))
+    return JSONResponse(library_store.terrains(world_id))
+
+
+@router.post("/map-library/terrains", status_code=201)
+def create_terrain(world_id: str, payload: dict[str, Any] = Body(...)):
+    """Body: {"name", "ramp": 3 to 6 colours, "priority", "is_water", "outline"}."""
+    try:
+        return JSONResponse(library_store.create_terrain(world_id, payload), status_code=201)
+    except map_library.LibraryError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+@router.patch("/map-library/terrains/{terrain_id}")
+def update_terrain(world_id: str, terrain_id: str, payload: dict[str, Any] = Body(...)):
+    try:
+        return JSONResponse(library_store.update_terrain(world_id, terrain_id, payload))
+    except map_library.LibraryError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+@router.delete("/map-library/terrains/{terrain_id}", status_code=204)
+def delete_terrain(world_id: str, terrain_id: str):
+    try:
+        library_store.delete_terrain(world_id, terrain_id)
+    except map_library.LibraryError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+    except library_store.InUse as exc:
+        raise _in_use(exc, "terrain")
+    return Response(status_code=204)
+
+
+@router.put("/map-library/terrains/{terrain_id}/pattern")
+async def set_pattern(world_id: str, terrain_id: str, file: UploadFile = File(...)):
+    """A PNG of up to 32 x 32 pixels, repeated over the terrain."""
+    data = await read_upload(file, map_library.MAX_PICTURE_BYTES)
+    try:
+        return JSONResponse(await run_in_threadpool(library_store.set_pattern, world_id, terrain_id, data))
+    except image_store.InvalidImage as exc:
+        raise HTTPException(422, {"errors": {"file": str(exc)}})
+    except map_library.LibraryError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+@router.delete("/map-library/terrains/{terrain_id}/pattern")
+def clear_pattern(world_id: str, terrain_id: str):
+    try:
+        return JSONResponse(library_store.set_pattern(world_id, terrain_id, None))
+    except map_library.LibraryError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+@router.get("/map-library/stamps")
+def list_stamps(world_id: str):
+    world_store.get_world(world_id)
+    return JSONResponse(library_store.stamps(world_id))
+
+
+@router.post("/map-library/stamps", status_code=201)
+async def add_stamp(world_id: str, file: UploadFile = File(...), name: str = Form("")):
+    """A PNG of up to 128 x 128 pixels; one of its pixels is one cell on a map."""
+    data = await read_upload(file, map_library.MAX_PICTURE_BYTES)
+    try:
+        stamp = await run_in_threadpool(library_store.add_stamp, world_id, name or (file.filename or "").rsplit(".", 1)[0], data)
+    except image_store.InvalidImage as exc:
+        raise HTTPException(422, {"errors": {"file": str(exc)}})
+    except map_library.LibraryError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+    return JSONResponse(stamp, status_code=201)
+
+
+@router.patch("/map-library/stamps/{stamp_id}")
+def rename_stamp(world_id: str, stamp_id: str, payload: dict[str, Any] = Body(...)):
+    try:
+        return JSONResponse(library_store.rename_stamp(world_id, stamp_id, payload.get("name", "")))
+    except map_library.LibraryError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+@router.delete("/map-library/stamps/{stamp_id}", status_code=204)
+def delete_stamp(world_id: str, stamp_id: str):
+    try:
+        library_store.delete_stamp(world_id, stamp_id)
+    except map_library.LibraryError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+    except library_store.InUse as exc:
+        raise _in_use(exc, "stamp")
+    return Response(status_code=204)
+
+
+@router.get("/map-library/stamps/{stamp_id}/picture")
+def stamp_picture(world_id: str, stamp_id: str):
+    # A stamp's picture never changes under its id, but the id can be deleted: not cached for long.
+    return FileResponse(library_store.stamp_picture(world_id, stamp_id), media_type="image/png",
+                        headers={"Cache-Control": "no-cache"})

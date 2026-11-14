@@ -8,11 +8,14 @@
 //      region), absent and damaged chunks reading as unpainted. `present` has 1
 //      for each chunk that was in the file; `corrupt` lists the damaged ones.
 //
-// In:  { op: "tiles", level, palette, tiles: [{ key, cells }] }
-//        the terrain under each tile (map/tiles.js tilePixelsOf)
+// In:  { op: "tiles", level, style, tiles: [{ key, tx, ty, cells }] }
+//        style: the map's terrains as map/terrain.js compiles them
+//        cells: the terrain under each tile and one pixel more all round it
+//          (map/terrain.js renderRect)
 // Out: [{ key, bitmap }], each an ImageBitmap of TILE x TILE pixels
 import { CELLS, CHUNK, GROUND, parseRegion, unpackChunk } from "../map/format.js";
-import { TILE, tilePixelsOf } from "../map/tiles.js";
+import { renderRect } from "../map/terrain.js";
+import { TILE } from "../map/tiles.js";
 import { serve, transferring } from "../workerpool.js";
 
 async function region({ buffer, defaultElevation }) {
@@ -52,9 +55,10 @@ async function region({ buffer, defaultElevation }) {
   return transferring(result, [present.buffer, ...[terrain, elevation, territory].filter(Boolean).map((plane) => plane.buffer)]);
 }
 
-async function tiles({ level, palette, tiles: wanted }) {
-  const made = await Promise.all(wanted.map(async ({ key, cells }) => {
-    const image = new ImageData(tilePixelsOf(cells, level, palette), TILE, TILE);
+async function tiles({ level, style, tiles: wanted }) {
+  const made = await Promise.all(wanted.map(async ({ key, tx, ty, cells }) => {
+    const pixels = renderRect(cells, TILE, TILE, tx * TILE, ty * TILE, level, style);
+    const image = new ImageData(new Uint8ClampedArray(pixels.buffer), TILE, TILE);
     return { key, bitmap: await createImageBitmap(image) };
   }));
   return transferring(made, made.map((tile) => tile.bitmap));

@@ -80,6 +80,7 @@ _WORD = re.compile(r"^languages/([^/]+)/words/([^/]+)\.json$")
 _LANG_FILE = re.compile(r"^languages/([^/]+)/files/([^/]+)$")
 _HISTORY = re.compile(r"^history/(card|document|word|world)/([^/]+)/([^/]+)$")  # B4
 _MAP_FILE = re.compile(r"^maps/([^/]+)/(overlays\.json|ground/([^/]+)|political/([^/]+)/([^/]+))$")  # a map's own files
+_MAP_PICTURE = re.compile(r"^map_library/(patterns|stamps)/([^/]+)$")  # an uploaded pattern or stamp
 _CHAPTER_TEXT = re.compile(r"^manuscript/([^/]+)/([^/]+)\.json$")  # a chapter's written text (manuscript)
 _CHAPTER_HISTORY = re.compile(r"^history/chapter/([^/]+)/([^/]+)/([^/]+)$")
 _UPLOAD = re.compile(r"^upload-([0-9a-f]{16})$")
@@ -394,6 +395,10 @@ def _check_file(rel: str, data: bytes) -> None:
         _check_map_file(m, data)
     elif rel == "map_library/terrains.json":
         maps.TerrainLibrary.model_validate_json(data)
+    elif rel == "map_library/stamps.json":
+        maps.StampLibrary.model_validate_json(data)
+    elif m := _MAP_PICTURE.match(rel):
+        paths.map_library_picture("w", m.group(1), m.group(2))  # the name rule only, as for card images
     elif m := _CHAPTER_TEXT.match(rel):
         text = ChapterText.model_validate_json(data)
         if text.plan_id != paths.check_id(m.group(1)) or text.chapter_id != paths.check_id(m.group(2)):

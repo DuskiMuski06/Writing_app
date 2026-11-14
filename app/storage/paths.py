@@ -153,6 +153,22 @@ def map_terrains_file(world_id: str) -> Path:
     return map_library_dir(world_id) / "terrains.json"
 
 
+def map_stamps_file(world_id: str) -> Path:
+    return map_library_dir(world_id) / "stamps.json"
+
+
+MAP_PICTURE_FOLDERS = ("patterns", "stamps")
+_MAP_PICTURE = re.compile(r"^[a-f0-9]{12}\.png$")
+
+
+def map_library_picture(world_id: str, folder: str, filename: str) -> Path:
+    """An uploaded pattern or stamp. As with card images: only names this app
+    generates, in the two folders it keeps them in."""
+    if folder not in MAP_PICTURE_FOLDERS or not isinstance(filename, str) or not _MAP_PICTURE.match(filename):
+        raise InvalidId(f"invalid map library picture: {folder!r}/{filename!r}")
+    return map_library_dir(world_id) / folder / filename
+
+
 _LANGUAGE_FILE = re.compile(
     r"^[a-f0-9]{12}(\.thumb\.webp|\.chars\.json|\.(png|jpg|webp|gif|ttf|otf|woff|woff2))$"
 )

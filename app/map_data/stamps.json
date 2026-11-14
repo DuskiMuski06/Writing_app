@@ -1,0 +1,238 @@
+{
+  "stamps": [
+    {
+      "id": "peak-small", "name": "Peak, small", "group": "Mountains",
+      "palette": {"k": "#2e2a27", "s": "#f1f4f6", "l": "#b3aa9d", "m": "#8a8176", "d": "#645c53"},
+      "rows": [
+        "....k....",
+        "...ksk...",
+        "...kssk..",
+        "..klsdk..",
+        "..klmdk..",
+        ".kllmddk.",
+        ".klmmddk.",
+        "kllmmdddk"
+      ]
+    },
+    {
+      "id": "peak-large", "name": "Peak, large", "group": "Mountains",
+      "palette": {"k": "#2e2a27", "s": "#f1f4f6", "l": "#b3aa9d", "m": "#8a8176", "d": "#645c53"},
+      "rows": [
+        ".......k.......",
+        "......ksk......",
+        ".....kssdk.....",
+        ".....kslddk....",
+        "....klsmddk....",
+        "....kllmdddk...",
+        "...kllmmdddk...",
+        "...kllmmmdddk..",
+        "..klllmmmdddk..",
+        "..kllmmmmddddk.",
+        ".klllmmmmddddk.",
+        "kllllmmmmdddddk"
+      ]
+    },
+    {
+      "id": "hill-small", "name": "Hill, small", "group": "Hills",
+      "palette": {"o": "#4a6b36", "a": "#a9c873", "b": "#86ab58", "c": "#688f47"},
+      "rows": [
+        "...ooo...",
+        "..oaabo..",
+        ".oaabbco.",
+        "oaabbbcco",
+        "oabbbbcco"
+      ]
+    },
+    {
+      "id": "hill-large", "name": "Hill, large", "group": "Hills",
+      "palette": {"o": "#4a6b36", "a": "#a9c873", "b": "#86ab58", "c": "#688f47"},
+      "rows": [
+        "....ooooo....",
+        "..ooaaabboo..",
+        ".oaaaabbbcco.",
+        "oaaaabbbbccco",
+        "oaaabbbbbccco",
+        "oaabbbbbbccco",
+        "obbbbbbbcccco"
+      ]
+    },
+    {
+      "id": "tree-conifer", "name": "Conifer", "group": "Trees",
+      "palette": {"g": "#6fae52", "h": "#4d8a3b", "j": "#2f5f2a", "t": "#6b4a2e"},
+      "rows": [
+        "...j...",
+        "..jgj..",
+        "..ghj..",
+        ".jghhj.",
+        ".gghhj.",
+        "jgghhhj",
+        "jghhhjj",
+        ".jjjjj.",
+        "...t...",
+        "...t..."
+      ]
+    },
+    {
+      "id": "tree-broadleaf", "name": "Broadleaf tree", "group": "Trees",
+      "palette": {"g": "#7fbb5c", "h": "#5a9944", "j": "#3a7032", "t": "#6b4a2e"},
+      "rows": [
+        "..jjjjj..",
+        ".jgghhhj.",
+        "jggghhhhj",
+        "jgghhhhjj",
+        "jghhhhjjj",
+        ".jhhhjjj.",
+        "..jjtjj..",
+        "....t....",
+        "...ttt..."
+      ]
+    },
+    {
+      "id": "trees-cluster", "name": "Trees", "group": "Trees",
+      "palette": {"g": "#6fae52", "h": "#4d8a3b", "j": "#2f5f2a", "t": "#6b4a2e"},
+      "rows": [
+        "...j.....j...",
+        "..jgj...jgj..",
+        "..ghj.j.ghj..",
+        ".jghjjgjjghj.",
+        ".gghjghjgghj.",
+        "jgghjghhjghhj",
+        ".jjjjgghjjjj.",
+        "..t.jjjjj.t..",
+        "......t......"
+      ]
+    },
+    {
+      "id": "settlement-1", "name": "Hamlet", "group": "Settlements",
+      "palette": {"r": "#b5533c", "q": "#8c3c2c", "w": "#e3d5b4", "v": "#c2b08a", "e": "#5a4632"},
+      "rows": [
+        "..rrr..",
+        ".rrrrq.",
+        "rrrrqqq",
+        ".wwwvv.",
+        ".wewvv.",
+        ".wewvv."
+      ]
+    },
+    {
+      "id": "settlement-2", "name": "Village", "group": "Settlements",
+      "palette": {"r": "#b5533c", "q": "#8c3c2c", "w": "#e3d5b4", "v": "#c2b08a", "e": "#5a4632"},
+      "rows": [
+        "..rrr........",
+        ".rrrrq..rrr..",
+        "rrrrqqqrrrrq.",
+        ".wwwvvrrrrqqq",
+        ".wewvv.wwwvv.",
+        ".wewvv.wewvv.",
+        ".......wewvv."
+      ]
+    },
+    {
+      "id": "settlement-3", "name": "Town", "group": "Settlements",
+      "palette": {"r": "#b5533c", "q": "#8c3c2c", "w": "#e3d5b4", "v": "#c2b08a", "e": "#5a4632", "a": "#cfc9bd", "b": "#a8a195", "c": "#7d776d"},
+      "rows": [
+        "......acac......",
+        "......aabc......",
+        "..rrr.aabc.rrr..",
+        ".rrrrqaabcrrrrq.",
+        "rrrrqqaabcrrrqqq",
+        ".wwwvvaabc.wwvv.",
+        ".wewvvaebc.wevv.",
+        ".wewvvaebc.wevv.",
+        "...rrr....rrr...",
+        "..rrrrq..rrrrq..",
+        "..wwwvv..wwwvv..",
+        "..wewvv..wewvv.."
+      ]
+    },
+    {
+      "id": "settlement-4", "name": "City", "group": "Settlements",
+      "palette": {"r": "#b5533c", "q": "#8c3c2c", "w": "#e3d5b4", "v": "#c2b08a", "e": "#5a4632", "a": "#cfc9bd", "b": "#a8a195", "c": "#7d776d"},
+      "rows": [
+        "........acac........",
+        "........aabc........",
+        "..rrr...aabc...rrr..",
+        ".rrrrq.raabcr.rrrrq.",
+        "rrrrqqrraabcrrrrrqqq",
+        ".wwwvvwwaebcvv.wwvv.",
+        ".wewvvweaebcvv.wevv.",
+        "acacacacacacacacacac",
+        "aaaaaaaaaaaaaaaaaaaa",
+        "bbbbbbbbbeebbbbbbbbb",
+        "bcbcbcbcbeebcbcbcbcb"
+      ]
+    },
+    {
+      "id": "ruins", "name": "Ruins", "group": "Structures",
+      "palette": {"a": "#cfc9bd", "b": "#a8a195", "c": "#7d776d"},
+      "rows": [
+        "a.......a..",
+        "ab..a...ab.",
+        "ab..ab..ab.",
+        "abc.ab.aabc",
+        "abc.abcaabc",
+        "abcaabcaabc",
+        ".ccc.ccc.cc"
+      ]
+    },
+    {
+      "id": "tower-1", "name": "Tower", "group": "Structures",
+      "palette": {"a": "#cfc9bd", "b": "#a8a195", "c": "#7d776d", "e": "#4a4038"},
+      "rows": [
+        "a.a.a",
+        "aaabc",
+        ".abc.",
+        ".abc.",
+        ".aec.",
+        ".abc.",
+        ".abc.",
+        ".abc.",
+        "aaebc",
+        "aabcc"
+      ]
+    },
+    {
+      "id": "tower-2", "name": "Watchtower", "group": "Structures",
+      "palette": {"r": "#b5533c", "q": "#8c3c2c", "o": "#b08a57", "p": "#7a5a36"},
+      "rows": [
+        "..rrr..",
+        ".rrrrq.",
+        "rrrrqqq",
+        ".oooop.",
+        ".o...p.",
+        ".oooop.",
+        ".o...p.",
+        ".o...p."
+      ]
+    },
+    {
+      "id": "bridge-h", "name": "Bridge, east to west", "group": "Bridges",
+      "palette": {"o": "#b08a57", "p": "#7a5a36"},
+      "rows": [
+        "pppppppppppp",
+        "oooooooooooo",
+        "opopopopopop",
+        "oooooooooooo",
+        "pppppppppppp"
+      ]
+    },
+    {
+      "id": "bridge-v", "name": "Bridge, north to south", "group": "Bridges",
+      "palette": {"o": "#b08a57", "p": "#7a5a36"},
+      "rows": [
+        "pooop",
+        "popop",
+        "pooop",
+        "popop",
+        "pooop",
+        "popop",
+        "pooop",
+        "popop",
+        "pooop",
+        "popop",
+        "pooop",
+        "popop"
+      ]
+    }
+  ]
+}

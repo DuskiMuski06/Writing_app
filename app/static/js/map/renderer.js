@@ -1,17 +1,26 @@
 // Draws a map onto one canvas from cached tile pictures.
 //
-// Tiles (map/tiles.js) are made in workers from the model's cells and kept as
-// ImageBitmaps in a cache with a byte budget, least recently drawn out first.
-// A frame draws only the tiles in view, enlarged by whole numbers with no
-// smoothing. A tile that isn't ready yet is drawn from a coarser one that is;
-// the coarsest level is made for the whole map as it loads and never dropped,
-// so there is always something to show (and the minimap is drawn from it).
-// Changed cells mark their tiles stale: the old picture stays up until the new
-// one arrives.
+// Tiles (map/tiles.js) are made in workers from the model's cells by the rules
+// in map/terrain.js and kept in a cache with a byte budget, least recently
+// drawn out first. A frame draws only the tiles in view, enlarged by whole
+// numbers with no smoothing. A tile that isn't ready yet is drawn from a
+// coarser one that is; the coarsest level is made for the whole map as it
+// loads and never dropped, so there is always something to show (and the
+// minimap is drawn from it).
+//
+// Cells change in two ways:
+// - a few at a time (a brush stroke): `touchCells`. The tiles in view are put
+//   right on the page's own thread before the next frame is drawn, by the same
+//   rules, so a stroke shows in the frame after the pointer moved.
+// - many at once (a fill, loading): `invalidateCells`. Their tiles are marked
+//   stale and made again by the workers; the old picture stays up until then.
+//
+// Stamps are a layer of their own tiles over the ground's (map/stamps.js).
 //
 // Positions are in the canvas's own pixels (device pixels), so a cell is always
 // a whole number of them whatever the screen's scaling.
 import { LruCache } from "../lrucache.js";
+import { renderRect } from "./terrain.js";
 import { MAX_LEVEL, TILE, ZOOMS, fitZoom, levelOf, stepZoom, tileCells, tileCount, tilePixels, visibleTiles } from "./tiles.js";
 
 const TILE_BYTES = TILE * TILE * 4;
@@ -19,24 +28,30 @@ const CACHE_BYTES = 96 * 1024 * 1024;   // about 5,800 tiles; with the cells thi
 const BATCH = 16;                        // tiles in one worker job
 const GRID_FROM = 6;                     // zoom from which cell lines can be drawn
 const KEEP_IN_VIEW = 48;                 // px of the map that can't be panned out of view
+const PATCH_TILES = 12;                  // touched tiles put right on the page in one frame; more go to the workers
 
 const keyOf = (level, tx, ty) => (level * 64 + ty) * 64 + tx;   // at most 64 tiles a side
+const closed = (picture) => picture?.close?.();                  // a worker's bitmap; a canvas has nothing to close
 
 export class MapRenderer {
-  // pool: a WorkerPool of workers/mapchunks.js. ready(x, y, size): whether the
-  // cells of that square have all been loaded. colours: { paper, edge, grid }.
-  constructor(canvas, model, pool, { palette, colours, ready = () => true, onFrame = null }) {
-    Object.assign(this, { canvas, model, pool, palette, colours, ready, onFrame });
+  // pool: a WorkerPool of workers/mapchunks.js. style: the map's terrains
+  // (terrain.js compileStyle). ready(x, y, size): whether the cells of that
+  // square have all been loaded. colours: { paper, edge, grid }. stamps: a
+  // StampLayer or null. overlay(ctx): draws on top of everything (the editor's
+  // previews), in canvas pixels.
+  constructor(canvas, model, pool, { style, colours, ready = () => true, onFrame = null, stamps = null, overlay = null }) {
+    Object.assign(this, { canvas, model, pool, style, colours, ready, onFrame, stamps, overlay });
     this.ctx = canvas.getContext("2d", { alpha: true });
     this.left = 0;
     this.top = 0;
     this.zoom = 1;
     this.grid = false;
-    this.cache = new LruCache({ maxBytes: CACHE_BYTES, onEvict: (_key, bitmap) => bitmap.close() });
-    this.base = new Map();       // key -> bitmap, the coarsest level: kept
+    this.cache = new LruCache({ maxBytes: CACHE_BYTES, onEvict: (_key, picture) => closed(picture) });
+    this.base = new Map();       // key -> picture, the coarsest level: kept
     this.stale = new Set();      // keys whose cells changed since their picture was made
     this.flying = new Set();     // keys being made now
     this.baseWanted = new Set(); // coarsest tiles to make whether in view or not
+    this.touched = [];           // { x, y, width, height } in cells: changed since the last frame
     this.jobs = 0;
     this.frame = 0;
     this.alive = true;
@@ -106,28 +121,44 @@ export class MapRenderer {
 
   // --- tiles ---
 
-  // Cells changed (painted, or loaded again): their tiles at every level are
-  // made again. `margin` cells more on each side, for when a tile's edge is
-  // drawn from its neighbours' cells too.
-  invalidateCells(x, y, width, height, margin = 0) {
-    for (let level = 0; level <= MAX_LEVEL; level += 1) {
-      const size = tileCells(level);
-      const x0 = Math.max(0, Math.floor((x - margin) / size)), y0 = Math.max(0, Math.floor((y - margin) / size));
-      const x1 = Math.min(tileCount(this.model.width, level), Math.floor((x + width - 1 + margin) / size) + 1);
-      const y1 = Math.min(tileCount(this.model.height, level), Math.floor((y + height - 1 + margin) / size) + 1);
-      for (let ty = y0; ty < y1; ty += 1) {
-        for (let tx = x0; tx < x1; tx += 1) {
-          const key = keyOf(level, tx, ty);
-          if (level === MAX_LEVEL) this.baseWanted.add(key);
-          if (this.cache.has(key) || this.base.has(key) || this.flying.has(key)) this.stale.add(key);
-        }
+  // The tiles of a level that a rectangle of cells reaches, counting one pixel
+  // more all round: a pixel's colour depends on its neighbours (terrain.js).
+  tilesOf(level, x, y, width, height) {
+    const size = tileCells(level), step = 1 << level;
+    return {
+      x0: Math.max(0, Math.floor((x - step) / size)),
+      y0: Math.max(0, Math.floor((y - step) / size)),
+      x1: Math.min(tileCount(this.model.width, level), Math.floor((x + width - 1 + step) / size) + 1),
+      y1: Math.min(tileCount(this.model.height, level), Math.floor((y + height - 1 + step) / size) + 1),
+    };
+  }
+
+  markStale(level, x, y, width, height) {
+    const { x0, y0, x1, y1 } = this.tilesOf(level, x, y, width, height);
+    for (let ty = y0; ty < y1; ty += 1) {
+      for (let tx = x0; tx < x1; tx += 1) {
+        const key = keyOf(level, tx, ty);
+        if (level === MAX_LEVEL) this.baseWanted.add(key);
+        if (this.cache.has(key) || this.base.has(key) || this.flying.has(key)) this.stale.add(key);
       }
     }
+  }
+
+  // Many cells changed (a fill, a paste, loading): their tiles at every level
+  // are made again by the workers.
+  invalidateCells(x, y, width, height) {
+    for (let level = 0; level <= MAX_LEVEL; level += 1) this.markStale(level, x, y, width, height);
     this.requestDraw();
   }
 
-  setPalette(palette) {
-    this.palette = palette;
+  // A few cells changed (a stroke): put right before the next frame is drawn.
+  touchCells(x, y, width, height) {
+    this.touched.push({ x, y, width, height });
+    this.requestDraw();
+  }
+
+  setStyle(style) {
+    this.style = style;
     this.invalidateCells(0, 0, this.model.width, this.model.height);
   }
 
@@ -137,6 +168,78 @@ export class MapRenderer {
 
   has(level, key) {
     return level === MAX_LEVEL ? this.base.has(key) : this.cache.has(key);
+  }
+
+  // The cells a tile (or part of one) is drawn from: the terrain under a
+  // rectangle of pixels of a level and one pixel more all round it.
+  cellsFor(level, px, py, width, height) {
+    const step = 1 << level;
+    return this.model.window("terrain", (px - 1) * step, (py - 1) * step, (width + 2) * step, (height + 2) * step);
+  }
+
+  // A tile's picture as a canvas that can be drawn on. A worker's bitmap can't
+  // be, so it is copied onto one the first time the tile is touched.
+  editable(level, key) {
+    const current = this.bitmap(level, key);
+    if (!current || current instanceof OffscreenCanvas) return current;
+    const canvas = new OffscreenCanvas(TILE, TILE);
+    canvas.getContext("2d").drawImage(current, 0, 0);
+    if (level === MAX_LEVEL) {
+      closed(current);
+      this.base.set(key, canvas);
+    } else this.cache.set(key, canvas, TILE_BYTES);   // the cache lets the bitmap go
+    return canvas;
+  }
+
+  // Put the touched cells' tiles right: at the level in view and at the
+  // coarsest (the minimap), by drawing only the pixels that changed; at the
+  // other levels by marking them stale.
+  applyTouches() {
+    if (!this.touched.length) return;
+    const rects = this.touched;
+    this.touched = [];
+    const current = levelOf(this.zoom);
+    for (let level = 0; level <= MAX_LEVEL; level += 1) {
+      if (level !== current && level !== MAX_LEVEL) {
+        for (const r of rects) this.markStale(level, r.x, r.y, r.width, r.height);
+        continue;
+      }
+      // What each tile has to redraw: one box around everything touched in it.
+      const step = 1 << level, boxes = new Map();
+      for (const r of rects) {
+        const px0 = Math.floor(r.x / step) - 1, py0 = Math.floor(r.y / step) - 1;
+        const px1 = Math.floor((r.x + r.width - 1) / step) + 1, py1 = Math.floor((r.y + r.height - 1) / step) + 1;
+        const { x0, y0, x1, y1 } = this.tilesOf(level, r.x, r.y, r.width, r.height);
+        for (let ty = y0; ty < y1; ty += 1) {
+          for (let tx = x0; tx < x1; tx += 1) {
+            const key = keyOf(level, tx, ty);
+            const box = boxes.get(key) || { tx, ty, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+            box.x0 = Math.min(box.x0, Math.max(px0, tx * TILE));
+            box.y0 = Math.min(box.y0, Math.max(py0, ty * TILE));
+            box.x1 = Math.max(box.x1, Math.min(px1, tx * TILE + TILE - 1));
+            box.y1 = Math.max(box.y1, Math.min(py1, ty * TILE + TILE - 1));
+            boxes.set(key, box);
+          }
+        }
+      }
+      if (boxes.size > PATCH_TILES) {
+        for (const r of rects) this.markStale(level, r.x, r.y, r.width, r.height);
+        continue;
+      }
+      for (const [key, box] of boxes) {
+        // A picture on its way was drawn from the cells as they were: it is
+        // made again once it lands (and doesn't replace what's patched here).
+        if (this.flying.has(key)) this.stale.add(key);
+        const canvas = this.editable(level, key);
+        if (!canvas) {
+          if (level === MAX_LEVEL) this.baseWanted.add(key);
+          continue;   // never drawn yet: made whole when it's wanted
+        }
+        const width = box.x1 - box.x0 + 1, height = box.y1 - box.y0 + 1;
+        const pixels = renderRect(this.cellsFor(level, box.x0, box.y0, width, height), width, height, box.x0, box.y0, level, this.style);
+        canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), width, height), box.x0 - box.tx * TILE, box.y0 - box.ty * TILE);
+      }
+    }
   }
 
   // Send what's missing to the workers: tiles in view first, nearest the middle
@@ -161,21 +264,22 @@ export class MapRenderer {
   }
 
   send(level, batch) {
-    const size = tileCells(level);
     const tiles = batch.map(({ key, tx, ty }) => {
       this.flying.add(key);
       this.stale.delete(key);        // the cells are read now; a later change marks it again
       this.baseWanted.delete(key);
-      return { key, cells: this.model.terrainWindow(tx * size, ty * size, size) };
+      return { key, tx, ty, cells: this.cellsFor(level, tx * TILE, ty * TILE, TILE, TILE) };
     });
     this.jobs += 1;
-    this.pool.run({ op: "tiles", level, palette: this.palette, tiles }, { transfer: tiles.map((tile) => tile.cells.buffer) })
+    this.pool.run({ op: "tiles", level, style: this.style, tiles }, { transfer: tiles.map((tile) => tile.cells.buffer) })
       .then((made) => {
         for (const { key, bitmap } of made) {
           this.flying.delete(key);
-          if (!this.alive) bitmap.close();
+          // Touched while it was being made: what's on the page is newer. The
+          // tile is still marked stale, so it is made again from today's cells.
+          if (!this.alive || (this.stale.has(key) && this.has(level, key))) bitmap.close();
           else if (level === MAX_LEVEL) {
-            this.base.get(key)?.close();
+            closed(this.base.get(key));
             this.base.set(key, bitmap);
           } else this.cache.set(key, bitmap, TILE_BYTES);
         }
@@ -203,6 +307,7 @@ export class MapRenderer {
 
   draw() {
     const started = performance.now();
+    this.applyTouches();
     const { ctx, canvas, model, zoom, left, top } = this;
     const viewWidth = canvas.width, viewHeight = canvas.height;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -232,11 +337,23 @@ export class MapRenderer {
         }
       }
     }
+    // Stamps, over the ground: a second pass, so one never lies under the next tile's ground.
+    if (this.stamps) {
+      this.stamps.startFrame();
+      for (let ty = y0; ty < y1; ty += 1) {
+        for (let tx = x0; tx < x1; tx += 1) {
+          const picture = this.stamps.tile(level, tx, ty);
+          if (picture) ctx.drawImage(picture, left + tx * size, top + ty * size, size, size);
+        }
+      }
+      if (this.stamps.waiting) this.requestDraw();   // some weren't drawn within this frame's share of time
+    }
     ctx.restore();
     if (this.grid && zoom >= GRID_FROM) this.drawGrid(mapWidth, mapHeight);
     ctx.strokeStyle = this.colours.edge;
     ctx.lineWidth = 1;
     ctx.strokeRect(left - 0.5, top - 0.5, mapWidth + 1, mapHeight + 1);
+    this.overlay?.(ctx);
 
     wanted.sort((a, b) => a.far - b.far);
     this.baseQueue = null;
@@ -285,6 +402,7 @@ export class MapRenderer {
 
   // Tiles in view that are still missing or out of date (0 = the picture is whole).
   get pending() {
+    if (this.touched.length) return this.touched.length;
     const { level, x0, y0, x1, y1 } = visibleTiles({
       left: this.left, top: this.top, zoom: this.zoom, viewWidth: this.canvas.width, viewHeight: this.canvas.height,
       width: this.model.width, height: this.model.height,
@@ -300,14 +418,14 @@ export class MapRenderer {
   }
 
   get cacheBytes() {
-    return this.cache.bytes + this.base.size * TILE_BYTES;
+    return this.cache.bytes + this.base.size * TILE_BYTES + (this.stamps ? this.stamps.bytes : 0);
   }
 
   destroy() {
     this.alive = false;
     cancelAnimationFrame(this.frame);
     this.cache.clear();
-    for (const bitmap of this.base.values()) bitmap.close();
+    for (const bitmap of this.base.values()) closed(bitmap);
     this.base.clear();
   }
 }

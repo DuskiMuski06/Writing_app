@@ -4,8 +4,12 @@
 // painting read and write these; nothing here touches the page or the server.
 //
 // Chunks changed since the last save are remembered per layer (`dirty`), so a
-// save sends only those.
+// save sends only those. While a stroke is being recorded (`recorder`,
+// map/undo.js), each chunk is handed to it just before its first change.
 import { CELLS, CHUNK, GROUND, POLITICAL, RAW_SIZE, REGION_SIDE } from "./format.js";
+
+// Which layer's chunks a plane is saved in.
+export const PLANE_LAYERS = { terrain: "ground", elevation: "ground", territory: "political" };
 
 export class MapModel {
   constructor({ width, height, default_elevation: defaultElevation = 0 }) {
@@ -21,6 +25,7 @@ export class MapModel {
     this.territory = null;                    // Uint16Array, made when first needed
     this.dirty = { ground: new Set(), political: new Set() };   // chunk numbers: cy * across + cx
     this.damaged = [];                        // { layer, cx, cy }: chunks whose saved bytes can't be trusted
+    this.recorder = null;                     // { touch(plane, chunk) } while a stroke is recorded
   }
 
   get bytes() {
@@ -30,6 +35,11 @@ export class MapModel {
   territories() {
     this.territory ??= new Uint16Array(this.stride * this.rows);
     return this.territory;
+  }
+
+  // The array of a plane: "terrain", "elevation" or "territory".
+  plane(name) {
+    return name === "territory" ? this.territories() : this[name];
   }
 
   // A region as the worker inflated it (workers/mapchunks.js): its planes go in
@@ -57,44 +67,112 @@ export class MapModel {
     return { x: x0, y: y0, width, height };
   }
 
-  // The terrain of a square of `size` cells from (x, y), as its own array: what
-  // a tile is drawn from. Cells outside the map read as unpainted.
-  terrainWindow(x, y, size) {
-    const out = new Uint8Array(size * size);
-    const width = Math.min(size, this.stride - x), height = Math.min(size, this.rows - y);
-    for (let row = 0; row < height; row += 1) {
-      const from = (y + row) * this.stride + x;
-      out.set(this.terrain.subarray(from, from + width), row * size);
+  // A plane's values in a rectangle of width x height cells from (x, y), as an
+  // array of its own, rows across. The rectangle may reach outside the map:
+  // cells out there read as `outside` (unpainted, for terrain).
+  window(name, x, y, width, height, outside = 0) {
+    const plane = this.plane(name);
+    const out = new plane.constructor(width * height);
+    if (outside) out.fill(outside);
+    const x0 = Math.max(0, x), x1 = Math.min(this.stride, x + width);
+    const y0 = Math.max(0, y), y1 = Math.min(this.rows, y + height);
+    if (x1 <= x0) return out;
+    for (let row = y0; row < y1; row += 1) {
+      const from = row * this.stride + x0;
+      out.set(plane.subarray(from, from + x1 - x0), (row - y) * width + (x0 - x));
     }
     return out;
+  }
+
+  // The terrain of a square of `size` cells from (x, y): what a tile is drawn from.
+  terrainWindow(x, y, size) {
+    return this.window("terrain", x, y, size, size);
   }
 
   inside(x, y) {
     return x >= 0 && y >= 0 && x < this.width && y < this.height;
   }
 
+  get(name, x, y) {
+    return this.inside(x, y) ? this.plane(name)[y * this.stride + x] : 0;
+  }
+
   // --- changing cells (what painting is made of) ---
 
   // Each sets one cell and returns whether it changed.
   setTerrain(x, y, value) {
-    return this.set(this.terrain, "ground", x, y, value);
+    return this.set("terrain", x, y, value);
   }
 
   setElevation(x, y, value) {
-    return this.set(this.elevation, "ground", x, y, value);
+    return this.set("elevation", x, y, value);
   }
 
   setTerritory(x, y, value) {
-    return this.set(this.territories(), "political", x, y, value);
+    return this.set("territory", x, y, value);
   }
 
-  set(plane, layer, x, y, value) {
+  set(name, x, y, value) {
     if (!this.inside(x, y)) return false;
+    const plane = this.plane(name);
     const at = y * this.stride + x;
     if (plane[at] === value) return false;
+    const chunk = Math.floor(y / CHUNK) * this.across + Math.floor(x / CHUNK);
+    this.recorder?.touch(name, chunk);
     plane[at] = value;
-    this.dirty[layer].add(Math.floor(y / CHUNK) * this.across + Math.floor(x / CHUNK));
+    this.dirty[PLANE_LAYERS[name]].add(chunk);
     return true;
+  }
+
+  // Cells x0 to x1 (both included) of row y take one value. Returns how many
+  // were inside the map (changed or not).
+  fillRow(name, y, x0, x1, value) {
+    if (y < 0 || y >= this.height) return 0;
+    const from = Math.max(0, x0), to = Math.min(this.width - 1, x1);
+    if (to < from) return 0;
+    const plane = this.plane(name), layer = PLANE_LAYERS[name];
+    const cy = Math.floor(y / CHUNK);
+    for (let cx = Math.floor(from / CHUNK); cx <= Math.floor(to / CHUNK); cx += 1) {
+      const chunk = cy * this.across + cx;
+      this.recorder?.touch(name, chunk);
+      this.dirty[layer].add(chunk);
+    }
+    plane.fill(value, y * this.stride + from, y * this.stride + to + 1);
+    return to - from + 1;
+  }
+
+  // --- chunks, whole: what undo keeps and puts back ---
+
+  chunkPlace(chunk) {
+    return { x: (chunk % this.across) * CHUNK, y: Math.floor(chunk / this.across) * CHUNK };
+  }
+
+  // A copy of one chunk's values of a plane (CELLS of them).
+  chunkValues(name, chunk) {
+    const plane = this.plane(name);
+    const out = new plane.constructor(CELLS);
+    const { x, y } = this.chunkPlace(chunk);
+    for (let row = 0; row < CHUNK; row += 1) {
+      const from = (y + row) * this.stride + x;
+      out.set(plane.subarray(from, from + CHUNK), row * CHUNK);
+    }
+    return out;
+  }
+
+  // Put values back into a chunk: all of them (`index` null), or those at the
+  // cell numbers in `index`. Not recorded: this is undo and redo themselves.
+  putChunkValues(name, chunk, index, values) {
+    const plane = this.plane(name);
+    const { x, y } = this.chunkPlace(chunk);
+    if (index) {
+      for (let i = 0; i < index.length; i += 1) {
+        const cell = index[i];
+        plane[(y + (cell >> 6)) * this.stride + x + (cell & 63)] = values[i];
+      }
+    } else {
+      for (let row = 0; row < CHUNK; row += 1) plane.set(values.subarray(row * CHUNK, (row + 1) * CHUNK), (y + row) * this.stride + x);
+    }
+    this.dirty[PLANE_LAYERS[name]].add(chunk);
   }
 
   // --- saving ---

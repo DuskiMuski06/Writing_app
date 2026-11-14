@@ -1,0 +1,20 @@
+{
+  "shore": "#e3d3a0",
+  "foam": "#e4f3f5",
+  "terrains": [
+    {"id": "grassland", "name": "Grassland", "ramp": ["#4f8a3c", "#5c9a45", "#6aa84f", "#7bb65c", "#8cc46a"], "priority": 30},
+    {"id": "forest", "name": "Forest", "ramp": ["#2e5a2c", "#37682f", "#407636", "#4a843e"], "priority": 50},
+    {"id": "jungle", "name": "Jungle", "ramp": ["#1f5a3a", "#256b3f", "#2c7c45", "#379050", "#45a35c"], "priority": 55},
+    {"id": "desert", "name": "Desert", "ramp": ["#c9a55e", "#d6b46d", "#e0c27e", "#ead090"], "priority": 20},
+    {"id": "steppe", "name": "Steppe", "ramp": ["#9a9a52", "#a8a85e", "#b6b46c", "#c4c27c"], "priority": 25},
+    {"id": "tundra", "name": "Tundra", "ramp": ["#7d8a7a", "#8b9888", "#99a696", "#a9b5a6"], "priority": 45},
+    {"id": "snow", "name": "Snow", "ramp": ["#dfe7ec", "#e9eff3", "#f2f6f8", "#fbfdfe"], "priority": 65},
+    {"id": "swamp", "name": "Swamp", "ramp": ["#4a5a3c", "#55664a", "#5f7252", "#6b7f5c"], "priority": 40},
+    {"id": "rock", "name": "Rock", "ramp": ["#6e6a66", "#7c7873", "#8a8681", "#999590"], "priority": 60},
+    {"id": "mountains", "name": "Mountains", "ramp": ["#5a5450", "#6b645e", "#7d766f", "#91897f", "#a69e93"], "priority": 70},
+    {"id": "sand", "name": "Sand", "ramp": ["#d9c58c", "#e2cf9a", "#ead9a8", "#f1e3b8"], "priority": 10},
+    {"id": "farmland", "name": "Farmland", "ramp": ["#8a8f3a", "#9ca044", "#b0b052", "#c2bd62", "#d2c874"], "priority": 35},
+    {"id": "shallow-water", "name": "Shallow water", "ramp": ["#4a9bb5", "#58a9c2", "#67b6cd", "#78c3d8"], "priority": 5, "is_water": true},
+    {"id": "lake", "name": "Lake", "ramp": ["#2f6f9e", "#3a7dac", "#478bb9", "#5699c5"], "priority": 6, "is_water": true}
+  ]
+}
