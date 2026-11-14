@@ -764,6 +764,83 @@ def test_a_cropped_away_chunk_leaves_no_file_behind(client, world):
     assert client.get(api(world, f"/maps/{mid}")).json()["regions"]["ground"] == [[0, 0]]
 
 
+def trashed(client, world):
+    return client.get(api(world, "/trash")).json()["items"]
+
+
+def test_a_confirmed_crop_keeps_the_map_as_it_was_in_the_trash(client, world):
+    doc = make_map(client, world, 200, 130, "Map 01")
+    mid = doc["id"]
+    paint(client, world, mid, CROP)
+    files, cells, manifest = tree(world, mid), cells_of(world, mid), doc_of(client, world, mid)
+    assert client.post(api(world, f"/maps/{mid}/resize"), json={"width": 130, "height": 200}).status_code == 409
+    assert trashed(client, world) == []   # a refused resize keeps nothing
+
+    done = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 130, "height": 200, "confirm": True})
+    assert done.status_code == 200 and folders(world) == [mid]
+    [entry] = trashed(client, world)
+    assert entry["kind"] == "document" and entry["doc_kind"] == "map" and entry["id"] == mid and entry["complete"]
+    assert entry["title"] == "Map 01 (before it was cut down)"
+
+    # It comes back as a copy: the cut map keeps the id. The copy is the map as it was.
+    result = client.post(api(world, f"/trash/{entry['entry']}/restore")).json()
+    copy_id = result["id"]
+    assert result["as_copy"] is True and copy_id != mid and result["doc_kind"] == "map" and result["title"] == "Map 01"
+    assert tree(world, copy_id) == files and cells_of(world, copy_id) == cells
+    copy = doc_of(client, world, copy_id)
+    assert (copy["data"]["width"], copy["data"]["height"]) == (200, 130) and copy["data"]["seed"] == manifest["data"]["seed"]
+    assert (doc_of(client, world, mid)["data"]["width"], doc_of(client, world, mid)["data"]["height"]) == (130, 200)
+    assert trashed(client, world) == []
+
+
+def test_a_resize_that_cuts_nothing_off_puts_nothing_in_the_trash(client, world):
+    doc = make_map(client, world, 128, 128)
+    mid = doc["id"]
+    paint(client, world, mid, {(3, 3): 1, (60, 60): 2})
+    for size in ({"width": 64, "height": 64}, {"width": 300, "height": 200, "anchor": "se"}, {"width": 300, "height": 200, "confirm": True}):
+        assert client.post(api(world, f"/maps/{mid}/resize"), json=size).status_code == 200
+    assert trashed(client, world) == [] and folders(world) == [mid]
+
+
+def test_a_crop_stopped_after_the_swap_still_keeps_the_old_map_when_it_is_finished(client, world, monkeypatch):
+    doc = make_map(client, world, 200, 130, "Map 01")
+    mid = doc["id"]
+    paint(client, world, mid, CROP)
+    files = tree(world, mid)
+    real = map_store._finish_resize
+    monkeypatch.setattr(map_store, "_finish_resize", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("the power went")))
+    with pytest.raises(RuntimeError, match="power"):
+        map_store.resize(world["id"], mid, 130, 200, "nw", confirm=True)
+    monkeypatch.setattr(map_store, "_finish_resize", real)
+    assert folders(world) == [mid, f"{mid}.old"] and trashed(client, world) == []
+
+    assert map_store.recover_interrupted() == [f"{world['id']}/{mid}: finished a resize"]
+    [entry] = trashed(client, world)
+    kept = trash.world_trash(world["id"]) / entry["entry"] / "maps" / mid
+    assert {p.relative_to(kept).as_posix(): p.read_bytes() for p in kept.rglob("*") if p.is_file()} == files
+    assert folders(world) == [mid] and doc_of(client, world, mid)["data"]["width"] == 130
+
+
+def test_a_crop_stopped_after_the_old_map_went_to_the_trash_is_finished_from_its_marker(client, world, monkeypatch):
+    doc = make_map(client, world, 200, 130)
+    mid = doc["id"]
+    paint(client, world, mid, CROP)
+    real = map_store._set_size
+    monkeypatch.setattr(map_store, "_set_size", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("the power went")))
+    with pytest.raises(RuntimeError, match="power"):
+        map_store.resize(world["id"], mid, 130, 200, "nw", confirm=True)
+    monkeypatch.setattr(map_store, "_set_size", real)
+    # the old files are in the trash already; only the marker says the size is still to be saved
+    assert folders(world) == [mid] and len(trashed(client, world)) == 1
+    assert doc_of(client, world, mid)["data"]["width"] == 200
+
+    assert map_store.recover_interrupted() == [f"{world['id']}/{mid}: finished a resize"]
+    data = doc_of(client, world, mid)["data"]
+    assert (data["width"], data["height"]) == (130, 200) and len(trashed(client, world)) == 1
+    assert not (paths.map_dir(world["id"], mid) / "resize.json").exists()
+    assert map_store.recover_interrupted() == []
+
+
 def test_pins_and_stamps_are_shifted_and_the_ones_outside_are_lost(client, world):
     doc = make_map(client, world, 128, 128)
     mid = doc["id"]

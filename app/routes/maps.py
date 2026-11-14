@@ -26,6 +26,7 @@ from app import map_format, maps
 from app.models import Document
 from app.storage import docs as doc_store
 from app.storage import maps as map_store
+from app.storage import trash as trash_store
 from app.storage import worlds as world_store
 
 router = APIRouter(prefix="/api/worlds/{world_id}", tags=["maps"])
@@ -134,14 +135,16 @@ def resize_map(world_id: str, map_id: str, payload: dict[str, Any] = Body(...)):
     """Body: {"width", "height", "anchor", "confirm"}. `anchor` is the part of
     the picture that stays put: nw, n, ne, w, c, e, sw, s or se. A resize that
     would cut off painted cells, pins or stamps answers 409 with `lost` (how
-    many of each) until it's sent with "confirm": true."""
+    many of each) until it's sent with "confirm": true; the map as it was then
+    goes to the trash (kept `keep_days` days), since a resize can't be undone."""
     try:
         return map_store.resize(world_id, map_id, payload.get("width"), payload.get("height"),
                                 str(payload.get("anchor") or "nw"), payload.get("confirm") is True)
     except (map_store.MapError, ValueError) as exc:
         raise HTTPException(422, {"errors": {"size": str(exc)}})
     except map_store.CropsContent as exc:
-        raise HTTPException(409, {"message": "That size cuts off part of what's on the map.", "lost": exc.lost})
+        raise HTTPException(409, {"message": "That size cuts off part of what's on the map.", "lost": exc.lost,
+                                  "keep_days": trash_store.PURGE_DAYS})
     except map_store.Damaged as exc:
         raise _damaged(exc)
 

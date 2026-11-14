@@ -63,7 +63,8 @@ const lostText = (lost) => [
 ].filter(Boolean).join(", ");
 
 // Ask for the new size and which part of the picture stays put, then resize.
-// Cutting off anything painted or placed is asked about first.
+// Cutting off anything painted or placed is asked about first, and the server
+// then keeps the map as it was in the trash.
 async function resizeMap(ctx, id) {
   let current;
   try {
@@ -83,7 +84,7 @@ async function resizeMap(ctx, id) {
     fields: [
       { control: sizeFields(current.data.width, current.data.height) },
       { control: anchors },
-      { control: h("p", { class: "form-hint" }, "The map grows or is cut on the other sides. Resizing can't be undone, so cutting anything off is asked about first.") },
+      { control: h("p", { class: "form-hint" }, "The map grows or is cut on the other sides. Cutting anything off is asked about first, and the map as it was is kept in the trash.") },
     ],
     onSubmit: async ({ width, height, anchor }) => {
       request = { width: side(width, "width"), height: side(height, "height"), anchor: anchor || "nw" };
@@ -93,21 +94,22 @@ async function resizeMap(ctx, id) {
   const url = `${mapsUrl(ctx)}/${encodeURIComponent(id)}/resize`;
   await ctx.store.flushAll().catch(() => {});   // what's painted goes out before the cells move
   try {
-    let doc;
+    let doc, cut = false;
     try {
       doc = await api.post(url, request);
     } catch (error) {
       if (error.status !== 409 || !error.detail?.lost) throw error;
       const sure = await confirmDialog({
         title: "Cut off part of the map?",
-        message: `That size cuts off ${lostText(error.detail.lost)}. They are deleted for good: this can't be undone and isn't in the trash.`,
+        message: `That size cuts off ${lostText(error.detail.lost)}. A resize can't be undone, so the map as it is now goes to the trash first, where it's kept for ${error.detail.keep_days || 60} days.`,
         confirmLabel: "Resize and cut off",
       });
       if (!sure) return;
       doc = await api.post(url, { ...request, confirm: true });
+      cut = true;
     }
     ctx.store.setDocument(doc);
-    announce(`Resized to ${doc.data.width} by ${doc.data.height} cells.`);
+    announce(`Resized to ${doc.data.width} by ${doc.data.height} cells.${cut ? " The map as it was is in the trash." : ""}`);
   } catch (error) {
     ctx.notify(`Couldn't resize the map. ${error.message}`);
   }

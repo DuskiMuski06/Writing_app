@@ -279,6 +279,7 @@ try:
         page.keyboard.press("0")
         settled()
         s = state()
+        page.wait_for_function(f"{SAID}.includes('whole map')", timeout=3000)
         check("0 fits the whole map and says so; the minimap is away while the whole map is in view",
               s["left"] >= 0 and s["top"] >= 0 and s["left"] + 600 * s["zoom"] <= s["width"] and s["top"] + 300 * s["zoom"] <= s["height"]
               and (600 * s["zoom"] * 2 > s["width"] - 32 or 300 * s["zoom"] * 2 > s["height"] - 32) and not s["mini"]
@@ -316,7 +317,7 @@ try:
         page.wait_for_function(f"!{VIEW}.pendingView", timeout=5000)
 
         # --- one editor: a second pane only looks ---
-        page.evaluate(f"worldbuilder.workspace.open('map', '{painted}', {{ beside: true, focus: true }})")
+        page.evaluate("worldbuilder.workspace.split(worldbuilder.workspace.activePane)")
         page.wait_for_function("worldbuilder.workspace.panes.length === 2 && worldbuilder.workspace.panes[1].view?.loaded")
         page.wait_for_function(PANE.format(1) + ".root.classList.contains('is-view-only')", timeout=4000)
         first, second = state(0), state(1)
@@ -348,6 +349,7 @@ try:
         page.wait_for_function(PANE.format(0) + ".root.classList.contains('is-view-only')", timeout=4000)
         page.wait_for_function(f"(() => {{ const v = {PANE.format(1)}; return v.model.terrain[100 * v.model.stride + 110] === 2; }})()", timeout=5000)
         first, second = state(0), state(1)
+        page.wait_for_function(f"{SAID}.includes('editing this map here')", timeout=3000)
         check("Take over editing: the second pane edits, the first now says it's looking on, and what the first hadn't saved was saved first",
               second["editing"] and not second["notice"] and not first["editing"] and first["notice"]
               and cell_on_server(painted, 110, 100) == 2 and "editing this map here" in page.evaluate(SAID), f"{first} {second}")
@@ -429,8 +431,8 @@ try:
         confirm = page.locator("dialog.dialog", has_text="Cut off part of the map?")
         confirm.wait_for()
         words = confirm.locator(".dialog-message").text_content()
-        check("a size that cuts painted cells off asks first, saying how many and that it can't be undone",
-              "painted cells" in words and "can't be undone" in words, words)
+        check("a size that cuts painted cells off asks first, saying how many, that it can't be undone and that the map as it is goes to the trash for 60 days",
+              "painted cells" in words and "can't be undone" in words and "goes to the trash first" in words and "60 days" in words, words)
         confirm.locator("button", has_text="Cancel").click()
         page.wait_for_timeout(200)
         check("Cancel leaves the map as it was", api.get(f"{W}/maps/{painted}").json()["document"]["data"]["width"] == 664)
@@ -442,7 +444,10 @@ try:
         confirm.wait_for()
         confirm.locator("button", has_text="Resize and cut off").click()
         page.wait_for_function(f"{VIEW}.summary.textContent === '128 × 128 cells' && {VIEW}.loaded", timeout=8000)
-        check("agreeing cuts the map down", api.get(f"{W}/maps/{painted}").json()["document"]["data"]["height"] == 128)
+        kept_whole = [t for t in api.get(f"{W}/trash").json()["items"] if t["doc_kind"] == "map"]
+        check("agreeing cuts the map down, and the map as it was is in the trash",
+              api.get(f"{W}/maps/{painted}").json()["document"]["data"]["height"] == 128
+              and [t["title"] for t in kept_whole] == ["Map 02 (before it was cut down)"], str(kept_whole))
 
         # --- delete, and Undo ---
         kept = api.get(f"{W}/maps/{painted}").json()["regions"]
@@ -481,6 +486,7 @@ try:
                   timing["firstFrame"] < 1500 and timing["loaded"] < 4000 and counts == [2000, 20000, 0], f"{timing} {counts}")
             if SHOTS:
                 page.screenshot(path=str(SHOTS / "map1_open_big.png"))
+        errors = [e for e in errors if "status of 409" not in e]  # refused on purpose: the save into a damaged file, the crops
         check("no page or console errors", not errors, "; ".join(errors[:4]))
         browser.close()
 finally:

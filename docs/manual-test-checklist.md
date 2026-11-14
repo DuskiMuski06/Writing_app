@@ -1086,11 +1086,11 @@ A scratch world with a few hundred cards is best (`python -m tests.synthetic_wor
 - [ ] **50.11** Drag a card: its lines follow it. Turn on Mentions: long-dashed arrows; the dashes don't crawl along the lines as you pan.
 - [ ] **50.12** In a graph of more than 200 cards, zoom in and pan: the cards are there as the view reaches them.
 - [ ] **50.13** In a graph of more than 100 cards, change a filter so it lays out again: the progress bar and Cancel show, and you can type in another pane while it works.
-- [ ] **50.14** How panning feels on your screen, zoomed out, in Ember Tide against Classic. (In headless Edge, Ember Tide's glass behind each card is what's left of the time: section 20, "Left as it is".)
+- [ ] **50.14** How panning feels on your screen, zoomed out, in Ember Tide against Classic. Since 2026-11-14 (your choice) the two glass styles drop the blur behind each card while more than 200 cards are in view, and bring it back below 160: zoom in and out across that and look at the cards. They keep their tint and outline; lines passing behind a card show sharper without the blur. Say if card names get harder to read at any zoom.
 
 ## 51. Maps: opening and looking (§20, Phase 2)
 
-**Nothing of the map in the browser was run before this list was written** (your choice of tests for Phase 2): the Edge check `map1_open` and the speed script `map_speed` exist but haven't been run. Until they are, everything here is a first look, and a fault here is likely rather than rare. A scratch world is best: `python -m tests.synthetic_world <scratch folder>` then `python -m tests.synthetic_world <scratch folder> --map <world id>` adds a painted 4096 × 4096 map with placeholder names. Painting comes in Phase 3, so a map made with New map stays a blank sheet for now.
+The Edge check `map1_open` and the speed script `map_speed` had their first runs on 2026-11-14 (section 20 of `PROGRESS.md` lists the faults they found); what's here is what only your screen and hands can confirm. A scratch world is best: `python -m tests.synthetic_world <scratch folder>` then `python -m tests.synthetic_world <scratch folder> --map <world id>` adds a painted 4096 × 4096 map with placeholder names. Painting comes in Phase 3, so a map made with New map stays a blank sheet for now.
 
 **Making and opening**
 - [ ] **51.1** The sidebar has a Maps group, and the quick-create row a New map button. It asks for a name, a width and a height (64 to 4096 cells); a size outside that is refused in words.
@@ -1100,7 +1100,12 @@ A scratch world with a few hundred cards is best (`python -m tests.synthetic_wor
 **Looking around**
 - [ ] **51.4** Drag to pan; also with the middle button. The arrow keys pan (Shift further). The map can't be dragged wholly out of view.
 - [ ] **51.5** The mouse wheel zooms where the pointer is, one step a notch: 12.5%, 25%, 50%, 100%, 200%, 300%, 400%, 600%, 800%, 1200%, 1600%. Plus and minus do the same; 0 fits the whole map; the percentage in the toolbar opens a menu of the steps.
-- [ ] **51.6** **On a touchpad:** two fingers pan, a pinch zooms. (The page can't ask what kind of device a scroll came from; it guesses from how the scroll arrives. If a wheel ever pans or a touchpad ever zooms by steps, say which mouse or touchpad.) This differs from the canvas and the graph, where the wheel pans and Ctrl+wheel zooms, because the brief asks for wheel zoom here.
+- [ ] **51.6** **Wheel and touchpad** (the wheel zooms here by your choice of 2026-11-14; on the canvas and the graph it pans). The page can't ask what kind of device a scroll came from; it guesses from how the scroll arrives, so this needs your hands:
+  1. Put the pointer over a corner of the sheet. Roll the mouse wheel one notch away from you: the zoom goes up one step and that corner stays under the pointer. One notch back returns. Several notches fast: one step a notch, never a pan.
+  2. Hold Ctrl and roll: the same zoom.
+  3. On the touchpad, slide two fingers in any direction: the map pans and the zoom doesn't change. Pinch: it zooms.
+  4. Pan with the touchpad, then roll the mouse wheel within a third of a second: that first notch may pan (the page holds its guess for 300 ms).
+  5. With a mouse that scrolls smoothly or spins freely, roll slowly. If the map pans instead of zooming, say which mouse.
 - [ ] **51.7** At 100% and above every cell is a sharp square, the same size as its neighbours, with no blur, also at Windows display scaling of 125% and 150%. (Zoom counts screen pixels, so at 150% scaling a map at 100% looks smaller than you might expect.)
 - [ ] **51.8** Below 100% the picture is still crisp: no smeared colours between two terrains.
 - [ ] **51.9** Panning at each zoom is smooth on your screen, including across parts not seen yet (they show coarse for a moment, then sharpen).
@@ -1113,7 +1118,7 @@ A scratch world with a few hundred cards is best (`python -m tests.synthetic_wor
 
 **Resize, delete**
 - [ ] **51.14** The pane's ⋯ menu has Rename, Move to folder, Resize map and Delete map, and no Duplicate or Version history.
-- [ ] **51.15** Resize the synthetic map larger with each corner kept in place: the picture stays whole and sits where the choice says. Then smaller: it asks first, saying how much is cut off and that it can't be undone. Cancel leaves everything as it was.
+- [ ] **51.15** Resize the synthetic map larger with each corner kept in place: the picture stays whole and sits where the choice says. Then smaller: it asks first, saying how much is cut off, that it can't be undone, and that the map as it is goes to the trash first. Cancel leaves everything as it was. Agree: the trash lists "<the map's name> (before it was cut down)"; restoring it brings the whole map back as a second map beside the cut one.
 - [ ] **51.16** Delete a map, then Undo from the toast; also restore one from the trash later. It comes back with its picture.
 
 **Your real data folder (OneDrive)**

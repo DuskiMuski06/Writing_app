@@ -12,7 +12,8 @@ goes to the trash and comes back with the document.
   (`overwrite_damaged`), so a save can't silently finish the damage.
 - Resizing builds the whole map again in a folder beside it and swaps the two;
   a swap a crash stopped half-way is finished or undone at the next start
-  (recover_interrupted).
+  (recover_interrupted). A resize that cuts off anything painted or placed puts
+  the map as it was into the trash first, since it can't be undone.
 
 One lock per map (the document's) covers every change here, with the manifest.
 """
@@ -362,12 +363,14 @@ def resize(world_id: str, map_id: str, width: int, height: int, anchor: str = "n
             overlays["revision"] += 1
             files[staged / "overlays.json"] = overlays_bytes(overlays)
 
-        if any(lost.values()) and not confirm:
+        cut = any(lost.values())
+        if cut and not confirm:
             raise CropsContent(lost)
 
         # The new size goes in with the new files, so a swap that stops half-way
-        # can be finished: these files are only right for that size.
-        files[staged / _MARKER] = json.dumps({"width": width, "height": height}).encode("utf-8")
+        # can be finished: these files are only right for that size. "trash": the
+        # resize cuts something off, so the map as it was is kept in the trash.
+        files[staged / _MARKER] = json.dumps({"width": width, "height": height, "trash": cut}).encode("utf-8")
         try:
             atomic.write_staged(files)
         except BaseException:
@@ -376,9 +379,24 @@ def resize(world_id: str, map_id: str, width: int, height: int, anchor: str = "n
         old = folder.with_name(folder.name + _OLD)
         atomic._retrying(lambda: os.rename(folder, old))
         atomic._retrying(lambda: os.rename(staged, folder))
-        doc = _finish_resize(world_id, doc, width, height)
+        doc = _finish_resize(world_id, doc, width, height, cut)
     worlds.touch(world_id)
     return doc
+
+
+def _old_to_trash(world_id: str, doc: Document, old: Path) -> None:
+    """A resize that cuts something off can't be undone, so the map as it was goes
+    to the trash: its document as it stood and its old files, as one entry.
+    Restoring it brings a copy back under a new id, since the cut map keeps this one."""
+    from app.storage import trash  # trash restores through docs, as docs deletes through it
+    entry = trash.open_entry(world_id, "document", doc.id, f"{doc.title} (before it was cut down)", doc_kind="map")
+    rel = f"documents/{doc.id}.json"
+    atomic.write_json(entry.folder / rel, doc.model_dump(mode="json"))
+    entry.record["files"].append(rel)
+    (entry.folder / "maps").mkdir(parents=True, exist_ok=True)
+    atomic._retrying(lambda: os.rename(old, entry.folder / "maps" / doc.id))
+    entry.record["files"].append(f"maps/{doc.id}")
+    entry.close([])
 
 
 def _set_size(world_id: str, doc: Document, width: int, height: int) -> Document:
@@ -386,16 +404,19 @@ def _set_size(world_id: str, doc: Document, width: int, height: int) -> Document
     return docs.save_doc(world_id, doc)
 
 
-def _finish_resize(world_id: str, doc: Document, width: int, height: int) -> Document:
-    """After the swap: the manifest takes the new size, then the marker and the
-    old files go."""
+def _finish_resize(world_id: str, doc: Document, width: int, height: int, keep_old: bool = False) -> Document:
+    """After the swap: the old files go (to the trash with the document as it
+    still stands, when the resize cut something off), the manifest takes the new
+    size, then the marker goes."""
     folder = paths.map_dir(world_id, doc.id)
+    old = folder.with_name(folder.name + _OLD)
+    if keep_old and old.exists():
+        _old_to_trash(world_id, doc, old)
     doc = _set_size(world_id, doc, width, height)
     try:
         (folder / _MARKER).unlink()
     except FileNotFoundError:
         pass
-    old = folder.with_name(folder.name + _OLD)
     if old.exists():
         atomic._retrying(lambda: shutil.rmtree(old))
     return doc
@@ -411,15 +432,18 @@ def _settle(world_id: str, map_id: str) -> str:
         # Stopped between the two renames: the map is as it was.
         atomic._retrying(lambda: os.rename(old, folder))
         done = "put the map's files back"
-    elif old.exists():
+    elif old.exists() or (folder / _MARKER).is_file():
+        # Swapped, but not finished. (With no old folder, the old files had
+        # already gone to the trash and only the new size was still to be saved.)
         marker = atomic.read_json(folder / _MARKER)
         try:
             if not isinstance(marker, dict):
                 raise KeyError(_MARKER)
-            _finish_resize(world_id, get_map(world_id, map_id), marker["width"], marker["height"])
+            _finish_resize(world_id, get_map(world_id, map_id), marker["width"], marker["height"], marker.get("trash") is True)
             done = "finished a resize"
         except (NotFound, KeyError, ValueError):
             shutil.rmtree(old, ignore_errors=True)   # nothing left to finish it for
+            (folder / _MARKER).unlink(missing_ok=True)
             done = "removed a resize's leftovers"
     if staged.exists():
         shutil.rmtree(staged, ignore_errors=True)   # never swapped in: the map is as it was
@@ -441,6 +465,8 @@ def recover_interrupted() -> list[str]:
             continue
         names = {entry.name[:-len(suffix)] for entry in folder.iterdir()
                  for suffix in (_RESIZING, _OLD) if entry.name.endswith(suffix)}
+        # A swap whose old files had already gone to the trash leaves only its marker.
+        names |= {entry.name for entry in folder.iterdir() if (entry / _MARKER).is_file()}
         for map_id in sorted(names):
             try:
                 with docs.doc_lock(world.name, map_id):

@@ -59,6 +59,7 @@ const OUTLINE_FIRST = 50;    // rows of a long Outline list before "Show all"
 const SLICE_MS = 12;         // a sliced layout works this long, then lets the browser draw
 const CULL_FROM = 200;       // a drawing of more cards than this keeps only those in view in the page
 const MOUNT_MARGIN = 300;    // px around the view where cards are still in the page
+const DENSE_FROM = 200;      // more cards than this in view: no blur behind each (the glass styles)
 const NODE_CELL = 256;       // grid cells (stage px) for finding the cards in view
 const EDGE_CELL = 1024;      // and the lines: they're long, so their cells are bigger
 // A drawing of more elements than this asks first (see render and drawSize). The
@@ -1100,6 +1101,10 @@ export class RelationsView {
   mountNodes(keep = "") {
     if (!this.grid) return;
     let wanted = this.drawnIds;
+    if (!this.cull && this.dense) {
+      this.dense = false;
+      this.nodeLayer.classList.remove("is-dense");
+    }
     if (this.cull) {
       const found = [];
       const width = this.canvas.clientWidth;
@@ -1108,6 +1113,14 @@ export class RelationsView {
         const { x, y, k } = this.view;
         found.push(...this.grid.queryRect((-MOUNT_MARGIN - x) / k, (-MOUNT_MARGIN - y) / k, (width + MOUNT_MARGIN * 2) / k, (height + MOUNT_MARGIN * 2) / k));
       }
+      // More than DENSE_FROM cards in the view itself: they are small then, and the
+      // glass styles' blur behind each one is most of a frame's cost (effects.css
+      // drops it; the cards keep their tint). It comes back a little lower, so a
+      // pan along the line doesn't switch it on and off.
+      const inView = this.view && width && height
+        ? this.grid.queryRect(-this.view.x / this.view.k, -this.view.y / this.view.k, width / this.view.k, height / this.view.k).length : 0;
+      this.dense = inView > (this.dense ? DENSE_FROM * 0.8 : DENSE_FROM);
+      this.nodeLayer.classList.toggle("is-dense", this.dense);
       const set = new Set(found);
       const focused = this.nodeLayer.contains(document.activeElement) ? document.activeElement.dataset.id : "";
       for (const id of [this.current, this.dragId, focused, keep]) if (id && this.drawnSet.has(id)) set.add(id);

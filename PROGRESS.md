@@ -6118,15 +6118,15 @@ Written for Jose, 2026-11-11. Branch `panes`, from `master` at `ba5bb47`, not me
 
 Two parts, from a written brief of 2026-11-11: (A) make the existing views faster with nothing else changed, and (B) maps painted in the app as pixel art, linked to cards and to the timeline. Phases 0 to 7, one or more commits per phase, the user's go-ahead between phases. The plan and the user's decisions are in `MAPS_PLAN.md` (Phase 0, 2026-11-11). Branch `maps-performance` from `master` at `4674f56`, which is `panes` merged by fast-forward on 2026-11-12 at the user's word ("Merge panes, then branch"). Not merged: merges are the user's call.
 
-> **Status (2026-11-13):** Phase 2 (map storage and engine) built and committed. Its server side is tested; **its pane has not been run in a browser yet** (`map1_open` and `map_speed` are written and unrun, by the user's choice of tests). Phase 3 (painting) waits for the go-ahead.
+> **Status (2026-11-14):** Phase 2's pane has been run in Edge and its faults fixed; every Phase 2 target is met ("Phase 2: verified in Edge", below). The user's answers to the open questions of Phases 1 and 2 are applied or scheduled there too. Phase 3 (painting) is being built.
 
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
 | Phase 0. Survey and plan (`MAPS_PLAN.md`) | in Phase 1's commit | done 2026-11-11 |
 | Phase 1. Performance groundwork | `f95bd3b` | done 2026-11-12 |
-| Phase 2. Map storage and engine | this commit | built 2026-11-13; not yet run in a browser |
-| Phase 3. Painting | | next |
+| Phase 2. Map storage and engine | `d3153b6` | built 2026-11-13; run in Edge and fixed 2026-11-14 |
+| Phase 3. Painting | | being built |
 | Phases 4–7 | | |
 
 ### Module → tests and Edge checks (started here; every new module is added)
@@ -6142,12 +6142,13 @@ There was no single table before: each job's brief carried its own. This one cov
 | `static/js/graphlayout.js` (new), `static/js/workers/graphlayout.js` (new) | `test_shared_js` (`perf_test.mjs`) | `f6_oldtree`, `f6_limit` (full tier) | `f6_speed` |
 | `static/js/kinds/relations.js` | `test_shared_js` (the line clipping), `test_graph` (the server's side) | `f6_graph`, `f6_oldtree`, `f6_limit` (full tier), `d2regress`, `styles_extremes`, `pa2_context` | `f6_speed` |
 | `static/js/spatialgrid.js`, `lrucache.js`, `workerpool.js` (new) | `test_shared_js` (`tests/js/shared_test.mjs`) | through `f6_graph` (grid, pool); `lrucache.js` and the pool through `map1_open` (`map/renderer.js`) | |
-| `app/map_format.py`, `static/js/map/format.js` (new, Phase 2) | `test_map_format` (new; also runs `tests/js/map_format_test.mjs`, each side reading the other's bytes) | `map1_open` (new; not yet run) | `map_speed` (new; not yet run) |
+| `app/map_format.py`, `static/js/map/format.js` (new, Phase 2) | `test_map_format` (new; also runs `tests/js/map_format_test.mjs`, each side reading the other's bytes) | `map1_open` | `map_speed` |
 | `app/maps.py`, `storage/maps.py`, `routes/maps.py` (new); `storage/paths.py`, `doc_kinds.py`, `storage/docs.py`, `storage/trash.py`, `main.py`, `search.py` | `test_maps` (new) | `map1_open` | `map_speed` (saves) |
 | `storage/backups.py`, `storage/restore.py`, `export.py` (maps); `backups.js`, `restore.js` (the count) | `test_backups`, `test_restore`, `test_export` | `b1_backups`, `b2_restore`, `b5_export` | |
 | `static/js/map/tiles.js`, `map/model.js`, `map/session.js` (new) | `test_map_js` (new; `tests/js/map_test.mjs`) | `map1_open` | `map_speed` |
 | `static/js/map/renderer.js`, `map/view.js`, `kinds/map.js`, `workers/mapchunks.js` (new); `workspace.css`, `partials/icons.html`, `trash.js`, `app.js` | none: they need a page | `map1_open` | `map_speed` |
 | `tests/synthetic_world.py` (`--map`) | | builds the map `map1_open` and `map_speed` open | |
+| `static/css/effects.css` (the glass styles' blur on graph cards) | | `f6_graph`, `styles_extremes` | `f6_speed` |
 
 ### Phase 1: baseline (before any change, 2026-11-12)
 Measured on the code at `4674f56`, served from a git worktree, on scratch data: a copy of the worlds folder plus the synthetic world (2,012 cards; built once this job, 73 s with its manuscript, kept and copied). Headless Edge, mains power. Two gaps were filled first, as the plan said: nothing measured the sidebar (new script `tests/browser/pf1_speed.py`), and `f6_speed` reported a graph of 0 cards. **`f6_speed`'s fault:** a layout of more than 100 cards shows its progress in the message box, and the script took that box for a finished drawing. It now waits for the drawing, and also pans at 100% zoom.
@@ -6385,7 +6386,7 @@ All on the synthetic world (2,012 cards), headless Edge, mains, 2026-11-12; "bef
 | Save one chunk (a typical stroke), at the storage layer | median 31 ms, 95th percentile 43 ms, worst 47 ms (25 saves) | under 100 ms |
 | Save four chunks in two region files | median 44 ms, 95th percentile 64 ms, worst 65 ms (25 saves) | under 100 ms |
 | Build the synthetic map (once) | 4.4 s | |
-| Pan and zoom at every step; opening; memory | **not measured** (`map_speed` not run) | 55 frames a second, 95th percentile under 25 ms; 1.5 s and 4 s; 300 MB |
+| Pan and zoom at every step; opening; memory | measured on 2026-11-14: "Phase 2: verified in Edge", below | 55 frames a second, 95th percentile under 25 ms; 1.5 s and 4 s; 300 MB |
 
 The save times are `storage.maps.save_chunks` called directly on a scratch copy outside OneDrive: reading the region file, checking it, writing it whole with `fsync`, and touching `world.json`. The request and the answer over HTTP are not in them (`map_speed` times those). By the arithmetic, memory for an open 4096 × 4096 map is 64 MiB of cells plus at most 96 MB of tile pictures plus the page's own heap, inside the 300 MB target; that is a sum, not a measurement.
 
@@ -6415,3 +6416,71 @@ The save times are `storage.maps.save_chunks` called directly on a scratch copy 
 - **`b1_backups`, `b2_restore`, `b5_export`** (the brief's "existing backup/export check"): their Python changed and is covered by the new pytest tests; their pages changed by one line each (the count of maps in a world's line).
 - **The slow pytest tests and every other Edge check:** the full tier.
 - **All four styles** (`map0_styles`): Phase 3, as the brief says.
+
+### Phase 2: verified in Edge, and the user's answers (2026-11-14)
+Before any painting code, `map1_open` and `map_speed` had their first runs (headless Edge, Ember Tide, the kept synthetic world with its 4096 × 4096 map, copied; the earlier session's kept data was still on disk, so nothing was rebuilt).
+
+**Faults found and fixed.**
+| Fault | Where | Fix |
+|---|---|---|
+| The unpainted sheet was almost transparent in the two glass styles: their `--surface` is 7 to 8% opaque | `map/view.js` | the sheet's colour is that surface laid over `--bg`, so it is opaque in all four styles |
+| A drag let the map slip a pixel or two from the pointer: the view is placed on whole pixels and each move was rounded | `map/view.js` | a drag is measured from where it began |
+| The zoom label was a frame behind fast key presses | `map/view.js` | it follows the zoom at once |
+| The check opened the same map "beside" with `workspace.open`, which only shows the pane a document is already in | `map1_open` | it uses `workspace.split`, the app's own way |
+| The check read the announcer before its 30 ms tick | `map1_open` | it waits for the words |
+| The check counted its own three deliberate 409 refusals as console errors | `map1_open` | filtered, as `d4` to `d6` do |
+
+**Measured** (a 1028 × 721 canvas; targets from the brief):
+| What | Measured | Target |
+|---|---|---|
+| Open: something to see | 728 ms (three opens: 724 to 1,132) | under 1,500 ms: **met** |
+| Open: everything loaded | 749 ms (744 to 1,198) | under 4,000 ms: **met** |
+| Pan at each of the 11 zoom steps, across parts not drawn before | 143 to 145 frames a second; 95th percentile 7.1 to 8.0 ms; worst frame 20.8 ms; no task over 50 ms | 55 a second, 95th under 25 ms: **met** |
+| Zoom through every step, three times | 145 frames a second, 95th percentile 7.2 ms | **met** |
+| Memory | 171 MB at most: cells 64 MB, tile pictures 24 MB then (never over 96 MB), the page's other JavaScript 11 MB | 300 MB: **met**, as a sum of what the page accounts for, not the browser process's own reading (to try in Phase 7) |
+| Save one chunk, request and answer included | median 39 ms, 95th percentile 58 ms | under 100 ms: **met** |
+| Save four chunks in two region files | median 67 ms, 95th percentile 99 ms, worst 119 ms | **met** at the 95th percentile, by little |
+
+**Backups, restore, export in Edge:** `b1_backups` 26 of 26, `b2_restore` 23 of 23, `b5_export` 17 of 17, with the synthetic map in the data; the backup they made carried its 130 map files.
+
+**The user's answers (2026-11-14), asked once, together.**
+| Question | Answer | What happened |
+|---|---|---|
+| The wheel on the map | **wheel zooms**, Ctrl+wheel too (as built) | nothing to change; the hand check is checklist 51.6 |
+| A resize that cuts off painted cells, pins or stamps | **the map as it was goes to the trash first** (60 days) | built, below |
+| Graph labels (Phase 1) | **stay elements** | nothing to change |
+| The glass blur behind graph cards (Phase 1) | **dropped over 200 cards in view** | built, below |
+| The graph's size question (Phase 1) | **kept as it is** (25,000 elements, the same words) | nothing to change; `f6_limit` still asserts it |
+| Timeline overlays on a pan (Phase 1) | **slide them, in Phase 7's performance pass** | scheduled |
+| Zoom counted in screen pixels (Phase 2, question 2) | not asked again: the brief's list left it out, so it stays | |
+
+**A crop keeps the map as it was** (`storage/maps.py`, `routes/maps.py`, `kinds/map.js`).
+- A confirmed resize that cuts anything off moves the old files (they were about to be deleted) and the document as it stood into one trash entry, titled "<title> (before it was cut down)". It costs no copy. Restoring it brings a copy back under a new id, since the cut map keeps its id; the trash's own rule for a taken id does that.
+- A resize that cuts nothing off keeps nothing, as before.
+- The marker a swap leaves says whether the old files go to the trash, so a crop a crash stopped still keeps them when it is finished at the next start. A crash between the trash and the new size being saved leaves only the marker; `recover_interrupted` now looks for that too.
+- The question's words say so ("…goes to the trash first, where it's kept for 60 days"; the number comes from the server).
+
+**The blur behind graph cards** (`kinds/relations.js`, `effects.css`).
+- With more than 200 cards in the view itself (not counting the margin kept in the page), the card layer is marked `is-dense` and the two glass styles drop the blur behind each card. It comes back at 160, so a pan along the line doesn't switch it. Cards keep their tint and outline.
+- Each card stays a layer of its own (`will-change: transform`), as the blur had made it. Without that, selecting a card repainted all 500 as one layer (34 → 75 to 87 ms).
+- Measured the same day, the code before and after, 500 cards and 1,500 lines (this machine ran about twice as slow that day as on 2026-11-12, so compare within the row):
+
+| | Before | After |
+|---|---|---|
+| pan, zoomed out to everything | median 153 ms a frame | 13.9 ms |
+| zoom | median 152 ms | 41.7 ms |
+| pan at 100% (fewer than 200 in view: the blur stays) | median 78 ms | 88 ms (no change beyond the spread) |
+| select a card | 34 ms | 37 ms |
+
+**Tests for this step** (outside any phase's budget; the brief expected 3 to 4 minutes for the first two rows).
+| Run | Time | Result |
+|---|---|---|
+| `map1_open`, three runs while fixing | 68 s | 19 of 24 and stopped; 43 of 44; **44 of 44** |
+| `map_speed` | 21 s | the table above |
+| `b1_backups`, `b2_restore`, `b5_export` | 36 s | all passed |
+| `test_maps` after the crop change | 19 s | 114 passed (4 new) |
+| `map1_open` (the crop's words and the trash), `f6_graph` | 27 s | 44 of 44; 34 of 34 |
+| `f6_speed`, four runs (after; again; the code before; the layer variant) | 46 s | the table above |
+| **Total** | **about 217 s** | |
+
+Not run: the fast tier (it runs at Phase 3's end, over these changes too), `styles_extremes` and `f6_oldtree` (the blur change moves nothing; both run in the full tier), every other Edge check.

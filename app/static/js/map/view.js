@@ -127,7 +127,9 @@ export class MapView {
       this.probe.style.color = `var(${name})`;
       return getComputedStyle(this.probe).color;
     };
-    return { paper: read("--surface"), edge: read("--hairline-strong"), grid: read("--edge-dim"), frame: read("--accent"), unknown: read("--text-disabled") };
+    // The sheet hides what's behind the pane. In the glass styles a surface is
+    // nearly clear, so the sheet is that surface laid over the page's own colour.
+    return { paper: over(read("--surface"), read("--bg")), edge: read("--hairline-strong"), grid: read("--edge-dim"), frame: read("--accent"), unknown: read("--text-disabled") };
   }
 
   // A terrain byte's colour: for now the middle of its terrain's ramp. A byte
@@ -256,7 +258,7 @@ export class MapView {
   afterFrame() {
     if (!this.timing.firstFrame && (this.renderer.base.size || !this.total)) this.timing.firstFrame = performance.now() - this.timing.start;
     if (!this.timing.loaded && this.loaded && !this.renderer.pending) this.timing.loaded = performance.now() - this.timing.start;
-    this.zoomButton.textContent = percent(this.renderer.zoom);
+    this.showZoom();
     this.drawMini();
   }
 
@@ -299,7 +301,13 @@ export class MapView {
     this.gridButton.classList.toggle("is-on", this.renderer.grid);
   }
 
+  showZoom() {
+    const label = percent(this.renderer.zoom);
+    if (this.zoomButton.textContent !== label) this.zoomButton.textContent = label;
+  }
+
   viewChanged() {
+    if (this.renderer) this.showZoom();
     this.pendingView = true;
     clearTimeout(this.viewTimer);
     this.viewTimer = setTimeout(() => this.flushView(), SAVE_DELAY);
@@ -380,14 +388,20 @@ export class MapView {
       event.preventDefault();   // the middle button would start the browser's own scrolling
       canvas.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
-      this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: this.renderer.left, top: this.renderer.top, zoom: this.renderer.zoom };
       this.surface.classList.add("is-panning");
     });
     canvas.addEventListener("pointermove", (event) => {
       if (!this.drag || event.pointerId !== this.drag.id) return;
-      this.panBy((event.clientX - this.drag.x) * scale(), (event.clientY - this.drag.y) * scale());
-      this.drag.x = event.clientX;
-      this.drag.y = event.clientY;
+      const { drag, renderer } = this;
+      if (renderer.zoom !== drag.zoom) {
+        // Zoomed during the drag (the wheel): carry on from where the view is now.
+        Object.assign(drag, { x: event.clientX, y: event.clientY, left: renderer.left, top: renderer.top, zoom: renderer.zoom });
+      }
+      // From where the drag began, not from the last move: the view is placed on
+      // whole pixels, and rounding each move would let the map slip from the pointer.
+      renderer.setView(drag.left + (event.clientX - drag.x) * scale(), drag.top + (event.clientY - drag.y) * scale());
+      this.viewChanged();
     });
     const end = (event) => {
       if (!this.drag || event.pointerId !== this.drag.id) return;
@@ -579,11 +593,24 @@ export class MapView {
   }
 }
 
-// "rgb(r, g, b)" or "rgba(…)" as the browser reports a colour, as "#rrggbb".
-function toHex(colour) {
-  const parts = (colour.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
-  if (parts.length < 3) return "#808080";
+// A colour as the browser reports it ("rgb(r, g, b)", "rgba(…)" or
+// "color(srgb r g b / a)") as [r, g, b, a], the first three 0 to 255.
+function channels(colour) {
+  const parts = (colour.match(/[\d.]+(?:e-?\d+)?/g) || []).map(Number);
+  if (parts.length < 3) return [128, 128, 128, 1];
   // color(srgb r g b) reports fractions; rgb() reports 0 to 255.
-  const scaled = colour.startsWith("color(") ? parts.map((part) => part * 255) : parts;
-  return `#${scaled.map((part) => Math.max(0, Math.min(255, Math.round(part))).toString(16).padStart(2, "0")).join("")}`;
+  const scale = colour.startsWith("color(") ? 255 : 1;
+  return [parts[0] * scale, parts[1] * scale, parts[2] * scale, parts.length > 3 ? parts[3] : 1];
+}
+
+const hex = (rgb) => `#${rgb.map((part) => Math.max(0, Math.min(255, Math.round(part))).toString(16).padStart(2, "0")).join("")}`;
+
+function toHex(colour) {
+  return hex(channels(colour).slice(0, 3));
+}
+
+// One colour laid over another that is opaque, as "#rrggbb".
+function over(top, under) {
+  const [r, g, b, a] = channels(top), below = channels(under);
+  return hex([r, g, b].map((part, i) => part * a + below[i] * (1 - a)));
 }

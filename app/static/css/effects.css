@@ -90,6 +90,15 @@
   -webkit-backdrop-filter: blur(var(--blur));
 }
 
+/* More than 200 graph cards in view (relations.js marks the layer): the cards are
+   small then, and a blur behind each one was most of a frame's cost. They keep
+   their tint and their outline. */
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .rel-nodes.is-dense .rel-node {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  will-change: transform;   /* still a layer of its own, as the blur made it: selecting a card repaints only the cards that change */
+}
+
 /* Cards on the graph and canvas, timeline pills and line labels are outlined in
    the strong border, as the preview draws them. */
 :where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) :is(.rel-node, .cv-tile) { box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 6px 18px -10px var(--shadow-color); }
