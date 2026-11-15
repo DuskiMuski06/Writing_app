@@ -118,6 +118,13 @@ export class MapView {
       title: "Show each cell's height as a grey, dark low and light high. Only in this pane." }, "Height map");
     this.heightButton.addEventListener("click", () => this.setHeightView(!this.heightView));
     this.reliefButton = h("button", { type: "button", class: "button ghost small", "aria-expanded": "false" }, "Relief");
+    this.sideButton = h("button", { type: "button", class: "button ghost small", "aria-expanded": "false" }, "Layers");
+    this.sideButton.addEventListener("click", () => this.showSide(this.editor.placing.panel.hidden));
+    this.parentButton = h("button", { type: "button", class: "button ghost small", hidden: true }, icon("arrow-up", "icon small"), h("span", {}, ""));
+    this.parentButton.addEventListener("click", () => {
+      const parent = this.doc?.data.parent_map_id;
+      if (parent) this.ctx.open("map", parent, { focus: true });
+    });
     this.reliefButton.addEventListener("click", () => this.showRelief(this.reliefBar.root.hidden));
     this.water = new WaterAnimation(this);
     this.reliefBar = new ReliefBar(this, { onAnimate: (on) => this.water.set(on) });
@@ -147,14 +154,16 @@ export class MapView {
     this.surface = h("div", { class: "map-surface" }, this.canvas, this.mini, this.probe,
       h("p", { class: "visually-hidden", id: helpId },
         "Arrow keys move the view, with Shift further. Plus and minus zoom, 0 fits the whole map; the wheel zooms where the pointer is. "
-        + "Tools: H move, B brush, E eraser, G fill, L line, R rectangle, O ellipse, I eyedropper, M select, S stamp, U height, W river. "
+        + "Tools: H move, B brush, E eraser, G fill, L line, R rectangle, O ellipse, I eyedropper, M select, S stamp, U height, W river, "
+        + "P pin, A region, D path, T label, V arrange, K ruler. The Layers button opens the side panel: layers, the chosen place, the ruler. "
         + "Square brackets, or comma and full stop, change the brush size, or a river's width. Control and Z undoes, Control and Y redoes. "
         + "The middle button, or Space held, drags the view with any tool."));
     this.message = h("p", { class: "pane-message" }, "Loading…");
     this.editor = new MapEditor(this);
     this.root = h("div", { class: "map-view" },
-      h("div", { class: "rel-toolbar" }, this.gridButton, this.heightButton, this.reliefButton, h("span", { class: "rel-spacer" }), this.zoomTools),
-      this.reliefBar.root, this.editor.root, this.summary, this.notice, this.message, this.surface);
+      h("div", { class: "rel-toolbar" }, this.parentButton, this.gridButton, this.heightButton, this.reliefButton, this.sideButton, h("span", { class: "rel-spacer" }), this.zoomTools),
+      this.reliefBar.root, this.editor.root, this.summary, this.notice, this.message,
+      h("div", { class: "map-body" }, this.surface, this.editor.placing.panel));
     container.append(this.root);
     this.bind();
   }
@@ -162,6 +171,24 @@ export class MapView {
   label() {
     const title = this.doc?.title || "Map";
     this.canvas.setAttribute("aria-label", `Map: ${title}`);
+    // The map this one sits inside (nested maps): a way up to it.
+    const parent = this.doc?.data.parent_map_id ? this.ctx.store.getDoc("map", this.doc.data.parent_map_id) : null;
+    this.parentButton.hidden = !parent;
+    if (parent) {
+      this.parentButton.lastChild.textContent = parent.title;
+      this.parentButton.title = `Open the map this one is part of: ${parent.title}`;
+      this.parentButton.setAttribute("aria-label", `Up to ${parent.title}`);
+    }
+  }
+
+  // The side panel: layers, the chosen place, the ruler.
+  showSide(open) {
+    const panel = this.editor.placing.panel;
+    if (panel.hidden === !open) return;
+    panel.hidden = !open;
+    this.sideButton.setAttribute("aria-expanded", String(open));
+    this.sideButton.classList.toggle("is-on", open);
+    if (open) this.editor.placing.render();
   }
 
   colours() {
@@ -171,7 +198,10 @@ export class MapView {
     };
     // The sheet hides what's behind the pane. In the glass styles a surface is
     // nearly clear, so the sheet is that surface laid over the page's own colour.
-    return { paper: over(read("--surface"), read("--bg")), edge: read("--hairline-strong"), grid: read("--edge-dim"), frame: read("--accent"), unknown: read("--text-disabled") };
+    return {
+      paper: over(read("--surface"), read("--bg")), edge: read("--hairline-strong"), grid: read("--edge-dim"), frame: read("--accent"),
+      unknown: read("--text-disabled"), ink: read("--text"), onAccent: read("--on-accent"),
+    };
   }
 
   // How the map's terrains look (map/terrain.js): the world's library through
@@ -310,6 +340,7 @@ export class MapView {
       stamps: this.heightView ? null : this.stamps,
       overlay: (ctx) => {
         this.water.draw(ctx);
+        this.editor.placing.draw(ctx);
         this.editor.drawOverlay(ctx);
       },
     });
@@ -337,6 +368,7 @@ export class MapView {
         this.overlays = overlays;
         this.stamps.set(overlays.stamps);
         this.setRivers(overlays.rivers || []);
+        this.editor.placing.setLayers(overlays.layers);
       }),
     ];
     const results = await Promise.allSettled(jobs);
@@ -349,7 +381,7 @@ export class MapView {
       this.ctx.notify(`Couldn't load part of this map. ${failed[0].reason?.message || ""}`, { action: "Retry", run: () => this.load() });
     }
     if (this.model.damaged.length) this.reportDamage();
-    if (this.focusWhenReady) this.focus();
+    if (this.focusWhenReady) this.focus(this.focusWhenReady);
   }
 
   async loadRegion(layer, rx, ry, current = () => this.alive) {
@@ -572,6 +604,7 @@ export class MapView {
     canvas.addEventListener("pointercancel", end);
     canvas.addEventListener("pointerleave", () => { if (this.painting == null) this.editor.leave(); });
     canvas.addEventListener("auxclick", (event) => event.preventDefault());
+    this.editor.placing.bindMenu(canvas);
 
     // A mouse wheel moves in whole notches and only up or down; anything else
     // is a touchpad, whose two fingers pan. Ctrl (a pinch) always zooms.
@@ -659,6 +692,7 @@ export class MapView {
     this.notice.hidden = this.editing || waiting;
     this.root.classList.toggle("is-view-only", !this.editing && !waiting);
     if (this.relief) this.reliefBar.show(this.relief, this.editing);
+    this.editor.placing.render();
   }
 
   async takeOver() {
@@ -676,13 +710,14 @@ export class MapView {
 
   // The editor saved these region files: load them again.
   async reloadRegions({ layer, regions }) {
-    if ((layer === "stamps" || layer === "rivers") && this.model) {
+    if ((layer === "stamps" || layer === "rivers" || layer === "layers") && this.model) {
       const run = this.run;
       const overlays = await api.get(`${this.url}/overlays`).catch(() => null);
       if (overlays && this.alive && this.run === run) {
         this.overlays = overlays;
         this.stamps.set(overlays.stamps);
         this.setRivers(overlays.rivers || []);
+        this.editor.placing.setLayers(overlays.layers);
         this.renderer.requestDraw();
       }
       return;
@@ -776,10 +811,22 @@ export class MapView {
 
   // --- pane hooks ---
 
-  focus() {
-    if (!this.renderer) {
-      this.focusWhenReady = true;
+  // `target`: { x, y, item, layer } to go to a place (a card's "On maps", Ctrl+K):
+  // centred, at 200% at least, chosen in the side panel.
+  focus(target) {
+    if (!this.renderer || (target?.item && !this.loaded)) {
+      this.focusWhenReady = target || true;
       return;
+    }
+    if (target && typeof target === "object" && Number.isFinite(target.x)) {
+      this.renderer.centreOn(target.x, target.y, Math.max(this.renderer.zoom, 2));
+      this.viewChanged();
+      const placing = this.editor.placing;
+      if (target.item && placing.find(target.item)) {
+        placing.selected = new Set([target.item]);
+        this.showSide(true);
+        placing.render();
+      }
     }
     this.canvas.focus({ preventScroll: true });
   }

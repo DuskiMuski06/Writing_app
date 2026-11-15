@@ -80,7 +80,7 @@ _WORD = re.compile(r"^languages/([^/]+)/words/([^/]+)\.json$")
 _LANG_FILE = re.compile(r"^languages/([^/]+)/files/([^/]+)$")
 _HISTORY = re.compile(r"^history/(card|document|word|world)/([^/]+)/([^/]+)$")  # B4
 _MAP_FILE = re.compile(r"^maps/([^/]+)/(overlays\.json|ground/([^/]+)|political/([^/]+)/([^/]+))$")  # a map's own files
-_MAP_PICTURE = re.compile(r"^map_library/(patterns|stamps)/([^/]+)$")  # an uploaded pattern or stamp
+_MAP_PICTURE = re.compile(r"^map_library/(patterns|stamps|pin_icons)/([^/]+)$")  # an uploaded pattern, stamp or pin icon
 _CHAPTER_TEXT = re.compile(r"^manuscript/([^/]+)/([^/]+)\.json$")  # a chapter's written text (manuscript)
 _CHAPTER_HISTORY = re.compile(r"^history/chapter/([^/]+)/([^/]+)/([^/]+)$")
 _UPLOAD = re.compile(r"^upload-([0-9a-f]{16})$")
@@ -397,6 +397,10 @@ def _check_file(rel: str, data: bytes) -> None:
         maps.TerrainLibrary.model_validate_json(data)
     elif rel == "map_library/stamps.json":
         maps.StampLibrary.model_validate_json(data)
+    elif rel == "map_library/pin_icons.json":
+        maps.PinIconLibrary.model_validate_json(data)
+    elif rel == "map_library/travel.json":
+        _check_travel(data)
     elif m := _MAP_PICTURE.match(rel):
         paths.map_library_picture("w", m.group(1), m.group(2))  # the name rule only, as for card images
     elif m := _CHAPTER_TEXT.match(rel):
@@ -418,6 +422,15 @@ def _check_file(rel: str, data: bytes) -> None:
         {"card": Card, "document": Document, "word": Word, "world": World}[kind].model_validate_json(data)
     else:
         raise ValueError("not a file the app keeps in a world")
+
+
+def _check_travel(data: bytes) -> None:
+    """travel.json against its model and the rules between its units and modes."""
+    from app import map_library
+    try:
+        map_library.clean_travel(json.loads(data))
+    except map_library.LibraryError as exc:
+        raise ValueError("; ".join(exc.errors.values()))
 
 
 def _check_map_file(m: re.Match, data: bytes) -> None:
@@ -507,12 +520,13 @@ def _rename(src: Path, dst: Path) -> None:
 
 def _reset_indexes() -> None:
     """Every in-memory view of the worlds forgets what it knew (after a swap)."""
-    from app import appearances, mentions, search
+    from app import appearances, map_index, mentions, search
     snapshot.reset()
     docsnapshot.reset()
     search.reset()
     mentions.reset()
     appearances.reset()
+    map_index.reset()
 
 
 def check_choices(source: Source, choices: list[Choice]) -> None:

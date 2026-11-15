@@ -1,6 +1,6 @@
 """Phase 3 of the maps-performance job in Edge: painting a map, in Ember Tide. In a
 throwaway world, with the real mouse and keyboard on a map at a fixed zoom: the
-tool row (twelve tools, the letter keys, a text field keeps its letters); the brush
+tool row (eighteen tools, the letter keys, a text field keeps its letters); the brush
 (its terrain joins the map's table on first use, its pixels are the ramp's
 colours), the size keys and their ends, round and square tips, pixel-perfect
 lines at size 1; the eraser; line, rectangle and ellipse as tools.js says
@@ -248,8 +248,8 @@ try:
         # 1. the tool row
         names = page.locator(".pane.is-active .map-tool-group button").all_text_contents()
         pressed = page.locator(".pane.is-active .map-tool-group button[aria-pressed=true]").all_text_contents()
-        check("the tool row has twelve named tools (Height and River from Phase 4) and one of them is pressed (Brush at first)",
-              names == ["Move", "Brush", "Eraser", "Fill", "Line", "Rectangle", "Ellipse", "Eyedropper", "Select", "Stamp", "Height", "River"] and pressed == ["Brush"],
+        check("the tool row has eighteen named tools (Height and River from Phase 4; Pin to Ruler from Phase 5) and one of them is pressed (Brush at first)",
+              names == ["Move", "Brush", "Eraser", "Fill", "Line", "Rectangle", "Ellipse", "Eyedropper", "Select", "Stamp", "Height", "River", "Pin", "Region", "Path", "Label", "Arrange", "Ruler"] and pressed == ["Brush"],
               f"{names} {pressed}")
         focus_map()
         keyed = []

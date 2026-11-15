@@ -13,6 +13,8 @@ two chunks of the scratch map (saved, to time a save).
   two region files
 - the sea level changed: time until every tile in view is new (whole map, 100%)
 - the downhill tracer from four places on the map
+- panning at 25% and 100% with 5,000 pins, 300 regions, 300 paths and 1,000
+  labels in a layer (in the page only, not saved)
 - memory: the cells, the tile cache, and the page's JavaScript heap
 
 Usage: map_speed.py <synthetic world id> [frames per pan, default 120]"""
@@ -118,6 +120,22 @@ TRACE = """async (starts) => {
   pool.terminate?.();
   return out;
 }"""
+# A layer of places spread over the map, set in the page only (never saved):
+# placed by a fixed arithmetic, so every run draws the same.
+CROWD = """() => {
+  const view = worldbuilder.workspace.activePane.view;
+  const at = (i, k) => ((i * 2654435761 + k * 40503) >>> 0) % 4000 + 48;
+  const layer = { id: 'speed', name: 'Layer A', visible: true, locked: false, opacity: 1, min_zoom: 0, max_zoom: 0,
+    pins: [], regions: [], paths: [], labels: [] };
+  for (let i = 0; i < 5000; i += 1) layer.pins.push({ id: `p${i}`, x: at(i, 1), y: at(i, 2), name: '', icon: ['', 'star', 'square'][i % 3], color: '', card_id: '', map_id: '' });
+  for (let i = 0; i < 300; i += 1) {
+    const x = at(i, 3), y = at(i, 4);
+    layer.regions.push({ id: `r${i}`, points: [[x, y], [x + 30, y + 4], [x + 26, y + 28], [x + 2, y + 24]], name: '', color: '', card_id: '', map_id: '' });
+    layer.paths.push({ id: `t${i}`, points: [[x, y + 40], [x + 20, y + 50], [x + 45, y + 44], [x + 60, y + 70]], name: '', color: '', width: 2, style: i % 2 ? 'dashed' : 'solid', card_id: '' });
+  }
+  for (let i = 0; i < 1000; i += 1) layer.labels.push({ id: `l${i}`, x: at(i, 5), y: at(i, 6), text: `Label ${i + 1}`, size: 'medium', color: '' });
+  view.editor.placing.setLayers([layer]);
+}"""
 ZOOMING = """async (zooms) => {
   const view = worldbuilder.workspace.activePane.view, r = view.renderer;
   const frame = () => new Promise((f) => requestAnimationFrame(f));
@@ -203,6 +221,16 @@ with sync_playwright() as p:
     worst = max(t["ms"] for t in traces)
     line("trace downhill on the 4096 map", ", ".join(f"{t['cells']} cells in {t['ms']:.0f} ms" for t in traces) + f"; tasks over 50 ms meanwhile: {sum(t['long'] for t in traces)}",
          "under 2,000 ms each, the page free", worst < 2000 and all(t["long"] == 0 for t in traces))
+
+    # --- panning with many places on the map (drawn each frame over the tiles) ---
+    page.evaluate(CROWD)
+    for zoom, row in ((0.25, 1500), (1, 2600)):
+        stats = page.evaluate(PAN, [zoom, FRAMES, 24, 3600, row])
+        fps = 1000 / stats["median"]
+        line(f"pan at {zoom * 100:g}% with 5,000 pins, 300 regions, 300 paths and 1,000 labels",
+             f"{fps:.0f} frames a second, 95th percentile {stats['p95']:.1f} ms, worst {stats['worst']:.1f}; drawing {stats['draw']:.2f} ms (worst {stats['drawWorst']:.1f}); tasks over 50 ms: {stats['long']}",
+             "55 a second or more, 95th under 25 ms", fps >= 55 and stats["p95"] < 25)
+    page.evaluate(f"{VIEW}.editor.placing.setLayers([])")
 
     # --- memory ---
     page.evaluate(SETTLED)

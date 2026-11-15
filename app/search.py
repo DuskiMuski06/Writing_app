@@ -10,6 +10,9 @@ What's indexed:
 - notes on canvases ("note"): their text, named by their first line;
 - other documents (relation trees, timelines, canvases, languages, saved
   filters, story plans): their titles;
+- labels, and named pins, regions and paths on maps ("mapitem"): their text or
+  name, from the map index (app/map_index.py, which re-reads a map's overlays
+  when that file changes);
 - chapters' written text ("chapter"), from the manuscript's own index
   (app/manuscript_index.py, kept up to date chapter by chapter): the chapter's
   label and its whole text; a title match ranks as a title, the rest as text.
@@ -33,13 +36,13 @@ import threading
 from dataclasses import dataclass, field as dc_field
 from typing import Any
 
-from app import canvases, manuscript_index, plans, textmatch
+from app import canvases, manuscript_index, map_index, plans, textmatch
 from app.models import Card, Document, FieldKind, Word, World
 from app.storage import changes, docs as doc_store, lexicon as lexicon_store, paths, snapshot, worlds
 
 DEFAULT_LIMIT = 40
 MAX_LIMIT = 100
-KINDS = ("card", "word", "event", "scene", "chapter", "note", "doc")
+KINDS = ("card", "word", "event", "scene", "chapter", "note", "doc", "mapitem")
 DOC_LABELS = {"tree": "Relation tree", "timeline": "Timeline", "canvas": "Canvas", "language": "Language", "filter": "Saved filter", "plan": "Story plan", "map": "Map"}
 
 # Ranking tiers (lower is better).
@@ -114,6 +117,15 @@ def _word_entry(word: Word) -> Entry:
                   extra={"part_of_speech": word.part_of_speech})
 
 
+ITEM_LABELS = {"label": "Label", "pin": "Pin", "region": "Region", "path": "Path"}
+
+
+def _mapitem_entries(world_id: str) -> list[Entry]:
+    return [_entry("mapitem", p["item_id"], p["name"], [], "", doc_id=p["map_id"],
+                   extra={"layer_id": p["layer_id"], "item_kind": p["kind"], "x": p["x"], "y": p["y"], "map_title": p["map_title"]})
+            for p in map_index.places(world_id) if p["name"]]
+
+
 def _doc_entries(doc: Document) -> list[Entry]:
     out = [_entry("doc", doc.id, doc.title, [], doc.updated_at, folder=doc.folder_id, doc_kind=doc.kind)]
     if doc.kind == "timeline":
@@ -140,6 +152,7 @@ class WorldIndex:
         self.words: dict[str, Entry] = {}
         self.docs: list[Entry] = []
         self.docs_key: Any = None
+        self.mapitems: list[Entry] = []
         self.languages: dict[str, str] = {}   # language id -> name
         self.doc_titles: dict[str, str] = {}
 
@@ -151,6 +164,7 @@ class WorldIndex:
             lexicon_store.words_version(w),
             changes.folder_stamp(paths.documents_dir(w)),
             changes.stamp(paths.world_file(w)),
+            map_index.version(w),   # overlays files change outside the documents folder
         )
 
     def refresh(self) -> None:
@@ -182,12 +196,15 @@ class WorldIndex:
             self.languages = {d.id: d.title for d in documents if d.kind == "language"}
             self.doc_titles = {d.id: d.title for d in documents}
             self.docs_key = docs_key
+        if self.key is None or key[5] != self.key[5]:
+            self.mapitems = _mapitem_entries(self.world_id)
         self.key = key
 
     def entries(self):
         yield from self.cards.values()
         yield from self.words.values()
         yield from self.docs
+        yield from self.mapitems
 
 
 def _labels(world: World) -> Any:
@@ -350,6 +367,9 @@ def _hit(index: WorldIndex, world: World, entry: Entry, tier: int, where: int, t
         hit.update(subtitle=where, doc_id=entry.doc_id, target=entry.extra["target"])
     elif entry.kind == "note":
         hit.update(subtitle=f"Note on the canvas “{index.doc_titles.get(entry.doc_id, 'Canvas')}”", doc_id=entry.doc_id)
+    elif entry.kind == "mapitem":
+        hit.update(subtitle=f"{ITEM_LABELS[entry.extra['item_kind']]} on “{entry.extra['map_title']}”", doc_id=entry.doc_id,
+                   layer_id=entry.extra["layer_id"], item_kind=entry.extra["item_kind"], x=entry.extra["x"], y=entry.extra["y"])
     else:
         parts = [DOC_LABELS.get(entry.doc_kind, entry.doc_kind)]
         if entry.folder in folders:

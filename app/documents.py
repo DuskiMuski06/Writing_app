@@ -7,6 +7,7 @@ exist; they read `kind` and look up how to show it on the client.
 
 from typing import Any
 
+from app import map_index
 from app.models import Card, CardType, Document, World
 from app.storage import cards as card_store
 from app.storage import docs as doc_store
@@ -84,7 +85,7 @@ def list_documents(world_id: str, cached: bool = True) -> list[dict[str, Any]]:
 
 def card_payload(world_id: str, card_id: str, cached: bool = True) -> dict[str, Any]:
     """GET /cards/{id}: the card, the timeline entries about it or placed at it,
-    and its backlinks. The card itself is read from its file; only the scan for
+    the pins, regions and paths on maps that link to it, and its backlinks. The card itself is read from its file; only the scan for
     backlinks and the scan of timelines use the snapshots (or every file, with
     `cached=False`)."""
     card = card_store.get_card(world_id, card_id)
@@ -99,6 +100,7 @@ def card_payload(world_id: str, card_id: str, cached: bool = True) -> dict[str, 
     return {
         "card": card.model_dump(mode="json"),
         "timelines": on_timelines,
+        "maps": map_index.for_card(world_id, card_id),
         "backlinks": [
             {"card_id": other.id, "title": other.title, "relation": relation, "origin": origin}
             for other, relation, origin in card_store.backlinks(world_id, card_id, others)

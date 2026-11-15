@@ -12,6 +12,8 @@ document can't hold goes through the endpoints here:
 - GET, PUT /maps/{id}/overlays
 - POST   /maps/{id}/stamps                   place and take away stamps, a few at a time
 - POST   /maps/{id}/rivers                   draw and take away rivers, the same way
+- POST   /maps/{id}/layers                   put, remove and order overlay layers
+- POST   /maps/{id}/parent                   nest the map under another (or under none)
 - POST   /maps/{id}/terrains                 add a terrain to the map's table
 - POST   /maps/{id}/resize
 - GET, POST /map-library/terrains            the world's terrains; a new one of its own
@@ -20,6 +22,10 @@ document can't hold goes through the endpoints here:
 - GET, POST /map-library/stamps              the world's stamps; an uploaded one
 - PATCH, DELETE /map-library/stamps/{id}
 - GET    /map-library/stamps/{id}/picture
+- GET, POST /map-library/pin-icons           the built-in pin shapes and the world's uploaded icons
+- PATCH, DELETE /map-library/pin-icons/{id}
+- GET    /map-library/pin-icons/{id}/picture
+- GET, PUT /map-library/travel               the world's units of distance and modes of travel
 
 Region files and chunk packs are binary (application/octet-stream); the rest is JSON.
 """
@@ -184,6 +190,29 @@ def patch_rivers(world_id: str, map_id: str, payload: dict[str, Any] = Body(...)
         raise HTTPException(422, {"errors": exc.errors})
 
 
+@router.post("/maps/{map_id}/layers")
+def patch_layers(world_id: str, map_id: str, payload: dict[str, Any] = Body(...)):
+    """Body: {"put": [layers], "remove": [ids], "order": [ids]}. A layer put replaces
+    the one with its id, or is added; `order` (optional) lists every layer left.
+    Answers the overlays' new revision and the number of layers."""
+    try:
+        return map_store.patch_layers(world_id, map_id, payload.get("put", []), payload.get("remove", []), payload.get("order"))
+    except maps.InvalidOverlays as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+@router.post("/maps/{map_id}/parent", response_model=Document)
+def set_parent(world_id: str, map_id: str, payload: dict[str, Any] = Body(...)):
+    """Body: {"parent_map_id": id or ""}. Answers the map."""
+    parent = payload.get("parent_map_id", "")
+    if not isinstance(parent, str):
+        raise HTTPException(422, {"errors": {"parent_map_id": "The parent must be a map's id, or empty."}})
+    try:
+        return map_store.set_parent(world_id, map_id, parent)
+    except map_store.MapError as exc:
+        raise HTTPException(422, {"errors": {"parent_map_id": str(exc)}})
+
+
 @router.post("/maps/{map_id}/terrains", response_model=Document)
 def use_terrain(world_id: str, map_id: str, payload: dict[str, Any] = Body(...)):
     """Body: {"terrain": id}. The terrain joins the map's table (if it isn't in it
@@ -298,3 +327,62 @@ def stamp_picture(world_id: str, stamp_id: str):
     # A stamp's picture never changes under its id, but the id can be deleted: not cached for long.
     return FileResponse(library_store.stamp_picture(world_id, stamp_id), media_type="image/png",
                         headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/map-library/pin-icons")
+def list_pin_icons(world_id: str):
+    world_store.get_world(world_id)
+    return JSONResponse(library_store.pin_icons(world_id))
+
+
+@router.post("/map-library/pin-icons", status_code=201)
+async def add_pin_icon(world_id: str, file: UploadFile = File(...), name: str = Form("")):
+    """A PNG of up to 32 x 32 pixels, to mark a pin with."""
+    data = await read_upload(file, map_library.MAX_PICTURE_BYTES)
+    try:
+        icon = await run_in_threadpool(library_store.add_pin_icon, world_id, name or (file.filename or "").rsplit(".", 1)[0], data)
+    except image_store.InvalidImage as exc:
+        raise HTTPException(422, {"errors": {"file": str(exc)}})
+    except map_library.LibraryError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+    return JSONResponse(icon, status_code=201)
+
+
+@router.patch("/map-library/pin-icons/{icon_id}")
+def rename_pin_icon(world_id: str, icon_id: str, payload: dict[str, Any] = Body(...)):
+    try:
+        return JSONResponse(library_store.rename_pin_icon(world_id, icon_id, payload.get("name", "")))
+    except map_library.LibraryError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+@router.delete("/map-library/pin-icons/{icon_id}", status_code=204)
+def delete_pin_icon(world_id: str, icon_id: str):
+    try:
+        library_store.delete_pin_icon(world_id, icon_id)
+    except map_library.LibraryError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+    except library_store.InUse as exc:
+        raise _in_use(exc, "pin icon")
+    return Response(status_code=204)
+
+
+@router.get("/map-library/pin-icons/{icon_id}/picture")
+def pin_icon_picture(world_id: str, icon_id: str):
+    return FileResponse(library_store.pin_icon_picture(world_id, icon_id), media_type="image/png",
+                        headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/map-library/travel")
+def get_travel(world_id: str):
+    world_store.get_world(world_id)
+    return JSONResponse(library_store.travel(world_id))
+
+
+@router.put("/map-library/travel")
+def put_travel(world_id: str, payload: dict[str, Any] = Body(...)):
+    """Body: {"units": [...], "modes": [...]}, replacing both."""
+    try:
+        return JSONResponse(library_store.save_travel(world_id, payload))
+    except map_library.LibraryError as exc:
+        raise HTTPException(422, {"errors": exc.errors})

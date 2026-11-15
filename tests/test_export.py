@@ -411,3 +411,38 @@ def test_a_canvas_still_cant_be_printed_or_exported_on_its_own(client, world):
     canvas, _ = _canvas(client, world, "Board", [("placeholder", 0, 0)])
     assert client.get(api(world, f"/export/canvas/{canvas['id']}")).status_code == 422
     assert client.get(f"/worlds/{world['id']}/print/canvas/{canvas['id']}").status_code == 404
+
+
+# --- regions, paths, labels, scale and nesting on a map's page ---
+
+def test_a_map_page_lists_regions_paths_labels_and_the_scale(client, world):
+    a = client.post(api(world, "/cards"), json={"type": "character", "title": "Card 0001"}).json()
+    parent = a_map(world["id"], "Map 01", size=128)
+    doc = a_map(world["id"], "Map 02", parent=parent.id)
+    doc_store.patch_doc(world["id"], doc.id, {"data": {"scale": {"cells": 10, "distance": 25.5, "unit": "km"}}})
+    layers = [{"id": "layer-0001", "name": "Layer 01",
+               "regions": [{"id": "r1", "points": [[0, 0], [5, 0], [5, 5]], "name": "Region A", "card_id": a["id"]},
+                           {"id": "r2", "points": [[0, 0], [5, 0], [5, 5]], "map_id": parent.id},
+                           {"id": "r3", "points": [[0, 0], [5, 0], [5, 5], [0, 5]]}],
+               "paths": [{"id": "p1", "points": [[0, 0], [5, 5], [9, 9]], "name": "Path A"}, {"id": "p2", "points": [[1, 1], [2, 2]], "card_id": a["id"]}],
+               "labels": [{"id": "l1", "x": 10.4, "y": 20.6, "text": "Label A"}]},
+              {"id": "layer-0002", "name": "Layer 02", "pins": [{"id": "pin-1", "x": 1, "y": 2, "card_id": a["id"]}]}]
+    map_store.save_overlays(world["id"], doc.id, {"layers": layers})
+    archive, answer = download(client, [world])
+    assert answer.headers["x-export-problems"] == "0"
+    text = texts(archive)["Testworld/Maps/Map 02.md"]
+    assert text.startswith("# Map 02\n\nSize: 64 x 64 cells\n\nScale: 10 cells = 25.5 km\n\nParent map: [Map 01](<Map 01.md>)\n")
+    assert "## Regions: Layer 01\n\n- Region A: [Card 0001](<../Cards/Card 0001.md>) (3 corners)\n- [Map 01](<Map 01.md>) (3 corners)\n- (not linked) (4 corners)\n" in text
+    assert "## Paths: Layer 01\n\n- Path A (3 points)\n- [Card 0001](<../Cards/Card 0001.md>) (2 points)\n" in text
+    assert "## Labels: Layer 01\n\n- Label A (10, 21)\n" in text
+    assert "## Pins: Layer 02\n\n- [Card 0001](<../Cards/Card 0001.md>) (1, 2)\n" in text
+    assert text.rstrip().endswith("Stamps: 0")
+    assert broken_links(archive) == []
+
+
+def test_a_parent_that_was_deleted_reads_as_no_parent_in_the_export(client, world):
+    parent = a_map(world["id"], "Map 01")
+    a_map(world["id"], "Map 02", parent=parent.id)
+    doc_store.delete_doc(world["id"], parent.id)
+    archive, _ = download(client, [world])
+    assert "Parent map" not in texts(archive)["Testworld/Maps/Map 02.md"] and broken_links(archive) == []

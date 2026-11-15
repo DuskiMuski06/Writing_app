@@ -5,7 +5,7 @@
 // aria-activedescendant, so focus never leaves the input). ↑ ↓ move, Enter opens
 // (bringing an already-open tab forward), Ctrl+Enter opens beside, Escape closes
 // and focus goes back to where it was. Kind chips (Cards, Words, Events,
-// Documents) and Filter (card type and tag selects, shown in the dialog itself:
+// Map places, Documents) and Filter (card type and tag selects, shown in the dialog itself:
 // a popup menu would sit outside the modal, where it can't be reached) narrow
 // the search. With nothing
 // typed it lists the documents opened most recently. A key after a pause asks at
@@ -23,8 +23,8 @@ import { tagCardMark } from "./tagcards.js";
 export const SEARCH_SHORTCUT = { key: "k", label: "Ctrl+K" };
 const SEARCH_DELAY = 120;  // ms
 const RECENT_SHOWN = 8;
-const KIND_CHIPS = [["card", "Cards"], ["word", "Words"], ["event", "Events"], ["scene", "Scenes"], ["chapter", "Chapters"], ["note", "Notes"], ["doc", "Documents"]];
-const KIND_ICONS = { word: "language", event: "timeline", scene: "plan", chapter: "pen", note: "canvas" };
+const KIND_CHIPS = [["card", "Cards"], ["word", "Words"], ["event", "Events"], ["scene", "Scenes"], ["chapter", "Chapters"], ["note", "Notes"], ["mapitem", "Map places"], ["doc", "Documents"]];
+const KIND_ICONS = { word: "language", event: "timeline", scene: "plan", chapter: "pen", note: "canvas", mapitem: "map" };
 
 // Remembered while the page is open, so reopening keeps the chosen narrowing.
 const memory = { kinds: new Set(KIND_CHIPS.map(([k]) => k)), type: "", tag: "" };
@@ -48,7 +48,7 @@ export function openSearch(ctx, { opener = document.activeElement } = {}) {
   const input = h("input", {
     type: "text", class: "sp-input", role: "combobox", autocomplete: "off", spellcheck: "false",
     "aria-autocomplete": "list", "aria-expanded": "true", "aria-controls": `${id}-list`,
-    "aria-label": "Search cards, words, events, scenes, chapters and documents", "aria-describedby": `${id}-hint`,
+    "aria-label": "Search cards, words, events, scenes, chapters, places on maps and documents", "aria-describedby": `${id}-hint`,
     placeholder: "Search everything…  #tag narrows to a tag",
   });
   const list = h("ul", { class: "sp-list", id: `${id}-list`, role: "listbox", "aria-label": "Results" });
@@ -243,6 +243,8 @@ export function openSearch(ctx, { opener = document.activeElement } = {}) {
       ctx.open("plan", item.doc_id, { beside, focus: { [item.target]: item.id } });
     } else if (item.kind === "note") {
       ctx.open("canvas", item.doc_id, { beside, focus: { item: item.id } });
+    } else if (item.kind === "mapitem") {
+      ctx.open("map", item.doc_id, { beside, focus: { x: item.x, y: item.y, item: item.id, layer: item.layer_id } });
     } else if (item.kind === "chapter") {
       // The chapter's written text, opened at the first match (or the start).
       ctx.open("chapter", `${item.doc_id}~${item.id}`, { beside, state: { title: item.title },

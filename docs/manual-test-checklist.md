@@ -1191,3 +1191,30 @@ The Edge check `map3_water` covers what a script can. These need your eyes and h
 
 **Saving**
 - [ ] **53.17** The sea level, light, hillshade and contour choices are the map's own: close and reopen the map (or open it in another window) and they're as you left them. A pane that can only look shows them but can't change them.
+
+## 54. Maps: places, layers, links and distances (§20, Phase 5)
+
+The Edge check `map4_links` covers what a script can. These need your eyes and hands. A scratch world is best; nothing here needs real names.
+
+**Placing**
+- [ ] **54.1** The tool row has Pin (P), Region (A), Path (D), Label (T), Arrange (V) and Ruler (K). Choosing one opens the side panel (the **Layers** button opens and closes it).
+- [ ] **54.2** Pin: click to place one; its settings appear in the side panel (name, shape or icon, colour, a card, a map it opens). Try each of the eight shapes in a few colours on light and dark terrain: each should be easy to see.
+- [ ] **54.3** Region: click its corners, double-click or Enter closes it. Path: click its points, double-click or Enter ends it; try Dashed and Dotted and widths 1 to 8. Label: click, type, choose a size. Say if any of them is hard to read on your terrain.
+- [ ] **54.4** Arrange (V): click one place, Shift and click more, or drag a box round several; drag them to move them; Delete removes them; Ctrl+Z puts them back. With one region or path chosen: drag a corner, Alt and click a corner to take it away, double-click its edge to add one.
+- [ ] **54.5** Many pins close together (zoom out): they become one round badge with a count; clicking it in Arrange zooms in.
+
+**Layers**
+- [ ] **54.6** New layer; click a layer's name to choose where new places go; hide (the eye) and lock (the padlock); ⋯ → Rename, Opacity and zoom range, Move up and down, Delete layer (Ctrl+Z brings it back with its places).
+- [ ] **54.7** A layer limited to a zoom range disappears and comes back as you zoom past its ends.
+
+**Links**
+- [ ] **54.8** Link a pin to a card. On the card's page, **On maps** lists it; clicking it opens the map beside, centred on the pin, with the pin chosen.
+- [ ] **54.9** Right-click a linked pin: Open card beside, Open card here, then the card's own menu.
+- [ ] **54.10** Ctrl+K finds a label's text and a named pin, region or path under **Map places**; choosing one opens the map there.
+- [ ] **54.11** Delete the linked card: the pin stays, unlinked. Restore the card from the trash: the pin is linked again.
+- [ ] **54.12** A region linked to another map (Map it opens): Arrange and double-click it opens that map. That map's ⋯ → Parent map… set to the first: its toolbar shows "Up to …". Setting the first map's parent to the second is refused (a loop).
+- [ ] **54.13** Upload a pin icon (a PNG up to 32 × 32) from a pin's "Pin icons" menu: the pin shows it at its size on screen, sharp at your display scaling.
+
+**Distances**
+- [ ] **54.14** Ruler (K): click points along a road; the length shows by the pointer and in the panel. "Set the map's scale from this line…" with a distance you know: from then on lengths are in that unit, and a path's settings show its length too.
+- [ ] **54.15** Travel modes…: add the modes your world uses (a distance a day or an hour, in km, mi, m, ft or a unit of your own). The ruler lists how long each takes. None are built in: say if you'd like any to be.

@@ -182,7 +182,7 @@ try:
         page.wait_for_function("document.querySelectorAll('.sp-option').length > 0")
         check("recents survive a reload, newest first", options()[:2] == ["Coast history", "Testlang"], str(options()))
         stops = []
-        for _ in range(8):  # from the input: seven kind chips (Scenes since S2, Chapters since M4, Notes since P2), then Filter
+        for _ in range(9):  # from the input: eight kind chips (Scenes since S2, Chapters since M4, Notes since P2, Map places since maps Phase 5), then Filter
             page.keyboard.press("Tab")
             stops.append(page.evaluate(FOCUS))
         field.focus()
@@ -190,8 +190,8 @@ try:
         stops.append(page.evaluate(FOCUS))
         labels = [s["label"] for s in stops]
         check("keyboard: Tab goes through the kind chips, Filter and Close, each with a ring",
-              all(s["ring"] for s in stops) and labels[:7] == ["Cards", "Words", "Events", "Scenes", "Chapters", "Notes", "Documents"]
-              and labels[7].startswith("Filter") and labels[-1] == "Close",
+              all(s["ring"] for s in stops) and labels[:8] == ["Cards", "Words", "Events", "Scenes", "Chapters", "Notes", "Map places", "Documents"]
+              and labels[8].startswith("Filter") and labels[-1] == "Close",
               str([(s["label"], s["ring"]) for s in stops]))
         page.keyboard.press("Escape")
 

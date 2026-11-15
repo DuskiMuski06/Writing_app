@@ -46,12 +46,18 @@ export class MapLibrary extends EventTarget {
     this.river = "#3f88b4";
     this.depthStep = 12;
     this.sprites = new Map();   // stamp id -> a canvas or bitmap
+    this.pinIcons = [];         // the world's own: [{ id, name, file, width, height }]
+    this.pinSprites = new Map();   // pin icon id -> a bitmap
+    this.travel = { builtin_units: [], units: [], modes: [] };
     this.loading = null;
   }
 
-  // Everything, once; later calls share the first answer.
+  // Everything, once; later calls share the first answer. Pin icons and travel
+  // modes never stop a map opening: without them pins are shapes and the ruler
+  // gives distances only.
   load() {
-    this.loading ??= Promise.all([this.loadTerrains(), this.loadStamps()]).then(() => this, (error) => {
+    const optional = (promise) => promise.catch(() => {});
+    this.loading ??= Promise.all([this.loadTerrains(), this.loadStamps(), optional(this.loadPinIcons()), optional(this.loadTravel())]).then(() => this, (error) => {
       this.loading = null;   // the next map to open tries again
       throw error;
     });
@@ -89,6 +95,55 @@ export class MapLibrary extends EventTarget {
     } catch {
       // It stays a plain mark on the map; the next load tries again.
     }
+  }
+
+  // --- pin icons (the world's own; the shapes are built in) and travel ---
+
+  async loadPinIcons() {
+    const data = await api.get(`${this.url}/pin-icons`);
+    this.pinIcons = data.icons;
+    for (const icon of this.pinIcons) {
+      if (this.pinSprites.has(icon.id)) continue;
+      fetch(`${this.url}/pin-icons/${encodeURIComponent(icon.id)}/picture`)
+        .then((response) => (response.ok ? response.blob() : null))
+        .then((blob) => blob && createImageBitmap(blob))
+        .then((bitmap) => {
+          if (!bitmap) return;
+          this.pinSprites.set(icon.id, bitmap);
+          this.changed("pin-icons");
+        })
+        .catch(() => {});   // drawn as a dot until it loads
+    }
+  }
+
+  async addPinIcon(file, name) {
+    const icon = await upload(`${this.url}/pin-icons`, "POST", file, { name });
+    await this.loadPinIcons();
+    this.changed("pin-icons");
+    return icon;
+  }
+
+  async renamePinIcon(id, name) {
+    await api.patch(`${this.url}/pin-icons/${encodeURIComponent(id)}`, { name });
+    await this.loadPinIcons();
+    this.changed("pin-icons");
+  }
+
+  async deletePinIcon(id) {
+    await api.delete(`${this.url}/pin-icons/${encodeURIComponent(id)}`);
+    this.pinSprites.delete(id);
+    await this.loadPinIcons();
+    this.changed("pin-icons");
+  }
+
+  async loadTravel() {
+    this.travel = await api.get(`${this.url}/travel`);
+  }
+
+  async saveTravel(travel) {
+    this.travel = await api.put(`${this.url}/travel`, travel);
+    this.changed("travel");
+    return this.travel;
   }
 
   terrain(id) { return this.terrains.find((terrain) => terrain.id === id) || null; }

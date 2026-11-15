@@ -47,8 +47,9 @@ def data_dir(tmp_path, monkeypatch):
     snapshot.reset()
     docsnapshot.reset()
     changes.reset()
-    from app import appearances, manuscript_index, mentions, search
+    from app import appearances, manuscript_index, map_index, mentions, search
     search.reset()
+    map_index.reset()
     mentions.reset()
     appearances.reset()
     manuscript_index.reset()

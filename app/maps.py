@@ -14,7 +14,7 @@ existed reads as it always did.
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.map_format import CHUNK
 from app.models import check_color
@@ -31,6 +31,20 @@ MAX_TERRITORY = 65535     # a cell's territory is two bytes; 0 means none
 MAX_STAMPS = 100_000
 MAX_STAMP_SIDE = 128      # cells: the largest a stamp's picture can be
 MAX_PINS = 10_000         # in one overlay layer
+MAX_REGIONS = 2000        # likewise
+MAX_PATHS = 2000
+MAX_LABELS = 5000
+MAX_REGION_POINTS = 4000
+MAX_PATH_POINTS = 20_000
+MAX_PATH_WIDTH = 8        # screen pixels
+# What a pin can look like without an uploaded icon; "" is a dot.
+PIN_SHAPES = ("dot", "square", "triangle", "diamond", "star", "flag", "ring", "cross")
+MAX_PIN_ICONS = 500
+MAX_PIN_ICON_SIDE = 32    # px: the largest an uploaded pin icon can be
+MAX_UNITS = 50            # a world's own units of distance
+MAX_MODES = 100           # and modes of travel
+# Units every world knows, and how many kilometres each is.
+BUILTIN_UNITS = (("km", "kilometres", 1.0), ("mi", "miles", 1.609344), ("m", "metres", 0.001), ("ft", "feet", 0.0003048))
 MAX_LAYERS = 64
 MAX_RIVERS = 5000
 MAX_RIVER_POINTS = 20_000
@@ -96,6 +110,16 @@ class Territory(BaseModel):
         return _color(value)
 
 
+class MapScale(BaseModel):
+    """What a map's cells measure: `cells` cells are `distance` of `unit` (a
+    built-in unit, or the id of one in the world's travel.json)."""
+    model_config = ConfigDict(extra="ignore")
+
+    cells: float = Field(gt=0)
+    distance: float = Field(gt=0)
+    unit: str = Field(min_length=1, max_length=20)
+
+
 class MapData(BaseModel):
     """A map's manifest: the `data` of a document of kind "map"."""
     model_config = ConfigDict(extra="ignore")
@@ -117,6 +141,7 @@ class MapData(BaseModel):
     parent_map_id: str = ""
     view: MapView | None = None
     grid: bool = False   # cell lines when zoomed far in
+    scale: MapScale | None = None
 
     @field_validator("shade_bands")
     @classmethod
@@ -208,7 +233,8 @@ class Pin(BaseModel):
     id: str
     x: float = Field(ge=0, le=MAX_SIDE)
     y: float = Field(ge=0, le=MAX_SIDE)
-    icon: str = ""
+    name: str = Field(default="", max_length=120)
+    icon: str = ""   # "" is a dot; else a shape of PIN_SHAPES or the id of an uploaded icon
     color: str = ""
     card_id: str = ""
     map_id: str = ""
@@ -222,6 +248,106 @@ class Pin(BaseModel):
     @classmethod
     def _refs(cls, value: str) -> str:
         return _id(value, "a pin's link")
+
+    @field_validator("color", mode="before")
+    @classmethod
+    def _hex(cls, value: Any) -> str:
+        return _color(value)
+
+
+def _points(value: list[tuple[float, float]], what: str) -> list[tuple[float, float]]:
+    if any(not (0 <= c <= MAX_SIDE) for point in value for c in point):
+        raise ValueError(f"a {what}'s point is outside the map's largest size")
+    return value
+
+
+class Region(BaseModel):
+    """An area outlined by its corners (in cells; fractions allowed), linked to a
+    card or to another map, or to nothing."""
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    points: list[tuple[float, float]] = Field(min_length=3, max_length=MAX_REGION_POINTS)
+    name: str = Field(default="", max_length=120)
+    color: str = ""
+    card_id: str = ""
+    map_id: str = ""
+
+    @field_validator("id")
+    @classmethod
+    def _own(cls, value: str) -> str:
+        return _id(value, "a region's id", allow_empty=False)
+
+    @field_validator("card_id", "map_id")
+    @classmethod
+    def _refs(cls, value: str) -> str:
+        return _id(value, "a region's link")
+
+    @field_validator("points")
+    @classmethod
+    def _corners(cls, value: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        return _points(value, "region")
+
+    @field_validator("color", mode="before")
+    @classmethod
+    def _hex(cls, value: Any) -> str:
+        return _color(value)
+
+
+class MapPath(BaseModel):
+    """A line through points (in cells; fractions allowed): a road, a route.
+    Drawn `width` screen pixels wide."""
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    points: list[tuple[float, float]] = Field(min_length=2, max_length=MAX_PATH_POINTS)
+    name: str = Field(default="", max_length=120)
+    color: str = ""
+    width: int = Field(default=2, ge=1, le=MAX_PATH_WIDTH)
+    style: Literal["solid", "dashed", "dotted"] = "solid"
+    card_id: str = ""
+
+    @field_validator("id")
+    @classmethod
+    def _own(cls, value: str) -> str:
+        return _id(value, "a path's id", allow_empty=False)
+
+    @field_validator("card_id")
+    @classmethod
+    def _card(cls, value: str) -> str:
+        return _id(value, "a path's link")
+
+    @field_validator("points")
+    @classmethod
+    def _corners(cls, value: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        return _points(value, "path")
+
+    @field_validator("color", mode="before")
+    @classmethod
+    def _hex(cls, value: Any) -> str:
+        return _color(value)
+
+
+class Label(BaseModel):
+    """Text written on the map at a point."""
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    x: float = Field(ge=0, le=MAX_SIDE)
+    y: float = Field(ge=0, le=MAX_SIDE)
+    text: str = Field(min_length=1, max_length=200)
+    size: Literal["small", "medium", "large"] = "medium"
+    color: str = ""
+
+    @field_validator("id")
+    @classmethod
+    def _own(cls, value: str) -> str:
+        return _id(value, "a label's id", allow_empty=False)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _trim(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
 
     @field_validator("color", mode="before")
     @classmethod
@@ -260,12 +386,31 @@ class OverlayLayer(BaseModel):
     visible: bool = True
     locked: bool = False
     opacity: float = Field(default=1, ge=0, le=1)
+    # The zooms between which the layer shows; 0: no limit on that side.
+    min_zoom: float = 0
+    max_zoom: float = 0
     pins: list[Pin] = Field(default_factory=list, max_length=MAX_PINS)
+    regions: list[Region] = Field(default_factory=list, max_length=MAX_REGIONS)
+    paths: list[MapPath] = Field(default_factory=list, max_length=MAX_PATHS)
+    labels: list[Label] = Field(default_factory=list, max_length=MAX_LABELS)
 
     @field_validator("id")
     @classmethod
     def _own(cls, value: str) -> str:
         return _id(value, "a layer's id", allow_empty=False)
+
+    @field_validator("min_zoom", "max_zoom")
+    @classmethod
+    def _zoom(cls, value: float) -> float:
+        if value != 0 and value not in ZOOMS:
+            raise ValueError("a zoom must be one of the map's zoom steps, or 0 for no limit")
+        return value
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "OverlayLayer":
+        if self.min_zoom and self.max_zoom and self.min_zoom > self.max_zoom:
+            raise ValueError("the layer's lowest zoom can't be above its highest")
+        return self
 
 
 class Overlays(BaseModel):
@@ -303,8 +448,9 @@ def clean_overlays(data: Any) -> dict[str, Any]:
     if len({river.id for river in overlays.rivers}) != len(overlays.rivers):
         errors["rivers"] = "Two rivers have the same id."
     for index, layer in enumerate(overlays.layers):
-        if len({pin.id for pin in layer.pins}) != len(layer.pins):
-            errors[f"layers.{index}.pins"] = "Two pins have the same id."
+        ids = [item.id for items in (layer.pins, layer.regions, layer.paths, layer.labels) for item in items]
+        if len(set(ids)) != len(ids):
+            errors[f"layers.{index}"] = "Two things on this layer have the same id."
     if errors:
         raise InvalidOverlays(errors)
     return overlays.model_dump(mode="json")
@@ -389,3 +535,86 @@ class StampLibrary(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     stamps: list[Stamp] = Field(default_factory=list, max_length=2000)
+
+
+# --- map_library/pin_icons.json ---
+
+class PinIcon(BaseModel):
+    """One of a world's own pin icons: an uploaded picture of up to 32 x 32 pixels
+    (map_library/pin_icons/<file>). The built-in shapes are PIN_SHAPES."""
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    name: str = Field(min_length=1, max_length=80)
+    file: str
+    width: int = Field(ge=1, le=MAX_PIN_ICON_SIDE)
+    height: int = Field(ge=1, le=MAX_PIN_ICON_SIDE)
+
+    @field_validator("id")
+    @classmethod
+    def _own(cls, value: str) -> str:
+        value = _id(value, "an icon's id", allow_empty=False)
+        if value in PIN_SHAPES:
+            raise ValueError("an icon's id can't be one of the built-in shapes")
+        return value
+
+    @field_validator("file")
+    @classmethod
+    def _picture(cls, value: str) -> str:
+        if not value:
+            raise ValueError("an icon needs its picture")
+        return _library_picture(value)
+
+
+class PinIconLibrary(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    icons: list[PinIcon] = Field(default_factory=list, max_length=MAX_PIN_ICONS)
+
+
+# --- map_library/travel.json ---
+
+def builtin_unit_ids() -> tuple[str, ...]:
+    return tuple(unit[0] for unit in BUILTIN_UNITS)
+
+
+class TravelUnit(BaseModel):
+    """A unit of distance of the world's own, as a number of kilometres."""
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    name: str = Field(min_length=1, max_length=40)
+    km: float = Field(gt=0)
+
+    @field_validator("id")
+    @classmethod
+    def _own(cls, value: str) -> str:
+        value = _id(value, "a unit's id", allow_empty=False)
+        if value in builtin_unit_ids():
+            raise ValueError("a unit can't have the id of a built-in unit")
+        if len(value) > 20:
+            raise ValueError("a unit's id can be at most 20 characters")
+        return value
+
+
+class TravelMode(BaseModel):
+    """A way of travelling: how far it goes in a day (or an hour), in a unit."""
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    name: str = Field(min_length=1, max_length=80)
+    distance: float = Field(gt=0)
+    unit: str = Field(min_length=1, max_length=20)
+    per: Literal["day", "hour"] = "day"
+
+    @field_validator("id")
+    @classmethod
+    def _own(cls, value: str) -> str:
+        return _id(value, "a mode's id", allow_empty=False)
+
+
+class Travel(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    units: list[TravelUnit] = Field(default_factory=list, max_length=MAX_UNITS)
+    modes: list[TravelMode] = Field(default_factory=list, max_length=MAX_MODES)

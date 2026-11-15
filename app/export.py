@@ -415,30 +415,58 @@ def canvas_markdown(ex: WorldExport, doc: Document, here: str) -> str:
 
 
 def map_markdown(ex: WorldExport, doc: Document, here: str) -> str:
-    """A map's size, its parent, and the pins of each overlay layer with what they
-    lead to; stamps are only counted. The picture isn't part of this."""
+    """A map's size, its scale and parent, and the pins, regions, paths and labels
+    of each overlay layer with what they lead to; stamps are only counted. The
+    picture isn't part of this."""
     lines = [f"# {_inline(doc.title)}", "", f"Size: {doc.data.get('width')} x {doc.data.get('height')} cells", ""]
-    parent = ex.items.get(("map", doc.data.get("parent_map_id") or ""))
+    scale = doc.data.get("scale")
+    if scale:
+        lines += [f"Scale: {_number(scale['cells'])} cells = {_number(scale['distance'])} {_inline(scale['unit'])}", ""]
+    parent = ex.items.get(("map", doc.data.get("parent_map_id") or ""))   # a parent that's gone reads as none
     if parent:
         lines += [f"Parent map: {ex.link(here, 'map', parent.id, parent.title)}", ""]
     overlays = map_rules.clean_overlays(atomic.read_json(paths.map_overlays_file(ex.world.id, doc.id)) or {})
+
+    def leads_to(item: dict) -> str:
+        card = ex.cards.get(item.get("card_id", ""))
+        target = ex.items.get(("map", item.get("map_id", "")))
+        if card:
+            return ex.link(here, "card", card.id, card.title)
+        if target:
+            return ex.link(here, "map", target.id, target.title)
+        return "(not linked)"
+
+    def named(item: dict) -> str:
+        what = leads_to(item)
+        name = item.get("name")
+        return f"{_inline(name)}: {what}" if name and what != "(not linked)" else _inline(name) if name else what
+
     for layer in overlays["layers"]:
-        if not layer["pins"]:
-            continue
-        lines += [f"## Pins: {_inline(layer['name'] or layer['id'])}", ""]
-        for pin in layer["pins"]:
-            card = ex.cards.get(pin["card_id"])
-            target = ex.items.get(("map", pin["map_id"]))
-            if card:
-                what = ex.link(here, "card", card.id, card.title)
-            elif target:
-                what = ex.link(here, "map", target.id, target.title)
-            else:
-                what = "(not linked)"
-            lines.append(f"- {what} ({round(pin['x'])}, {round(pin['y'])})")
-        lines.append("")
+        name = _inline(layer["name"] or layer["id"])
+        if layer["pins"]:
+            lines += [f"## Pins: {name}", ""]
+            for pin in layer["pins"]:
+                lines.append(f"- {leads_to(pin)} ({round(pin['x'])}, {round(pin['y'])})")
+            lines.append("")
+        if layer["regions"]:
+            lines += [f"## Regions: {name}", ""]
+            lines += [f"- {named(r)} ({len(r['points'])} corners)" for r in layer["regions"]]
+            lines.append("")
+        if layer["paths"]:
+            lines += [f"## Paths: {name}", ""]
+            lines += [f"- {named(p)} ({len(p['points'])} points)" for p in layer["paths"]]
+            lines.append("")
+        if layer["labels"]:
+            lines += [f"## Labels: {name}", ""]
+            lines += [f"- {_inline(label['text'])} ({round(label['x'])}, {round(label['y'])})" for label in layer["labels"]]
+            lines.append("")
     lines += [f"Stamps: {len(overlays['stamps'])}", ""]
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _number(value: Any) -> str:
+    """A number as a person writes it: 10 rather than 10.0."""
+    return f"{value:g}"
 
 
 def _when(world: World, start: Any, end: Any) -> str:

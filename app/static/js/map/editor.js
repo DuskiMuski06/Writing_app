@@ -6,6 +6,7 @@
 //   H move the view   B brush        E eraser      G fill       L line
 //   R rectangle       O ellipse      I eyedropper  M select     S stamp
 //   U height          W river
+//   P pin   A region   D path   T label   V arrange   K ruler (map/placing.js)
 // [ and ] (also , and .) make the brush smaller and larger (with the river
 // tool, the river narrower and wider). Ctrl+Z undoes,
 // Ctrl+Y and Ctrl+Shift+Z redo, only while the map has focus: a text field
@@ -25,6 +26,7 @@ import { buildChunkPack, packChunk } from "./format.js";
 import { libraryFor, rampBackground, stampDialog, terrainDialog } from "./library.js";
 import { HEIGHT_MODES, heightValue, meanAround } from "./elevation.js";
 import { LAYER_KINDS } from "./model.js";
+import { PLACING_TOOLS, Placing } from "./placing.js";
 import { MAX_RIVER_WIDTH, centreCells, riverAt, riverTip, simplifyPath } from "./rivers.js";
 import { renderRect } from "./terrain.js";
 import { MAX_BRUSH, ellipseSpans, isCorner, lineCells, rectSpans, scatterAt, tipSpans } from "./tools.js";
@@ -44,6 +46,8 @@ export const TOOLS = [
   { id: "height", key: "u", label: "Height", hint: "Drag to raise, lower, flatten or smooth the ground, or set its height; a stroke changes each cell once. Alt and click takes a cell's height." },
   { id: "river", key: "w", label: "River", hint: "Click to add points; double-click or Enter finishes, Backspace takes the last point back, Escape cancels. Alt and click takes a river away. With Trace downhill on, one click finds the way down to the water." },
 ];
+TOOLS.push(...PLACING_TOOLS);
+const PLACES = new Set(PLACING_TOOLS.map((tool) => tool.id));
 const STROKES = new Set(["brush", "eraser", "height"]);   // tools that paint as the pointer moves
 const DOUBLE_CLICK = 500;        // ms: a second click on the last point finishes a river
 const BY_KEY = new Map(TOOLS.map((tool) => [tool.key, tool.id]));
@@ -109,6 +113,7 @@ export class MapEditor {
     this.riverWidth = Math.max(1, Math.min(MAX_RIVER_WIDTH, Math.round(Number(saved.riverWidth)) || 1));
     this.trace = Boolean(saved.trace);
     this.riverDraft = null;      // { points, at }: a river being drawn, point by point
+    this.placing = new Placing(this, saved);
     this.undo = new UndoStack({ maxBytes: UNDO_BYTES });
     this.stroke = null;          // the pointer's work in progress
     this.selection = null;       // { x, y, w, h } in cells
@@ -134,7 +139,7 @@ export class MapEditor {
   get renderer() { return this.view.renderer; }
   get table() { return this.view.doc?.data.terrains || []; }
   get unsaved() {
-    return Boolean(this.model?.unsaved) || Object.values(this.out).some(({ add, remove }) => add.size + remove.size > 0);
+    return Boolean(this.model?.unsaved) || Object.values(this.out).some(({ add, remove }) => add.size + remove.size > 0) || Boolean(this.placing?.unsaved);
   }
 
   // --- the toolbar ---
@@ -240,6 +245,7 @@ export class MapEditor {
         tool: this.tool, size: this.size, round: this.round, perfect: this.perfect, filled: this.filled, terrain: this.terrainId,
         stamp: this.stampId, scatter: this.scatter, density: this.density, spacing: this.spacing, flip: this.flip,
         heightMode: this.heightMode, strength: this.strength, heightTarget: this.heightTarget, riverWidth: this.riverWidth, trace: this.trace,
+        ...this.placing?.settings(),
       }));
     } catch {
       // Only a convenience: the next map starts with the defaults.
@@ -262,6 +268,8 @@ export class MapEditor {
     this.heightTools.hidden = tool !== "height";
     this.riverTools.hidden = tool !== "river";
     this.view.surface.dataset.tool = tool;
+    if (PLACES.has(tool) && this.view.editor) this.view.showSide(true);   // not while the editor is being built
+    this.placing?.render();
   }
 
   showOptions() {
@@ -332,6 +340,7 @@ export class MapEditor {
     if (this.tool === id) return;
     this.commitFloating();
     this.finishRiver();
+    if (PLACES.has(this.tool)) this.placing.leaveTool();
     if (id !== "picker") this.beforePicker = null;
     this.tool = id;
     this.showTool();
@@ -453,7 +462,8 @@ export class MapEditor {
     this.fillLists();
     if (!this.renderer) return;
     if (what === "terrains") this.renderer.setStyle(this.view.compileStyle());   // colours may have changed: everything is drawn again
-    else this.view.stamps?.refresh();
+    else if (what === "stamps") this.view.stamps?.refresh();
+    else this.placing.render();   // pin icons, travel modes
     this.renderer.requestDraw();
   }
 
@@ -480,6 +490,7 @@ export class MapEditor {
     if (tool === "select") return this.selectDown(cell, event);
     if (tool === "stamp") return this.stampDown(cell, event);
     if (tool === "river") return this.riverDown(cell, event);
+    if (PLACES.has(tool)) return this.placing.down(event);
     if (tool === "height" && event.altKey) return this.pickHeight(cell);
     if (STROKES.has(tool) && this.view.reloads.size) return;
     const stroke = this.stroke = { tool, from: cell, to: cell, path: [], box: null, waiting: null };
@@ -496,6 +507,7 @@ export class MapEditor {
   }
 
   move(event) {
+    this.placing.move(event);
     const events = event.getCoalescedEvents?.() || [event];
     const stroke = this.stroke;
     for (const each of events.length ? events : [event]) {
@@ -516,6 +528,7 @@ export class MapEditor {
   }
 
   up() {
+    if (PLACES.has(this.tool)) this.placing.up();
     const stroke = this.stroke;
     if (!stroke) return;
     if (stroke.tool === "line" || stroke.tool === "rect" || stroke.tool === "ellipse") {
@@ -1132,7 +1145,7 @@ export class MapEditor {
     const step = this.undo.undo();
     if (!step) return announce("Nothing to undo.");
     this.apply(step, false);
-    announce(step.kind === "stamps" ? "Undone: stamps." : step.kind === "rivers" ? "Undone: river." : "Undone.");
+    announce(step.kind === "stamps" ? "Undone: stamps." : step.kind === "rivers" ? "Undone: river." : step.label ? `Undone: ${step.label}.` : "Undone.");
   }
 
   stepForward() {
@@ -1147,6 +1160,8 @@ export class MapEditor {
       const places = applyChanges(this.model, step.changes, forward);
       const xs = places.map((p) => p.x), ys = places.map((p) => p.y);
       this.renderer.touchCells(Math.min(...xs), Math.min(...ys), Math.max(...xs) + 64 - Math.min(...xs), Math.max(...ys) + 64 - Math.min(...ys));
+    } else if (step.kind === "layers") {
+      this.placing.apply(step, forward);
     } else if (step.kind === "rivers") {
       const on = forward ? step.added : step.removed, off = forward ? step.removed : step.added;
       this.view.changeRivers(on, off);
@@ -1170,6 +1185,7 @@ export class MapEditor {
   forget() {
     this.cancelFloating();
     this.riverDraft = null;
+    this.placing.forget();
     this.stroke = null;
     this.active = null;
     if (this.model) this.model.recorder = null;
@@ -1225,6 +1241,7 @@ export class MapEditor {
         return true;
       }
     }
+    if (this.placing.keydown(event)) return true;
     if (key === "Escape" && (this.floating || this.selection || this.stroke)) {
       if (!this.cancelFloating()) this.selection = null;
       if (this.stroke && !STROKES.has(this.stroke.tool)) this.stroke = null;
@@ -1388,6 +1405,7 @@ export class MapEditor {
     if (this.prepared && this.prepared.version === this.version) {
       fetch(`${url}/chunks`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: this.prepared.body, keepalive: true }).catch(() => {});
     }
+    this.placing.sendLeaving(url);
     for (const field of Object.keys(this.out)) {
       const body = this.itemsBody(field);
       if (body && body.length <= KEEPALIVE_LIMIT) {
@@ -1414,6 +1432,7 @@ export class MapEditor {
       if (this.view.overlays) this.view.overlays.revision = answer.revision;
       this.view.session?.saved(field, []);
     }
+    await this.placing.save();
   }
 
   destroy() {

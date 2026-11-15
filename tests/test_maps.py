@@ -724,7 +724,7 @@ def test_a_crop_that_cuts_painted_cells_needs_a_confirm(client, world, anchor):
 
     refused = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 130, "height": 200, "anchor": anchor})
     assert refused.status_code == 409
-    assert detail(refused)["lost"] == {"cells": lost, "territory": 0, "pins": 0, "stamps": 0, "rivers": 0}
+    assert detail(refused)["lost"] == {"cells": lost, "territory": 0, "pins": 0, "stamps": 0, "rivers": 0, "regions": 0, "paths": 0, "labels": 0}
     assert tree(world, mid) == files and doc_of(client, world, mid) == manifest
 
     done = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 130, "height": 200, "anchor": anchor, "confirm": True})
@@ -853,7 +853,7 @@ def test_pins_and_stamps_are_shifted_and_the_ones_outside_are_lost(client, world
     files, manifest = tree(world, mid), doc_of(client, world, mid)
 
     refused = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 64, "height": 64})
-    assert refused.status_code == 409 and detail(refused)["lost"] == {"cells": 0, "territory": 0, "pins": 2, "stamps": 2, "rivers": 0}
+    assert refused.status_code == 409 and detail(refused)["lost"] == {"cells": 0, "territory": 0, "pins": 2, "stamps": 2, "rivers": 0, "regions": 0, "paths": 0, "labels": 0}
     assert tree(world, mid) == files and doc_of(client, world, mid) == manifest
 
     done = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 64, "height": 64, "confirm": True})
@@ -900,7 +900,7 @@ def test_the_political_layer_is_resized_too(client, world):
 
     # cutting painted territory is counted apart from ground cells
     refused = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 128, "height": 64, "anchor": "nw"})
-    assert refused.status_code == 409 and detail(refused)["lost"] == {"cells": 0, "territory": 1, "pins": 0, "stamps": 0, "rivers": 0}
+    assert refused.status_code == 409 and detail(refused)["lost"] == {"cells": 0, "territory": 1, "pins": 0, "stamps": 0, "rivers": 0, "regions": 0, "paths": 0, "labels": 0}
     done = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 128, "height": 64, "anchor": "nw", "confirm": True})
     assert done.status_code == 200
     assert cells_of(world, mid, POLITICAL, "political/base") == {(64, 32): 1, (65, 34): 500}
@@ -1321,3 +1321,256 @@ def test_opening_a_map_sends_the_sea_the_river_and_the_depth_step(client, world)
     assert all(isinstance(c, str) and len(c) == 7 and c[0] == "#" and int(c[1:], 16) >= 0 for c in opened["sea"])
     assert isinstance(opened["river"], str) and len(opened["river"]) == 7 and opened["river"][0] == "#"
     assert isinstance(opened["depth_step"], int) and opened["depth_step"] >= 1
+
+
+# --- Phase 5: the linking layer (overlay items, layers endpoint, parent, resize) ---
+
+def put_overlays(client, world, map_id, layers, **rest):
+    answer = client.put(api(world, f"/maps/{map_id}/overlays"), json={"overlays": {"layers": layers, **rest}})
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def overlays_of(client, world, map_id):
+    return client.get(api(world, f"/maps/{map_id}/overlays")).json()
+
+
+def post_layers(client, world, map_id, **body):
+    return client.post(api(world, f"/maps/{map_id}/layers"), json=body)
+
+
+SQUARE = [[10, 10], [20, 10], [20, 20], [10, 20]]
+
+
+def test_old_layers_read_with_the_new_fields_defaulted(client, world):
+    mid = make_map(client, world)["id"]
+    put_overlays(client, world, mid, [{"id": "layer-a", "pins": [{"id": "pin-0001", "x": 1, "y": 2}]}])
+    layer = overlays_of(client, world, mid)["layers"][0]
+    assert layer["min_zoom"] == 0 and layer["max_zoom"] == 0
+    assert layer["regions"] == [] and layer["paths"] == [] and layer["labels"] == []
+    assert layer["pins"][0]["name"] == ""
+
+
+def test_regions_paths_and_labels_are_kept_with_their_defaults(client, world):
+    mid = make_map(client, world)["id"]
+    put_overlays(client, world, mid, [{"id": "layer-a", "regions": [{"id": "region-1", "points": SQUARE}],
+                                       "paths": [{"id": "path-1", "points": [[1, 1], [2, 2.5]]}],
+                                       "labels": [{"id": "label-1", "x": 5, "y": 6, "text": "  Label 01  "}]}])
+    layer = overlays_of(client, world, mid)["layers"][0]
+    assert layer["regions"][0] == {"id": "region-1", "points": SQUARE, "name": "", "color": "", "card_id": "", "map_id": ""}
+    assert layer["paths"][0]["width"] == 2 and layer["paths"][0]["style"] == "solid" and layer["paths"][0]["points"][1] == [2, 2.5]
+    assert layer["labels"][0]["text"] == "Label 01" and layer["labels"][0]["size"] == "medium"
+
+
+@pytest.mark.parametrize("layer", [
+    {"id": "layer-a", "min_zoom": 5},
+    {"id": "layer-a", "max_zoom": 0.3},
+    {"id": "layer-a", "min_zoom": 4, "max_zoom": 2},
+    {"id": "layer-a", "regions": [{"id": "r1", "points": SQUARE[:2]}]},
+    {"id": "layer-a", "regions": [{"id": "r1", "points": [[0, 0], [1, 1], [5000, 2]]}]},
+    {"id": "layer-a", "regions": [{"id": "r1", "points": [[0, 0], [1, 1], [-1, 2]]}]},
+    {"id": "layer-a", "paths": [{"id": "p1", "points": [[1, 1]]}]},
+    {"id": "layer-a", "paths": [{"id": "p1", "points": [[1, 1], [2, 2]], "width": 9}]},
+    {"id": "layer-a", "paths": [{"id": "p1", "points": [[1, 1], [2, 2]], "width": 0}]},
+    {"id": "layer-a", "paths": [{"id": "p1", "points": [[1, 1], [2, 2]], "style": "wavy"}]},
+    {"id": "layer-a", "labels": [{"id": "l1", "x": 1, "y": 1, "text": "   "}]},
+    {"id": "layer-a", "labels": [{"id": "l1", "x": 1, "y": 1, "text": "x" * 201}]},
+    {"id": "layer-a", "labels": [{"id": "l1", "x": 1, "y": 1, "text": "A", "size": "huge"}]},
+    {"id": "layer-a", "labels": [{"id": "l1", "x": 5000, "y": 1, "text": "A"}]},
+    {"id": "layer-a", "pins": [{"id": "p1", "x": 1, "y": 1, "name": "x" * 121}]},
+    {"id": "layer-a", "regions": [{"id": "r1", "points": SQUARE, "color": "red"}]},
+])
+def test_bad_overlay_items_and_zooms_are_refused(client, world, layer):
+    mid = make_map(client, world)["id"]
+    answer = client.put(api(world, f"/maps/{mid}/overlays"), json={"overlays": {"layers": [layer]}})
+    assert answer.status_code == 422 and detail(answer)["errors"]
+
+
+def test_zoom_limits_take_zoom_steps_or_zero(client, world):
+    mid = make_map(client, world)["id"]
+    put_overlays(client, world, mid, [{"id": "layer-a", "min_zoom": 0.5, "max_zoom": 8}, {"id": "layer-b", "min_zoom": 2, "max_zoom": 2}])
+    got = overlays_of(client, world, mid)["layers"]
+    assert (got[0]["min_zoom"], got[0]["max_zoom"]) == (0.5, 8) and (got[1]["min_zoom"], got[1]["max_zoom"]) == (2, 2)
+
+
+def test_ids_are_unique_across_a_layers_items_but_may_repeat_between_layers(client, world):
+    mid = make_map(client, world)["id"]
+    clash = {"id": "layer-a", "pins": [{"id": "same", "x": 1, "y": 1}], "labels": [{"id": "same", "x": 1, "y": 1, "text": "A"}]}
+    answer = client.put(api(world, f"/maps/{mid}/overlays"), json={"overlays": {"layers": [clash]}})
+    assert answer.status_code == 422 and "layers.0" in detail(answer)["errors"]
+    put_overlays(client, world, mid, [{"id": "layer-a", "pins": [{"id": "same", "x": 1, "y": 1}]},
+                                      {"id": "layer-b", "labels": [{"id": "same", "x": 1, "y": 1, "text": "A"}]}])
+
+
+def test_the_item_limits_are_the_specified_ones():
+    fields = maps.OverlayLayer.model_fields
+    limits = {name: next(m.max_length for m in fields[name].metadata if hasattr(m, "max_length")) for name in ("pins", "regions", "paths", "labels")}
+    assert limits == {"pins": 10_000, "regions": 2000, "paths": 2000, "labels": 5000}
+    assert next(m.max_length for m in maps.Region.model_fields["points"].metadata if hasattr(m, "max_length")) == 4000
+    assert next(m.max_length for m in maps.MapPath.model_fields["points"].metadata if hasattr(m, "max_length")) == 20_000
+
+
+def test_a_map_scale_goes_through_the_document_patch_and_is_checked(client, world):
+    doc = make_map(client, world)
+    url = api(world, f"/documents/{doc['id']}")
+    assert doc["data"]["scale"] is None
+    ok = client.patch(url, json={"data": {"scale": {"cells": 10, "distance": 25, "unit": "km"}}})
+    assert ok.status_code == 200 and ok.json()["data"]["scale"] == {"cells": 10, "distance": 25, "unit": "km"}
+    for bad in ({"cells": 0, "distance": 1, "unit": "km"}, {"cells": 1, "distance": -1, "unit": "km"},
+                {"cells": 1, "distance": 1, "unit": ""}, {"cells": 1, "distance": 1, "unit": "x" * 21}, {"cells": 1, "distance": 1}):
+        assert client.patch(url, json={"data": {"scale": bad}}).status_code == 422, bad
+    assert client.patch(url, json={"data": {"scale": None}}).json()["data"]["scale"] is None
+
+
+# --- the layers endpoint ---
+
+def layer_ids(client, world, map_id):
+    return [layer["id"] for layer in overlays_of(client, world, map_id)["layers"]]
+
+
+def test_layers_are_put_replaced_removed_and_ordered_leaving_stamps_and_rivers(client, world):
+    mid = make_map(client, world)["id"]
+    put_overlays(client, world, mid, [{"id": "layer-a", "name": "Layer A"}],
+                 stamps=[{"id": "stamp-01", "stamp": "stamp-a", "x": 1, "y": 1}],
+                 rivers=[{"id": "river-01", "points": [[1, 1], [5, 5]]}])
+    answer = post_layers(client, world, mid, put=[{"id": "layer-b", "name": "Layer B"}, {"id": "layer-c"}])
+    assert answer.status_code == 200 and answer.json() == {"revision": 2, "layers": 3}
+    assert layer_ids(client, world, mid) == ["layer-a", "layer-b", "layer-c"]
+    # replaced where it was, whole
+    answer = post_layers(client, world, mid, put=[{"id": "layer-a", "name": "Renamed", "labels": [{"id": "l1", "x": 1, "y": 1, "text": "Label 01"}]}])
+    assert answer.json() == {"revision": 3, "layers": 3}
+    got = overlays_of(client, world, mid)
+    assert got["layers"][0]["name"] == "Renamed" and got["layers"][0]["labels"][0]["text"] == "Label 01"
+    # remove (one that isn't there is passed over) and order
+    answer = post_layers(client, world, mid, remove=["layer-b", "layer-nothing"], order=["layer-c", "layer-a"])
+    assert answer.status_code == 200 and answer.json()["layers"] == 2
+    got = overlays_of(client, world, mid)
+    assert [l["id"] for l in got["layers"]] == ["layer-c", "layer-a"]
+    assert [s["id"] for s in got["stamps"]] == ["stamp-01"] and [r["id"] for r in got["rivers"]] == ["river-01"]
+    assert got["revision"] == 4
+
+
+def test_the_layers_endpoint_works_on_a_map_with_no_overlays_yet(client, world):
+    mid = make_map(client, world)["id"]
+    assert post_layers(client, world, mid, put=[{"id": "layer-a"}]).json() == {"revision": 1, "layers": 1}
+    assert overlays_of(client, world, mid)["stamps"] == []
+
+
+@pytest.mark.parametrize("body, field", [
+    ({"put": [{"id": "Bad Id"}]}, "put"),
+    ({"put": [{"id": "layer-a"}, {"id": "layer-a"}]}, "put"),
+    ({"put": [{"id": "layer-a", "pins": [{"id": "x", "x": 1, "y": 1}], "labels": [{"id": "x", "x": 1, "y": 1, "text": "A"}]}]}, "put"),
+    ({"put": [{"id": "layer-a", "min_zoom": 5}]}, "put"),
+    ({"put": "no"}, "layers"),
+    ({"remove": [1]}, "layers"),
+    ({"put": [{"id": "layer-b"}], "order": ["layer-a"]}, "order"),
+    ({"put": [{"id": "layer-b"}], "order": ["layer-a", "layer-a", "layer-b"]}, "order"),
+    ({"put": [{"id": "layer-b"}], "order": ["layer-a", "layer-b", "layer-c"]}, "order"),
+    ({"remove": ["layer-a"], "order": ["layer-a"]}, "order"),
+    ({"order": "layer-a"}, "order"),
+])
+def test_bad_layer_changes_are_refused_and_change_nothing(client, world, body, field):
+    mid = make_map(client, world)["id"]
+    put_overlays(client, world, mid, [{"id": "layer-a"}])
+    before = overlays_of(client, world, mid)
+    answer = post_layers(client, world, mid, **body)
+    assert answer.status_code == 422 and field in detail(answer)["errors"]
+    assert overlays_of(client, world, mid) == before
+
+
+def test_a_map_holds_at_most_64_layers(client, world):
+    mid = make_map(client, world)["id"]
+    assert post_layers(client, world, mid, put=[{"id": f"layer-{n}"} for n in range(64)]).status_code == 200
+    answer = post_layers(client, world, mid, put=[{"id": "layer-more"}])
+    assert answer.status_code == 422 and "layers" in detail(answer)["errors"]
+    assert len(layer_ids(client, world, mid)) == 64
+
+
+def test_layers_of_an_unknown_map_are_not_found(client, world):
+    assert post_layers(client, world, "nothing", put=[]).status_code == 404
+
+
+# --- resize of regions, paths and labels ---
+
+def test_resize_moves_regions_paths_and_labels_and_drops_the_ones_outside(client, world):
+    mid = make_map(client, world, 128, 128)["id"]
+    layers = [{"id": "layer-a",
+               "regions": [{"id": "r-in", "points": [[70, 70], [90, 70], [90, 90]]},
+                           {"id": "r-out", "points": [[0, 0], [10, 0], [10, 10]]},
+                           {"id": "r-edge", "points": [[50, 50], [100, 50], [100, 100]]}],
+               "paths": [{"id": "p-in", "points": [[80, 80], [100, 100]]}, {"id": "p-out", "points": [[1, 1], [5, 5]]}],
+               "labels": [{"id": "l-in", "x": 80, "y": 80, "text": "Label 01"}, {"id": "l-out", "x": 5, "y": 5, "text": "Label 02"}]}]
+    put_overlays(client, world, mid, layers)
+    refused = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 64, "height": 64, "anchor": "se"})
+    assert refused.status_code == 409
+    assert detail(refused)["lost"] == {"cells": 0, "territory": 0, "pins": 0, "stamps": 0, "rivers": 0, "regions": 1, "paths": 1, "labels": 1}
+    done = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 64, "height": 64, "anchor": "se", "confirm": True})
+    assert done.status_code == 200
+    layer = overlays_of(client, world, mid)["layers"][0]
+    assert [r["id"] for r in layer["regions"]] == ["r-in", "r-edge"]
+    assert layer["regions"][0]["points"] == [[6, 6], [26, 6], [26, 26]]
+    # a region partly off the map keeps its place, its far points brought to the edge
+    assert layer["regions"][1]["points"] == [[0, 0], [36, 0], [36, 36]]
+    assert [p["id"] for p in layer["paths"]] == ["p-in"] and layer["paths"][0]["points"] == [[16, 16], [36, 36]]
+    assert [l["id"] for l in layer["labels"]] == ["l-in"] and (layer["labels"][0]["x"], layer["labels"][0]["y"]) == (16, 16)
+
+
+def test_extending_shifts_regions_paths_and_labels_and_loses_nothing(client, world):
+    mid = make_map(client, world, 64, 64)["id"]
+    put_overlays(client, world, mid, [{"id": "layer-a", "regions": [{"id": "r1", "points": SQUARE}],
+                                       "paths": [{"id": "p1", "points": [[1, 2], [3, 4]]}],
+                                       "labels": [{"id": "l1", "x": 5, "y": 6, "text": "Label 01"}]}])
+    done = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 128, "height": 128, "anchor": "se"})
+    assert done.status_code == 200
+    layer = overlays_of(client, world, mid)["layers"][0]
+    assert layer["regions"][0]["points"] == [[x + 64, y + 64] for x, y in SQUARE]
+    assert layer["paths"][0]["points"] == [[65, 66], [67, 68]] and layer["labels"][0]["x"] == 69
+
+
+# --- nested maps ---
+
+def set_parent(client, world, map_id, parent):
+    return client.post(api(world, f"/maps/{map_id}/parent"), json={"parent_map_id": parent})
+
+
+def test_a_map_is_nested_under_another_and_unnested(client, world):
+    a, b = make_map(client, world, title="Map 01")["id"], make_map(client, world, title="Map 02")["id"]
+    answer = set_parent(client, world, b, a)
+    assert answer.status_code == 200 and answer.json()["data"]["parent_map_id"] == a
+    assert doc_of(client, world, b)["data"]["parent_map_id"] == a
+    answer = set_parent(client, world, b, "")
+    assert answer.status_code == 200 and answer.json()["data"]["parent_map_id"] == ""
+
+
+def test_the_generic_patch_still_refuses_to_set_the_parent(client, world):
+    a, b = make_map(client, world, title="Map 01")["id"], make_map(client, world, title="Map 02")["id"]
+    assert client.patch(api(world, f"/documents/{b}"), json={"data": {"parent_map_id": a}}).status_code == 422
+
+
+def test_a_parent_must_be_another_map_of_the_world(client, world):
+    a = make_map(client, world)["id"]
+    timeline = client.post(api(world, "/documents"), json={"kind": "timeline", "title": "History"}).json()
+    for bad, why in ((a, "inside itself"), (timeline["id"], "isn't a map"), ("nothing", "isn't a map"), ("Bad Id", "isn't a map")):
+        answer = set_parent(client, world, a, bad)
+        assert answer.status_code == 422 and why in detail(answer)["errors"]["parent_map_id"], bad
+    assert doc_of(client, world, a)["data"]["parent_map_id"] == ""
+    assert set_parent(client, world, "nothing", a).status_code == 404
+    assert client.post(api(world, f"/maps/{a}/parent"), json={"parent_map_id": 5}).status_code == 422
+
+
+def test_a_loop_of_two_or_three_maps_is_refused(client, world):
+    a, b, c = (make_map(client, world, title=f"Map 0{n}")["id"] for n in (1, 2, 3))
+    assert set_parent(client, world, b, a).status_code == 200
+    answer = set_parent(client, world, a, b)
+    assert answer.status_code == 422 and "inside itself" in detail(answer)["errors"]["parent_map_id"]
+    assert set_parent(client, world, c, b).status_code == 200
+    assert set_parent(client, world, a, c).status_code == 422
+    assert doc_of(client, world, a)["data"]["parent_map_id"] == ""
+
+
+def test_a_missing_parent_ends_the_chain_when_looking_for_a_loop(client, world):
+    a, b, c = (make_map(client, world, title=f"Map 0{n}")["id"] for n in (1, 2, 3))
+    set_parent(client, world, b, a)
+    assert client.delete(api(world, f"/documents/{a}")).status_code in (200, 204)
+    assert set_parent(client, world, c, b).status_code == 200    # b's parent is gone: the chain ends there
+    assert set_parent(client, world, b, "").status_code == 200

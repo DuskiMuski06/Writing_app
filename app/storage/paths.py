@@ -157,13 +157,21 @@ def map_stamps_file(world_id: str) -> Path:
     return map_library_dir(world_id) / "stamps.json"
 
 
-MAP_PICTURE_FOLDERS = ("patterns", "stamps")
+def map_pin_icons_file(world_id: str) -> Path:
+    return map_library_dir(world_id) / "pin_icons.json"
+
+
+def map_travel_file(world_id: str) -> Path:
+    return map_library_dir(world_id) / "travel.json"
+
+
+MAP_PICTURE_FOLDERS = ("patterns", "stamps", "pin_icons")
 _MAP_PICTURE = re.compile(r"^[a-f0-9]{12}\.png$")
 
 
 def map_library_picture(world_id: str, folder: str, filename: str) -> Path:
-    """An uploaded pattern or stamp. As with card images: only names this app
-    generates, in the two folders it keeps them in."""
+    """An uploaded pattern, stamp or pin icon. As with card images: only names this app
+    generates, in the folders it keeps them in."""
     if folder not in MAP_PICTURE_FOLDERS or not isinstance(filename, str) or not _MAP_PICTURE.match(filename):
         raise InvalidId(f"invalid map library picture: {folder!r}/{filename!r}")
     return map_library_dir(world_id) / folder / filename

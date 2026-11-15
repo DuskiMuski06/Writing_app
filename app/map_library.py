@@ -7,6 +7,7 @@ map_library/ folder (storage/map_library.py). No colour is in the code.
 """
 
 import json
+import uuid
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -107,3 +108,52 @@ def clean_name(name: Any, what: str) -> str:
     if not name or len(name) > 80:
         raise LibraryError({"name": f"A {what} needs a name of up to 80 characters."})
     return name
+
+
+def clean_travel(payload: Any) -> dict[str, Any]:
+    """The world's own units and modes of travel, checked as a whole; raises
+    LibraryError. A unit or mode without an id is given one; ids are unique, and a
+    mode's unit is a built-in unit or one of the units."""
+    from pydantic import ValidationError
+    from app.models import new_id, slugify
+    if not isinstance(payload, dict):
+        raise LibraryError({"travel": "Travel must be an object."})
+    raw = {key: payload.get(key, []) for key in ("units", "modes")}
+    for key in raw:
+        if not isinstance(raw[key], list) or not all(isinstance(item, dict) for item in raw[key]):
+            raise LibraryError({key: f"The {key} must be a list."})
+        taken = {item.get("id") for item in raw[key]}
+        fresh = []
+        for item in raw[key]:
+            item = dict(item)
+            if isinstance(item.get("name"), str):
+                item["name"] = " ".join(item["name"].split())
+            if not item.get("id") and isinstance(item.get("name"), str) and item["name"]:
+                # A unit's id is what a map's scale and a mode name it by: at most 20 characters.
+                make = (lambda name: f"{slugify(name, 12)}-{uuid.uuid4().hex[:6]}") if key == "units" else new_id
+                item["id"] = make(item["name"])
+                while item["id"] in taken:
+                    item["id"] = make(item["name"])
+                taken.add(item["id"])
+            fresh.append(item)
+        raw[key] = fresh
+    try:
+        travel = maps.Travel.model_validate(raw)
+    except ValidationError as exc:
+        raise LibraryError({".".join(str(part) for part in error["loc"]): error["msg"] for error in exc.errors()[:20]})
+    errors: dict[str, str] = {}
+    if len({u.id for u in travel.units}) != len(travel.units):
+        errors["units"] = "Two units have the same id."
+    if len({m.id for m in travel.modes}) != len(travel.modes):
+        errors["modes"] = "Two modes have the same id."
+    known = set(maps.builtin_unit_ids()) | {u.id for u in travel.units}
+    for index, mode in enumerate(travel.modes):
+        if mode.unit not in known:
+            errors[f"modes.{index}.unit"] = "A mode's unit must be a built-in unit or one of this world's units."
+    if errors:
+        raise LibraryError(errors)
+    return travel.model_dump(mode="json")
+
+
+def builtin_units() -> list[dict[str, Any]]:
+    return [{"id": unit_id, "name": name, "km": km} for unit_id, name, km in maps.BUILTIN_UNITS]

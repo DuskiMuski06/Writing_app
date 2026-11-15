@@ -4,6 +4,9 @@
 - patterns/       a terrain's uploaded pattern, a PNG of up to 32 x 32 pixels
 - stamps.json     the world's own stamps
 - stamps/         each one's picture, a PNG of up to 128 x 128 pixels
+- pin_icons.json  the world's own pin icons
+- pin_icons/      each one's picture, a PNG of up to 32 x 32 pixels
+- travel.json     the world's own units of distance and its modes of travel
 
 Uploaded pictures are checked as card images are (header first, then a full
 decode), must be PNG, and are stored under a name the app makes up. One lock
@@ -298,3 +301,109 @@ def stamp_picture(world_id: str, stamp_id: str) -> Path:
         raise NotFound(f"stamp picture {stamp['file']!r} is missing")
     return path
 
+
+
+# --- pin icons ---
+
+def own_pin_icons(world_id: str) -> list[dict[str, Any]]:
+    data = atomic.read_json(paths.map_pin_icons_file(world_id))
+    return maps.PinIconLibrary.model_validate(data or {}).model_dump(mode="json")["icons"]
+
+
+def _save_pin_icons(world_id: str, icons: list[dict[str, Any]]) -> None:
+    checked = maps.PinIconLibrary.model_validate({"icons": icons}).model_dump(mode="json")
+    atomic.write_json(paths.map_pin_icons_file(world_id), checked)
+    worlds.touch(world_id)
+
+
+def _icon_view(icon: dict[str, Any]) -> dict[str, Any]:
+    return {"id": icon["id"], "name": icon["name"], "width": icon["width"], "height": icon["height"]}
+
+
+def pin_icons(world_id: str) -> dict[str, Any]:
+    """What a pin can look like: the built-in shapes, then the world's own icons
+    (each a picture, fetched by its id). An icon with a shape's id (a hand-edited
+    file) is left out: the shape stands."""
+    return {"shapes": list(maps.PIN_SHAPES),
+            "icons": [_icon_view(i) for i in own_pin_icons(world_id) if i["id"] not in maps.PIN_SHAPES]}
+
+
+def add_pin_icon(world_id: str, name: str, data: bytes) -> dict[str, Any]:
+    worlds.get_world(world_id)
+    name = map_library.clean_name(name, "icon")
+    width, height = check_picture(data, maps.MAX_PIN_ICON_SIDE, "A pin icon")
+    with _lock(world_id):
+        own = own_pin_icons(world_id)
+        if len(own) >= maps.MAX_PIN_ICONS:
+            raise LibraryError({"icon": "This world already has the most pin icons it can."})
+        taken = {i["id"] for i in own} | set(maps.PIN_SHAPES)
+        icon_id = new_id(name)
+        while icon_id in taken:
+            icon_id = new_id(name)
+        icon = {"id": icon_id, "name": name, "file": _store_picture(world_id, "pin_icons", data), "width": width, "height": height}
+        _save_pin_icons(world_id, own + [icon])
+    return _icon_view(icon)
+
+
+def _own_pin_icon(world_id: str, icon_id: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    if icon_id in maps.PIN_SHAPES:
+        raise LibraryError({"icon": "Built-in pin shapes can't be changed. Upload an icon of your own instead."})
+    own = own_pin_icons(world_id)
+    return own, _find(own, icon_id, "pin icon")
+
+
+def rename_pin_icon(world_id: str, icon_id: str, name: str) -> dict[str, Any]:
+    name = map_library.clean_name(name, "icon")
+    with _lock(world_id):
+        own, current = _own_pin_icon(world_id, icon_id)
+        _save_pin_icons(world_id, [{**i, "name": name} if i["id"] == icon_id else i for i in own])
+    return _icon_view({**current, "name": name})
+
+
+def delete_pin_icon(world_id: str, icon_id: str) -> None:
+    """Refused (InUse) while a pin on a map uses it."""
+    with _lock(world_id):
+        own, current = _own_pin_icon(world_id, icon_id)
+        users = []
+        for doc in _maps_of(world_id):
+            overlays = atomic.read_json(paths.map_overlays_file(world_id, doc.id))
+            layers = overlays.get("layers", []) if isinstance(overlays, dict) else []
+            if any(isinstance(layer, dict) and any(isinstance(p, dict) and p.get("icon") == icon_id for p in layer.get("pins", []))
+                   for layer in layers if isinstance(layer, dict)):
+                users.append(doc.title)
+        if users:
+            raise InUse(users)
+        _save_pin_icons(world_id, [i for i in own if i["id"] != icon_id])
+        _drop_picture(world_id, "pin_icons", current["file"])
+
+
+def pin_icon_picture(world_id: str, icon_id: str) -> Path:
+    """The file of one of the world's own pin icons, for serving."""
+    icon = _find(own_pin_icons(world_id), icon_id, "pin icon")
+    path = paths.map_library_picture(world_id, "pin_icons", icon["file"])
+    if not path.is_file():
+        raise NotFound(f"pin icon picture {icon['file']!r} is missing")
+    return path
+
+
+# --- travel ---
+
+def travel(world_id: str) -> dict[str, Any]:
+    """The built-in units, and the world's own units and modes of travel (none
+    until it makes some). A file that doesn't pass its checks reads as empty."""
+    data = atomic.read_json(paths.map_travel_file(world_id))
+    try:
+        own = maps.Travel.model_validate(data or {}).model_dump(mode="json")
+    except ValueError:
+        own = {"units": [], "modes": []}
+    return {"builtin_units": map_library.builtin_units(), **own}
+
+
+def save_travel(world_id: str, payload: Any) -> dict[str, Any]:
+    """Replace the world's units and modes; raises LibraryError."""
+    worlds.get_world(world_id)
+    checked = map_library.clean_travel(payload)
+    with _lock(world_id):
+        atomic.write_json(paths.map_travel_file(world_id), checked)
+    worlds.touch(world_id)
+    return {"builtin_units": map_library.builtin_units(), **checked}

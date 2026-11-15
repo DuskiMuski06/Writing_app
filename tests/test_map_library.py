@@ -576,3 +576,179 @@ def test_bad_built_in_water_data_is_refused(over, monkeypatch, tmp_path):
             map_library.builtin_terrains()
     finally:
         map_library.builtin_terrains.cache_clear()
+
+
+# --- 8. Phase 5: pin icons and travel ---
+
+SHAPES = ["dot", "square", "triangle", "diamond", "star", "flag", "ring", "cross"]
+TRAVEL_URL = "/map-library/travel"
+
+
+def upload_icon(client, world, data=None, name=None, filename="icon-01.png"):
+    return client.post(api(world, "/map-library/pin-icons"), files={"file": (filename, png(16, 16) if data is None else data, "image/png")},
+                       data={} if name is None else {"name": name})
+
+
+def test_pin_icons_list_the_shapes_and_start_with_no_icons_of_their_own(client, world):
+    got = client.get(api(world, "/map-library/pin-icons")).json()
+    assert got == {"shapes": SHAPES, "icons": []}
+    assert client.get("/api/worlds/nothing/map-library/pin-icons").status_code == 404
+
+
+def test_a_pin_icon_is_uploaded_listed_renamed_and_served(client, world):
+    answer = upload_icon(client, world, name="  Icon   01 ")
+    assert answer.status_code == 201
+    icon = answer.json()
+    assert icon["name"] == "Icon 01" and (icon["width"], icon["height"]) == (16, 16) and icon["id"] not in SHAPES and "file" not in icon
+    assert client.get(api(world, "/map-library/pin-icons")).json()["icons"] == [icon]
+    assert files_in(world, "pin_icons") and len(files_in(world, "pin_icons")) == 1
+    picture = client.get(api(world, f"/map-library/pin-icons/{icon['id']}/picture"))
+    assert picture.status_code == 200 and picture.headers["content-type"] == "image/png"
+    assert Image.open(io.BytesIO(picture.content)).size == (16, 16)
+    renamed = client.patch(api(world, f"/map-library/pin-icons/{icon['id']}"), json={"name": "Icon 02"})
+    assert renamed.status_code == 200 and renamed.json() == {**icon, "name": "Icon 02"}
+    assert client.get(api(world, "/map-library/pin-icons")).json()["icons"][0]["name"] == "Icon 02"
+    assert errors(client.patch(api(world, f"/map-library/pin-icons/{icon['id']}"), json={"name": " "}))["name"]
+    assert client.patch(api(world, "/map-library/pin-icons/nothing"), json={"name": "A"}).status_code == 404
+
+
+def test_a_pin_icon_name_defaults_to_the_file_name(client, world):
+    assert upload_icon(client, world, filename="Icon A.png").json()["name"] == "Icon A"
+
+
+def test_pin_icons_must_be_small_pngs(client, world):
+    assert upload_icon(client, world, png(33, 32)).status_code == 422
+    assert upload_icon(client, world, png(32, 33)).status_code == 422
+    assert upload_icon(client, world, png(32, 32)).status_code == 201
+    assert "PNG" in errors(upload_icon(client, world, as_format("JPEG")))["file"]
+    assert upload_icon(client, world, b"not a picture").status_code == 422
+    big = png(8, 8) + b"\0" * (map_library.MAX_PICTURE_BYTES + 1)
+    assert upload_icon(client, world, big).status_code == 422
+    assert len(files_in(world, "pin_icons")) == 1   # only the good one was stored
+
+
+def test_a_pin_icon_is_deleted_unless_a_pin_uses_it(client, world):
+    mid = make_map(client, world)["id"]
+    icon = upload_icon(client, world).json()
+    other = upload_icon(client, world, name="Icon 02").json()
+    layers = [{"id": "layer-a", "pins": [{"id": "pin-0001", "x": 1, "y": 1, "icon": icon["id"]}, {"id": "pin-0002", "x": 2, "y": 2, "icon": "star"}]}]
+    assert client.put(api(world, f"/maps/{mid}/overlays"), json={"overlays": {"layers": layers}}).status_code == 200
+    refused = client.delete(api(world, f"/map-library/pin-icons/{icon['id']}"))
+    assert refused.status_code == 409 and detail(refused)["maps"] == ["Map 01"] and "Map 01" in detail(refused)["message"]
+    assert len(files_in(world, "pin_icons")) == 2
+    assert client.delete(api(world, f"/map-library/pin-icons/{other['id']}")).status_code == 204
+    assert len(files_in(world, "pin_icons")) == 1
+    assert client.get(api(world, f"/map-library/pin-icons/{other['id']}/picture")).status_code == 404
+    layers[0]["pins"][0]["icon"] = ""
+    assert client.put(api(world, f"/maps/{mid}/overlays"), json={"overlays": {"layers": layers}}).status_code == 200
+    assert client.delete(api(world, f"/map-library/pin-icons/{icon['id']}")).status_code == 204
+    assert files_in(world, "pin_icons") == [] and client.get(api(world, "/map-library/pin-icons")).json()["icons"] == []
+
+
+def test_the_built_in_shapes_cannot_be_changed_and_no_icon_takes_a_shapes_name(client, world):
+    for shape in ("star", "dot"):
+        assert "Built-in" in errors(client.delete(api(world, f"/map-library/pin-icons/{shape}")))["icon"]
+        assert errors(client.patch(api(world, f"/map-library/pin-icons/{shape}"), json={"name": "A"}))["icon"]
+    assert upload_icon(client, world, name="star").json()["id"] not in SHAPES
+    with pytest.raises(ValueError):
+        maps.PinIconLibrary.model_validate({"icons": [{"id": "star", "name": "Icon", "file": "0123456789ab.png", "width": 5, "height": 5}]})
+
+
+def test_a_world_holds_only_so_many_pin_icons(client, world, monkeypatch):
+    from app.storage import map_library as library_store
+    own = [{"id": f"icon-{n}", "name": "Icon", "file": "0123456789ab.png", "width": 5, "height": 5} for n in range(maps.MAX_PIN_ICONS)]
+    library_store._save_pin_icons(world["id"], own)
+    assert "most pin icons" in errors(upload_icon(client, world))["icon"]
+
+
+def test_travel_is_empty_until_set(client, world):
+    got = client.get(api(world, TRAVEL_URL)).json()
+    assert got["units"] == [] and got["modes"] == []
+    assert got["builtin_units"] == [{"id": "km", "name": "kilometres", "km": 1}, {"id": "mi", "name": "miles", "km": 1.609344},
+                                    {"id": "m", "name": "metres", "km": 0.001}, {"id": "ft", "name": "feet", "km": 0.0003048}]
+
+
+def test_travel_is_put_and_read_back(client, world):
+    body = {"units": [{"id": "unit-a", "name": "Unit A", "km": 4.5}],
+            "modes": [{"id": "mode-a", "name": "Mode A", "distance": 30, "unit": "unit-a", "per": "day"},
+                      {"id": "mode-b", "name": "Mode B", "distance": 5, "unit": "mi", "per": "hour"}]}
+    answer = client.put(api(world, TRAVEL_URL), json=body)
+    assert answer.status_code == 200 and answer.json()["units"] == body["units"] and answer.json()["modes"] == body["modes"]
+    assert client.get(api(world, TRAVEL_URL)).json() == answer.json()
+    assert json.loads(paths.map_travel_file(world["id"]).read_text(encoding="utf-8")) == body
+    cleared = client.put(api(world, TRAVEL_URL), json={"units": [], "modes": []}).json()
+    assert cleared["units"] == [] and cleared["modes"] == []
+
+
+def test_travel_entries_without_ids_are_given_some(client, world):
+    got = client.put(api(world, TRAVEL_URL), json={"units": [{"name": "Unit A", "km": 2}],
+                                                   "modes": [{"name": "Mode A", "distance": 3, "unit": "km"}]}).json()
+    unit = got["units"][0]
+    assert unit["id"] and len(unit["id"]) <= 20 and got["modes"][0]["id"] and got["modes"][0]["per"] == "day"
+
+
+@pytest.mark.parametrize("body, field", [
+    ({"units": [{"id": "km", "name": "Unit A", "km": 1}]}, "units.0.id"),
+    ({"units": [{"id": "ft", "name": "Unit A", "km": 1}]}, "units.0.id"),
+    ({"units": [{"id": "unit-a", "name": "Unit A", "km": 0}]}, "units.0.km"),
+    ({"units": [{"id": "unit-a", "name": "", "km": 1}]}, "units.0.name"),
+    ({"units": [{"id": "unit-a", "name": "x" * 41, "km": 1}]}, "units.0.name"),
+    ({"units": [{"id": "unit-a", "name": "A", "km": 1}, {"id": "unit-a", "name": "B", "km": 2}]}, "units"),
+    ({"units": [{"id": "x" * 21, "name": "A", "km": 1}]}, "units.0.id"),
+    ({"modes": [{"id": "mode-a", "name": "A", "distance": 0, "unit": "km"}]}, "modes.0.distance"),
+    ({"modes": [{"id": "mode-a", "name": "A", "distance": 1, "unit": "km", "per": "week"}]}, "modes.0.per"),
+    ({"modes": [{"id": "mode-a", "name": "A", "distance": 1, "unit": "furlong"}]}, "modes.0.unit"),
+    ({"modes": [{"id": "mode-a", "name": "A", "distance": 1, "unit": "km"}, {"id": "mode-a", "name": "B", "distance": 1, "unit": "km"}]}, "modes"),
+    ({"modes": "no"}, "modes"),
+    ({"units": ["no"]}, "units"),
+])
+def test_bad_travel_is_refused_with_field_errors_and_nothing_is_saved(client, world, body, field):
+    assert field in errors(client.put(api(world, TRAVEL_URL), json=body))
+    assert not paths.map_travel_file(world["id"]).exists()
+
+
+def test_a_mode_may_use_a_built_in_unit_without_the_file_listing_it(client, world):
+    for unit in ("km", "mi", "m", "ft"):
+        assert client.put(api(world, TRAVEL_URL), json={"modes": [{"id": "mode-a", "name": "A", "distance": 1, "unit": unit}]}).status_code == 200
+
+
+def test_travel_limits(client, world):
+    units = [{"id": f"unit-{n}", "name": "A", "km": 1} for n in range(51)]
+    assert "units" in errors(client.put(api(world, TRAVEL_URL), json={"units": units}))
+    assert client.put(api(world, TRAVEL_URL), json={"units": units[:50]}).status_code == 200
+    modes = [{"id": f"mode-{n}", "name": "A", "distance": 1, "unit": "km"} for n in range(101)]
+    assert "modes" in errors(client.put(api(world, TRAVEL_URL), json={"modes": modes}))
+    assert client.put(api(world, TRAVEL_URL), json={"modes": modes[:100]}).status_code == 200
+
+
+# --- restore rules for the new files ---
+
+ICONS_FILE = json.dumps({"icons": [{"id": "icon-a", "name": "Icon 01", "file": "0123456789ab.png", "width": 16, "height": 16}]}).encode()
+TRAVEL_FILE = json.dumps({"units": [{"id": "unit-a", "name": "Unit A", "km": 2}],
+                          "modes": [{"id": "mode-a", "name": "Mode A", "distance": 3, "unit": "unit-a", "per": "day"}]}).encode()
+
+
+def test_restore_accepts_valid_pin_icon_and_travel_files_and_refuses_invalid_ones():
+    restore._check_file("map_library/pin_icons.json", ICONS_FILE)
+    restore._check_file("map_library/travel.json", TRAVEL_FILE)
+    bad_icons = (b"not json",
+                 json.dumps({"icons": [{"id": "icon-a", "name": "Icon 01", "file": "x.exe", "width": 5, "height": 5}]}).encode(),
+                 json.dumps({"icons": [{"id": "icon-a", "name": "Icon 01", "file": "0123456789ab.png", "width": 33, "height": 5}]}).encode(),
+                 json.dumps({"icons": [{"id": "star", "name": "Icon 01", "file": "0123456789ab.png", "width": 5, "height": 5}]}).encode())
+    for bad in bad_icons:
+        with pytest.raises(ValueError):
+            restore._check_file("map_library/pin_icons.json", bad)
+    bad_travel = (b"not json", b"[]",
+                  json.dumps({"units": [{"id": "km", "name": "A", "km": 1}]}).encode(),
+                  json.dumps({"modes": [{"id": "mode-a", "name": "A", "distance": 1, "unit": "nothing"}]}).encode(),
+                  json.dumps({"units": [{"id": "unit-a", "name": "A", "km": -1}]}).encode())
+    for bad in bad_travel:
+        with pytest.raises(ValueError):
+            restore._check_file("map_library/travel.json", bad)
+
+
+def test_restore_accepts_a_pin_icon_picture_name_and_refuses_others():
+    restore._check_file("map_library/pin_icons/0123456789ab.png", b"anything")
+    for rel in ("map_library/pin_icons/evil.exe", "map_library/pin_icons/../x.png", "map_library/pin_icon/0123456789ab.png"):
+        with pytest.raises(Exception):
+            restore._check_file(rel, b"anything")

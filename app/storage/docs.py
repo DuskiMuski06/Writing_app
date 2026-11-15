@@ -134,8 +134,8 @@ def edit_data(world_id: str, doc_id: str, change: Callable[[dict[str, Any]], Any
 
 def sweep_card(world_id: str, card_id: str) -> list[dict]:
     """A card was deleted: timeline entries about it (or placed at it) keep their
-    title but lose the link, canvases drop it, and plans take it out of every
-    scene. Returns what was taken (the trash's fragments), each noted from the
+    title but lose the link, canvases drop it, plans take it out of every
+    scene, and maps' pins, regions and paths lose the link. Returns what was taken (the trash's fragments), each noted from the
     document as it was just before."""
     from app import plans  # plans builds on doc_kinds, as this module does
     removed: list[dict] = []
@@ -201,6 +201,9 @@ def sweep_card(world_id: str, card_id: str) -> list[dict]:
                 return taken
 
             removed += edit_data(world_id, doc.id, drop)[1]
+        elif doc.kind == "map":
+            from app.storage import maps as map_store  # maps builds on this module
+            removed += map_store.unlink_card(world_id, doc.id, title, card_id)
     return removed
 
 

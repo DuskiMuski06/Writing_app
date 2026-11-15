@@ -1,7 +1,7 @@
 """Phase 4 of the maps-performance job in Edge: elevation and water on a painted map,
 in Ember Tide. In a throwaway world, with the real mouse and keyboard on 256 x 256
 maps at zoom 2 (the whole map in view, so the minimap can't swallow a click): the
-tool row (twelve tools, U and W, a text field keeps its letters); the Height tool
+tool row (eighteen tools, U and W, a text field keeps its letters); the Height tool
 (raise and lower by the strength, a stroke changes each cell once, set, flatten,
 smooth, the ends at 0 and 255, Alt and click picks a height, one Ctrl+Z a stroke,
 the elevation reaching the server's region file); hillshade (the light's side
@@ -334,8 +334,8 @@ try:
 
         # 1. the tool row
         names = page.locator(".pane.is-active .map-tool-group button").all_text_contents()
-        check("the tool row has twelve named tools, Height and River last",
-              len(names) == 12 and names[-2:] == ["Height", "River"], str(names))
+        check("the tool row has eighteen named tools, Height and River after Stamp",
+              len(names) == 18 and names[10:12] == ["Height", "River"], str(names))
         focus_map()
         page.keyboard.press("u")
         page.keyboard.press("u")
@@ -531,9 +531,12 @@ try:
         split_second()
         pane1 = ev("(() => { const v = worldbuilder.workspace.panes[1].view; return { sea: v.renderer.style.seaLevel, relief: v.relief.sea_level }; })()")
         page.locator(".pane").nth(1).locator("button", has_text="Relief").click()
+        # Every tile of the second pane drawn from today's style before reading a pixel.
+        page.wait_for_function("(() => { const r = worldbuilder.workspace.panes[1].view.renderer; return !r.pending && !r.jobs && !r.frame; })()", timeout=8000)
         disabled = ev("(() => { const b = worldbuilder.workspace.panes[1].view.reliefBar; return b.settings.every((c) => c.disabled) && !b.root.hidden; })()")
         check("a second pane that can only look draws the same sea (level 100, sea colours) and its relief controls are disabled",
-              pane1 == {"sea": 100, "relief": 100} and pixel_at(25, 25, 1) in sea_colours and disabled, f"{pane1} {disabled}")
+              pane1 == {"sea": 100, "relief": 100} and pixel_at(25, 25, 1) in sea_colours and disabled,
+              f"{pane1} {disabled} {pixel_at(25, 25, 1)} {sea_colours} {ev('[worldbuilder.workspace.panes[1].view.canvas.width, worldbuilder.workspace.panes[1].view.canvas.height, worldbuilder.workspace.panes[1].view.renderer.pending]')}")
         ev("worldbuilder.workspace.panes[0].view.reliefBar.setSea(110)")
         page.wait_for_function("worldbuilder.workspace.panes[1].view.relief.sea_level === 110 && worldbuilder.workspace.panes[1].view.renderer.style.seaLevel === 110", timeout=6000)
         settled(1)

@@ -6118,7 +6118,7 @@ Written for Jose, 2026-11-11. Branch `panes`, from `master` at `ba5bb47`, not me
 
 Two parts, from a written brief of 2026-11-11: (A) make the existing views faster with nothing else changed, and (B) maps painted in the app as pixel art, linked to cards and to the timeline. Phases 0 to 7, one or more commits per phase, the user's go-ahead between phases. The plan and the user's decisions are in `MAPS_PLAN.md` (Phase 0, 2026-11-11). Branch `maps-performance` from `master` at `4674f56`, which is `panes` merged by fast-forward on 2026-11-12 at the user's word ("Merge panes, then branch"). Not merged: merges are the user's call.
 
-> **Status (2026-11-15):** Phase 4 (elevation and water) built and committed; every Phase 4 target met in headless Edge ("Phase 4: measured", below). Phase 5 (the linking layer) is next.
+> **Status (2026-11-15):** Phase 5 (the linking layer) built and committed; every Phase 5 target met in headless Edge ("Phase 5: measured", below). Phase 6 (the timeline on maps) is next.
 
 ### Steps
 | Step | Commit | Status |
@@ -6128,7 +6128,8 @@ Two parts, from a written brief of 2026-11-11: (A) make the existing views faste
 | Phase 2. Map storage and engine | `d3153b6` | built 2026-11-13; run in Edge and fixed 2026-11-14 |
 | Phase 3. Painting | `d8d01aa` (the user's checkpoint of the work in progress, 2026-11-14) and this commit | done 2026-11-15 |
 | Phase 4. Elevation and water | this commit | done 2026-11-15 |
-| Phases 5–7 | | |
+| Phase 5. The linking layer | this commit | done 2026-11-15 |
+| Phases 6–7 | | |
 
 ### Module → tests and Edge checks (started here; every new module is added)
 There was no single table before: each job's brief carried its own. This one covers what this job adds or changes.
@@ -6157,6 +6158,9 @@ There was no single table before: each job's brief carried its own. This one cov
 | `static/js/map/shading.js`, `map/rivers.js`, `map/elevation.js` (new, Phase 4); `map/terrain.js` (sea, rivers, hillshade, contours, the height-map view), `map/model.js` (the river plane, the clamped window) | `test_map_water` (new; `tests/js/map_water_test.mjs`), `test_map_render` (the goldens must not move) | `map3_water` (new) | `map_speed` (sea level, tracer) |
 | `static/js/map/relief.js` (new, Phase 4); `map/editor.js` (Height, River), `map/view.js`, `map/library.js`, `map/renderer.js`, `workers/mapchunks.js`, `workers/mapfill.js` (the tracer), `kinds/map.js`, `workspace.css` (the relief row) | none: they need a page | `map3_water` (new), `map0_styles`, `map2_paint` | `map_speed` |
 | `app/maps.py` (`River`, `shade_bands`, `contour_every`, `keep_above_water`), `app/map_library.py`, `app/map_data/terrains.json` (sea, river, depth step), `storage/maps.py` (`patch_rivers`, resize), `storage/map_library.py`, `routes/maps.py` (`/rivers`) | `test_maps`, `test_map_library`, `test_restore` | `map3_water` | |
+| `static/js/map/overlays.js`, `map/scale.js` (new, Phase 5) | `test_map_overlays_js` (new; `tests/js/map_overlays_test.mjs`) | `map4_links` (new) | |
+| `static/js/map/placing.js`, `map/pins.js` (new, Phase 5); `map/editor.js`, `map/view.js`, `map/library.js`, `kinds/card.js` (On maps), `kinds/map.js` (Parent map…), `searchpalette.js` (Map places), `workspace.css` (the side panel), `partials/icons.html` (lock, unlock) | none: they need a page | `map4_links` (new), `map0_styles`, `map2_paint`, `map3_water`, `f3_search`, `m4_backlinks` | `map_speed` (pan with many places) |
+| `app/map_index.py` (new, Phase 5); `app/maps.py` (layers' regions, paths, labels, zoom range; scale; pin icons; travel), `storage/maps.py` (`patch_layers`, `set_parent`, resize, unlink and relink), `routes/maps.py`, `storage/map_library.py`, `map_library.py`, `storage/paths.py`, `documents.py` (`maps`), `search.py` (`mapitem`), `storage/docs.py` (`sweep_card`), `storage/trash.py`, `export.py`, `storage/restore.py` | `test_maps`, `test_map_library`, `test_map_index` (new), `test_search`, `test_trash`, `test_export`, `test_restore`, `test_card_api`, `test_read_cache` | `map4_links`, `f3_search`, `m4_backlinks` | |
 
 ### Phase 1: baseline (before any change, 2026-11-12)
 Measured on the code at `4674f56`, served from a git worktree, on scratch data: a copy of the worlds folder plus the synthetic world (2,012 cards; built once this job, 73 s with its manuscript, kept and copied). Headless Edge, mains power. Two gaps were filled first, as the plan said: nothing measured the sidebar (new script `tests/browser/pf1_speed.py`), and `f6_speed` reported a graph of 0 cards. **`f6_speed`'s fault:** a layout of more than 100 cards shows its progress in the message box, and the script took that box for a finished drawing. It now waits for the drawing, and also pans at 100% zoom.
@@ -6677,5 +6681,102 @@ Headless Edge, Ember Tide, 2026-11-15. Script times, not what a screen shows (ch
 **Deliberately not run:**
 - `map1_open`: opening, panning and the crop didn't change except the crop's wording for rivers, which `test_maps` covers.
 - `b1_backups`, `b2_restore`, `b5_export`: `overlays.json` was already in backups; `test_restore` covers a river in it.
+- `f6_*`, the timeline and sidebar checks: nothing they look at changed.
+- The slow pytest tests and every other Edge check: the full tier.
+
+### Phase 5: as built (2026-11-15)
+Your answers that day: the test budget about 12 minutes, raised to about 15; pin icons both built-in shapes and a world's own uploads; no built-in travel modes.
+
+**Overlay layers** (`overlays.json`; models in `app/maps.py`; `POST /maps/{id}/layers` puts and removes whole layers and sets their order).
+- A layer has a name, visible, locked, opacity, and a zoom range (`min_zoom`, `max_zoom`: 0 for no limit, else a zoom step). It holds pins (up to 10,000), regions (2,000), paths (2,000) and labels (5,000). Ids are unique within a layer. Layers from before Phase 5 read as before (every new field has a default).
+- **The side panel** (the Layers button, or any placing tool): layers listed top first. The eye hides and the padlock locks; clicking a name chooses where new places go; ⋯ offers Rename, Opacity and zoom range, Move up and down, and Delete layer. New layer adds one. The first place on a map makes "Layer 1" in the same undo step.
+- **Every change is one step of the map's undo:** the layers it touched, before and after, and their order. Changed layers are saved whole, 1.5 s after the last change, like stamps and rivers. Another pane on the map reloads them. A save tells open card pages (store event `map-overlays`), so "On maps" refreshes.
+
+**Places** (`map/placing.js`, `map/pins.js`, `map/overlays.js`, new). Tools, with their letters: Pin P, Region A, Path D, Label T, Arrange V, Ruler K.
+- **Pins** sit in a cell's middle. Each has a name; a shape (dot, square, triangle, diamond, star, flag, ring, cross) in any colour, or a world's own icon; a card; and a map it opens.
+- **A world's own pin icons:** a PNG up to 32 × 32, checked as stamps are, stored in `map_library/pin_icons/`. An icon keeps its own colours, and one a pin uses can't be deleted.
+- **Clusters:** pins less than 28 screen pixels apart are drawn as one badge with their count; a click on it in Arrange zooms in two steps.
+- **Regions:** corners clicked on half cells, closed with a double-click or Enter. Each has a name, a colour (a tinted fill and an outline), a card and a map it opens.
+- **Paths:** points on half cells; a colour; a width of 1 to 8 screen pixels; solid, dashed or dotted; a card. The panel gives a path's length.
+- **Labels:** text up to 200 characters in three sizes, with a halo of the sheet's colour so they read on any terrain.
+- Regions and paths scale with the zoom; pins and labels keep their size on screen. Everything is drawn on the canvas over the stamps, each frame, only what's in view.
+- **Arrange (V):**
+  - Click a place to choose it, Shift and click for more, or drag a box round several.
+  - Drag to move them by whole cells; Delete removes them.
+  - With one region or path chosen: drag a corner, Alt and click a corner to remove it, double-click its edge to add one.
+  - Double-click a linked place to open its card (or else its map).
+  - Hidden and locked layers can't be chosen.
+- **Right-click** on a linked place gives Open card beside, Open card here, then the card's own menu (as items in panes have since the panes job), and Open map beside or here.
+
+**Links to cards.**
+- **"On maps"** on a card's page, under "On timelines". It comes from `app/map_index.py` (new), a per-world index of which pins, regions and paths link to which card. It re-reads a map's `overlays.json` only when that file changes. `GET /cards/{id}` gains `maps`. A row opens the map beside, centred on the place, with the place chosen.
+- **Ctrl+K: "Map places"**, a new kind of result: a label's text, and named pins, regions and paths. Choosing one opens the map there. `f3_search` counts eight kind chips now.
+- **A linked card deleted:** its places stay and lose the link; the trash keeps each as a fragment (`map_item`), so restoring the card links them again. A place since linked to another card is left as it is, and restore says so.
+- **Markdown export** now lists each layer's regions, paths and labels with their cards and maps, and the map's scale, after the pins (Phase 2).
+
+**Nested maps:** a pin or region can open another map. A map's ⋯ menu has "Parent map…" (`POST /maps/{id}/parent`); a map that would end up inside itself is refused, at any depth. A map with a parent shows "Up to <parent>" in its toolbar. A deleted parent reads as none.
+
+**Distances** (`map/scale.js`, new).
+- **Ruler (K):** click points. The length shows by the pointer and in the panel: in cells, and with a scale in its unit, with a time for each travel mode.
+- **"Set the map's scale from this line…":** the measured line is N cells; you give its distance and unit. It's saved as the map's `scale`, as cells, distance and unit, and "Clear the scale" removes it.
+- **Units:** km, mi, m and ft are built in. A world can add its own (a name and how many kilometres one is).
+- **Travel modes…:** a world's own list of modes, each a distance a day or an hour, in a unit (`map_library/travel.json`). None are built in. A mode in another unit is converted.
+
+**Resize** moves regions, paths and labels with the anchor. A region or path wholly outside is dropped and counted in the crop's question. One partly outside is kept, with the points past the edge moved onto it (the server agent's choice: the file allows no point off the map).
+
+**How the work was split:**
+- Four Sonnet agents worked from written briefs: the whole server side and its 60 tests; the card page, search and map-menu changes; the Node tests of `overlays.js` and `scale.js` (53); and the Edge check `map4_links`.
+- I wrote the placing, drawing and scale modules and wired them in, and reviewed each agent's work.
+- The Node agent found three wording faults in travel times ("1 minutes", "60 minutes", "1 days"); they are fixed and the tests now hold them.
+- The Edge agent found that the settings panel didn't change when a card was linked while focus was in it. It is fixed, and `map4_links` now checks it.
+
+### Phase 5: deviations from the brief and the plan, and why
+| What | Brief or plan | Built | Why |
+|---|---|---|---|
+| Six more letters | | P, A, D, T, V, K | no conflicts (the Phase 3 audit); A for an area, D for drawing a path, V as in drawing programs, K for the ruler |
+| "On maps" | `GET /cards/{id}` gains `maps` | as planned | |
+| Card names in labels | not scanned for mentions (plan) | as planned | labels are names, not prose |
+| Clusters | "clustering" | by screen distance per layer, in fixed squares from the map's corner | clusters don't jump about while panning |
+| Keyboard reach of places | | places are reached by the mouse, a card's "On maps", or Ctrl+K; there's no list of a map's places | a list of up to 19,000 places a layer needs its own design; say if you want one |
+| Pin icons | built-in or uploaded (your answer) | both | |
+| A cropped region or path | | its points past the new edge are moved onto it | a point off the map can't be stored |
+
+### Phase 5: measured
+Headless Edge, Ember Tide, 2026-11-15.
+
+| What | Measured | Target |
+|---|---|---|
+| Pan on the 4096² map with 5,000 pins, 300 regions, 300 paths and 1,000 labels in view's reach, at 25% | 143 frames a second; 95th percentile 20.8 ms, worst 28; drawing 3.3 ms a frame | 55 a second, 95th under 25 ms: **met** (the closest to its limit) |
+| The same at 100% | 143 frames a second; 95th percentile 13.9 ms | **met** |
+| Pan and zoom without places, open, save, sea level, tracer | as in Phase 4 (open 749/779 ms, saves 49/60 ms median) | **met** |
+| Memory | at most 178 MB | 300 MB: **met** |
+
+### Phase 5: open questions
+1. **A list of a map's places** (keyboard and screen readers): today a place is reached by the mouse, a card's "On maps" or Ctrl+K. Should the side panel list them?
+2. **The look of pins, regions, paths and labels** (default colours from the theme's accent and text; sizes on screen): checklist 54.2–54.3.
+3. **Travel modes:** none are built in, as you chose; checklist 54.15 asks again once you've tried it.
+
+### Phase 5: tests
+**Budget: about 12 minutes at the start, raised to about 15 by your choice** (asked at about 350 s, before the Edge checks). **Spent: about 875 s (14.6 minutes).**
+
+| Run | Time | Result |
+|---|---|---|
+| The server side and its tests while written (Sonnet agent) | 330 s | 60 new tests in `test_maps`, `test_map_library`, `test_map_index` (new), `test_search`, `test_trash`, `test_export`, `test_restore`; `test_card_api` and `test_read_cache` (195 s of it) because the card payload changed; no app fault |
+| `tests/js/map_overlays_test.mjs` (new) while written (Sonnet agent), and after the fix | 1 s | 53 tests; three wording faults found and fixed |
+| A throwaway probe in Edge | 15 s | everything worked; it found nothing the checks didn't |
+| `map4_links` (new) while written (Sonnet agent, 3 runs) and twice after | 100 s | 56 of 58, then 58 of 59 (the check's own pixel comparison), then **59 of 59** |
+| `map_speed` | 28 s | every target met |
+| `map0_styles` (now with the side panel in all four styles), twice | 20 s | 52 of 53 (a layer's count on the chosen layer's tint, 3.93 against 4.5, in Classic: fixed), then **53 of 53** |
+| `map2_paint` (eighteen tools) | 29 s | **49 of 49** |
+| `map3_water` (eighteen tools), three times | 115 s | 52 of 53 twice (the second pane's pixel read before its tiles were drawn), then **53 of 53**; the check now waits for them |
+| `f3_search` (eight kind chips), twice | 12 s | the first run lacked its arguments; **30 of 30** |
+| `m4_backlinks` | 24 s | **33 of 33** |
+| **Phase end:** fast tier | 194 s | **1,021 passed** (934 before) |
+| **Total** | **about 875 s** | |
+
+**Deliberately not run:**
+- `map3_water` after its last change: the change only makes the check wait for the second pane's tiles, and its run before passed.
+- `map1_open`: opening and panning didn't change; the crop's wording for regions, paths and labels is covered by `test_maps`.
+- `b1_backups`, `b2_restore`, `b5_export`: the new library files are covered by `test_restore`, and export by `test_export`.
 - `f6_*`, the timeline and sidebar checks: nothing they look at changed.
 - The slow pytest tests and every other Edge check: the full tier.

@@ -61,6 +61,9 @@ const lostText = (lost) => [
   lost.pins && `${lost.pins.toLocaleString()} ${lost.pins === 1 ? "pin" : "pins"}`,
   lost.stamps && `${lost.stamps.toLocaleString()} ${lost.stamps === 1 ? "stamp" : "stamps"}`,
   lost.rivers && `${lost.rivers.toLocaleString()} ${lost.rivers === 1 ? "river" : "rivers"}`,
+  lost.regions && `${lost.regions.toLocaleString()} ${lost.regions === 1 ? "region" : "regions"}`,
+  lost.paths && `${lost.paths.toLocaleString()} ${lost.paths === 1 ? "path" : "paths"}`,
+  lost.labels && `${lost.labels.toLocaleString()} ${lost.labels === 1 ? "label" : "labels"}`,
 ].filter(Boolean).join(", ");
 
 // Ask for the new size and which part of the picture stays put, then resize.
@@ -116,12 +119,48 @@ async function resizeMap(ctx, id) {
   }
 }
 
+// Choose the map this one sits inside (or none). The server refuses a loop.
+async function setParentMap(ctx, id) {
+  const current = ctx.store.getDoc("map", id);
+  let parentId = current?.data?.parent_map_id || "";
+  try {
+    const full = (await api.get(`${mapsUrl(ctx)}/${encodeURIComponent(id)}`)).document;
+    parentId = full.data?.parent_map_id || "";
+  } catch {
+    // The summary's value (if any) will do.
+  }
+  const others = [...ctx.store.documents.values()].filter((doc) => doc.kind === "map" && doc.id !== id)
+    .sort((a, b) => a.title.localeCompare(b.title));
+  const selectId = uid("f-");
+  const select = h("select", { id: selectId, name: "parent_map_id" },
+    h("option", { value: "" }, "None"),
+    ...others.map((doc) => h("option", { value: doc.id }, doc.title)));
+  select.value = others.some((doc) => doc.id === parentId) ? parentId : "";
+  let doc = null;
+  const values = await formDialog({
+    title: "Parent map",
+    submitLabel: "Save",
+    fields: [
+      { control: h("div", { class: "form-field" }, h("label", { for: selectId }, "Sits inside"), select) },
+      { control: h("p", { class: "form-hint" }, "The map this one is a part of, such as a town map inside a region map.") },
+    ],
+    onSubmit: async ({ parent_map_id }) => {
+      doc = await api.post(`${mapsUrl(ctx)}/${encodeURIComponent(id)}/parent`, { parent_map_id: parent_map_id || "" });
+    },
+  });
+  if (!values || !doc) return;
+  ctx.store.setDocument(doc);
+  const parent = others.find((d) => d.id === doc.data?.parent_map_id);
+  announce(parent ? `Parent map set to ${parent.title}.` : "Parent map cleared.");
+}
+
 // A map has no "Duplicate" and no version history: its picture is in files of
 // its own that neither would carry.
 const menuItems = (id, ctx) => [
   { label: "Rename…", icon: "file", hint: "F2", onSelect: () => renameDoc(ctx, "map", id, "map") },
   { label: "Move to folder…", icon: "folder", onSelect: () => moveToFolderMenu("map", id, ctx) },
   { label: "Resize map…", icon: "maximize", onSelect: () => resizeMap(ctx, id) },
+  { label: "Parent map…", icon: "tree", onSelect: () => setParentMap(ctx, id) },
   { separator: true },
   { label: "Delete map…", icon: "trash", danger: true, onSelect: () => deleteDoc(ctx, "map", id, {
     noun: "map", message: "Everything painted and placed on it goes with it.",

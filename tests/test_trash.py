@@ -467,3 +467,74 @@ def test_an_image_deleted_for_good_is_gone_and_a_failed_delete_changes_nothing(c
     assert sorted(p.name for p in folder.iterdir()) == files
     assert client.get(api(world, "/trash")).json()["items"] == []
     assert [i["id"] for i in client.get(api(world, f"/cards/{card['id']}")).json()["card"]["images"]] == [second]
+
+
+# --- a deleted card's places on maps ---
+
+def a_map_naming(client, world, card_id, other_id=""):
+    mid = client.post(api(world, "/maps"), json={"title": "Map 01"}).json()["id"]
+    layers = [{"id": "layer-a", "name": "Layer A",
+               "pins": [{"id": "pin-1", "x": 1, "y": 2, "name": "Pin A", "card_id": card_id}, {"id": "pin-2", "x": 3, "y": 4, "card_id": other_id}],
+               "regions": [{"id": "region-1", "points": [[0, 0], [5, 0], [5, 5]], "card_id": card_id}],
+               "paths": [{"id": "path-1", "points": [[0, 0], [5, 5]], "name": "Path A", "card_id": card_id}],
+               "labels": [{"id": "label-1", "x": 1, "y": 1, "text": "Label A"}]},
+              {"id": "layer-b", "pins": [{"id": "pin-3", "x": 1, "y": 1, "card_id": card_id}]}]
+    assert client.put(api(world, f"/maps/{mid}/overlays"), json={"overlays": {"layers": layers}}).status_code == 200
+    return mid
+
+
+def card_ids_on(client, world, mid):
+    layers = client.get(api(world, f"/maps/{mid}/overlays")).json()["layers"]
+    return {item["id"]: item["card_id"] for layer in layers for key in ("pins", "regions", "paths") for item in layer[key]}
+
+
+def test_deleting_a_card_unlinks_its_map_items_and_restoring_it_links_them_again(client, world):
+    card_id, other_id = seed(client, world)[:2]
+    mid = a_map_naming(client, world, card_id, other_id)
+    before = client.get(api(world, f"/maps/{mid}/overlays")).json()
+    entry = client.delete(api(world, f"/cards/{card_id}")).json()["trash"]
+    assert card_ids_on(client, world, mid) == {"pin-1": "", "pin-2": other_id, "pin-3": "", "region-1": "", "path-1": ""}
+    after = client.get(api(world, f"/maps/{mid}/overlays")).json()
+    assert after["revision"] == before["revision"] + 1 and after["layers"][0]["pins"][0]["name"] == "Pin A"
+    record = json.loads((trash.world_trash(world["id"]) / entry / "record.json").read_text(encoding="utf-8"))
+    fragments = [f for f in record["fragments"] if f["type"] == "map_item"]
+    assert sorted((f["layer"], f["kind"], f["item"]) for f in fragments) == [
+        ("layer-a", "paths", "path-1"), ("layer-a", "pins", "pin-1"), ("layer-a", "regions", "region-1"), ("layer-b", "pins", "pin-3")]
+    assert all(f["doc"] == mid for f in fragments)
+    assert sorted(f["where"] for f in fragments) == sorted([
+        "Pin “Pin A” on “Map 01”", "Region “unnamed” on “Map 01”", "Path “Path A” on “Map 01”", "Pin “unnamed” on “Map 01”"])
+
+    result = client.post(api(world, f"/trash/{entry}/restore")).json()
+    assert result["missed"] == []
+    assert card_ids_on(client, world, mid) == {"pin-1": card_id, "pin-2": other_id, "pin-3": card_id, "region-1": card_id, "path-1": card_id}
+    restored = client.get(api(world, f"/maps/{mid}/overlays")).json()
+    assert {**restored, "revision": 0} == {**before, "revision": 0}
+
+
+def test_a_map_item_that_now_links_another_card_or_is_gone_is_left_alone_and_said(client, world):
+    card_id, other_id = seed(client, world)[:2]
+    mid = a_map_naming(client, world, card_id, other_id)
+    entry = client.delete(api(world, f"/cards/{card_id}")).json()["trash"]
+    # Meanwhile: a pin links another card, a region is taken away, a layer is removed.
+    url = api(world, f"/maps/{mid}")
+    overlays = client.get(url + "/overlays").json()
+    overlays["layers"][0]["pins"][0]["card_id"] = other_id
+    overlays["layers"][0]["regions"] = []
+    overlays["layers"] = overlays["layers"][:1]
+    assert client.put(url + "/overlays", json={"overlays": overlays}).status_code == 200
+    result = client.post(api(world, f"/trash/{entry}/restore")).json()
+    assert sorted(result["missed"]) == sorted([
+        "Pin “Pin A” on “Map 01”: it now links another card, so it was left as it is",
+        "Region “unnamed” on “Map 01”: that place on the map is gone",
+        "Pin “unnamed” on “Map 01”: that place on the map is gone"])
+    assert result["restored"] == 1
+    assert card_ids_on(client, world, mid) == {"pin-1": other_id, "pin-2": other_id, "path-1": card_id}
+
+
+def test_a_map_deleted_meanwhile_is_said_to_be_gone(client, world):
+    card_id = seed(client, world)[0]
+    mid = a_map_naming(client, world, card_id)
+    entry = client.delete(api(world, f"/cards/{card_id}")).json()["trash"]
+    client.delete(api(world, f"/documents/{mid}"))
+    result = client.post(api(world, f"/trash/{entry}/restore")).json()
+    assert result["restored"] == 0 and len(result["missed"]) == 4 and all("that map is gone" in m or "document is gone" in m for m in result["missed"])

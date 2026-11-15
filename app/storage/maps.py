@@ -223,6 +223,139 @@ def patch_rivers(world_id: str, map_id: str, add: Any, remove: Any) -> dict[str,
     return _patch_items(world_id, map_id, "rivers", maps.River, maps.MAX_RIVERS, add, remove)
 
 
+def patch_layers(world_id: str, map_id: str, put: Any, remove: Any, order: Any = None) -> dict[str, Any]:
+    """Change overlay layers without sending the whole file: `put` is whole layers
+    (one with the id of a layer there replaces it, any other is added at the end),
+    `remove` is ids (one that isn't there is passed over), and `order`, when given,
+    lists every layer id left, in the order they are to be in. Stamps and rivers are
+    kept as they are. Raises maps.InvalidOverlays."""
+    from pydantic import ValidationError
+    if not isinstance(put, list) or not isinstance(remove, list) or not all(isinstance(r, str) for r in remove):
+        raise maps.InvalidOverlays({"layers": "put must be a list of layers and remove a list of ids."})
+    if order is not None and (not isinstance(order, list) or not all(isinstance(o, str) for o in order)):
+        raise maps.InvalidOverlays({"order": "The order must be a list of layer ids."})
+    try:
+        fresh = [maps.OverlayLayer.model_validate(layer).model_dump(mode="json") for layer in put]
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        raise maps.InvalidOverlays({"put": f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"})
+    if len({layer["id"] for layer in fresh}) != len(fresh):
+        raise maps.InvalidOverlays({"put": "Two layers have the same id."})
+    for index, layer in enumerate(fresh):
+        ids = [item["id"] for key in ("pins", "regions", "paths", "labels") for item in layer[key]]
+        if len(set(ids)) != len(ids):
+            raise maps.InvalidOverlays({"put": f"Two things on layer {index + 1} have the same id."})
+    with docs.doc_lock(world_id, map_id):
+        get_map(world_id, map_id)
+        path = paths.map_overlays_file(world_id, map_id)
+        current = atomic.read_json(path)
+        if not isinstance(current, dict) or not isinstance(current.get("revision"), int)                 or not isinstance(current.get("layers"), list) or not isinstance(current.get("stamps"), list):
+            current = maps.clean_overlays(current or {})   # no file yet, or one that isn't as the app writes it
+        gone, new = set(remove), {layer["id"]: layer for layer in fresh}
+        layers = []
+        for layer in current["layers"]:
+            if layer.get("id") in new:
+                layers.append(new.pop(layer["id"]))   # replaced where it was
+            elif layer.get("id") not in gone:
+                layers.append(layer)
+        layers += [layer for layer in fresh if layer["id"] in new]   # the rest are added at the end
+        if order is not None:
+            if sorted(order) != sorted(layer["id"] for layer in layers) or len(set(order)) != len(order):
+                raise maps.InvalidOverlays({"order": "The order must list every layer once, and only those."})
+            by_id = {layer["id"]: layer for layer in layers}
+            layers = [by_id[layer_id] for layer_id in order]
+        if len(layers) > maps.MAX_LAYERS:
+            raise maps.InvalidOverlays({"layers": f"A map can hold {maps.MAX_LAYERS} layers at most."})
+        current["layers"] = layers
+        current["revision"] += 1
+        atomic.write_bytes(path, overlays_bytes(current))
+    worlds.touch(world_id)
+    return {"revision": current["revision"], "layers": len(layers)}
+
+
+_LINKED = (("pins", "Pin"), ("regions", "Region"), ("paths", "Path"))
+
+
+def unlink_card(world_id: str, map_id: str, title: str, card_id: str) -> list[dict[str, Any]]:
+    """A card was deleted: the map's pins, regions and paths that link to it keep
+    their place but lose the link. Returns the trash's fragments, one for each,
+    as the overlays stood just before. The rest of the file is kept as it is."""
+    taken: list[dict[str, Any]] = []
+    with docs.doc_lock(world_id, map_id):
+        path = paths.map_overlays_file(world_id, map_id)
+        current = atomic.read_json(path)
+        if not isinstance(current, dict) or not isinstance(current.get("layers"), list):
+            return taken
+        for layer in current["layers"]:
+            if not isinstance(layer, dict):
+                continue
+            for field, noun in _LINKED:
+                for item in layer.get(field, []):
+                    if isinstance(item, dict) and item.get("card_id") == card_id:
+                        item["card_id"] = ""
+                        taken.append({"type": "map_item", "doc": map_id, "layer": layer.get("id", ""), "kind": field,
+                                      "item": item.get("id", ""),
+                                      "where": f"{noun} “{item.get('name') or 'unnamed'}” on “{title}”"})
+        if taken:
+            current["revision"] = current.get("revision", 0) + 1 if isinstance(current.get("revision"), int) else 1
+            atomic.write_bytes(path, overlays_bytes(current))
+    return taken
+
+
+def relink_card(world_id: str, f: dict[str, Any], card_id: str) -> tuple[bool, str]:
+    """Put a deleted card's link back on the pin, region or path a fragment names
+    (trash's re-adding), unless it now links another card."""
+    with docs.doc_lock(world_id, f["doc"]):
+        try:
+            get_map(world_id, f["doc"])
+        except NotFound:
+            return False, "that map is gone"
+        path = paths.map_overlays_file(world_id, f["doc"])
+        current = atomic.read_json(path)
+        layers = current.get("layers", []) if isinstance(current, dict) else []
+        layer = next((l for l in layers if isinstance(l, dict) and l.get("id") == f["layer"]), None)
+        item = next((i for i in (layer or {}).get(f["kind"], []) if isinstance(i, dict) and i.get("id") == f["item"]), None)
+        if item is None:
+            return False, "that place on the map is gone"
+        if item.get("card_id") == card_id:
+            return True, ""
+        if item.get("card_id"):
+            return False, "it now links another card, so it was left as it is"
+        item["card_id"] = card_id
+        current["revision"] = current["revision"] + 1 if isinstance(current.get("revision"), int) else 1
+        atomic.write_bytes(path, overlays_bytes(current))
+    worlds.touch(world_id)
+    return True, ""
+
+
+def set_parent(world_id: str, map_id: str, parent_id: str) -> Document:
+    """Nest a map under another ("" makes it a top-level map). Raises MapError when
+    the parent isn't a map of this world, is the map itself, or would make a loop."""
+    parent_id = str(parent_id or "")
+    with docs.doc_lock(world_id, map_id):
+        doc = get_map(world_id, map_id)
+        if parent_id:
+            if parent_id == map_id:
+                raise MapError("A map can't be inside itself.")
+            try:
+                get_map(world_id, parent_id)
+            except (NotFound, paths.InvalidId):
+                raise MapError("That isn't a map in this world.")
+            seen, above = {map_id}, parent_id
+            while above:   # walk up: a missing parent ends the chain
+                if above in seen:
+                    raise MapError("That would put a map inside itself, through the maps in between.")
+                seen.add(above)
+                try:
+                    above = get_map(world_id, above).data.get("parent_map_id") or ""
+                except NotFound:
+                    break
+        doc.data = doc_kinds.clean_data("map", {**doc.data, "parent_map_id": parent_id})
+        doc = docs.save_doc(world_id, doc)
+    worlds.touch(world_id)
+    return doc
+
+
 def _patch_items(world_id: str, map_id: str, field: str, model: Any, limit: int, add: Any, remove: Any) -> dict[str, Any]:
     from pydantic import ValidationError
     if not isinstance(add, list) or not isinstance(remove, list) or not all(isinstance(r, str) for r in remove):
@@ -345,6 +478,12 @@ def _political_folders(folder: Path) -> list[str]:
     return sorted(entry.name for entry in os.scandir(political) if entry.is_dir())
 
 
+def _meets(points: list[list[float]], width: int, height: int) -> bool:
+    """Whether the points' bounding box meets the rectangle from (0, 0) to (width, height)."""
+    xs, ys = [x for x, _ in points], [y for _, y in points]
+    return max(xs) >= 0 and min(xs) <= width and max(ys) >= 0 and min(ys) <= height
+
+
 def resize(world_id: str, map_id: str, width: int, height: int, anchor: str = "nw", confirm: bool = False) -> Document:
     """Extend or crop the map; `anchor` says which part of the old picture stays
     put. Raises MapError, Damaged, or CropsContent when painted cells, pins or
@@ -370,7 +509,7 @@ def resize(world_id: str, map_id: str, width: int, height: int, anchor: str = "n
         across, down = maps.chunks_across(width), maps.chunks_across(height)
         elevation = doc.data["default_elevation"]
         kept = (max(0, -dx), max(0, -dy), min(old_w, width - dx), min(old_h, height - dy))  # of the old picture
-        lost = {"cells": 0, "territory": 0, "pins": 0, "stamps": 0, "rivers": 0}
+        lost = {"cells": 0, "territory": 0, "pins": 0, "stamps": 0, "rivers": 0, "regions": 0, "paths": 0, "labels": 0}
         files: dict[Path, bytes] = {}
 
         layers = [("ground", "ground", GROUND)] + [
@@ -393,9 +532,17 @@ def resize(world_id: str, map_id: str, width: int, height: int, anchor: str = "n
         if overlays is not None:
             overlays = maps.clean_overlays(overlays)
             for layer_ in overlays["layers"]:
-                moved = [{**pin, "x": pin["x"] + dx, "y": pin["y"] + dy} for pin in layer_["pins"]]
-                layer_["pins"] = [pin for pin in moved if 0 <= pin["x"] <= width and 0 <= pin["y"] <= height]
-                lost["pins"] += len(moved) - len(layer_["pins"])
+                for key, count in (("pins", "pins"), ("labels", "labels")):
+                    moved = [{**item, "x": item["x"] + dx, "y": item["y"] + dy} for item in layer_[key]]
+                    layer_[key] = [item for item in moved if 0 <= item["x"] <= width and 0 <= item["y"] <= height]
+                    lost[count] += len(moved) - len(layer_[key])
+                for key in ("regions", "paths"):
+                    moved = [{**item, "points": [[x + dx, y + dy] for x, y in item["points"]]} for item in layer_[key]]
+                    # Dropped only when its whole bounding box is off the map; one partly off
+                    # has its far points brought to the edge (a point can't lie outside 0 to 4096).
+                    layer_[key] = [{**item, "points": [[min(max(x, 0), width), min(max(y, 0), height)] for x, y in item["points"]]}
+                                   for item in moved if _meets(item["points"], width, height)]
+                    lost[key] += len(moved) - len(layer_[key])
             moved = [{**stamp, "x": stamp["x"] + dx, "y": stamp["y"] + dy} for stamp in overlays["stamps"]]
             # A stamp is placed by its top-left cell and may hang over the top or left
             # edge: it's cut off only when even the largest stamp would be wholly outside.

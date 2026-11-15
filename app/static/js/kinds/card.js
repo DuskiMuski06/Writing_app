@@ -176,6 +176,9 @@ class LinksFooter {
     this.back = h("section", { class: "backlinks" }, h("h3", {}, "Referenced by"), this.backList);
     this.timelineList = h("ul", { class: "link-list" });
     this.timelines = h("section", { class: "backlinks" }, h("h3", {}, "On timelines"), this.timelineList);
+    this.mapList = h("ul", { class: "link-list" });
+    this.maps = h("section", { class: "backlinks" }, h("h3", {}, "On maps"), this.mapList);
+    this.maps.hidden = true;
 
     const listId = `${view.uid}-relations`;
     const previewId = `${view.uid}-link-preview`;
@@ -214,7 +217,7 @@ class LinksFooter {
     show.addEventListener("click", () => showRelations(view.ctx, view.id));
     this.root = h("footer", { class: "card-links" },
       h("section", { class: "links" }, h("div", { class: "links-head" }, h("h3", {}, "Links"), show), this.list, this.form, this.addButton),
-      this.back, this.timelines);
+      this.back, this.timelines, this.maps);
   }
 
   get types() {
@@ -313,10 +316,10 @@ class LinksFooter {
     }
   }
 
-  update(card, backlinks = [], timelines = []) {
+  update(card, backlinks = [], timelines = [], maps = []) {
     const { ctx } = this.view;
     const types = this.types;
-    const signature = JSON.stringify([card.links, backlinks, timelines, types, card.links.map((l) => this.title(l.target_card_id)),
+    const signature = JSON.stringify([card.links, backlinks, timelines, maps, maps.map((m) => ctx.store.getDoc("map", m.map_id)?.title), types, card.links.map((l) => this.title(l.target_card_id)),
       backlinks.map((l) => this.title(l.card_id))]);
     if (signature === this.signature) return;
     this.signature = signature;
@@ -341,6 +344,17 @@ class LinksFooter {
       open.addEventListener("click", (event) => ctx.open("timeline", item.doc_id, { beside: !(event.ctrlKey || event.metaKey) }));
       // An entry placed at this card (S4) says so; one about it reads as before.
       return h("li", {}, open, h("span", { class: "relation" }, item.role === "place" ? `${item.title} · happens here` : item.title));
+    }));
+    // Places on maps linked to this card: "Atlas · Pin · Varn". Opens the map at the item.
+    const KIND_WORDS = { pin: "Pin", region: "Region", path: "Path" };
+    this.maps.hidden = !maps.length;
+    this.mapList.replaceChildren(...maps.map((item) => {
+      const open = h("button", { type: "button", class: "ref", title: "Open the map at this place", dataset: { doc: `map:${item.map_id}`, opens: "beside" } },
+        icon("map", "icon small"), ctx.store.getDoc("map", item.map_id)?.title || item.map_title);
+      open.addEventListener("click", (event) => ctx.open("map", item.map_id, { beside: !(event.ctrlKey || event.metaKey),
+        focus: { x: item.x, y: item.y, item: item.item_id, layer: item.layer_id } }));
+      const word = KIND_WORDS[item.kind] || "Place";
+      return h("li", {}, open, h("span", { class: "relation" }, item.name ? `${word} · ${item.name}` : word));
     }));
     if (!this.form.hidden) this.renderPreview();
   }
@@ -604,6 +618,9 @@ class CardView {
       if (listed || mentions) ctx.store.refreshCard(this.id).catch(() => {});
     };
     ctx.store.addEventListener("document", this.onDocument);
+    // A map's pins, regions or paths changed (the map view emits "map-overlays"): fetch "On maps" again.
+    this.onMapOverlays = () => { if (this.title) ctx.store.refreshCard(this.id).catch(() => {}); };
+    ctx.store.addEventListener("map-overlays", this.onMapOverlays);
 
     ctx.store.openSession(id)
       .then((session) => {
@@ -831,7 +848,7 @@ class CardView {
     this.image.update(card, type);
     this.gallery.update(card);
     const cached = this.ctx.store.cards.get(this.id);
-    this.links.update(card, cached?.backlinks || [], cached?.timelines || []);
+    this.links.update(card, cached?.backlinks || [], cached?.timelines || [], cached?.maps || []);
     this.stamp.textContent = `Updated ${card.updated_at.slice(0, 16).replace("T", " ")}`;
   }
 
@@ -1024,6 +1041,7 @@ class CardView {
     this.ctx.store.removeEventListener("documents", this.onDocuments);
     this.ctx.store.removeEventListener("world", this.onWorld);
     this.ctx.store.removeEventListener("document", this.onDocument);
+    this.ctx.store.removeEventListener("map-overlays", this.onMapOverlays);
     this.mentions?.destroy();
     this.appears?.destroy();
     this.written?.destroy();

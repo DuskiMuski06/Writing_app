@@ -213,3 +213,48 @@ def test_a_notes_text_is_found_named_by_its_first_line_and_opens_its_canvas(clie
 
     client.patch(f"{url}/notes/{item}", json={"text": ""})  # an emptied note holds nothing to find
     assert not find(client, world, "zanthic")["hits"]
+
+
+# --- labels and named places on maps ---
+
+def map_with_items(client, world, title="Map 01", card=""):
+    mid = client.post(f"/api/worlds/{world['id']}/maps", json={"title": title}).json()["id"]
+    layers = [{"id": "layer-a", "name": "Layer A",
+               "pins": [{"id": "pin-1", "x": 10, "y": 20, "name": "Zanthic pin"}, {"id": "pin-2", "x": 1, "y": 1}],
+               "regions": [{"id": "region-1", "points": [[0, 0], [10, 0], [10, 20]], "name": "Zanthic region", "card_id": card}],
+               "paths": [{"id": "path-1", "points": [[2, 4], [8, 10]], "name": "Zanthic path"}, {"id": "path-2", "points": [[2, 4], [8, 10]]}],
+               "labels": [{"id": "label-1", "x": 5, "y": 6, "text": "Zanthic label"}]}]
+    answer = client.put(f"/api/worlds/{world['id']}/maps/{mid}/overlays", json={"overlays": {"layers": layers}})
+    assert answer.status_code == 200, answer.text
+    return mid
+
+
+def test_labels_and_named_pins_regions_and_paths_are_found_and_unnamed_ones_are_not(client, world):
+    mid = map_with_items(client, world)
+    hits = [h for h in find(client, world, "zanthic")["hits"] if h["kind"] == "mapitem"]
+    assert sorted((h["item_kind"], h["id"], h["title"]) for h in hits) == [
+        ("label", "label-1", "Zanthic label"), ("path", "path-1", "Zanthic path"),
+        ("pin", "pin-1", "Zanthic pin"), ("region", "region-1", "Zanthic region")]
+    by_kind = {h["item_kind"]: h for h in hits}
+    assert all(h["doc_id"] == mid and h["layer_id"] == "layer-a" for h in hits)
+    assert by_kind["pin"]["subtitle"] == "Pin on “Map 01”" and by_kind["label"]["subtitle"] == "Label on “Map 01”"
+    assert by_kind["region"]["subtitle"] == "Region on “Map 01”" and by_kind["path"]["subtitle"] == "Path on “Map 01”"
+    assert (by_kind["pin"]["x"], by_kind["pin"]["y"]) == (10, 20) and (by_kind["label"]["x"], by_kind["label"]["y"]) == (5, 6)
+    assert (by_kind["region"]["x"], by_kind["region"]["y"]) == (5, 10) and (by_kind["path"]["x"], by_kind["path"]["y"]) == (5, 7)
+    assert "mapitem" in search.KINDS
+    only = client.get(f"/api/worlds/{world['id']}/search", params={"q": "zanthic", "kinds": "mapitem"}).json()["hits"]
+    assert len(only) == 4
+    assert not [h for h in client.get(f"/api/worlds/{world['id']}/search", params={"q": "zanthic", "kinds": "card"}).json()["hits"]]
+
+
+def test_search_notices_an_overlays_change_a_rename_and_a_deleted_map(client, world):
+    mid = map_with_items(client, world)
+    assert len([h for h in find(client, world, "zanthic")["hits"] if h["kind"] == "mapitem"]) == 4
+    url = f"/api/worlds/{world['id']}/maps/{mid}"
+    assert client.post(url + "/layers", json={"put": [{"id": "layer-a", "labels": [{"id": "label-1", "x": 5, "y": 6, "text": "Quorbic label"}]}]}).status_code == 200
+    assert not [h for h in find(client, world, "zanthic")["hits"] if h["kind"] == "mapitem"]
+    assert [h["title"] for h in find(client, world, "quorbic")["hits"]] == ["Quorbic label"]
+    client.patch(f"/api/worlds/{world['id']}/documents/{mid}", json={"title": "Map 07"})
+    assert find(client, world, "quorbic")["hits"][0]["subtitle"] == "Label on “Map 07”"
+    client.delete(f"/api/worlds/{world['id']}/documents/{mid}")
+    assert not [h for h in find(client, world, "quorbic")["hits"] if h["kind"] == "mapitem"]

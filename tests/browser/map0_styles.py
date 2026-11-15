@@ -2,7 +2,7 @@
 weathered-folio), in Edge. In a throwaway world, with a 256 x 256 map that has
 cells painted through the API: the sheet is opaque and differs from the pane
 behind it; the tool row has names and readable text with each tool's options
-showing (Brush, Rectangle, Stamp with Scatter on, Select, Height, River) and the relief row open; the Terrains menu and
+showing (Brush, Rectangle, Stamp with Scatter on, Select, Height, River) and the relief row open; the side panel with the ruler and with a pin's settings; the Terrains menu and
 the New terrain dialog are readable and named; a selection's frame shows on the
 map (some pixels on its line differ from the same pixels without it). A
 screenshot for each style when a folder is given. Against the scratch server on
@@ -155,6 +155,18 @@ try:
                 problems = found(".pane.is-active")
                 check(says(f"names and contrast in the pane with the {label} tool's row showing"), not problems and page.locator(".pane.is-active .map-tools").is_visible(),
                       "; ".join(map(str, problems[:3])))
+            # the side panel (Phase 5): the ruler's, then a pin's settings
+            press("k")
+            problems = found(".pane.is-active")
+            check(says("names and contrast with the side panel showing the ruler"),
+                  not problems and page.locator(".pane.is-active .map-side").is_visible(), "; ".join(map(str, problems[:3])))
+            press("p")
+            ev(f"{ED}.placing.addItem('pins', {{ id: 'pin-style-{style}', x: 100.5, y: 100.5, name: 'Pin 1', icon: '', color: '', card_id: '', map_id: '' }})")
+            calm()
+            problems = found(".pane.is-active")
+            check(says("names and contrast with a pin's settings in the side panel, and the pin drawn"),
+                  not problems and page.locator(".pane.is-active .map-details input.map-text").is_visible(), "; ".join(map(str, problems[:3])))
+            press("Control+z")
             press("b")
 
             # the Terrains menu and the New terrain dialog

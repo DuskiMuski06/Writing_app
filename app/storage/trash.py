@@ -712,6 +712,9 @@ def _readd_one(world_id: str, f: dict, item_id: str, word_ids: dict) -> tuple[bo
             holder.relations.append(WordRelation(type=f["relation"]["type"], target_word_id=target))
             lexicon.save_word(world_id, holder)
             return True, ""
+    if kind == "map_item":
+        from app.storage import maps as map_store
+        return map_store.relink_card(world_id, f, item_id)
     if kind in ("timeline_entry", "timeline_overlay", "timeline_dismissal", "scene_role", "scene_present", "canvas_item"):
         outcome = {"ok": False, "why": "the place it was in is gone"}
 
