@@ -1,6 +1,9 @@
 {
   "shore": "#e3d3a0",
   "foam": "#e4f3f5",
+  "sea": ["#5ba7c0", "#4b95b3", "#3d83a5", "#317196", "#265f86"],
+  "depth_step": 12,
+  "river": "#3f88b4",
   "terrains": [
     {"id": "grassland", "name": "Grassland", "ramp": ["#4f8a3c", "#5c9a45", "#6aa84f", "#7bb65c", "#8cc46a"], "priority": 30},
     {"id": "forest", "name": "Forest", "ramp": ["#2e5a2c", "#37682f", "#407636", "#4a843e"], "priority": 50},

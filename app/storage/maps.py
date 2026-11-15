@@ -215,31 +215,40 @@ def patch_stamps(world_id: str, map_id: str, add: Any, remove: Any) -> dict[str,
     that isn't there is passed over, so sending a change twice does no harm).
     Only what's added is checked; the rest is kept as the file has it. Raises
     maps.InvalidOverlays."""
+    return _patch_items(world_id, map_id, "stamps", maps.StampInstance, maps.MAX_STAMPS, add, remove)
+
+
+def patch_rivers(world_id: str, map_id: str, add: Any, remove: Any) -> dict[str, Any]:
+    """Rivers, as patch_stamps does stamps."""
+    return _patch_items(world_id, map_id, "rivers", maps.River, maps.MAX_RIVERS, add, remove)
+
+
+def _patch_items(world_id: str, map_id: str, field: str, model: Any, limit: int, add: Any, remove: Any) -> dict[str, Any]:
     from pydantic import ValidationError
     if not isinstance(add, list) or not isinstance(remove, list) or not all(isinstance(r, str) for r in remove):
-        raise maps.InvalidOverlays({"stamps": "add must be a list of stamps and remove a list of ids."})
+        raise maps.InvalidOverlays({field: f"add must be a list of {field} and remove a list of ids."})
     try:
-        fresh = [maps.StampInstance.model_validate(item).model_dump(mode="json") for item in add]
+        fresh = [model.model_validate(item).model_dump(mode="json") for item in add]
     except ValidationError as exc:
         raise maps.InvalidOverlays({"add": exc.errors()[0]["msg"]})
     if len({s["id"] for s in fresh}) != len(fresh):
-        raise maps.InvalidOverlays({"add": "Two stamps have the same id."})
+        raise maps.InvalidOverlays({"add": f"Two {field} have the same id."})
     with docs.doc_lock(world_id, map_id):
         get_map(world_id, map_id)
         path = paths.map_overlays_file(world_id, map_id)
         current = atomic.read_json(path)
-        if not isinstance(current, dict) or not isinstance(current.get("stamps"), list) \
-                or not isinstance(current.get("revision"), int):
+        if not isinstance(current, dict) or not isinstance(current.get("revision"), int) \
+                or not isinstance(current.get("stamps"), list) or not isinstance(current.get(field, []), list):
             current = maps.clean_overlays(current or {})   # no file yet, or one that isn't as the app writes it
         gone = set(remove) | {s["id"] for s in fresh}
-        kept = [s for s in current["stamps"] if not (isinstance(s, dict) and s.get("id") in gone)]
-        if len(kept) + len(fresh) > maps.MAX_STAMPS:
-            raise maps.InvalidOverlays({"stamps": f"A map can hold {maps.MAX_STAMPS:,} stamps at most."})
-        current["stamps"] = kept + fresh
+        kept = [s for s in current.get(field, []) if not (isinstance(s, dict) and s.get("id") in gone)]
+        if len(kept) + len(fresh) > limit:
+            raise maps.InvalidOverlays({field: f"A map can hold {limit:,} {field} at most."})
+        current[field] = kept + fresh
         current["revision"] += 1
         atomic.write_bytes(path, overlays_bytes(current))
     worlds.touch(world_id)
-    return {"revision": current["revision"], "stamps": len(current["stamps"])}
+    return {"revision": current["revision"], field: len(current[field])}
 
 
 # --- resize ---
@@ -361,7 +370,7 @@ def resize(world_id: str, map_id: str, width: int, height: int, anchor: str = "n
         across, down = maps.chunks_across(width), maps.chunks_across(height)
         elevation = doc.data["default_elevation"]
         kept = (max(0, -dx), max(0, -dy), min(old_w, width - dx), min(old_h, height - dy))  # of the old picture
-        lost = {"cells": 0, "territory": 0, "pins": 0, "stamps": 0}
+        lost = {"cells": 0, "territory": 0, "pins": 0, "stamps": 0, "rivers": 0}
         files: dict[Path, bytes] = {}
 
         layers = [("ground", "ground", GROUND)] + [
@@ -393,6 +402,16 @@ def resize(world_id: str, map_id: str, width: int, height: int, anchor: str = "n
             reach = -maps.MAX_STAMP_SIDE
             overlays["stamps"] = [stamp for stamp in moved if reach < stamp["x"] < width and reach < stamp["y"] < height]
             lost["stamps"] += len(moved) - len(overlays["stamps"])
+            rivers = []
+            for river in overlays["rivers"]:
+                points = [[x + dx, y + dy] for x, y in river["points"]]
+                # Kept while any of it is on the map; drawing cuts it at the edge.
+                xs, ys = [x for x, _ in points], [y for _, y in points]
+                if max(xs) + river["width"] > 0 and min(xs) - river["width"] < width \
+                        and max(ys) + river["width"] > 0 and min(ys) - river["width"] < height:
+                    rivers.append({**river, "points": points})
+            lost["rivers"] += len(overlays["rivers"]) - len(rivers)
+            overlays["rivers"] = rivers
             overlays["revision"] += 1
             files[staged / "overlays.json"] = overlays_bytes(overlays)
 

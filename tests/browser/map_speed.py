@@ -11,6 +11,8 @@ two chunks of the scratch map (saved, to time a save).
 - zooming through every step and back at one point: frame times
 - saving, timed at the server: one chunk (a typical stroke), and four chunks in
   two region files
+- the sea level changed: time until every tile in view is new (whole map, 100%)
+- the downhill tracer from four places on the map
 - memory: the cells, the tile cache, and the page's JavaScript heap
 
 Usage: map_speed.py <synthetic world id> [frames per pan, default 120]"""
@@ -72,6 +74,49 @@ PAN = """async ([zoom, frames, step, startX, startY]) => {
   gaps.sort((a, b) => a - b); draws.sort((a, b) => a - b);
   return { median: gaps[gaps.length >> 1], p95: gaps[Math.floor(gaps.length * 0.95)], worst: gaps.at(-1),
     draw: draws[draws.length >> 1], drawWorst: draws.at(-1), missing, long: long.length };
+}"""
+# Change the sea level `times` times (between two levels), each time waiting
+# until every tile in view has been made again; long tasks counted meanwhile.
+SEA = """async ([low, high, _]) => {
+  const view = worldbuilder.workspace.activePane.view, r = view.renderer;
+  const frame = () => new Promise((f) => requestAnimationFrame(f));
+  const long = [];
+  const observer = new PerformanceObserver((found) => { for (const e of found.getEntries()) long.push(e.duration); });
+  observer.observe({ type: 'longtask' });
+  const whole = [];
+  for (const level of [high, low, high]) {
+    const started = performance.now();
+    view.setRelief({ sea_level: level });
+    await frame();
+    for (let i = 0; i < 900 && (r.pending || r.jobs || r.style.seaLevel !== level); i += 1) await frame();
+    whole.push(performance.now() - started);
+  }
+  await new Promise((f) => setTimeout(f, 60));
+  observer.disconnect();
+  return { whole, long: long.length };
+}"""
+# The tracer as the River tool runs it (the planes copied, then a worker), on
+# its own pool so no river is drawn into the scratch map.
+TRACE = """async (starts) => {
+  const view = worldbuilder.workspace.activePane.view, m = view.model, style = view.renderer.style;
+  const { WorkerPool } = await import('/static/js/workerpool.js');
+  const pool = new WorkerPool(new URL('/static/js/workers/mapfill.js', location.href), { name: 'trace-speed', size: 1 });
+  const out = [];
+  for (const [x, y] of starts) {
+    const long = [];
+    const observer = new PerformanceObserver((found) => { for (const e of found.getEntries()) long.push(e.duration); });
+    observer.observe({ type: 'longtask' });
+    const started = performance.now();
+    const map = { terrain: m.terrain.slice(), elevation: m.elevation.slice(), river: m.river ? m.river.slice() : null,
+      stride: m.stride, width: m.width, height: m.height, water: style.water.slice(0, 256), keep: style.keep.slice(), seaLevel: style.seaLevel };
+    const result = await pool.run({ op: 'trace', map, x, y }, { transfer: [map.terrain.buffer, map.elevation.buffer] });
+    const ms = performance.now() - started;
+    await new Promise((f) => setTimeout(f, 60));
+    observer.disconnect();
+    out.push({ ms, cells: result.path ? result.path.length : result.reason, long: long.length });
+  }
+  pool.terminate?.();
+  return out;
 }"""
 ZOOMING = """async (zooms) => {
   const view = worldbuilder.workspace.activePane.view, r = view.renderer;
@@ -141,6 +186,23 @@ with sync_playwright() as p:
     stats = page.evaluate(ZOOMING, zooms)
     line("zoom through every step, three times", f"{1000 / stats['median']:.0f} frames a second, 95th percentile {stats['p95']:.1f} ms, worst {stats['worst']:.1f} ({stats['frames']} frames)",
          "55 a second or more, 95th under 25 ms", 1000 / stats["median"] >= 55 and stats["p95"] < 25)
+
+    # --- the sea level, changed: every tile in view is made again (at the fit and at 100%) ---
+    page.wait_for_function(f"{VIEW}.editing", timeout=10000)
+    for label, zoom_expr in (("the whole map in view", f"{VIEW}.fit()"), ("at 100%", f"{VIEW}.renderer.centreOn(2048, 2048, 1)")):
+        page.evaluate(zoom_expr)
+        page.evaluate(SETTLED)
+        times = page.evaluate(SEA, [40, 120, 60])
+        line(f"sea level changed, {label}: until every tile in view is new",
+             f"median {statistics.median(times['whole']):.0f} ms, worst {max(times['whole']):.0f} (3 changes); tasks over 50 ms meanwhile: {times['long']}",
+             "under 1,000 ms, the page free", max(times["whole"]) < 1000 and times["long"] == 0)
+    page.evaluate(f"{VIEW}.setRelief({{ sea_level: 0 }}); {VIEW}.flushRelief()")
+
+    # --- the downhill tracer, from a few places, in its worker ---
+    traces = page.evaluate(TRACE, [[600, 600], [2048, 2048], [3500, 1200], [1200, 3300]])
+    worst = max(t["ms"] for t in traces)
+    line("trace downhill on the 4096 map", ", ".join(f"{t['cells']} cells in {t['ms']:.0f} ms" for t in traces) + f"; tasks over 50 ms meanwhile: {sum(t['long'] for t in traces)}",
+         "under 2,000 ms each, the page free", worst < 2000 and all(t["long"] == 0 for t in traces))
 
     # --- memory ---
     page.evaluate(SETTLED)

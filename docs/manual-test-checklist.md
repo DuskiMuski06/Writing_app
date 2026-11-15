@@ -1158,3 +1158,36 @@ The Edge checks `map2_paint` and `map0_styles` cover what a script can. These ne
 - [ ] **52.18** The pane's header says Unsaved after a stroke and Saved about a second and a half after you stop. Switch to another window: it saves at once.
 - [ ] **52.19** Paint, then close the tab within a second: the browser asks before leaving; stay or leave, and the stroke is on disk when you open the map again.
 - [ ] **52.20** In your OneDrive folder: after a few strokes, only the region files you painted in (`maps/<map id>/ground/r.x.y.bin`) change, and OneDrive syncs them without conflict copies.
+
+## 53. Maps: elevation and water (§20, Phase 4)
+
+The Edge check `map3_water` covers what a script can. These need your eyes and hands. A scratch world is best; nothing here needs real names.
+
+**Height**
+- [ ] **53.1** The tool row has Height (U) and River (W). With Height chosen, its row shows Raise, Lower, Flatten, Smooth and Set to, a strength box (levels for Raise and Lower, percent for Flatten and Smooth) and, for Set to, the height to paint.
+- [ ] **53.2** Raise a round blob a few times, then Smooth over its edge: a hill grows stroke by stroke. Going back and forth inside one stroke doesn't raise it further; a new stroke does. Say whether you'd rather a stroke kept raising while you scrub (it's one rule to change).
+- [ ] **53.3** Alt and click with Height takes that cell's height into the Set to box.
+- [ ] **53.4** **Height map** (top toolbar): the map turns grey, dark low and light high, stamps hidden; painting still works; off brings the colours back. Another pane on the same map isn't affected.
+
+**Light, shade and contours** (the **Relief** button opens the row)
+- [ ] **53.5** With a hill on the map, Hillshade at 2, 3, 4 and 5 bands: slopes facing the light get lighter, the far side darker, in steps of the terrain's own colours; flat ground doesn't change. Say whether the shading is too faint or too strong (two numbers: how steep a slope counts, and how much light makes a step).
+- [ ] **53.6** Light from each of the eight directions: the lit side moves round the hill.
+- [ ] **53.7** Contours every 4, 8 and 16 levels: thin dark lines follow the hill's heights, one cell wide at 100%.
+
+**The sea**
+- [ ] **53.8** Drag the sea-level slider slowly from 0 up: the sea rises over low ground as you drag, in bands from light (shallow) to dark (deep), with sand on the shore and foam on the water's edge. Say if it lags on your screen, and on a 4096 map.
+- [ ] **53.9** A terrain of your own with "Stays dry below the sea level" ticked, painted in low ground, stays dry when the sea rises past it.
+- [ ] **53.10** The sea's colours, the shore, the foam and the river colour are a first pass (data in `app/map_data/terrains.json`): say which to change, in each of the four styles.
+
+**Rivers**
+- [ ] **53.11** River (W): click a few points, double-click (or Enter) to finish. The river is drawn cell by cell, the same width all along, under any stamps. Backspace takes the last point back, Escape drops the river being drawn.
+- [ ] **53.12** `[` and `]` (and `,` `.`) change the river's width from 1 to 8 while the River tool is on. A river one cell wide never doubles up at its turns.
+- [ ] **53.13** Alt and click on a river takes it away; Ctrl+Z brings it back.
+- [ ] **53.14** **Trace downhill** on, one click on a hillside: a river runs down to the nearest sea, lake, river or the map's edge, through any hollow on the way. Say if a course looks wrong to you (the cell you clicked and roughly where it went).
+- [ ] **53.15** Zoomed out to the whole map, rivers still show as a line one pixel wide.
+
+**Water animation**
+- [ ] **53.16** Relief row, **Animate water**: a few pixels of the water sparkle; it stops while you pan or zoom and starts again a moment after. It's off by default and remembered in this browser only. Say if it's distracting or too subtle.
+
+**Saving**
+- [ ] **53.17** The sea level, light, hillshade and contour choices are the map's own: close and reopen the map (or open it in another window) and they're as you left them. A pane that can only look shows them but can't change them.

@@ -171,10 +171,16 @@ export class MapRenderer {
   }
 
   // The cells a tile (or part of one) is drawn from: the terrain under a
-  // rectangle of pixels of a level and one pixel more all round it.
+  // rectangle of pixels of a level and one pixel more all round it, with the
+  // elevation (when the style draws from it) and the rivers (when there are any).
   cellsFor(level, px, py, width, height) {
     const step = 1 << level;
-    return this.model.window("terrain", (px - 1) * step, (py - 1) * step, (width + 2) * step, (height + 2) * step);
+    const x = (px - 1) * step, y = (py - 1) * step, w = (width + 2) * step, h = (height + 2) * step;
+    return {
+      cells: this.model.window("terrain", x, y, w, h),
+      elevation: this.style.needsElevation ? this.model.window("elevation", x, y, w, h, 0, true) : null,
+      river: this.model.river && !this.style.heightView ? this.model.window("river", x, y, w, h) : null,
+    };
   }
 
   // A tile's picture as a canvas that can be drawn on. A worker's bitmap can't
@@ -236,7 +242,8 @@ export class MapRenderer {
           continue;   // never drawn yet: made whole when it's wanted
         }
         const width = box.x1 - box.x0 + 1, height = box.y1 - box.y0 + 1;
-        const pixels = renderRect(this.cellsFor(level, box.x0, box.y0, width, height), width, height, box.x0, box.y0, level, this.style);
+        const { cells, elevation, river } = this.cellsFor(level, box.x0, box.y0, width, height);
+        const pixels = renderRect(cells, width, height, box.x0, box.y0, level, this.style, { elevation, river });
         canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), width, height), box.x0 - box.tx * TILE, box.y0 - box.ty * TILE);
       }
     }
@@ -268,10 +275,11 @@ export class MapRenderer {
       this.flying.add(key);
       this.stale.delete(key);        // the cells are read now; a later change marks it again
       this.baseWanted.delete(key);
-      return { key, tx, ty, cells: this.cellsFor(level, tx * TILE, ty * TILE, TILE, TILE) };
+      return { key, tx, ty, ...this.cellsFor(level, tx * TILE, ty * TILE, TILE, TILE) };
     });
     this.jobs += 1;
-    this.pool.run({ op: "tiles", level, style: this.style, tiles }, { transfer: tiles.map((tile) => tile.cells.buffer) })
+    const transfer = tiles.flatMap((tile) => [tile.cells, tile.elevation, tile.river].filter(Boolean).map((plane) => plane.buffer));
+    this.pool.run({ op: "tiles", level, style: this.style, tiles }, { transfer })
       .then((made) => {
         for (const { key, bitmap } of made) {
           this.flying.delete(key);

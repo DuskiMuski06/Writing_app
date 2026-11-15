@@ -6118,7 +6118,7 @@ Written for Jose, 2026-11-11. Branch `panes`, from `master` at `ba5bb47`, not me
 
 Two parts, from a written brief of 2026-11-11: (A) make the existing views faster with nothing else changed, and (B) maps painted in the app as pixel art, linked to cards and to the timeline. Phases 0 to 7, one or more commits per phase, the user's go-ahead between phases. The plan and the user's decisions are in `MAPS_PLAN.md` (Phase 0, 2026-11-11). Branch `maps-performance` from `master` at `4674f56`, which is `panes` merged by fast-forward on 2026-11-12 at the user's word ("Merge panes, then branch"). Not merged: merges are the user's call.
 
-> **Status (2026-11-15):** Phase 3 (painting) built and committed; every Phase 3 target met in headless Edge ("Phase 3: measured", below). Phase 4 (elevation and water) is next.
+> **Status (2026-11-15):** Phase 4 (elevation and water) built and committed; every Phase 4 target met in headless Edge ("Phase 4: measured", below). Phase 5 (the linking layer) is next.
 
 ### Steps
 | Step | Commit | Status |
@@ -6127,7 +6127,8 @@ Two parts, from a written brief of 2026-11-11: (A) make the existing views faste
 | Phase 1. Performance groundwork | `f95bd3b` | done 2026-11-12 |
 | Phase 2. Map storage and engine | `d3153b6` | built 2026-11-13; run in Edge and fixed 2026-11-14 |
 | Phase 3. Painting | `d8d01aa` (the user's checkpoint of the work in progress, 2026-11-14) and this commit | done 2026-11-15 |
-| Phases 4–7 | | |
+| Phase 4. Elevation and water | this commit | done 2026-11-15 |
+| Phases 5–7 | | |
 
 ### Module → tests and Edge checks (started here; every new module is added)
 There was no single table before: each job's brief carried its own. This one covers what this job adds or changes.
@@ -6153,6 +6154,9 @@ There was no single table before: each job's brief carried its own. This one cov
 | `static/js/map/terrain.js` (new: how cells look) | `test_map_render` (new; `tests/js/map_render_test.mjs`, golden grids in `tests/fixtures/map_render/`), `test_map_js` (the downsample) | `map1_open`, `map2_paint`, `map0_styles` | `map_speed` |
 | `static/js/map/tools.js`, `map/undo.js` (new); `map/model.js` | `test_map_js` (`tests/js/map_tools_test.mjs`, new; `map_test.mjs`) | `map2_paint` | |
 | `static/js/map/editor.js`, `map/stamps.js`, `map/library.js`, `workers/mapfill.js` (new); `map/renderer.js`, `map/view.js`, `workers/mapchunks.js`, `kinds/map.js`, `workspace.css` (the tool row) | none: they need a page | `map2_paint` (new), `map0_styles` (new; all four styles), `map1_open` | `map_speed` |
+| `static/js/map/shading.js`, `map/rivers.js`, `map/elevation.js` (new, Phase 4); `map/terrain.js` (sea, rivers, hillshade, contours, the height-map view), `map/model.js` (the river plane, the clamped window) | `test_map_water` (new; `tests/js/map_water_test.mjs`), `test_map_render` (the goldens must not move) | `map3_water` (new) | `map_speed` (sea level, tracer) |
+| `static/js/map/relief.js` (new, Phase 4); `map/editor.js` (Height, River), `map/view.js`, `map/library.js`, `map/renderer.js`, `workers/mapchunks.js`, `workers/mapfill.js` (the tracer), `kinds/map.js`, `workspace.css` (the relief row) | none: they need a page | `map3_water` (new), `map0_styles`, `map2_paint` | `map_speed` |
+| `app/maps.py` (`River`, `shade_bands`, `contour_every`, `keep_above_water`), `app/map_library.py`, `app/map_data/terrains.json` (sea, river, depth step), `storage/maps.py` (`patch_rivers`, resize), `storage/map_library.py`, `routes/maps.py` (`/rivers`) | `test_maps`, `test_map_library`, `test_restore` | `map3_water` | |
 
 ### Phase 1: baseline (before any change, 2026-11-12)
 Measured on the code at `4674f56`, served from a git worktree, on scratch data: a copy of the worlds folder plus the synthetic world (2,012 cards; built once this job, 73 s with its manuscript, kept and copied). Headless Edge, mains power. Two gaps were filled first, as the plan said: nothing measured the sidebar (new script `tests/browser/pf1_speed.py`), and `f6_speed` reported a graph of 0 cards. **`f6_speed`'s fault:** a layout of more than 100 cards shows its progress in the message box, and the script took that box for a finished drawing. It now waits for the drawing, and also pans at 100% zoom.
@@ -6583,5 +6587,95 @@ Headless Edge, Ember Tide, 2026-11-15. These are script times, not what a screen
 **Deliberately not run:**
 - `map2_paint` again at the phase end: its last run was on the final code.
 - `b1_backups`, `b2_restore`, `b5_export`: the library's files are covered by `test_map_library` (a backup holds them) and `test_restore` rules; their pages didn't change.
+- `f6_*`, the timeline and sidebar checks: nothing they look at changed.
+- The slow pytest tests and every other Edge check: the full tier.
+
+### Phase 4: as built (2026-11-15)
+
+**What a cell is, and how it's drawn** (`map/terrain.js`, with the arithmetic in `map/shading.js`, new).
+- **Before its colour, a cell is:** sea, if its elevation is below the map's sea level and its terrain isn't land marked "stays dry" (`keep_above_water`); else river, if a river runs over it; else its own terrain. Unpainted cells below the sea are sea too, so a coastline can be shaped with heights alone. Cells past the map's edge are never sea.
+- **The sea** is drawn in depth bands, a band every 12 levels below the sea level (data: `depth_step`), five colours from shallow to deep (data: `sea`); the shallower band dithers into the deeper one. It takes part in shorelines like any water: land beside it gets the shore colour, it gets foam.
+- **Rivers** draw in one colour (data: `river`) and make no edges or shorelines: their banks stay as they are.
+- **Hillshade:** a 3 × 3 Sobel of the elevation gives each land pixel's slope; its tilt toward or away from the light (8 directions, 45° up; a rise of one level a cell tilts about 14°) is cut into bands of 0.12, and each band moves the pixel one step lighter or darker along its terrain's own ramp. 2 to 5 bands (2: shadow and plain; 3: −1 to +1; 4: −2 to +1; 5: −2 to +2), or off. A pattern pixel is tinted a sixth toward white or black a step instead. Water, shores and outlines are not shaded. **Flat ground is in the middle band**, so maps from before draw exactly as they did (the Phase 3 goldens pass unchanged).
+- **Contours:** optional, every N levels (4 to 64): a land pixel whose level is above a neighbour's (4-neighbours) takes its ramp's darkest colour.
+- **Below 100%:** a pixel takes the mean elevation of its cells, and is river if at least half a side's worth of its cells are (a river one cell wide still shows as a line zoomed out); the slope is per cell, so shading looks alike at every zoom.
+- **The height-map view** draws every pixel as a grey of its elevation (dark low, light high), hides the stamps, and is per pane, never saved.
+- **A cell past the map's edge** takes the elevation of the nearest one on it, so the edge isn't a cliff (`MapModel.window` with `clamp`).
+
+**Painting heights** (`map/elevation.js`, new; the Height tool, U).
+- Raise and Lower (by 1 to 100 levels), Flatten (a percent of the way to the height where the stroke began), Smooth (a percent of the way to the 3 × 3 mean), Set to (0 to 255). The brush's size and round tip are shared with the Brush.
+- **A stroke changes each cell once,** from what it held before the stroke, however often the brush passes over it: a stroke always does the same to the same cells, and going higher is another stroke. Alt and click takes a cell's height into the Set to box.
+- Heights are the ground layer's second plane (stored since Phase 2), so undo, saving and moving a selection carry them with no change.
+
+**Rivers** (`map/rivers.js`, new; the River tool, W).
+- **Saved as lines** in `overlays.json` (`rivers: [{ id, points, width }]`, width 1 to 8, at most 5,000 rivers of 20,000 points), a few at a time through `POST /maps/{id}/rivers` (add and remove by id, as stamps are; both now share one function).
+- **Drawn into a plane of their own** (one byte a cell, made from the lines when the map opens, never saved), which the tiles read like a terrain: a river is exactly as wide everywhere, lies under the stamps, and one cell wide it doesn't double up where it turns (pixel-perfect). Widths of 3 and more use the round tip (3 is a plus).
+- **Drawing:** click to add points; a second click on the last point within half a second, or Enter, finishes; Backspace takes the last point back; Escape drops it; `[` `]` (`,` `.`) change the width while the River tool is on. Alt and click takes the topmost river away. Each is one undo step.
+- **Trace downhill** (a toggle): one click finds the course from that cell, in the fill worker. A priority flood from the start: the lowest cell found so far is always taken next, so the course runs down the steepest way, fills a hollow until it spills over its lowest rim, and crosses flat ground by the shortest way. Cells of equal height are taken in the order found, neighbours straight before diagonal, so the same map gives the same course. It stops at a water terrain, the sea, a river or the map's edge, and gives up after 4 million cells. The course is kept as its turning points.
+- **Resize** moves rivers with the anchor and drops those wholly outside, counted in the crop's question.
+
+**The relief row** (`map/relief.js`, new; the Relief button above the map).
+- Sea level (a slider and a box, 0 to 255; drawn as you drag), light from (8 directions), hillshade (off, 2 to 5 bands), contours (off, every 4 to 64 levels). These are the map's own settings (`sea_level` and `light` existed since Phase 2; `shade_bands`, default 3, and `contour_every`, default 0, are new), saved 0.4 s after the last change; another pane on the map follows them; only the editing pane can change them.
+- **Animate water:** off by default, remembered in this browser only. About one in 32 water cells in view sparkles in turn, four steps a second. The sparkles are found again only once the view has been still for 0.3 s and aren't drawn while it moves, so panning and zooming cost nothing.
+- **A terrain of the world's own** can be marked "Stays dry below the sea level" (land only); no built-in terrain is.
+
+**Faults found and fixed this phase:**
+- **From Phase 3:** a terrain's ramp colours were picked through a one-byte index into every terrain's colours laid end to end. Past about the 50th terrain in a map's table, that index wrapped round to another terrain's colours. It is now two bytes.
+- **Found by `map3_water`:** a remembered "Animate water" didn't start the animation when the map was opened again.
+- **Found by my probe:** recording a river for saving failed on a leftover name in the stamp-and-river save code, so rivers weren't saved or undoable.
+
+**How the work was split:** three Sonnet agents wrote, from written briefs, the Node tests (`tests/js/map_water_test.mjs`, 56 tests), the server tests (31 in `test_maps`, `test_map_library` and `test_restore`) and the Edge check `map3_water`; I reviewed each. The Edge check's own fault (it read the server before a save had finished) was fixed in the check.
+
+### Phase 4: deviations from the brief and the plan, and why
+| What | Brief or plan | Built | Why |
+|---|---|---|---|
+| Two more letters | | U (Height) and W (River) | the tools needed keys; no conflicts (the Phase 3 audit) |
+| A stroke's strength | "with strength" | each cell changed once per stroke, from what it held before it | the same stroke always gives the same result and undoes in one step. Checklist 53.2 asks you |
+| Sea over unpainted cells | | anything below the sea level is sea, painted or not, unless its terrain stays dry | a coastline can be shaped with heights alone |
+| Patterns and hillshade | "shift colours along each terrain's ramp" | a pattern's pixels are tinted instead | a pattern has no ramp to move along |
+| River banks | | no shore or foam beside a river | a shoreline on both banks of a river one cell wide would hide it |
+| Tracer | priority-flood pit filling | a priority flood from the clicked cell, not over the whole map | it looks only as far as the water it finds (milliseconds, against seconds for 16 million cells) and fills hollows the same way |
+| Vertex editing of rivers | | not built: a river is taken away and drawn again | the brief lists vertex editing for Phase 5's regions; rivers can share it then |
+
+### Phase 4: measured
+Headless Edge, Ember Tide, 2026-11-15. Script times, not what a screen shows (checklist 53.8).
+
+| What | Measured | Target |
+|---|---|---|
+| Sea level changed on the 4096² map: until every tile in view is new | whole map in view: median 138 ms, worst 150; at 100%: median 215 ms, worst 233; no task over 50 ms | "updates live": the old picture stays until the new one is in, and the page stays free |
+| Sea level typed on a 256 map | styled in the next frame; the whole view new in 65 ms | |
+| Trace downhill on the 4096² map, four places | 117 cells in 96 ms (copying the cells to the worker included), 37 in 13, 22 in 14, 15 in 16; no task over 50 ms | page free |
+| Pan on the 4096² map, with hillshade (the synthetic map has varied heights) | 143 to 145 frames a second at every zoom; 95th percentile 7.1 to 14.0 ms | 55 a second, 95th under 25 ms: **met** |
+| Zoom through every step | 143 frames a second, 95th 14.0 ms | **met** |
+| Open: something to see; everything | 800 ms; 851 ms | 1,500; 4,000 ms: **met** |
+| Save one chunk; four in two region files | median 38 ms (95th 66); 57 ms (95th 81) | under 100 ms: **met** |
+| Memory | at most 189 MB (173 in Phase 3) | 300 MB: **met** |
+
+### Phase 4: open questions
+1. **How strong the hillshade is:** two numbers (a slope of one level a cell tilts 14°; a band is 0.12 of light), first guesses tuned on a test hill. Checklist 53.5.
+2. **The sea's, shore's, foam's and river's colours** are a first pass, in `app/map_data/terrains.json`. Checklist 53.10.
+3. **A stroke changes each cell once.** Say if you'd rather Raise kept raising while you scrub over a place (checklist 53.2).
+
+### Phase 4: tests
+**Budget: about 10 minutes at the start (asked before any test ran), raised to about 12 by your choice of 2026-11-15** (asked at about 415 s, before the phase-end runs). **Spent: about 707 s (11.8 minutes).**
+
+| Run | Time | Result |
+|---|---|---|
+| `test_map_render` and `test_map_js` after the drawing changed | 6 s | passing: the Phase 3 goldens didn't move |
+| `test_maps` and `test_map_library` after the server changes, four runs | 55 s | three expectations updated (the overlays and the library now carry rivers, the sea and `keep_above_water`); 180 passed |
+| Throwaway probes in Edge (five runs) | 56 s | found the river-saving fault; the probe's own click fell on the minimap once |
+| Server tests (new) while written (Sonnet agent) | 55 s | 31 tests; no app fault |
+| `tests/js/map_water_test.mjs` (new) while written (Sonnet agent) | 3 s | 56 tests; no app fault |
+| `map3_water` (new) while written (Sonnet agent, six runs) | 210 s | 52 of 53: the animation fault |
+| `map3_water` after the fix | 40 s | **53 of 53** |
+| `map_speed` | 24 s | every target met (the table above) |
+| `map0_styles` (now with the relief row and the Height and River rows in all four styles) | 9 s | **45 of 45** |
+| `map2_paint`, twice | 60 s | 48 of 49 (the check still counted ten tools); **49 of 49** |
+| **Phase end:** fast tier | 189 s | **934 passed** (892 before) |
+| **Total** | **about 707 s** | |
+
+**Deliberately not run:**
+- `map1_open`: opening, panning and the crop didn't change except the crop's wording for rivers, which `test_maps` covers.
+- `b1_backups`, `b2_restore`, `b5_export`: `overlays.json` was already in backups; `test_restore` covers a river in it.
 - `f6_*`, the timeline and sidebar checks: nothing they look at changed.
 - The slow pytest tests and every other Edge check: the full tier.

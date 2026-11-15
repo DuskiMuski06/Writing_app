@@ -11,6 +11,7 @@ document can't hold goes through the endpoints here:
 - PUT    /maps/{id}/chunks                   changed chunks (a chunk pack, map_format)
 - GET, PUT /maps/{id}/overlays
 - POST   /maps/{id}/stamps                   place and take away stamps, a few at a time
+- POST   /maps/{id}/rivers                   draw and take away rivers, the same way
 - POST   /maps/{id}/terrains                 add a terrain to the map's table
 - POST   /maps/{id}/resize
 - GET, POST /map-library/terrains            the world's terrains; a new one of its own
@@ -84,6 +85,9 @@ def open_map(world_id: str, map_id: str):
         "terrains": library["terrains"],
         "shore": library["shore"],
         "foam": library["foam"],
+        "sea": library["sea"],
+        "river": library["river"],
+        "depth_step": library["depth_step"],
         "zooms": list(maps.ZOOMS),
     })
 
@@ -167,6 +171,15 @@ def patch_stamps(world_id: str, map_id: str, payload: dict[str, Any] = Body(...)
     """Body: {"add": [stamp instances], "remove": [ids]}. Answers the overlays' new revision."""
     try:
         return map_store.patch_stamps(world_id, map_id, payload.get("add", []), payload.get("remove", []))
+    except maps.InvalidOverlays as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+
+@router.post("/maps/{map_id}/rivers")
+def patch_rivers(world_id: str, map_id: str, payload: dict[str, Any] = Body(...)):
+    """Body: {"add": [rivers], "remove": [ids]}. Answers the overlays' new revision."""
+    try:
+        return map_store.patch_rivers(world_id, map_id, payload.get("add", []), payload.get("remove", []))
     except maps.InvalidOverlays as exc:
         raise HTTPException(422, {"errors": exc.errors})
 

@@ -23,13 +23,19 @@ export class MapModel {
     this.terrain = new Uint8Array(this.stride * this.rows);
     this.elevation = new Uint8Array(this.stride * this.rows).fill(defaultElevation);
     this.territory = null;                    // Uint16Array, made when first needed
+    this.river = null;                        // Uint8Array, 1 where a river runs: drawn from overlays.json, never saved
     this.dirty = { ground: new Set(), political: new Set() };   // chunk numbers: cy * across + cx
     this.damaged = [];                        // { layer, cx, cy }: chunks whose saved bytes can't be trusted
     this.recorder = null;                     // { touch(plane, chunk) } while a stroke is recorded
   }
 
   get bytes() {
-    return this.terrain.length + this.elevation.length + (this.territory ? this.territory.byteLength : 0);
+    return this.terrain.length + this.elevation.length + (this.territory ? this.territory.byteLength : 0) + (this.river ? this.river.length : 0);
+  }
+
+  rivers() {
+    this.river ??= new Uint8Array(this.stride * this.rows);
+    return this.river;
   }
 
   territories() {
@@ -37,9 +43,10 @@ export class MapModel {
     return this.territory;
   }
 
-  // The array of a plane: "terrain", "elevation" or "territory".
+  // The array of a plane: "terrain", "elevation", "territory" or "river".
   plane(name) {
-    return name === "territory" ? this.territories() : this[name];
+    if (name === "territory") return this.territories();
+    return name === "river" ? this.rivers() : this[name];
   }
 
   // A region as the worker inflated it (workers/mapchunks.js): its planes go in
@@ -70,10 +77,12 @@ export class MapModel {
   // A plane's values in a rectangle of width x height cells from (x, y), as an
   // array of its own, rows across. The rectangle may reach outside the map
   // (its width and height, not the padding of its last chunks): cells out there
-  // read as `outside` (unpainted, for terrain).
-  window(name, x, y, width, height, outside = 0) {
+  // read as `outside` (unpainted, for terrain), or with `clamp` as the nearest
+  // cell on the map does (elevation: the ground goes on level past the edge).
+  window(name, x, y, width, height, outside = 0, clamp = false) {
     const plane = this.plane(name);
     const out = new plane.constructor(width * height);
+    if (clamp) return this.clampedWindow(plane, out, x, y, width, height);
     if (outside) out.fill(outside);
     const x0 = Math.max(0, x), x1 = Math.min(this.width, x + width);
     const y0 = Math.max(0, y), y1 = Math.min(this.height, y + height);
@@ -81,6 +90,19 @@ export class MapModel {
     for (let row = y0; row < y1; row += 1) {
       const from = row * this.stride + x0;
       out.set(plane.subarray(from, from + x1 - x0), (row - y) * width + (x0 - x));
+    }
+    return out;
+  }
+
+  clampedWindow(plane, out, x, y, width, height) {
+    const x0 = Math.max(0, Math.min(this.width, x)), x1 = Math.max(x0, Math.min(this.width, x + width));
+    const last = this.width - 1;
+    for (let row = 0; row < height; row += 1) {
+      const sy = Math.max(0, Math.min(this.height - 1, y + row));
+      const from = sy * this.stride, to = row * width;
+      if (x1 > x0) out.set(plane.subarray(from + x0, from + x1), to + (x0 - x));
+      if (x0 > x) out.fill(plane[from + Math.min(x0, last)], to, to + Math.min(width, x0 - x));
+      if (x + width > x1) out.fill(plane[from + Math.max(0, Math.min(last, x1 - 1))], to + Math.max(0, x1 - x), to + width);
     }
     return out;
   }

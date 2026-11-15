@@ -5,7 +5,9 @@
 // Tools (letter keys while the map has focus, no modifier):
 //   H move the view   B brush        E eraser      G fill       L line
 //   R rectangle       O ellipse      I eyedropper  M select     S stamp
-// [ and ] (also , and .) make the brush smaller and larger. Ctrl+Z undoes,
+//   U height          W river
+// [ and ] (also , and .) make the brush smaller and larger (with the river
+// tool, the river narrower and wider). Ctrl+Z undoes,
 // Ctrl+Y and Ctrl+Shift+Z redo, only while the map has focus: a text field
 // keeps its own Ctrl+Z, and Alt+Z stays the app's one Undo (undo.js).
 //
@@ -21,7 +23,9 @@ import { renderStatus } from "../status.js";
 import { WorkerPool } from "../workerpool.js";
 import { buildChunkPack, packChunk } from "./format.js";
 import { libraryFor, rampBackground, stampDialog, terrainDialog } from "./library.js";
+import { HEIGHT_MODES, heightValue, meanAround } from "./elevation.js";
 import { LAYER_KINDS } from "./model.js";
+import { MAX_RIVER_WIDTH, centreCells, riverAt, riverTip, simplifyPath } from "./rivers.js";
 import { renderRect } from "./terrain.js";
 import { MAX_BRUSH, ellipseSpans, isCorner, lineCells, rectSpans, scatterAt, tipSpans } from "./tools.js";
 import { Recorder, UNDO_BYTES, UndoStack, applyChanges, changesBytes } from "./undo.js";
@@ -37,7 +41,11 @@ export const TOOLS = [
   { id: "picker", key: "i", label: "Eyedropper", hint: "Click a cell to paint with its terrain." },
   { id: "select", key: "m", label: "Select", hint: "Drag to select. Drag the selection to move it; Ctrl+C, Ctrl+X, Ctrl+V; Delete; Enter places, Escape cancels." },
   { id: "stamp", key: "s", label: "Stamp", hint: "Click to place the stamp; Alt and click takes one away." },
+  { id: "height", key: "u", label: "Height", hint: "Drag to raise, lower, flatten or smooth the ground, or set its height; a stroke changes each cell once. Alt and click takes a cell's height." },
+  { id: "river", key: "w", label: "River", hint: "Click to add points; double-click or Enter finishes, Backspace takes the last point back, Escape cancels. Alt and click takes a river away. With Trace downhill on, one click finds the way down to the water." },
 ];
+const STROKES = new Set(["brush", "eraser", "height"]);   // tools that paint as the pointer moves
+const DOUBLE_CLICK = 500;        // ms: a second click on the last point finishes a river
 const BY_KEY = new Map(TOOLS.map((tool) => [tool.key, tool.id]));
 const PAINTS = new Set(["brush", "eraser", "line", "rect", "ellipse", "fill"]);
 const SAVE_IDLE = 1500;          // ms after the last change
@@ -95,12 +103,20 @@ export class MapEditor {
     this.density = Math.max(1, Math.min(100, Number(saved.density) || 40));
     this.spacing = Math.max(2, Math.min(64, Number(saved.spacing) || 6));
     this.flip = saved.flip !== false;
+    this.heightMode = HEIGHT_MODES.some((mode) => mode.id === saved.heightMode) ? saved.heightMode : "raise";
+    this.strength = Math.max(1, Math.min(100, Math.round(Number(saved.strength)) || 8));
+    this.heightTarget = Math.max(0, Math.min(255, Math.round(Number(saved.heightTarget ?? 128))));
+    this.riverWidth = Math.max(1, Math.min(MAX_RIVER_WIDTH, Math.round(Number(saved.riverWidth)) || 1));
+    this.trace = Boolean(saved.trace);
+    this.riverDraft = null;      // { points, at }: a river being drawn, point by point
     this.undo = new UndoStack({ maxBytes: UNDO_BYTES });
     this.stroke = null;          // the pointer's work in progress
     this.selection = null;       // { x, y, w, h } in cells
     this.floating = null;        // cells lifted or pasted, not yet placed
     this.hover = null;           // the cell under the pointer
-    this.stampsOut = { add: new Map(), remove: new Set() };   // stamp changes not yet saved
+    // Stamps and rivers placed and taken away, not yet saved.
+    this.out = { stamps: { add: new Map(), remove: new Set() }, rivers: { add: new Map(), remove: new Set() } };
+    this.stampsOut = this.out.stamps;
     this.status = "saved";
     this.version = 0;            // counts changes, so a prepared save can tell it's still current
     this.prepared = null;
@@ -117,7 +133,9 @@ export class MapEditor {
   get model() { return this.view.model; }
   get renderer() { return this.view.renderer; }
   get table() { return this.view.doc?.data.terrains || []; }
-  get unsaved() { return Boolean(this.model?.unsaved) || this.stampsOut.add.size + this.stampsOut.remove.size > 0; }
+  get unsaved() {
+    return Boolean(this.model?.unsaved) || Object.values(this.out).some(({ add, remove }) => add.size + remove.size > 0);
+  }
 
   // --- the toolbar ---
 
@@ -168,6 +186,25 @@ export class MapEditor {
       h("span", { class: "map-option-label", "aria-hidden": "true" }, "Spacing"), this.spacingInput, this.flipButton);
     this.stampTools = h("div", { class: "map-option" }, this.stampSelect, this.stampMenu, this.scatterButton);
 
+    // Height.
+    this.modeSelect = h("select", { class: "map-select", "aria-label": "What the height brush does" },
+      HEIGHT_MODES.map((mode) => h("option", { value: mode.id }, mode.label)));
+    this.modeSelect.addEventListener("change", () => { this.heightMode = this.modeSelect.value; this.showOptions(); this.remember(); });
+    this.strengthInput = h("input", { type: "number", class: "map-number", min: 1, max: 100, step: 1, value: String(this.strength),
+      "aria-label": "Strength: levels for raise and lower, percent for flatten and smooth" });
+    this.strengthInput.addEventListener("change", () => { this.strength = Math.max(1, Math.min(100, Math.round(Number(this.strengthInput.value)) || 8)); this.showOptions(); this.remember(); });
+    this.targetInput = h("input", { type: "number", class: "map-number", min: 0, max: 255, step: 1, value: String(this.heightTarget), "aria-label": "Height to set, 0 to 255" });
+    this.targetInput.addEventListener("change", () => this.setTarget(Number(this.targetInput.value)));
+    this.strengthLabel = h("span", { class: "map-option-label", "aria-hidden": "true" }, "Strength");
+    this.heightTools = h("div", { class: "map-option" }, this.modeSelect, this.strengthLabel, this.strengthInput, this.targetInput);
+
+    // Rivers.
+    this.riverInput = h("input", { type: "number", class: "map-number", min: 1, max: MAX_RIVER_WIDTH, step: 1, value: String(this.riverWidth), "aria-label": `River width, 1 to ${MAX_RIVER_WIDTH} cells` });
+    this.riverInput.addEventListener("change", () => this.setRiverWidth(Number(this.riverInput.value)));
+    this.traceButton = this.toggle("Trace downhill", () => { this.trace = !this.trace; this.dropDraft(); this.showOptions(); this.remember(); },
+      "One click finds the way water runs down from that cell to the sea, a lake, a river or the map's edge.");
+    this.riverTools = h("div", { class: "map-option" }, h("span", { class: "map-option-label", "aria-hidden": "true" }, "Width"), this.riverInput, this.traceButton);
+
     // The selection.
     const action = (label, run) => {
       const button = h("button", { type: "button", class: "button ghost small" }, label);
@@ -184,7 +221,7 @@ export class MapEditor {
     this.redoButton.addEventListener("click", () => this.stepForward());
 
     this.root = h("div", { class: "rel-toolbar map-tools", role: "toolbar", "aria-label": "Painting" },
-      group, this.terrainTools, this.brushTools, this.filledButton, this.stampTools, this.scatterTools, this.selectTools,
+      group, this.terrainTools, this.brushTools, this.filledButton, this.stampTools, this.scatterTools, this.heightTools, this.riverTools, this.selectTools,
       h("span", { class: "rel-spacer" }), this.undoButton, this.redoButton);
     this.showTool();
     this.showOptions();
@@ -202,6 +239,7 @@ export class MapEditor {
       localStorage.setItem(SETTINGS, JSON.stringify({
         tool: this.tool, size: this.size, round: this.round, perfect: this.perfect, filled: this.filled, terrain: this.terrainId,
         stamp: this.stampId, scatter: this.scatter, density: this.density, spacing: this.spacing, flip: this.flip,
+        heightMode: this.heightMode, strength: this.strength, heightTarget: this.heightTarget, riverWidth: this.riverWidth, trace: this.trace,
       }));
     } catch {
       // Only a convenience: the next map starts with the defaults.
@@ -215,12 +253,14 @@ export class MapEditor {
     }
     const tool = this.tool;
     this.terrainTools.hidden = !(PAINTS.has(tool) && tool !== "eraser") && tool !== "picker";
-    this.brushTools.hidden = !["brush", "eraser", "line", "rect", "ellipse"].includes(tool) && !(tool === "stamp" && this.scatter);
+    this.brushTools.hidden = !["brush", "eraser", "line", "rect", "ellipse", "height"].includes(tool) && !(tool === "stamp" && this.scatter);
     this.perfectButton.hidden = !["brush", "eraser"].includes(tool);
     this.filledButton.hidden = !["rect", "ellipse"].includes(tool);
     this.stampTools.hidden = tool !== "stamp";
     this.scatterTools.hidden = !(tool === "stamp" && this.scatter);
     this.selectTools.hidden = tool !== "select";
+    this.heightTools.hidden = tool !== "height";
+    this.riverTools.hidden = tool !== "river";
     this.view.surface.dataset.tool = tool;
   }
 
@@ -234,7 +274,16 @@ export class MapEditor {
     press(this.filledButton, this.filled);
     press(this.scatterButton, this.scatter);
     press(this.flipButton, this.flip);
+    press(this.traceButton, this.trace);
     this.perfectButton.disabled = this.size !== 1;
+    this.modeSelect.value = this.heightMode;
+    this.strengthInput.value = String(this.strength);
+    this.targetInput.value = String(this.heightTarget);
+    const setting = this.heightMode === "set";
+    this.targetInput.hidden = !setting;
+    this.strengthInput.hidden = setting;
+    this.strengthLabel.textContent = setting ? "Height" : this.heightMode === "raise" || this.heightMode === "lower" ? "Levels" : "Strength %";
+    this.riverInput.value = String(this.riverWidth);
     this.sizeInput.value = String(this.size);
     this.densityInput.value = String(this.density);
     this.spacingInput.value = String(this.spacing);
@@ -282,6 +331,7 @@ export class MapEditor {
   setTool(id) {
     if (this.tool === id) return;
     this.commitFloating();
+    this.finishRiver();
     if (id !== "picker") this.beforePicker = null;
     this.tool = id;
     this.showTool();
@@ -293,6 +343,18 @@ export class MapEditor {
 
   setSize(size) {
     this.size = Math.max(1, Math.min(MAX_BRUSH, Math.round(size) || 1));
+    this.showOptions();
+    this.remember();
+  }
+
+  setTarget(value) {
+    this.heightTarget = Math.max(0, Math.min(255, Math.round(value) || 0));
+    this.showOptions();
+    this.remember();
+  }
+
+  setRiverWidth(width) {
+    this.riverWidth = Math.max(1, Math.min(MAX_RIVER_WIDTH, Math.round(width) || 1));
     this.showOptions();
     this.remember();
   }
@@ -417,12 +479,18 @@ export class MapEditor {
     if (tool === "fill") return this.fill(cell);
     if (tool === "select") return this.selectDown(cell, event);
     if (tool === "stamp") return this.stampDown(cell, event);
-    if ((tool === "brush" || tool === "eraser") && this.view.reloads.size) return;
+    if (tool === "river") return this.riverDown(cell, event);
+    if (tool === "height" && event.altKey) return this.pickHeight(cell);
+    if (STROKES.has(tool) && this.view.reloads.size) return;
     const stroke = this.stroke = { tool, from: cell, to: cell, path: [], box: null, waiting: null };
-    if (tool === "brush" || tool === "eraser") {
+    if (STROKES.has(tool)) {
       const from = event.shiftKey && this.lastPoint ? this.lastPoint : cell;
+      if (tool === "height") {
+        stroke.done = new Set();   // cells this stroke has changed: each only once
+        stroke.target = this.model.get("elevation", from.x, from.y);
+      }
       // To where the pointer is by then: a terrain's first use waits for a request.
-      this.begin(tool === "eraser" ? Promise.resolve(0) : this.valueOf(this.terrainId), () => this.paintTo(from, stroke.to));
+      this.begin(tool === "brush" ? this.valueOf(this.terrainId) : Promise.resolve(0), () => this.paintTo(from, stroke.to));
     }
     this.renderer.requestDraw();
   }
@@ -434,7 +502,7 @@ export class MapEditor {
       const cell = this.cellOf(each);
       this.hover = cell;
       if (!stroke) continue;
-      if (stroke.tool === "brush" || stroke.tool === "eraser") {
+      if (STROKES.has(stroke.tool)) {
         if (cell.x !== stroke.to.x || cell.y !== stroke.to.y) this.paintTo(stroke.to, cell);
       } else if (stroke.tool === "select") this.selectMove(cell);
       else if (stroke.tool === "stamp") this.stampMove(cell, each);
@@ -516,14 +584,47 @@ export class MapEditor {
     for (const span of tipSpans(this.size, this.round)) this.row(y + span.dy, x + span.x0, x + span.x1);
   }
 
+  // The height brush's tip on a cell: each cell under it that this stroke
+  // hasn't changed yet (map/elevation.js).
+  heightTip(x, y) {
+    const { model } = this, stroke = this.active, recorder = model.recorder;
+    const read = (cx, cy) => recorder.valueBefore("elevation", cx, cy);
+    const options = { strength: this.strength, value: this.heightTarget, target: stroke.target };
+    for (const span of tipSpans(this.size, this.round)) {
+      const cy = y + span.dy;
+      if (cy < 0 || cy >= model.height) continue;
+      for (let cx = Math.max(0, x + span.x0); cx <= Math.min(model.width - 1, x + span.x1); cx += 1) {
+        const at = cy * model.stride + cx;
+        if (stroke.done.has(at)) continue;
+        stroke.done.add(at);
+        const before = read(cx, cy);
+        const mean = this.heightMode === "smooth" ? meanAround(read, cx, cy, model.width, model.height) : before;
+        if (model.set("elevation", cx, cy, heightValue(this.heightMode, before, { ...options, mean }))) this.touch(cx, cy, cx, cy);
+      }
+    }
+  }
+
+  pickHeight({ x, y }) {
+    if (!this.model.inside(x, y)) return;
+    this.setTarget(this.model.get("elevation", x, y));
+    announce(`Height ${this.heightTarget}. "Set to" paints this height.`);
+  }
+
   // A brush stroke from one cell to the next.
   paintTo(from, to) {
     const stroke = this.active;
     if (!stroke) return;
     const cells = lineCells(from.x, from.y, to.x, to.y);
+    const height = stroke.tool === "height";
     for (const [x, y] of cells) {
       const last = stroke.path[stroke.path.length - 1];
       if (last && last[0] === x && last[1] === y) continue;
+      if (height) {
+        this.heightTip(x, y);
+        stroke.path.push([x, y]);
+        if (stroke.path.length > 3) stroke.path.shift();
+        continue;
+      }
       if (this.size === 1 && this.perfect && stroke.path.length >= 2 && isCorner(stroke.path[stroke.path.length - 2], last, [x, y])) {
         // The corner of an L: put back what it held before the stroke.
         const [cx, cy] = stroke.path.pop();
@@ -688,8 +789,15 @@ export class MapEditor {
   preview(floating) {
     const { w, h: height } = floating;
     const cells = new Uint8Array((w + 2) * (height + 2));
-    for (let row = 0; row < height; row += 1) cells.set(floating.terrain.subarray(row * w, (row + 1) * w), (row + 1) * (w + 2) + 1);
-    const pixels = renderRect(cells, w, height, floating.x, floating.y, 0, this.renderer.style);
+    const elevation = new Uint8Array((w + 2) * (height + 2));
+    for (let row = -1; row <= height; row += 1) {
+      const from = Math.max(0, Math.min(height - 1, row)) * w, to = (row + 1) * (w + 2);
+      if (row >= 0 && row < height) cells.set(floating.terrain.subarray(from, from + w), to + 1);
+      elevation.set(floating.elevation.subarray(from, from + w), to + 1);   // the edge goes on level outside
+      elevation[to] = floating.elevation[from];
+      elevation[to + w + 1] = floating.elevation[from + w - 1];
+    }
+    const pixels = renderRect(cells, w, height, floating.x, floating.y, 0, this.renderer.style, { elevation });
     const canvas = new OffscreenCanvas(w, height);
     canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), w, height), 0, 0);
     floating.image = canvas;
@@ -899,15 +1007,116 @@ export class MapEditor {
     }
   }
 
+  // --- rivers ---
+
+  riverDown(cell, event) {
+    if (event.altKey) return this.removeRiverAt(cell);
+    if (this.trace) return this.traceFrom(cell);
+    const now = performance.now(), draft = this.riverDraft;
+    if (!draft) {
+      this.riverDraft = { points: [[cell.x, cell.y]], at: now };
+      announce("River started. Click to add points; double-click or Enter finishes.");
+    } else {
+      const [lx, ly] = draft.points[draft.points.length - 1];
+      if (lx === cell.x && ly === cell.y) {
+        if (now - draft.at < DOUBLE_CLICK) this.finishRiver({ say: true });
+        return;
+      }
+      draft.points.push([cell.x, cell.y]);
+      draft.at = now;
+    }
+    this.renderer.requestDraw();
+  }
+
+  dropDraft() {
+    if (!this.riverDraft) return false;
+    this.riverDraft = null;
+    this.renderer?.requestDraw();
+    return true;
+  }
+
+  // The river being drawn becomes a river (two points at least).
+  finishRiver({ say = false } = {}) {
+    const draft = this.riverDraft;
+    if (!draft) return;
+    this.riverDraft = null;
+    if (draft.points.length < 2) {
+      if (say) announce("A river needs two points at least.");
+      this.renderer?.requestDraw();
+      return;
+    }
+    this.addRiver(draft.points);
+    if (say) announce(`River drawn through ${draft.points.length} points.`);
+  }
+
+  addRiver(points) {
+    const river = { id: newId("rv"), points, width: this.riverWidth };
+    this.changeRivers([river], []);
+    this.push({ kind: "rivers", added: [river], removed: [], bytes: points.length * 16 + 120 });
+    return river;
+  }
+
+  removeRiverAt({ x, y }) {
+    const river = riverAt(this.view.rivers, x, y);
+    if (!river) return announce("There's no river on that cell.");
+    this.changeRivers([], [river]);
+    this.push({ kind: "rivers", added: [], removed: [river], bytes: river.points.length * 16 + 120 });
+    announce("River taken away.");
+  }
+
+  changeRivers(added, removed) {
+    this.view.changeRivers(added, removed);
+    for (const river of removed) this.noteOut("rivers", river, false);
+    for (const river of added) this.noteOut("rivers", river, true);
+    this.changed();
+    this.saveSoon();
+  }
+
+  // Find the way down to the water from a cell, in a worker, and draw it as a river.
+  async traceFrom({ x, y }) {
+    if (!this.model.inside(x, y) || this.tracing) return;
+    this.tracing = true;
+    this.view.surface.classList.add("is-busy");
+    try {
+      const { model } = this, style = this.renderer.style;
+      const map = {
+        terrain: model.terrain.slice(), elevation: model.elevation.slice(), river: model.river ? model.river.slice() : null,
+        stride: model.stride, width: model.width, height: model.height,
+        water: style.water.slice(0, 256), keep: style.keep.slice(), seaLevel: style.seaLevel,
+      };
+      const transfer = [map.terrain.buffer, map.elevation.buffer, ...(map.river ? [map.river.buffer] : [])];
+      const { path, reason } = await fillWorkers().run({ op: "trace", map, x, y }, { transfer });
+      if (!this.view.editing || model !== this.model) return;
+      if (!path) {
+        announce(reason === "water" ? "That cell is water or on the map's edge already." : "No water was found within reach of that cell.");
+        return;
+      }
+      const points = simplifyPath(path);
+      if (points.length > 20_000) return announce("That river would turn too often to keep. Try a shorter stretch.");
+      this.addRiver(points);
+      announce(`A river ${path.length.toLocaleString()} cells long, down to the water.`);
+    } catch (error) {
+      this.view.ctx.notify(`Couldn't trace a river. ${error.message}`);
+    } finally {
+      this.tracing = false;
+      this.view.surface.classList.remove("is-busy");
+    }
+  }
+
   // Note a stamp to be saved: placed (true) or taken away (false).
   stampOut(instance, placed) {
-    const { add, remove } = this.stampsOut;
+    this.noteOut("stamps", instance, placed);
+  }
+
+  // Note a stamp or river to be saved.
+  noteOut(field, item, placed) {
+    const { add, remove } = this.out[field];
     if (placed) {
-      remove.delete(instance.id);
-      add.set(instance.id, instance);
+      remove.delete(item.id);
+      add.set(item.id, item);
     } else {
-      add.delete(instance.id);
-      remove.add(instance.id);
+      add.delete(item.id);
+      remove.add(item.id);
     }
   }
 
@@ -923,7 +1132,7 @@ export class MapEditor {
     const step = this.undo.undo();
     if (!step) return announce("Nothing to undo.");
     this.apply(step, false);
-    announce(step.kind === "stamps" ? "Undone: stamps." : "Undone.");
+    announce(step.kind === "stamps" ? "Undone: stamps." : step.kind === "rivers" ? "Undone: river." : "Undone.");
   }
 
   stepForward() {
@@ -938,6 +1147,11 @@ export class MapEditor {
       const places = applyChanges(this.model, step.changes, forward);
       const xs = places.map((p) => p.x), ys = places.map((p) => p.y);
       this.renderer.touchCells(Math.min(...xs), Math.min(...ys), Math.max(...xs) + 64 - Math.min(...xs), Math.max(...ys) + 64 - Math.min(...ys));
+    } else if (step.kind === "rivers") {
+      const on = forward ? step.added : step.removed, off = forward ? step.removed : step.added;
+      this.view.changeRivers(on, off);
+      for (const river of off) this.noteOut("rivers", river, false);
+      for (const river of on) this.noteOut("rivers", river, true);
     } else {
       const layer = this.view.stamps;
       const on = forward ? step.added : step.removed, off = forward ? step.removed : step.added;
@@ -955,6 +1169,7 @@ export class MapEditor {
   // Another view edits now: steps here would undo over its work.
   forget() {
     this.cancelFloating();
+    this.riverDraft = null;
     this.stroke = null;
     this.active = null;
     if (this.model) this.model.recorder = null;
@@ -972,7 +1187,13 @@ export class MapEditor {
     if (!this.view.editing) return false;
     // [ and ] need AltGr on some keyboards (it reports Ctrl and Alt): , and . don't.
     if ("[],.".includes(key) && key.length === 1 && (altGraph || (!event.ctrlKey && !event.metaKey && !event.altKey))) {
-      this.setSize(nextSize(this.size, key === "]" || key === "." ? 1 : -1));
+      const direction = key === "]" || key === "." ? 1 : -1;
+      if (this.tool === "river") {
+        this.setRiverWidth(this.riverWidth + direction);
+        announce(`River ${this.riverWidth} ${this.riverWidth === 1 ? "cell" : "cells"} wide.`);
+        return true;
+      }
+      this.setSize(nextSize(this.size, direction));
       announce(`Brush ${this.size} cells.`);
       return true;
     }
@@ -987,9 +1208,26 @@ export class MapEditor {
       return true;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return false;
+    if (this.riverDraft) {
+      if (key === "Escape") {
+        this.dropDraft();
+        announce("River cancelled.");
+        return true;
+      }
+      if (key === "Enter") {
+        this.finishRiver({ say: true });
+        return true;
+      }
+      if (key === "Backspace") {
+        this.riverDraft.points.pop();
+        if (!this.riverDraft.points.length) this.riverDraft = null;
+        this.renderer.requestDraw();
+        return true;
+      }
+    }
     if (key === "Escape" && (this.floating || this.selection || this.stroke)) {
       if (!this.cancelFloating()) this.selection = null;
-      if (this.stroke && this.stroke.tool !== "brush" && this.stroke.tool !== "eraser") this.stroke = null;
+      if (this.stroke && !STROKES.has(this.stroke.tool)) this.stroke = null;
       this.renderer.requestDraw();
       return true;
     }
@@ -1055,7 +1293,20 @@ export class MapEditor {
       this.frame(ctx, px, py, s.w * z, s.h * z, colours);
     }
     const hover = this.hover;
-    if (hover && !stroke && this.tool === "stamp" && !this.scatter) {
+    if (this.tool === "river" && (this.riverDraft || hover)) {
+      // The river being drawn, and on to the pointer, in the river colour.
+      const points = [...(this.riverDraft?.points || []), ...(hover ? [[hover.x, hover.y]] : [])];
+      ctx.fillStyle = cssOf(r.style.river);
+      ctx.globalAlpha = 0.85;
+      const width = this.riverWidth, tip = riverTip(width);
+      for (const [x, y] of centreCells(this.trace ? points.slice(-1) : points, width)) {
+        for (const span of tip) {
+          const [px, py] = at(x + span.x0, y + span.dy);
+          ctx.fillRect(px, py, (span.x1 - span.x0 + 1) * z, z);
+        }
+      }
+      ctx.globalAlpha = 1;
+    } else if (hover && !stroke && this.tool === "stamp" && !this.scatter) {
       const size = this.stampSize, sprite = this.library.sprite(this.stampId);
       if (size && sprite) {
         const place = this.stampAt(hover, size);
@@ -1064,7 +1315,7 @@ export class MapEditor {
         ctx.globalAlpha = 0.6;
         ctx.drawImage(sprite, px, py, size.width * z, size.height * z);
       }
-    } else if (hover && ["brush", "eraser", "line", "rect", "ellipse"].includes(this.tool) || (hover && this.tool === "stamp" && this.scatter)) {
+    } else if (hover && ["brush", "eraser", "line", "rect", "ellipse", "height"].includes(this.tool) || (hover && this.tool === "stamp" && this.scatter)) {
       // The brush's outline, cell by cell, under the pointer.
       ctx.globalAlpha = 0.35;
       ctx.fillStyle = colours.frame;
@@ -1137,28 +1388,32 @@ export class MapEditor {
     if (this.prepared && this.prepared.version === this.version) {
       fetch(`${url}/chunks`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: this.prepared.body, keepalive: true }).catch(() => {});
     }
-    const body = this.stampsBody();
-    if (body && body.length <= KEEPALIVE_LIMIT) {
-      fetch(`${url}/stamps`, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
+    for (const field of Object.keys(this.out)) {
+      const body = this.itemsBody(field);
+      if (body && body.length <= KEEPALIVE_LIMIT) {
+        fetch(`${url}/${field}`, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
+      }
     }
   }
 
-  stampsBody() {
-    const { add, remove } = this.stampsOut;
+  itemsBody(field) {
+    const { add, remove } = this.out[field];
     if (!add.size && !remove.size) return "";
     return JSON.stringify({ add: [...add.values()], remove: [...remove] });
   }
 
-  // Send the stamp changes; what changes meanwhile goes with the next save.
-  async saveStamps() {
-    const { add, remove } = this.stampsOut;
-    if (!add.size && !remove.size) return;
-    const sent = { add: new Map(add), remove: new Set(remove) };
-    const answer = await api.post(`${this.view.url}/stamps`, { add: [...sent.add.values()], remove: [...sent.remove] });
-    for (const [id, instance] of sent.add) if (add.get(id) === instance) add.delete(id);
-    for (const id of sent.remove) if (!add.has(id)) remove.delete(id);
-    if (this.view.overlays) this.view.overlays.revision = answer.revision;
-    this.view.session?.saved("stamps", []);
+  // Send the stamp and river changes; what changes meanwhile goes with the next save.
+  async saveItems() {
+    for (const field of Object.keys(this.out)) {
+      const { add, remove } = this.out[field];
+      if (!add.size && !remove.size) continue;
+      const sent = { add: new Map(add), remove: new Set(remove) };
+      const answer = await api.post(`${this.view.url}/${field}`, { add: [...sent.add.values()], remove: [...sent.remove] });
+      for (const [id, item] of sent.add) if (add.get(id) === item) add.delete(id);
+      for (const id of sent.remove) if (!add.has(id)) remove.delete(id);
+      if (this.view.overlays) this.view.overlays.revision = answer.revision;
+      this.view.session?.saved(field, []);
+    }
   }
 
   destroy() {

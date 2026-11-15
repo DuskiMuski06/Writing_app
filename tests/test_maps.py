@@ -584,7 +584,7 @@ def overlay_body(revision=None):
 def test_a_new_map_has_empty_overlays_at_revision_zero(client, world):
     doc = make_map(client, world)
     got = client.get(api(world, f"/maps/{doc['id']}/overlays"))
-    assert got.status_code == 200 and got.json() == {"revision": 0, "layers": [], "stamps": []}
+    assert got.status_code == 200 and got.json() == {"revision": 0, "layers": [], "stamps": [], "rivers": []}
     assert not paths.map_overlays_file(world["id"], doc["id"]).exists()
 
 
@@ -724,7 +724,7 @@ def test_a_crop_that_cuts_painted_cells_needs_a_confirm(client, world, anchor):
 
     refused = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 130, "height": 200, "anchor": anchor})
     assert refused.status_code == 409
-    assert detail(refused)["lost"] == {"cells": lost, "territory": 0, "pins": 0, "stamps": 0}
+    assert detail(refused)["lost"] == {"cells": lost, "territory": 0, "pins": 0, "stamps": 0, "rivers": 0}
     assert tree(world, mid) == files and doc_of(client, world, mid) == manifest
 
     done = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 130, "height": 200, "anchor": anchor, "confirm": True})
@@ -853,7 +853,7 @@ def test_pins_and_stamps_are_shifted_and_the_ones_outside_are_lost(client, world
     files, manifest = tree(world, mid), doc_of(client, world, mid)
 
     refused = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 64, "height": 64})
-    assert refused.status_code == 409 and detail(refused)["lost"] == {"cells": 0, "territory": 0, "pins": 2, "stamps": 2}
+    assert refused.status_code == 409 and detail(refused)["lost"] == {"cells": 0, "territory": 0, "pins": 2, "stamps": 2, "rivers": 0}
     assert tree(world, mid) == files and doc_of(client, world, mid) == manifest
 
     done = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 64, "height": 64, "confirm": True})
@@ -900,7 +900,7 @@ def test_the_political_layer_is_resized_too(client, world):
 
     # cutting painted territory is counted apart from ground cells
     refused = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 128, "height": 64, "anchor": "nw"})
-    assert refused.status_code == 409 and detail(refused)["lost"] == {"cells": 0, "territory": 1, "pins": 0, "stamps": 0}
+    assert refused.status_code == 409 and detail(refused)["lost"] == {"cells": 0, "territory": 1, "pins": 0, "stamps": 0, "rivers": 0}
     done = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 128, "height": 64, "anchor": "nw", "confirm": True})
     assert done.status_code == 200
     assert cells_of(world, mid, POLITICAL, "political/base") == {(64, 32): 1, (65, 34): 500}
@@ -1137,7 +1137,7 @@ def test_a_world_without_terrains_of_its_own_has_only_the_built_in_ones(client, 
     got = client.get(api(world, "/map-library/terrains"))
     assert got.status_code == 200
     library = got.json()
-    assert set(library) == {"shore", "foam", "terrains"}
+    assert set(library) == {"shore", "foam", "sea", "river", "depth_step", "terrains"}
     assert len(library["terrains"]) == 14 and all(t["builtin"] is True for t in library["terrains"])
     doc = make_map(client, world)
     opened = client.get(api(world, f"/maps/{doc['id']}")).json()
@@ -1153,12 +1153,171 @@ def test_the_terrain_library_is_read_cleaned_and_sent_with_the_map(client, world
     ], "other": 1})
     want = [
         {"id": "terrain-a", "name": "Terrain A", "ramp": ["#112233", "#aabbcc", "#334455"], "priority": 2,
-         "is_water": True, "outline": "#ffeedd", "builtin": False},
+         "is_water": True, "keep_above_water": False, "outline": "#ffeedd", "builtin": False},
         {"id": "terrain-b", "name": "Terrain B", "ramp": ["#000000", "#111111", "#222222", "#333333"], "priority": 0,
-         "is_water": False, "outline": "", "builtin": False},
+         "is_water": False, "keep_above_water": False, "outline": "", "builtin": False},
     ]
     listed = client.get(api(world, "/map-library/terrains")).json()["terrains"]
     assert len(listed) == 16 and all(t["builtin"] for t in listed[:14])
     assert listed[14:] == want  # the world's own come after the built-in ones, cleaned
     doc = make_map(client, world)
     assert client.get(api(world, f"/maps/{doc['id']}")).json()["terrains"] == listed
+
+
+# --- 13. elevation and water: rivers, shading, sea colours ---
+
+def river(name="rv-1", points=((1, 1), (5, 5)), width=2):
+    return {"id": name, "points": [list(p) for p in points], "width": width}
+
+
+def draw(client, world, map_id, add=(), remove=()):
+    return client.post(api(world, f"/maps/{map_id}/rivers"), json={"add": list(add), "remove": list(remove)})
+
+
+def rivers_of(client, world, map_id):
+    return client.get(api(world, f"/maps/{map_id}/overlays")).json()["rivers"]
+
+
+def test_rivers_are_added_replaced_and_removed(client, world):
+    mid = make_map(client, world)["id"]
+    answer = draw(client, world, mid, [river("rv-1"), river("rv-2", width=3)])
+    assert answer.status_code == 200 and answer.json() == {"revision": 1, "rivers": 2}
+    got = client.get(api(world, f"/maps/{mid}/overlays")).json()
+    assert got["revision"] == 1 and [r["id"] for r in got["rivers"]] == ["rv-1", "rv-2"]
+    assert got["rivers"][0] == {"id": "rv-1", "points": [[1, 1], [5, 5]], "width": 2}
+    answer = draw(client, world, mid, [river("rv-1", points=[(9, 9), (10, 12), (20, 20)], width=5)])
+    assert answer.json() == {"revision": 2, "rivers": 2}
+    by_id = {r["id"]: r for r in rivers_of(client, world, mid)}
+    assert by_id["rv-1"]["points"] == [[9, 9], [10, 12], [20, 20]] and by_id["rv-1"]["width"] == 5
+    assert draw(client, world, mid, remove=["rv-2"]).json() == {"revision": 3, "rivers": 1}
+    assert [r["id"] for r in rivers_of(client, world, mid)] == ["rv-1"]
+    assert draw(client, world, mid, remove=["rv-nothing"]).json() == {"revision": 4, "rivers": 1}
+    assert [r["id"] for r in rivers_of(client, world, mid)] == ["rv-1"]
+
+
+def test_drawing_rivers_keeps_stamps_and_pins(client, world):
+    mid = make_map(client, world)["id"]
+    body = {"layers": [{"id": "layer-01", "pins": [{"id": "pin-0001", "x": 3, "y": 4}]}],
+            "stamps": [{"id": "stamp-01", "stamp": "stamp-a", "x": 1, "y": 1}]}
+    assert client.put(api(world, f"/maps/{mid}/overlays"), json={"overlays": body}).status_code == 200
+    draw(client, world, mid, [river()])
+    got = client.get(api(world, f"/maps/{mid}/overlays")).json()
+    assert len(got["layers"][0]["pins"]) == 1 and [s["id"] for s in got["stamps"]] == ["stamp-01"]
+    assert [r["id"] for r in got["rivers"]] == ["rv-1"]
+
+
+@pytest.mark.parametrize("body", [
+    {"add": [river(width=0)]},
+    {"add": [river(width=9)]},
+    {"add": [river(points=[])]},
+    {"add": [river(points=[(9000, 1)])]},
+    {"add": [river(points=[(1, -4097)])]},
+    {"add": [river("rv-9"), river("rv-9", width=3)]},
+    {"add": [{"points": [[1, 1]], "width": 1}]},
+    {"add": "rv-1"},
+    {"add": {"id": "rv-1"}},
+    {"remove": "rv-1"},
+    {"remove": [1]},
+])
+def test_bad_river_changes_are_refused_and_change_nothing(client, world, body):
+    mid = make_map(client, world)["id"]
+    draw(client, world, mid, [river("keep")])
+    answer = client.post(api(world, f"/maps/{mid}/rivers"), json=body)
+    assert answer.status_code == 422 and detail(answer)["errors"]
+    got = client.get(api(world, f"/maps/{mid}/overlays")).json()
+    assert got["revision"] == 1 and [r["id"] for r in got["rivers"]] == ["keep"]
+
+
+def test_river_points_may_reach_the_documented_limits(client, world):
+    mid = make_map(client, world)["id"]
+    assert draw(client, world, mid, [river(points=[(-4096, 8192), (8192, -4096)], width=8)]).status_code == 200
+    assert draw(client, world, mid, [river("rv-2", width=1)]).status_code == 200
+
+
+def test_a_map_holds_only_so_many_rivers(client, world, monkeypatch):
+    monkeypatch.setattr(maps, "MAX_RIVERS", 3)
+    mid = make_map(client, world)["id"]
+    assert draw(client, world, mid, [river(f"rv-{n}") for n in range(3)]).status_code == 200
+    answer = draw(client, world, mid, [river("rv-9")])
+    assert answer.status_code == 422 and "3" in detail(answer)["errors"]["rivers"]
+    assert len(rivers_of(client, world, mid)) == 3
+    assert draw(client, world, mid, [river("rv-0", width=4)]).status_code == 200   # replacing is not growing
+
+
+def test_rivers_on_an_unknown_map_are_not_found(client, world):
+    assert draw(client, world, "no-such-map", [river()]).status_code == 404
+
+
+def test_stamps_still_go_through_the_shared_patch(client, world):
+    mid = make_map(client, world)["id"]
+    stamp = {"id": "stamp-01", "stamp": "stamp-a", "x": 2, "y": 3}
+    answer = client.post(api(world, f"/maps/{mid}/stamps"), json={"add": [stamp]})
+    assert answer.json() == {"revision": 1, "stamps": 1}
+    answer = client.post(api(world, f"/maps/{mid}/stamps"), json={"remove": ["stamp-01"]})
+    assert answer.json() == {"revision": 2, "stamps": 0}
+    assert client.post(api(world, f"/maps/{mid}/stamps"), json={"add": 5}).status_code == 422
+
+
+def test_a_river_is_moved_by_the_anchor_when_the_map_grows(client, world):
+    mid = make_map(client, world, 64, 64)["id"]
+    draw(client, world, mid, [river(points=[(5, 6), (10, 20)])])
+    assert client.post(api(world, f"/maps/{mid}/resize"), json={"width": 128, "height": 100, "anchor": "se"}).status_code == 200
+    got = rivers_of(client, world, mid)
+    assert got == [{"id": "rv-1", "points": [[69, 42], [74, 56]], "width": 2}]
+
+
+def test_a_crop_that_leaves_a_river_outside_needs_a_confirm(client, world):
+    mid = make_map(client, world, 128, 128)["id"]
+    draw(client, world, mid, [river("rv-in", points=[(5, 5), (10, 10)]), river("rv-out", points=[(100, 100), (110, 120)])])
+    body = {"width": 64, "height": 64, "anchor": "nw"}
+    refused = client.post(api(world, f"/maps/{mid}/resize"), json=body)
+    assert refused.status_code == 409 and detail(refused)["lost"]["rivers"] == 1
+    assert [r["id"] for r in rivers_of(client, world, mid)] == ["rv-in", "rv-out"]
+    done = client.post(api(world, f"/maps/{mid}/resize"), json={**body, "confirm": True})
+    assert done.status_code == 200, done.text
+    assert [r["id"] for r in rivers_of(client, world, mid)] == ["rv-in"]
+
+
+def test_a_river_partly_inside_is_kept_with_its_points_moved(client, world):
+    mid = make_map(client, world, 128, 128)["id"]
+    draw(client, world, mid, [river(points=[(70, 70), (100, 100)])])
+    answer = client.post(api(world, f"/maps/{mid}/resize"), json={"width": 64, "height": 64, "anchor": "se", "confirm": True})
+    assert answer.status_code == 200, answer.text
+    assert rivers_of(client, world, mid) == [{"id": "rv-1", "points": [[6, 6], [36, 36]], "width": 2}]
+    mid2 = make_map(client, world, 128, 128, title="Map 02")["id"]
+    draw(client, world, mid2, [river(points=[(60, 10), (100, 10)])])
+    answer = client.post(api(world, f"/maps/{mid2}/resize"), json={"width": 64, "height": 64, "anchor": "nw", "confirm": True})
+    assert answer.status_code == 200
+    assert rivers_of(client, world, mid2)[0]["points"] == [[60, 10], [100, 10]]  # cut by drawing, not by resizing
+
+
+def test_a_new_map_has_the_default_shading_and_contours(client, world):
+    data = make_map(client, world)["data"]
+    assert data["shade_bands"] == 3 and data["contour_every"] == 0 and data["sea_level"] == 0 and data["light"] == "nw"
+
+
+@pytest.mark.parametrize("key, good, bad", [
+    ("shade_bands", [0, 2, 3, 4, 5], [1, 6, -1, "x"]),
+    ("contour_every", [0, 2, 10, 64], [1, 65, -1, "x"]),
+    ("sea_level", [0, 40, 255], [256, -1]),
+])
+def test_shading_contour_and_sea_values_are_checked(client, world, key, good, bad):
+    doc = make_map(client, world)
+    url = api(world, f"/documents/{doc['id']}")
+    for value in good:
+        answer = client.patch(url, json={"data": {key: value}})
+        assert answer.status_code == 200, (value, answer.text)
+        assert doc_of(client, world, doc["id"])["data"][key] == value
+    keep = doc_of(client, world, doc["id"])["data"][key]
+    for value in bad:
+        assert client.patch(url, json={"data": {key: value}}).status_code == 422, value
+    assert doc_of(client, world, doc["id"])["data"][key] == keep
+
+
+def test_opening_a_map_sends_the_sea_the_river_and_the_depth_step(client, world):
+    doc = make_map(client, world)
+    opened = client.get(api(world, f"/maps/{doc['id']}")).json()
+    assert isinstance(opened["sea"], list) and opened["sea"]
+    assert all(isinstance(c, str) and len(c) == 7 and c[0] == "#" and int(c[1:], 16) >= 0 for c in opened["sea"])
+    assert isinstance(opened["river"], str) and len(opened["river"]) == 7 and opened["river"][0] == "#"
+    assert isinstance(opened["depth_step"], int) and opened["depth_step"] >= 1

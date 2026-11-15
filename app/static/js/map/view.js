@@ -8,6 +8,10 @@
 // zoom, 0 fits the whole map. The minimap in the corner shows where the view is
 // and moves it.
 //
+// The relief row (map/relief.js) sets the sea level, the light, the hillshade
+// and contour lines, which are the map's own settings; the height-map view and
+// the water animation only change what this pane shows.
+//
 // Only one open view of a map edits it (session.js); the others say so, offer
 // to take over, and load what the editor saves.
 import { ApiError, api, urls } from "../api.js";
@@ -19,13 +23,16 @@ import { CHUNK, REGION_SIDE, buildChunkPack, packChunk } from "./format.js";
 import { MapEditor } from "./editor.js";
 import { libraryFor } from "./library.js";
 import { LAYER_KINDS, MapModel } from "./model.js";
+import { RELIEF_FIELDS, ReliefBar, WaterAnimation, reliefOf } from "./relief.js";
 import { MapRenderer } from "./renderer.js";
+import { rasterizeRivers, riverBox } from "./rivers.js";
 import { MapSession } from "./session.js";
 import { StampLayer } from "./stamps.js";
 import { compileStyle } from "./terrain.js";
 import { ZOOMS } from "./tiles.js";
 
 const SAVE_DELAY = 600;        // ms before where the view was left is saved, as for other views
+const RELIEF_DELAY = 400;      // ms after the last change to the relief before it is saved
 const PAN_KEY = 64;            // px an arrow key pans (Shift: four times)
 const MINI = 160;              // px, the minimap's longer side
 const WHEEL_NOTCH = 100;       // wheel distance for one zoom step
@@ -52,6 +59,12 @@ export class MapView {
     this.pendingRegions = new Set();   // ground regions still to load, "rx.ry"
     this.reloads = new Set();          // loads of what another view saved, still on their way
     this.pendingView = false;
+    this.relief = null;                // the map's relief settings as this view has them (map/relief.js)
+    this.pendingRelief = null;         // what's changed in them and not saved yet
+    this.heightView = false;
+    this.rivers = [];
+    this.styleVersion = 0;
+    this.lastMoved = 0;
     this.timing = { start: performance.now(), firstFrame: 0, loaded: 0 };
     this.build(container);
 
@@ -59,10 +72,12 @@ export class MapView {
     this.flusher = {
       flush: async () => {
         view.editor.commitFloating();   // cells being moved are put down where they are
+        view.editor.finishRiver();
         await view.save();
+        await view.flushRelief();
         await view.flushView();
       },
-      get pending() { return view.pendingView || view.editor.unsaved; },
+      get pending() { return view.pendingView || Boolean(view.pendingRelief) || view.editor.unsaved; },
     };
     ctx.store.flushers.add(this.flusher);
     // Resized somewhere (here or in another window): everything is loaded again.
@@ -72,7 +87,17 @@ export class MapView {
       const resized = doc.data.width !== this.doc.data.width || doc.data.height !== this.doc.data.height;
       if (origin !== this) this.doc = doc;
       this.label();
-      if (resized) this.load();
+      if (resized) return this.load();
+      // The relief changed in another view: drawn as it is there (unless this
+      // view has changes of its own on their way).
+      if (origin !== this && this.relief && !this.pendingRelief) {
+        const relief = reliefOf(doc.data);
+        if (RELIEF_FIELDS.some((key) => relief[key] !== this.relief[key])) {
+          this.relief = relief;
+          this.reliefBar.show(relief, this.editing);
+          this.restyle();
+        }
+      }
     };
     ctx.store.addEventListener("document", this.onDocument);
     this.resizeObserver = new ResizeObserver(() => this.resized());
@@ -89,6 +114,14 @@ export class MapView {
   build(container) {
     this.gridButton = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "false" }, "Cell grid");
     this.gridButton.addEventListener("click", () => this.setGrid(!this.renderer?.grid));
+    this.heightButton = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "false",
+      title: "Show each cell's height as a grey, dark low and light high. Only in this pane." }, "Height map");
+    this.heightButton.addEventListener("click", () => this.setHeightView(!this.heightView));
+    this.reliefButton = h("button", { type: "button", class: "button ghost small", "aria-expanded": "false" }, "Relief");
+    this.reliefButton.addEventListener("click", () => this.showRelief(this.reliefBar.root.hidden));
+    this.water = new WaterAnimation(this);
+    this.reliefBar = new ReliefBar(this, { onAnimate: (on) => this.water.set(on) });
+    this.water.set(this.reliefBar.animate);   // as this browser last had it (it waits for the map to load)
     const zoomOut = iconButton("minus", "Zoom out", { class: "icon-button" });
     const zoomIn = iconButton("plus", "Zoom in", { class: "icon-button" });
     const fit = iconButton("maximize", "Fit the whole map", { class: "icon-button" });
@@ -114,14 +147,14 @@ export class MapView {
     this.surface = h("div", { class: "map-surface" }, this.canvas, this.mini, this.probe,
       h("p", { class: "visually-hidden", id: helpId },
         "Arrow keys move the view, with Shift further. Plus and minus zoom, 0 fits the whole map; the wheel zooms where the pointer is. "
-        + "Tools: H move, B brush, E eraser, G fill, L line, R rectangle, O ellipse, I eyedropper, M select, S stamp. "
-        + "Square brackets, or comma and full stop, change the brush size. Control and Z undoes, Control and Y redoes. "
+        + "Tools: H move, B brush, E eraser, G fill, L line, R rectangle, O ellipse, I eyedropper, M select, S stamp, U height, W river. "
+        + "Square brackets, or comma and full stop, change the brush size, or a river's width. Control and Z undoes, Control and Y redoes. "
         + "The middle button, or Space held, drags the view with any tool."));
     this.message = h("p", { class: "pane-message" }, "Loading…");
     this.editor = new MapEditor(this);
     this.root = h("div", { class: "map-view" },
-      h("div", { class: "rel-toolbar" }, this.gridButton, h("span", { class: "rel-spacer" }), this.zoomTools),
-      this.editor.root, this.summary, this.notice, this.message, this.surface);
+      h("div", { class: "rel-toolbar" }, this.gridButton, this.heightButton, this.reliefButton, h("span", { class: "rel-spacer" }), this.zoomTools),
+      this.reliefBar.root, this.editor.root, this.summary, this.notice, this.message, this.surface);
     container.append(this.root);
     this.bind();
   }
@@ -142,14 +175,96 @@ export class MapView {
   }
 
   // How the map's terrains look (map/terrain.js): the world's library through
-  // the map's table, with its seed. A number the table doesn't explain, or a
-  // terrain gone from the library, is drawn flat in a plain theme colour.
+  // the map's table, with its seed and relief. A number the table doesn't
+  // explain, or a terrain gone from the library, is drawn flat in a plain
+  // theme colour.
   compileStyle() {
-    const library = this.library;
+    const library = this.library, data = this.doc.data;
+    const relief = this.relief || reliefOf(data);
     return compileStyle({
-      table: this.doc.data.terrains, terrains: library.terrains, seed: this.doc.data.seed,
+      table: data.terrains, terrains: library.terrains, seed: data.seed,
       shore: library.shore, foam: library.foam, unknown: toHex(this.tokens.unknown),
+      sea: library.sea, river: library.river, depthStep: library.depthStep,
+      seaLevel: relief.sea_level, light: relief.light, bands: relief.shade_bands, contour: relief.contour_every,
+      heightView: this.heightView, width: data.width, height: data.height,
     });
+  }
+
+  // Everything drawn again with the style as it is now.
+  restyle() {
+    if (!this.renderer) return;
+    this.styleVersion += 1;
+    this.renderer.setStyle(this.compileStyle());
+  }
+
+  // --- relief ---
+
+  showRelief(open) {
+    this.reliefBar.root.hidden = !open;
+    this.reliefButton.setAttribute("aria-expanded", String(open));
+    this.reliefButton.classList.toggle("is-on", open);
+  }
+
+  // A change to the relief settings: drawn at once (in the next frame), saved
+  // into the map's manifest a moment after the last one.
+  setRelief(change) {
+    if (!this.editing || !this.relief) return;
+    this.relief = { ...this.relief, ...change };
+    this.pendingRelief = { ...(this.pendingRelief || {}), ...change };
+    if (!this.restyleFrame) {
+      this.restyleFrame = requestAnimationFrame(() => {
+        this.restyleFrame = 0;
+        this.restyle();
+      });
+    }
+    clearTimeout(this.reliefTimer);
+    this.reliefTimer = setTimeout(() => this.flushRelief(), RELIEF_DELAY);
+  }
+
+  async flushRelief() {
+    clearTimeout(this.reliefTimer);
+    const data = this.pendingRelief;
+    if (!data || !this.doc) return;
+    this.pendingRelief = null;
+    try {
+      const doc = await api.patch(docUrl(this.ctx, this.id), { data });
+      this.doc = doc;
+      this.ctx.store.setDocument(doc, this);
+    } catch (error) {
+      this.pendingRelief = { ...data, ...(this.pendingRelief || {}) };
+      this.ctx.notify(`Couldn't save the map's relief. ${error.message}`, { action: "Retry", run: () => this.flushRelief() });
+    }
+  }
+
+  setHeightView(on) {
+    this.heightView = on;
+    this.heightButton.setAttribute("aria-pressed", String(on));
+    this.heightButton.classList.toggle("is-on", on);
+    if (this.renderer) this.renderer.stamps = on ? null : this.stamps;
+    this.restyle();
+    announce(on ? "Height map: dark is low, light is high." : "Height map off.");
+  }
+
+  // --- rivers (their cells are drawn from overlays.json into the model's river plane) ---
+
+  setRivers(rivers) {
+    this.rivers = rivers;
+    const m = this.model;
+    if (!rivers.length && !m.river) return;
+    rasterizeRivers(m.rivers(), m.stride, m.width, m.height, rivers, { x0: 0, y0: 0, x1: m.width - 1, y1: m.height - 1 });
+    this.renderer.invalidateCells(0, 0, m.width, m.height);
+  }
+
+  // Rivers drawn and taken away (by id): each one's cells are drawn again.
+  changeRivers(added, removed) {
+    const ids = new Set([...added, ...removed].map((river) => river.id));
+    this.rivers = [...this.rivers.filter((river) => !ids.has(river.id)), ...added];
+    const m = this.model;
+    for (const river of [...removed, ...added]) {
+      const box = riverBox(river);
+      rasterizeRivers(m.rivers(), m.stride, m.width, m.height, this.rivers, box);
+      this.renderer.touchCells(box.x0, box.y0, box.x1 - box.x0 + 1, box.y1 - box.y0 + 1);
+    }
   }
 
   // --- loading ---
@@ -174,6 +289,10 @@ export class MapView {
     this.terrains = payload.terrains;
     this.label();
     const data = this.doc.data;
+    this.relief = reliefOf(data);
+    this.pendingRelief = null;
+    this.rivers = [];
+    this.reliefBar.show(this.relief, this.editing);
     this.renderer?.destroy();
     this.model = new MapModel(data);
     this.tokens = this.colours();
@@ -188,8 +307,11 @@ export class MapView {
       colours: this.tokens,
       ready: (x, y, size) => this.cellsReady(x, y, size),
       onFrame: () => this.afterFrame(),
-      stamps: this.stamps,
-      overlay: (ctx) => this.editor.drawOverlay(ctx),
+      stamps: this.heightView ? null : this.stamps,
+      overlay: (ctx) => {
+        this.water.draw(ctx);
+        this.editor.drawOverlay(ctx);
+      },
     });
     this.renderer.resize();
     this.renderer.grid = data.grid;
@@ -214,6 +336,7 @@ export class MapView {
         if (!current()) return;
         this.overlays = overlays;
         this.stamps.set(overlays.stamps);
+        this.setRivers(overlays.rivers || []);
       }),
     ];
     const results = await Promise.allSettled(jobs);
@@ -326,6 +449,7 @@ export class MapView {
   }
 
   viewChanged() {
+    this.lastMoved = performance.now();
     if (this.renderer) this.showZoom();
     this.pendingView = true;
     clearTimeout(this.viewTimer);
@@ -534,6 +658,7 @@ export class MapView {
     if (!this.editing && !waiting) this.editor.forget();   // another view edits: steps here would undo over its work
     this.notice.hidden = this.editing || waiting;
     this.root.classList.toggle("is-view-only", !this.editing && !waiting);
+    if (this.relief) this.reliefBar.show(this.relief, this.editing);
   }
 
   async takeOver() {
@@ -551,12 +676,13 @@ export class MapView {
 
   // The editor saved these region files: load them again.
   async reloadRegions({ layer, regions }) {
-    if (layer === "stamps" && this.model) {
+    if ((layer === "stamps" || layer === "rivers") && this.model) {
       const run = this.run;
       const overlays = await api.get(`${this.url}/overlays`).catch(() => null);
       if (overlays && this.alive && this.run === run) {
         this.overlays = overlays;
         this.stamps.set(overlays.stamps);
+        this.setRivers(overlays.rivers || []);
         this.renderer.requestDraw();
       }
       return;
@@ -606,9 +732,9 @@ export class MapView {
     const done = await this.saveCells({ overwriteDamaged });
     if (done) {
       try {
-        await this.editor.saveStamps();
+        await this.editor.saveItems();
       } catch (error) {
-        this.editor.setStatus("error", `Couldn't save the stamps. ${error.message}`);
+        this.editor.setStatus("error", `Couldn't save the stamps or rivers. ${error.message}`);
         return false;
       }
     }
@@ -661,6 +787,8 @@ export class MapView {
   destroy() {
     this.alive = false;
     clearTimeout(this.stateTimer);
+    cancelAnimationFrame(this.restyleFrame);
+    this.water.destroy();
     this.editor.destroy();
     const flushed = this.flusher.flush();
     flushed.catch(() => {}).finally(() => {

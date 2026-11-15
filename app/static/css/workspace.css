@@ -2574,6 +2574,15 @@ body.ms-focus .sidebar { display: none; }
   border: 1px solid var(--hairline-strong); border-radius: var(--radius-sm);
 }
 .map-tools .cv-toggle:disabled { color: var(--text-disabled); }
+.map-number[hidden] { display: none; }
+/* The relief row: sea level, light, hillshade, contours. */
+.map-view .map-relief { padding: 0 18px 6px; gap: 6px 16px; }
+.map-view .map-relief[hidden] { display: none; }
+.map-sea { display: inline-flex; align-items: center; gap: 8px; }
+.map-sea .map-number { width: 9ch; }   /* three digits beside the spinner */
+.map-range { width: 160px; accent-color: var(--accent); cursor: pointer; }
+.map-range:disabled, .map-relief .map-select:disabled, .map-relief .map-number:disabled { cursor: default; opacity: 0.6; }
+.map-range:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* What the pointer does on the map, by tool. */
 .map-surface[data-tool]:not([data-tool="move"]) { cursor: crosshair; }
 .map-view.is-view-only .map-surface { cursor: grab; }

@@ -128,7 +128,8 @@ def terrains(world_id: str) -> dict[str, Any]:
     builtin = map_library.builtin_terrains()
     taken = map_library.builtin_terrain_ids()
     own = [_with_pattern(world_id, t) for t in own_terrains(world_id) if t["id"] not in taken]
-    return {"shore": builtin["shore"], "foam": builtin["foam"],
+    return {"shore": builtin["shore"], "foam": builtin["foam"], "sea": builtin["sea"],
+            "river": builtin["river"], "depth_step": builtin["depth_step"],
             "terrains": [{**t, "builtin": True} for t in builtin["terrains"]] + own}
 
 

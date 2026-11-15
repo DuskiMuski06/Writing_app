@@ -543,3 +543,11 @@ def test_replacing_a_world_gives_the_backups_images_and_ends_its_current_trash(c
     now = client.get(url).json()["card"]
     assert [i["id"] for i in now["images"]] == [a] and now["images"][0]["caption"] == "placeholder caption"
     assert client.get(api(world, "/trash")).json()["items"] == []
+
+
+def test_restore_checks_the_rivers_in_an_overlays_file():
+    good = json.dumps({"rivers": [{"id": "rv-1", "points": [[1, 1], [5, 5]], "width": 2}]}).encode()
+    bad = json.dumps({"rivers": [{"id": "rv-1", "points": [[1, 1], [5, 5]], "width": 9}]}).encode()
+    restore._check_file("maps/map-01/overlays.json", good)
+    with pytest.raises(ValueError):
+        restore._check_file("maps/map-01/overlays.json", bad)

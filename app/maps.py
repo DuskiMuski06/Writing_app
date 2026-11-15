@@ -32,6 +32,11 @@ MAX_STAMPS = 100_000
 MAX_STAMP_SIDE = 128      # cells: the largest a stamp's picture can be
 MAX_PINS = 10_000         # in one overlay layer
 MAX_LAYERS = 64
+MAX_RIVERS = 5000
+MAX_RIVER_POINTS = 20_000
+MAX_RIVER_WIDTH = 8       # cells
+SHADE_BANDS = (0, 2, 3, 4, 5)   # 0: no hillshade
+MAX_CONTOUR = 64          # levels between contour lines; 0: none
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,80}$")
 
@@ -101,6 +106,9 @@ class MapData(BaseModel):
     default_elevation: int = Field(default=128, ge=0, le=255)
     sea_level: int = Field(default=0, ge=0, le=255)     # 0: nothing is below it
     light: Literal["n", "ne", "e", "se", "s", "sw", "w", "nw"] = "nw"
+    # Hillshade: how many steps of light and shadow slopes are drawn in (0: none).
+    shade_bands: int = Field(default=3, ge=0, le=5)
+    contour_every: int = Field(default=0, ge=0, le=MAX_CONTOUR)   # a line every n levels; 0: none
     seed: int = Field(default=0, ge=0, le=0xFFFFFFFF)   # varies the texture from map to map
     # A cell's terrain byte n (1 to 255) is terrains[n - 1], an id in the world's
     # terrain library. Entries are only ever added, so painted cells keep their meaning.
@@ -109,6 +117,20 @@ class MapData(BaseModel):
     parent_map_id: str = ""
     view: MapView | None = None
     grid: bool = False   # cell lines when zoomed far in
+
+    @field_validator("shade_bands")
+    @classmethod
+    def _bands(cls, value: int) -> int:
+        if value not in SHADE_BANDS:
+            raise ValueError("shade_bands must be 0 (none) or 2 to 5")
+        return value
+
+    @field_validator("contour_every")
+    @classmethod
+    def _contours(cls, value: int) -> int:
+        if value == 1:
+            raise ValueError("contour_every must be 0 (none) or 2 to 64")
+        return value
 
     @field_validator("terrains")
     @classmethod
@@ -207,6 +229,28 @@ class Pin(BaseModel):
         return _color(value)
 
 
+class River(BaseModel):
+    """A river: a line through cells (their whole-number places), drawn `width`
+    cells wide over the ground and under the stamps."""
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    points: list[tuple[int, int]] = Field(min_length=1, max_length=MAX_RIVER_POINTS)
+    width: int = Field(default=1, ge=1, le=MAX_RIVER_WIDTH)
+
+    @field_validator("id")
+    @classmethod
+    def _own(cls, value: str) -> str:
+        return _id(value, "a river's id", allow_empty=False)
+
+    @field_validator("points")
+    @classmethod
+    def _places(cls, value: list[tuple[int, int]]) -> list[tuple[int, int]]:
+        if any(not (-MAX_SIDE <= c <= 2 * MAX_SIDE) for point in value for c in point):
+            raise ValueError("a river's point is too far outside the map")
+        return value
+
+
 class OverlayLayer(BaseModel):
     """A layer of things placed over the painted map. Later layers are drawn on top."""
     model_config = ConfigDict(extra="ignore")
@@ -230,6 +274,7 @@ class Overlays(BaseModel):
     revision: int = Field(default=0, ge=0)   # a stale save is refused against it
     layers: list[OverlayLayer] = Field(default_factory=list, max_length=MAX_LAYERS)
     stamps: list[StampInstance] = Field(default_factory=list, max_length=MAX_STAMPS)
+    rivers: list[River] = Field(default_factory=list, max_length=MAX_RIVERS)
 
 
 class InvalidOverlays(ValueError):
@@ -255,6 +300,8 @@ def clean_overlays(data: Any) -> dict[str, Any]:
         errors["layers"] = "Two layers have the same id."
     if len({stamp.id for stamp in overlays.stamps}) != len(overlays.stamps):
         errors["stamps"] = "Two stamps have the same id."
+    if len({river.id for river in overlays.rivers}) != len(overlays.rivers):
+        errors["rivers"] = "Two rivers have the same id."
     for index, layer in enumerate(overlays.layers):
         if len({pin.id for pin in layer.pins}) != len(layer.pins):
             errors[f"layers.{index}.pins"] = "Two pins have the same id."
@@ -274,6 +321,9 @@ class Terrain(BaseModel):
     ramp: list[str] = Field(min_length=3, max_length=6)
     priority: int = Field(default=0, ge=0, le=1000)   # the higher one's edge is drawn over the lower
     is_water: bool = False
+    # Land that stays dry below the sea level (a polder, a low plain): the sea
+    # doesn't cover it. Only for land; water terrains ignore it.
+    keep_above_water: bool = False
     outline: str = ""   # "" = none: the edge is a mix of both terrains instead
     # An uploaded picture repeated over the terrain instead of the ramp's texture
     # (map_library/patterns/<file>); the ramp still colours its edges.

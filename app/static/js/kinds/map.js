@@ -60,6 +60,7 @@ const lostText = (lost) => [
   lost.territory && `${lost.territory.toLocaleString()} ${lost.territory === 1 ? "cell" : "cells"} of territory`,
   lost.pins && `${lost.pins.toLocaleString()} ${lost.pins === 1 ? "pin" : "pins"}`,
   lost.stamps && `${lost.stamps.toLocaleString()} ${lost.stamps === 1 ? "stamp" : "stamps"}`,
+  lost.rivers && `${lost.rivers.toLocaleString()} ${lost.rivers === 1 ? "river" : "rivers"}`,
 ].filter(Boolean).join(", ");
 
 // Ask for the new size and which part of the picture stays put, then resize.

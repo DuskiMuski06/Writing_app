@@ -2,7 +2,7 @@
 weathered-folio), in Edge. In a throwaway world, with a 256 x 256 map that has
 cells painted through the API: the sheet is opaque and differs from the pane
 behind it; the tool row has names and readable text with each tool's options
-showing (Brush, Rectangle, Stamp with Scatter on, Select); the Terrains menu and
+showing (Brush, Rectangle, Stamp with Scatter on, Select, Height, River) and the relief row open; the Terrains menu and
 the New terrain dialog are readable and named; a selection's frame shows on the
 map (some pixels on its line differ from the same pixels without it). A
 screenshot for each style when a folder is given. Against the scratch server on
@@ -137,8 +137,15 @@ try:
             check(says(f"the sheet is opaque (alpha {bare[3]}), differs from the pane behind it (by {gap} at most in a channel), and painted cells differ from paper"),
                   bare[3] == 255 and gap > 0 and painted[:3] != bare[:3], f"{bare} {behind} {painted}")
 
+            # the relief row, open for the rest of the style's checks
+            page.locator(".pane.is-active .map-view > .rel-toolbar button", has_text="Relief").click()
+            calm()
+            check(says("the relief row opens (sea level, light, hillshade, contours, animation)"),
+                  page.locator(".pane.is-active .map-relief").is_visible()
+                  and page.locator(".pane.is-active .map-relief input[type=range]").is_enabled())
+
             # the tool row, tool by tool
-            for key, label in (("b", "Brush"), ("r", "Rectangle"), ("s", "Stamp with Scatter"), ("m", "Select")):
+            for key, label in (("b", "Brush"), ("r", "Rectangle"), ("s", "Stamp with Scatter"), ("m", "Select"), ("u", "Height"), ("w", "River")):
                 press("s" if key == "s" else key)
                 if key == "s":
                     scatter = page.locator(".pane.is-active .map-tools button", has_text="Scatter")

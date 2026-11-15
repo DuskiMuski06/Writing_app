@@ -8,10 +8,11 @@
 //      region), absent and damaged chunks reading as unpainted. `present` has 1
 //      for each chunk that was in the file; `corrupt` lists the damaged ones.
 //
-// In:  { op: "tiles", level, style, tiles: [{ key, tx, ty, cells }] }
-//        style: the map's terrains as map/terrain.js compiles them
+// In:  { op: "tiles", level, style, tiles: [{ key, tx, ty, cells, elevation, river }] }
+//        style: the map's terrains and relief as map/terrain.js compiles them
 //        cells: the terrain under each tile and one pixel more all round it
-//          (map/terrain.js renderRect)
+//          (map/terrain.js renderRect); elevation and river: the same cells'
+//          planes, or null
 // Out: [{ key, bitmap }], each an ImageBitmap of TILE x TILE pixels
 import { CELLS, CHUNK, GROUND, parseRegion, unpackChunk } from "../map/format.js";
 import { renderRect } from "../map/terrain.js";
@@ -56,8 +57,8 @@ async function region({ buffer, defaultElevation }) {
 }
 
 async function tiles({ level, style, tiles: wanted }) {
-  const made = await Promise.all(wanted.map(async ({ key, tx, ty, cells }) => {
-    const pixels = renderRect(cells, TILE, TILE, tx * TILE, ty * TILE, level, style);
+  const made = await Promise.all(wanted.map(async ({ key, tx, ty, cells, elevation, river }) => {
+    const pixels = renderRect(cells, TILE, TILE, tx * TILE, ty * TILE, level, style, { elevation, river });
     const image = new ImageData(new Uint8ClampedArray(pixels.buffer), TILE, TILE);
     return { key, bitmap: await createImageBitmap(image) };
   }));

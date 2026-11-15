@@ -42,6 +42,9 @@ export class MapLibrary extends EventTarget {
     this.stamps = [];
     this.shore = "#d8c690";
     this.foam = "#e6f2f4";
+    this.sea = ["#4b95b3"];
+    this.river = "#3f88b4";
+    this.depthStep = 12;
     this.sprites = new Map();   // stamp id -> a canvas or bitmap
     this.loading = null;
   }
@@ -60,6 +63,9 @@ export class MapLibrary extends EventTarget {
     this.terrains = data.terrains;
     this.shore = data.shore;
     this.foam = data.foam;
+    this.sea = data.sea;
+    this.river = data.river;
+    this.depthStep = data.depth_step;
   }
 
   async loadStamps() {
@@ -164,6 +170,7 @@ export async function terrainDialog(library, terrain = null) {
   const priorityId = uid("f-"), outlineId = uid("f-"), patternId = uid("f-");
   const priority = h("input", { id: priorityId, name: "priority", type: "number", min: 0, max: 1000, step: 1, required: true, value: String(terrain?.priority ?? 30) });
   const water = h("input", { type: "checkbox", name: "is_water", checked: Boolean(terrain?.is_water) });
+  const dry = h("input", { type: "checkbox", name: "keep_above_water", checked: Boolean(terrain?.keep_above_water) });
   const outlined = h("input", { type: "checkbox", checked: Boolean(terrain?.outline) });
   const outline = h("input", { id: outlineId, type: "color", value: terrain?.outline || "#2e2a27", "aria-label": "Outline colour" });
   const file = h("input", { id: patternId, type: "file", accept: "image/png" });
@@ -179,6 +186,7 @@ export async function terrainDialog(library, terrain = null) {
       { control: h("div", { class: "form-field" }, h("label", { for: priorityId }, "Blend priority (0 to 1000)"), priority,
         h("p", { class: "form-hint" }, "Where two terrains meet, the one with the higher number spreads a little into the other.")) },
       { control: h("label", { class: "form-check" }, water, h("span", {}, "This is water (it gets a shoreline against land)")) },
+      { control: h("label", { class: "form-check" }, dry, h("span", {}, "Stays dry below the sea level (for land only)")) },
       { control: h("div", { class: "form-field map-outline-field" },
         h("label", { class: "form-check" }, outlined, h("span", {}, "Draw an outline where it meets lower terrain")), outline) },
       { control: h("div", { class: "form-field" }, h("label", { for: patternId }, "Pattern (optional): a PNG of up to 32 × 32 pixels, repeated"), file,
@@ -187,7 +195,8 @@ export async function terrainDialog(library, terrain = null) {
     ],
     onSubmit: async ({ name }) => {
       const fields = {
-        name, ramp, priority: Number(priority.value), is_water: water.checked, outline: outlined.checked ? outline.value : "",
+        name, ramp, priority: Number(priority.value), is_water: water.checked, keep_above_water: dry.checked && !water.checked,
+        outline: outlined.checked ? outline.value : "",
       };
       const pattern = file.files[0] || (dropPattern.checked ? null : undefined);
       try {

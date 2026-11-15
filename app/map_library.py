@@ -18,7 +18,7 @@ from app.models import check_color
 
 DATA = Path(__file__).resolve().parent / "map_data"
 MAX_PICTURE_BYTES = 1024 * 1024   # an uploaded pattern or stamp; they are tiny pictures
-TERRAIN_FIELDS = ("name", "ramp", "priority", "is_water", "outline")
+TERRAIN_FIELDS = ("name", "ramp", "priority", "is_water", "keep_above_water", "outline")
 
 
 class LibraryError(ValueError):
@@ -31,13 +31,22 @@ class LibraryError(ValueError):
 
 @lru_cache(maxsize=1)
 def builtin_terrains() -> dict[str, Any]:
-    """{"shore", "foam", "terrains": […]}: the terrains every world has, and the two
-    colours a shoreline is drawn in."""
+    """{"shore", "foam", "sea", "river", "depth_step", "terrains": […]}: the
+    terrains every world has; the two colours a shoreline is drawn in; the sea's
+    colours from shallow to deep, a band every `depth_step` levels below the sea
+    level; and the colour rivers are drawn in."""
     raw = json.loads((DATA / "terrains.json").read_text(encoding="utf-8"))
     terrains = [maps.Terrain.model_validate(t).model_dump(mode="json") for t in raw["terrains"]]
     if len({t["id"] for t in terrains}) != len(terrains):
         raise ValueError("two built-in terrains have the same id")
-    return {"shore": check_color(raw["shore"]), "foam": check_color(raw["foam"]), "terrains": terrains}
+    sea = [check_color(c) for c in raw["sea"]]
+    if not 1 <= len(sea) <= 8 or not all(sea):
+        raise ValueError("the sea needs 1 to 8 colours")
+    step = raw["depth_step"]
+    if isinstance(step, bool) or not isinstance(step, int) or not 1 <= step <= 64:
+        raise ValueError("depth_step must be a whole number from 1 to 64")
+    return {"shore": check_color(raw["shore"]), "foam": check_color(raw["foam"]), "sea": sea,
+            "river": check_color(raw["river"]), "depth_step": step, "terrains": terrains}
 
 
 @lru_cache(maxsize=1)
@@ -88,6 +97,7 @@ def clean_terrain(payload: dict[str, Any], current: dict[str, Any]) -> dict[str,
             "priority": "The blend priority must be a whole number from 0 to 1000.",
             "outline": "The outline colour must be # followed by six hex digits, or empty.",
             "is_water": "Whether it is water must be yes or no.",
+            "keep_above_water": "Whether it stays above water must be yes or no.",
         }
         raise LibraryError({str(error["loc"][0]): words.get(str(error["loc"][0]), error["msg"]) for error in exc.errors()})
 

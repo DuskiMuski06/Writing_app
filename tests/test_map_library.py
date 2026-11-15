@@ -524,3 +524,55 @@ def test_a_backup_holds_the_libraries_files(client, world):
     stamp_file = files_in(world, "stamps")[0]
     assert inside == {"map_library/terrains.json", "map_library/stamps.json", f"map_library/patterns/{name}", f"map_library/stamps/{stamp_file}"}
     assert stamp["id"]
+
+
+# --- 7. elevation and water ---
+
+def test_a_terrain_can_stay_above_water(client, world):
+    made = make_terrain(client, world, keep_above_water=True)
+    assert made["keep_above_water"] is True
+    assert own_terrains(client, world) == [made]
+    other = make_terrain(client, world, name="Terrain B")
+    assert other["keep_above_water"] is False
+    answer = client.patch(api(world, f"/map-library/terrains/{other['id']}"), json={"keep_above_water": True})
+    assert answer.status_code == 200 and answer.json()["keep_above_water"] is True
+    stored = json.loads(paths.map_terrains_file(world["id"]).read_text(encoding="utf-8"))["terrains"]
+    assert [t["keep_above_water"] for t in stored] == [True, True]
+    answer = client.patch(api(world, f"/map-library/terrains/{other['id']}"), json={"keep_above_water": False})
+    assert answer.json()["keep_above_water"] is False
+
+
+@pytest.mark.parametrize("value", ["x", [True], {"a": 1}, 5])
+def test_keep_above_water_must_be_yes_or_no(client, world, value):
+    assert "keep_above_water" in errors(client.post(api(world, "/map-library/terrains"), json=terrain_body(keep_above_water=value)))
+    made = make_terrain(client, world)
+    found = errors(client.patch(api(world, f"/map-library/terrains/{made['id']}"), json={"keep_above_water": value}))
+    assert "keep_above_water" in found
+    assert own_terrains(client, world) == [made]
+
+
+def test_no_built_in_terrain_keeps_above_water(client, world):
+    built = listed(client, world)[:14]
+    assert len(built) == 14 and all(t["keep_above_water"] is False for t in built)
+
+
+def test_the_built_in_sea_river_and_depth_step_are_well_formed(client, world):
+    for source in (map_library.builtin_terrains(), client.get(api(world, "/map-library/terrains")).json()):
+        assert 1 <= len(source["sea"]) <= 8
+        for colour in [*source["sea"], source["river"]]:
+            assert len(colour) == 7 and colour[0] == "#" and all(ch in HEX for ch in colour[1:])
+        assert isinstance(source["depth_step"], int) and 1 <= source["depth_step"] <= 64
+
+
+@pytest.mark.parametrize("over", [{"sea": []}, {"sea": ["#112233"] * 9}, {"sea": ["blue"]}, {"river": "blue"},
+                                  {"depth_step": 0}, {"depth_step": 65}, {"depth_step": "3"}, {"depth_step": True}])
+def test_bad_built_in_water_data_is_refused(over, monkeypatch, tmp_path):
+    raw = json.loads((map_library.DATA / "terrains.json").read_text(encoding="utf-8"))
+    (tmp_path / "terrains.json").write_text(json.dumps({**raw, **over}), encoding="utf-8")
+    monkeypatch.setattr(map_library, "DATA", tmp_path)
+    map_library.builtin_terrains.cache_clear()
+    try:
+        with pytest.raises(ValueError):
+            map_library.builtin_terrains()
+    finally:
+        map_library.builtin_terrains.cache_clear()
