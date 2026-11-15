@@ -96,7 +96,8 @@ function golden(name, out) {
     return;
   }
   assert.ok(fs.existsSync(file), `missing golden ${name}.txt (run with --write)`);
-  assert.equal(text, fs.readFileSync(file, "utf8"), `golden ${name}.txt differs`);
+  // Git on Windows may check the file out with CRLF line endings.
+  assert.equal(text, fs.readFileSync(file, "utf8").replaceAll("\r\n", "\n"), `golden ${name}.txt differs`);
 }
 
 // Judge every pixel of a picture of 16 x 16 pixels by the rules in terrain.js, from the cells
