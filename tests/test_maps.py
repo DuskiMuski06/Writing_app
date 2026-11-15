@@ -1133,11 +1133,15 @@ def test_a_map_comes_back_beside_files_that_took_its_folder_name(client, world):
 
 # --- 12. the terrain library ---
 
-def test_a_world_without_terrains_has_an_empty_library(client, world):
+def test_a_world_without_terrains_of_its_own_has_only_the_built_in_ones(client, world):
     got = client.get(api(world, "/map-library/terrains"))
-    assert got.status_code == 200 and got.json() == {"terrains": []}
+    assert got.status_code == 200
+    library = got.json()
+    assert set(library) == {"shore", "foam", "terrains"}
+    assert len(library["terrains"]) == 14 and all(t["builtin"] is True for t in library["terrains"])
     doc = make_map(client, world)
-    assert client.get(api(world, f"/maps/{doc['id']}")).json()["terrains"] == []
+    opened = client.get(api(world, f"/maps/{doc['id']}")).json()
+    assert opened["terrains"] == library["terrains"] and opened["shore"] == library["shore"] and opened["foam"] == library["foam"]
     assert client.get("/api/worlds/no-such-world/map-library/terrains").status_code == 404
 
 
@@ -1149,10 +1153,12 @@ def test_the_terrain_library_is_read_cleaned_and_sent_with_the_map(client, world
     ], "other": 1})
     want = [
         {"id": "terrain-a", "name": "Terrain A", "ramp": ["#112233", "#aabbcc", "#334455"], "priority": 2,
-         "is_water": True, "outline": "#ffeedd"},
+         "is_water": True, "outline": "#ffeedd", "builtin": False},
         {"id": "terrain-b", "name": "Terrain B", "ramp": ["#000000", "#111111", "#222222", "#333333"], "priority": 0,
-         "is_water": False, "outline": ""},
+         "is_water": False, "outline": "", "builtin": False},
     ]
-    assert client.get(api(world, "/map-library/terrains")).json() == {"terrains": want}
+    listed = client.get(api(world, "/map-library/terrains")).json()["terrains"]
+    assert len(listed) == 16 and all(t["builtin"] for t in listed[:14])
+    assert listed[14:] == want  # the world's own come after the built-in ones, cleaned
     doc = make_map(client, world)
-    assert client.get(api(world, f"/maps/{doc['id']}")).json()["terrains"] == want
+    assert client.get(api(world, f"/maps/{doc['id']}")).json()["terrains"] == listed

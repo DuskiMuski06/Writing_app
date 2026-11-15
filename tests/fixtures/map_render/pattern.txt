@@ -1,0 +1,21 @@
+a #ff0000
+b #00ff00
+c #0000ff
+d #ffff00
+
+abababababababab
+cdcdcdcdcdcdcdcd
+abababababababab
+cdcdcdcdcdcdcdcd
+abababababababab
+cdcdcdcdcdcdcdcd
+abababababababab
+cdcdcdcdcdcdcdcd
+abababababababab
+cdcdcdcdcdcdcdcd
+abababababababab
+cdcdcdcdcdcdcdcd
+abababababababab
+cdcdcdcdcdcdcdcd
+abababababababab
+cdcdcdcdcdcdcdcd

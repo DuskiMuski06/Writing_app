@@ -1,7 +1,8 @@
 // A map in a pane: loads its cells, draws them (renderer.js), and lets the
-// view be moved about.
+// view be moved about. Painting is map/editor.js.
 //
-// Mouse: drag to pan (also the middle button, or Space and drag); the wheel
+// Mouse: the middle button drags the view, and so does the main button with the
+// Move tool, with Space held, or where the map can only be looked at; the wheel
 // zooms at the pointer through the zoom steps; two fingers on a touchpad pan and
 // a pinch zooms. Keyboard, with the map focused: arrows pan, plus and minus
 // zoom, 0 fits the whole map. The minimap in the corner shows where the view is
@@ -15,10 +16,14 @@ import { announce, h, icon, iconButton, uid } from "../dom.js";
 import { openMenu } from "../menu.js";
 import { WorkerPool } from "../workerpool.js";
 import { CHUNK, REGION_SIDE, buildChunkPack, packChunk } from "./format.js";
+import { MapEditor } from "./editor.js";
+import { libraryFor } from "./library.js";
 import { LAYER_KINDS, MapModel } from "./model.js";
 import { MapRenderer } from "./renderer.js";
 import { MapSession } from "./session.js";
-import { ZOOMS, paletteColour } from "./tiles.js";
+import { StampLayer } from "./stamps.js";
+import { compileStyle } from "./terrain.js";
+import { ZOOMS } from "./tiles.js";
 
 const SAVE_DELAY = 600;        // ms before where the view was left is saved, as for other views
 const PAN_KEY = 64;            // px an arrow key pans (Shift: four times)
@@ -53,10 +58,11 @@ export class MapView {
     const view = this;
     this.flusher = {
       flush: async () => {
+        view.editor.commitFloating();   // cells being moved are put down where they are
         await view.save();
         await view.flushView();
       },
-      get pending() { return view.pendingView || Boolean(view.model?.unsaved); },
+      get pending() { return view.pendingView || view.editor.unsaved; },
     };
     ctx.store.flushers.add(this.flusher);
     // Resized somewhere (here or in another window): everything is loaded again.
@@ -107,12 +113,15 @@ export class MapView {
     this.probe = h("span", { hidden: true });   // resolves the drawing's colours from the theme
     this.surface = h("div", { class: "map-surface" }, this.canvas, this.mini, this.probe,
       h("p", { class: "visually-hidden", id: helpId },
-        "Arrow keys move the view, with Shift further. Plus and minus zoom, 0 fits the whole map. "
-        + "Drag to move the view; the wheel zooms where the pointer is."));
+        "Arrow keys move the view, with Shift further. Plus and minus zoom, 0 fits the whole map; the wheel zooms where the pointer is. "
+        + "Tools: H move, B brush, E eraser, G fill, L line, R rectangle, O ellipse, I eyedropper, M select, S stamp. "
+        + "Square brackets, or comma and full stop, change the brush size. Control and Z undoes, Control and Y redoes. "
+        + "The middle button, or Space held, drags the view with any tool."));
     this.message = h("p", { class: "pane-message" }, "Loading…");
+    this.editor = new MapEditor(this);
     this.root = h("div", { class: "map-view" },
       h("div", { class: "rel-toolbar" }, this.gridButton, h("span", { class: "rel-spacer" }), this.zoomTools),
-      this.summary, this.notice, this.message, this.surface);
+      this.editor.root, this.summary, this.notice, this.message, this.surface);
     container.append(this.root);
     this.bind();
   }
@@ -132,18 +141,15 @@ export class MapView {
     return { paper: over(read("--surface"), read("--bg")), edge: read("--hairline-strong"), grid: read("--edge-dim"), frame: read("--accent"), unknown: read("--text-disabled") };
   }
 
-  // A terrain byte's colour: for now the middle of its terrain's ramp. A byte
-  // the map's table doesn't explain is drawn in a plain theme colour.
-  palette(colours) {
-    const palette = new Uint32Array(256);
-    const byId = new Map(this.terrains.map((terrain) => [terrain.id, terrain]));
-    const unknown = paletteColour(toHex(colours.unknown));
-    const table = this.doc.data.terrains;
-    for (let value = 1; value < 256; value += 1) {
-      const terrain = byId.get(table[value - 1]);
-      palette[value] = terrain ? paletteColour(terrain.ramp[Math.floor(terrain.ramp.length / 2)]) : unknown;
-    }
-    return palette;
+  // How the map's terrains look (map/terrain.js): the world's library through
+  // the map's table, with its seed. A number the table doesn't explain, or a
+  // terrain gone from the library, is drawn flat in a plain theme colour.
+  compileStyle() {
+    const library = this.library;
+    return compileStyle({
+      table: this.doc.data.terrains, terrains: library.terrains, seed: this.doc.data.seed,
+      shore: library.shore, foam: library.foam, unknown: toHex(this.tokens.unknown),
+    });
   }
 
   // --- loading ---
@@ -154,8 +160,9 @@ export class MapView {
     this.loaded = false;
     this.timing = { start: performance.now(), firstFrame: 0, loaded: 0 };
     let payload;
+    this.library = libraryFor(this.ctx.store.worldId);
     try {
-      payload = await api.get(this.url);
+      [payload] = await Promise.all([api.get(this.url), this.library.load()]);
     } catch (error) {
       this.message.hidden = false;
       this.message.textContent = `Couldn't open this map. ${error.message}`;
@@ -170,11 +177,19 @@ export class MapView {
     this.renderer?.destroy();
     this.model = new MapModel(data);
     this.tokens = this.colours();
+    this.editor.fillLists();
+    this.stamps = new StampLayer({
+      sizes: (id) => this.library.stamp(id),
+      picture: (id) => this.library.sprite(id),
+      colour: this.tokens.frame,
+    });
     this.renderer = new MapRenderer(this.canvas, this.model, chunkWorkers(), {
-      palette: this.palette(this.tokens),
+      style: this.compileStyle(),
       colours: this.tokens,
       ready: (x, y, size) => this.cellsReady(x, y, size),
       onFrame: () => this.afterFrame(),
+      stamps: this.stamps,
+      overlay: (ctx) => this.editor.drawOverlay(ctx),
     });
     this.renderer.resize();
     this.renderer.grid = data.grid;
@@ -195,7 +210,11 @@ export class MapView {
     const jobs = [
       ...[...ground].sort((a, b) => near(a) - near(b)).map(([rx, ry]) => this.loadRegion("ground", rx, ry, current)),
       ...[...political].sort((a, b) => near(a) - near(b)).map(([rx, ry]) => this.loadRegion("political", rx, ry, current)),
-      api.get(`${this.url}/overlays`).then((overlays) => { if (current()) this.overlays = overlays; }),
+      api.get(`${this.url}/overlays`).then((overlays) => {
+        if (!current()) return;
+        this.overlays = overlays;
+        this.stamps.set(overlays.stamps);
+      }),
     ];
     const results = await Promise.allSettled(jobs);
     if (!current()) return;
@@ -334,6 +353,12 @@ export class MapView {
     if (this.renderer?.resize()) this.renderer.requestDraw();
   }
 
+  // Where a pointer event is, in the canvas's own pixels.
+  pixelOf(event) {
+    const box = this.canvas.getBoundingClientRect(), scale = window.devicePixelRatio || 1;
+    return [(event.clientX - box.left) * scale, (event.clientY - box.top) * scale];
+  }
+
   // --- the minimap ---
 
   drawMini() {
@@ -378,20 +403,26 @@ export class MapView {
   bind() {
     const { canvas } = this;
     const scale = () => window.devicePixelRatio || 1;
-    const at = (event) => {
-      const box = canvas.getBoundingClientRect();
-      return [(event.clientX - box.left) * scale(), (event.clientY - box.top) * scale()];
-    };
+    const at = (event) => this.pixelOf(event);
 
     canvas.addEventListener("pointerdown", (event) => {
       if (!this.renderer || (event.button !== 0 && event.button !== 1)) return;
       event.preventDefault();   // the middle button would start the browser's own scrolling
       canvas.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
+      if (event.button === 0 && this.editor.wants(event)) {
+        this.painting = event.pointerId;
+        this.editor.down(event);
+        return;
+      }
       this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: this.renderer.left, top: this.renderer.top, zoom: this.renderer.zoom };
       this.surface.classList.add("is-panning");
     });
     canvas.addEventListener("pointermove", (event) => {
+      if (this.painting === event.pointerId || (!this.drag && this.renderer && this.loaded)) {
+        this.editor.move(event);
+        return;
+      }
       if (!this.drag || event.pointerId !== this.drag.id) return;
       const { drag, renderer } = this;
       if (renderer.zoom !== drag.zoom) {
@@ -404,12 +435,18 @@ export class MapView {
       this.viewChanged();
     });
     const end = (event) => {
+      if (this.painting === event.pointerId) {
+        this.painting = null;
+        this.editor.up(event);
+        return;
+      }
       if (!this.drag || event.pointerId !== this.drag.id) return;
       this.drag = null;
       this.surface.classList.remove("is-panning");
     };
     canvas.addEventListener("pointerup", end);
     canvas.addEventListener("pointercancel", end);
+    canvas.addEventListener("pointerleave", () => { if (this.painting == null) this.editor.leave(); });
     canvas.addEventListener("auxclick", (event) => event.preventDefault());
 
     // A mouse wheel moves in whole notches and only up or down; anything else
@@ -438,7 +475,13 @@ export class MapView {
     }, { passive: false });
 
     canvas.addEventListener("keydown", (event) => {
-      if (!this.renderer || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (!this.renderer) return;
+      if (event.key === " ") this.spaceHeld = true;
+      if (this.editor.keydown(event)) {
+        event.preventDefault();
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       const step = PAN_KEY * (event.shiftKey ? 4 : 1) * scale();
       const arrows = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
       if (arrows[event.key]) this.panBy(...arrows[event.key]);
@@ -449,6 +492,11 @@ export class MapView {
       else return;
       event.preventDefault();
     });
+    canvas.addEventListener("keyup", (event) => {
+      if (event.key === " ") this.spaceHeld = false;
+      this.editor.keyup(event);
+    });
+    canvas.addEventListener("blur", () => { this.spaceHeld = false; });
 
     this.mini.addEventListener("pointerdown", (event) => {
       event.preventDefault();
@@ -483,6 +531,7 @@ export class MapView {
   showState() {
     if (!this.alive) return;
     const waiting = this.session.asked;
+    if (!this.editing && !waiting) this.editor.forget();   // another view edits: steps here would undo over its work
     this.notice.hidden = this.editing || waiting;
     this.root.classList.toggle("is-view-only", !this.editing && !waiting);
   }
@@ -502,6 +551,16 @@ export class MapView {
 
   // The editor saved these region files: load them again.
   async reloadRegions({ layer, regions }) {
+    if (layer === "stamps" && this.model) {
+      const run = this.run;
+      const overlays = await api.get(`${this.url}/overlays`).catch(() => null);
+      if (overlays && this.alive && this.run === run) {
+        this.overlays = overlays;
+        this.stamps.set(overlays.stamps);
+        this.renderer.requestDraw();
+      }
+      return;
+    }
     if (!this.model || !Array.isArray(regions) || !(layer in LAYER_KINDS)) return;
     const run = this.run;
     const load = Promise.allSettled(regions.map(([rx, ry]) => this.loadRegion(layer, rx, ry, () => this.alive && this.run === run)));
@@ -525,7 +584,10 @@ export class MapView {
       count += 1;
       x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
     }
-    if (count) this.renderer.invalidateCells(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    if (count) {
+      this.renderer.touchCells(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+      this.editor.changed();
+    }
     return count;
   }
 
@@ -539,6 +601,23 @@ export class MapView {
 
   async saveNow({ overwriteDamaged = false } = {}) {
     if (!this.model) return true;
+    if (!this.editor.unsaved) return true;
+    this.editor.setStatus("saving");
+    const done = await this.saveCells({ overwriteDamaged });
+    if (done) {
+      try {
+        await this.editor.saveStamps();
+      } catch (error) {
+        this.editor.setStatus("error", `Couldn't save the stamps. ${error.message}`);
+        return false;
+      }
+    }
+    if (done) this.editor.setStatus(this.editor.unsaved ? "dirty" : "saved");
+    if (this.editor.unsaved) this.editor.saveSoon();   // changed again while it was saving
+    return done && !this.editor.unsaved;
+  }
+
+  async saveCells({ overwriteDamaged = false } = {}) {
     for (const layer of ["ground", "political"]) {
       if (!this.model.dirty[layer].size) continue;
       const { chunks, putBack } = this.model.takeDirty(layer);
@@ -555,6 +634,7 @@ export class MapView {
         this.session?.saved(layer, answer.regions);
       } catch (error) {
         putBack();
+        this.editor.setStatus("error", error.status === 409 && error.detail?.damaged ? "Not saved: part of the map is damaged." : `Couldn't save. ${error.message}`);
         if (error.status === 409 && error.detail?.damaged) {
           // Never written over without a yes: saving would finish the damage.
           this.ctx.notify("Part of this map's saved picture is damaged, so your changes weren't saved. Saving anyway leaves the damaged parts unpainted.",
@@ -581,6 +661,7 @@ export class MapView {
   destroy() {
     this.alive = false;
     clearTimeout(this.stateTimer);
+    this.editor.destroy();
     const flushed = this.flusher.flush();
     flushed.catch(() => {}).finally(() => {
       this.ctx.store.flushers.delete(this.flusher);

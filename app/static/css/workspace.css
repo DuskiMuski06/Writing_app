@@ -2551,3 +2551,41 @@ body.ms-focus .sidebar { display: none; }
 }
 .map-anchor-grid input:checked + span { background: var(--accent); border-color: var(--accent); }
 .map-anchor-grid input:focus-visible + span { box-shadow: var(--focus-ring); }
+
+/* Painting (map/editor.js): the tools, then the chosen tool's options. Only the
+   view that edits a map shows them. */
+.map-view .map-tools { padding: 0 18px 6px; gap: 6px 12px; }
+.map-view.is-view-only .map-tools { display: none; }
+.map-tool-group { flex-wrap: wrap; }
+.map-option { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.map-option[hidden], .map-tools .cv-toggle[hidden] { display: none; }
+.map-option-label { color: var(--text-muted); font-size: var(--text-sm); }
+.map-select, .map-number {
+  height: 30px; min-width: 0; padding: 0 8px;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius-control);
+  background: var(--field-bg); color: var(--text); font-size: var(--text-sm);
+}
+.map-select { max-width: 22ch; cursor: pointer; }
+.map-select option, .map-select optgroup { background: var(--surface-raised); color: var(--text); }
+.map-number { width: 7ch; }
+.map-select:focus-visible, .map-number:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.map-swatch {
+  flex: none; width: 30px; height: 18px;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius-sm);
+}
+.map-tools .cv-toggle:disabled { color: var(--text-disabled); }
+/* What the pointer does on the map, by tool. */
+.map-surface[data-tool]:not([data-tool="move"]) { cursor: crosshair; }
+.map-view.is-view-only .map-surface { cursor: grab; }
+.map-surface[data-tool].is-panning, .map-view.is-view-only .map-surface.is-panning { cursor: grabbing; }
+.map-surface[data-tool].is-busy { cursor: progress; }
+/* The terrain dialog: its ramp of colours and the outline's colour. */
+.map-ramp { display: flex; flex-wrap: wrap; gap: 6px; }
+.map-ramp input[type="color"], .map-outline-field input[type="color"] {
+  width: 40px; height: 30px; padding: 2px;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius-sm); background: var(--field-bg);
+}
+.map-ramp-buttons { display: flex; gap: 6px; }
+.form-check { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: var(--text-ui); }
+.form-field .form-check input { width: auto; padding: 0; }
+.form-label { color: var(--text-muted); font-size: var(--text-ui); }

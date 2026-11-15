@@ -1098,7 +1098,7 @@ The Edge check `map1_open` and the speed script `map_speed` had their first runs
 - [ ] **51.3** The synthetic map opens: something shows within about a second and a half, and all of it within about four. Areas of flat colour, one per terrain (texture, edges and shading come in Phases 3 and 4).
 
 **Looking around**
-- [ ] **51.4** Drag to pan; also with the middle button. The arrow keys pan (Shift further). The map can't be dragged wholly out of view.
+- [ ] **51.4** Drag with the middle button to pan; with the main button too when the Move tool (H) is chosen, while Space is held, or in a pane that can only look (since Phase 3 the main button paints). The arrow keys pan (Shift further). The map can't be dragged wholly out of view.
 - [ ] **51.5** The mouse wheel zooms where the pointer is, one step a notch: 12.5%, 25%, 50%, 100%, 200%, 300%, 400%, 600%, 800%, 1200%, 1600%. Plus and minus do the same; 0 fits the whole map; the percentage in the toolbar opens a menu of the steps.
 - [ ] **51.6** **Wheel and touchpad** (the wheel zooms here by your choice of 2026-11-14; on the canvas and the graph it pans). The page can't ask what kind of device a scroll came from; it guesses from how the scroll arrives, so this needs your hands:
   1. Put the pointer over a corner of the sheet. Roll the mouse wheel one notch away from you: the zoom goes up one step and that corner stays under the pointer. One notch back returns. Several notches fast: one step a notch, never a pan.
@@ -1124,3 +1124,37 @@ The Edge check `map1_open` and the speed script `map_speed` had their first runs
 **Your real data folder (OneDrive)**
 - [ ] **51.17** Once painting exists (Phase 3) this matters more, but note now: a map's picture is in `maps/<map id>/` as files of up to about half a megabyte, and OneDrive uploads each one that a save rewrites. Save times were measured on a scratch folder outside OneDrive (section 20).
 - [ ] **51.18** Make a backup with a map in the world, and look at the backup list: the world's line counts its maps (only maps with something painted or placed are counted).
+
+## 52. Maps: painting (§20, Phase 3)
+
+The Edge checks `map2_paint` and `map0_styles` cover what a script can. These need your screen, hands and keyboard. A scratch world is best (a new map there starts as a blank sheet); nothing here needs real names.
+
+**Tools and how they feel**
+- [ ] **52.1** The tool row under the toolbar: Move, Brush, Eraser, Fill, Line, Rectangle, Ellipse, Eyedropper, Select, Stamp. Each letter (H B E G L R O I M S) picks its tool while the map has focus; in the size box or a dialog the letters type as usual.
+- [ ] **52.2** **Brush latency:** paint fast and slowly with a mouse, and with a pen or touchpad if you have one. The cells should appear under the pointer with no visible lag and no gaps in a fast stroke. Say if a stroke ever lags or skips cells.
+- [ ] **52.3** Brush size with `[` and `]` on your Spanish keyboard (AltGr), and with `,` and `.`: the outline under the pointer grows and shrinks; it stops at 1 and 64. Round tip: size 3 is a plus, 5 a small disc.
+- [ ] **52.4** Pixel-perfect (size 1): a slow diagonal drag gives a clean one-cell line with no doubled corners. Turned off, corners appear.
+- [ ] **52.5** Line, Rectangle and Ellipse show a preview while dragging and are painted on release; Shift keeps a rectangle square and an ellipse round; Filled switches between outline and solid.
+- [ ] **52.6** Fill on a large area (a whole 4096 × 4096 map, or most of the synthetic one): the page stays responsive (you can pan while it works) and the fill appears within about a third of a second.
+- [ ] **52.7** Eyedropper (I): click a painted cell and you're back on the tool you had, painting with that terrain.
+
+**Selection, copy and paste**
+- [ ] **52.8** Select (M): drag a box; drag inside it to move the cells; Enter puts them down, Escape puts them back. Delete makes the box unpainted.
+- [ ] **52.9** Ctrl+C on one map, then Ctrl+V on another (in another pane, and in another window): the cells arrive with the same terrains, though the second map numbers them differently. A selection larger than 512 × 512 cells can be pasted in the same window only.
+
+**Undo**
+- [ ] **52.10** Ctrl+Z undoes a whole stroke (not cell by cell), Ctrl+Y and Ctrl+Shift+Z redo, only while the map has focus. **Check that Edge doesn't take Ctrl+Y for itself** on your computer.
+- [ ] **52.11** In the size box, Ctrl+Z undoes your typing, not the map. With the Undo toast showing (delete a card), Alt+Z brings the card back and leaves the map as it is.
+- [ ] **52.12** Take over editing in a second pane: the first pane's undo steps are gone (they'd undo over the other's work). Reload: the steps are gone too, like text undo.
+
+**Terrains and stamps**
+- [ ] **52.13** The built-in terrains look like what their names say, in every style: grassland, forest, jungle, desert, steppe, tundra, snow, swamp, rock, mountains, sand, farmland, shallow water, lake. Their colours are data (`app/map_data/terrains.json`): say which to change.
+- [ ] **52.14** Where two terrains meet, the higher-priority one's colours spread a little into the other (a fine checker); land beside water gets a sand-coloured shore and water beside land a pale foam line. Say if an edge looks wrong.
+- [ ] **52.15** ⋯ beside the terrain list: New terrain (a name, 3 to 6 colours, priority, water, an outline, an optional PNG pattern up to 32 × 32). It appears under "This world's" and paints. Edit it: every map using it redraws. Deleting it is refused while a map uses it.
+- [ ] **52.16** Stamps: S, pick one, click: it stands on the clicked cell. Alt+click takes the top one away. Scatter: drag to scatter it, with density and spacing; dragging over the same place again adds nothing. Random flip mirrors some.
+- [ ] **52.17** Upload a stamp of your own (a PNG up to 128 × 128; one pixel is one cell): it's listed under "This world's" and can be placed. A stamp in use can't be deleted.
+
+**Saving**
+- [ ] **52.18** The pane's header says Unsaved after a stroke and Saved about a second and a half after you stop. Switch to another window: it saves at once.
+- [ ] **52.19** Paint, then close the tab within a second: the browser asks before leaving; stay or leave, and the stroke is on disk when you open the map again.
+- [ ] **52.20** In your OneDrive folder: after a few strokes, only the region files you painted in (`maps/<map id>/ground/r.x.y.bin`) change, and OneDrive syncs them without conflict copies.

@@ -40,7 +40,9 @@ export function pixelPerfect(path) {
 
 // A brush tip of `size` cells across, as rows of cells around the cell under
 // the pointer: [{ dy, x0, x1 }] (x0 and x1 included, counted from that cell).
-// Round: the cells whose middle is inside a circle of that width.
+// Round: the cells whose middle is inside a circle a little narrower than
+// that width, so a round tip of 3 is a plus, not a square (the usual pixel-art
+// shapes: 1, 4, 5, 12, 21… cells for sizes 1 to 5).
 const tips = new Map();
 export function tipSpans(size, round = false) {
   const key = size * 2 + (round ? 1 : 0);
@@ -50,11 +52,11 @@ export function tipSpans(size, round = false) {
   if (!round) {
     for (let j = 0; j < size; j += 1) spans.push({ dy: j - lead, x0: -lead, x1: size - 1 - lead });
   } else {
-    const middle = (size - 1) / 2, reach = (size / 2) ** 2;
+    const middle = (size - 1) / 2, reach = (size / 2) ** 2 - size / 4;   // quarters: exact in binary
     for (let j = 0; j < size; j += 1) {
       let first = -1, last = -1;
       for (let i = 0; i < size; i += 1) {
-        if ((i - middle) ** 2 + (j - middle) ** 2 < reach) {
+        if ((i - middle) ** 2 + (j - middle) ** 2 <= reach) {
           if (first < 0) first = i;
           last = i;
         }
@@ -86,7 +88,9 @@ export function ellipseSpans(ax, ay, bx, by, filled = false) {
   const a = (x1 - x0 + 1) / 2, b = (y1 - y0 + 1) / 2, cx = x0 + a, cy = y0 + b;
   const rows = [];
   for (let y = y0; y <= y1; y += 1) {
-    const t = 1 - ((y + 0.5 - cy) / b) ** 2;
+    // The one or two rows through the middle reach the box's sides, so the shape
+    // always touches all four (a flat ellipse sampled at its rows' middles wouldn't).
+    const t = Math.abs(y + 0.5 - cy) <= 0.5 ? 1 : 1 - ((y + 0.5 - cy) / b) ** 2;
     const half = a * Math.sqrt(Math.max(0, t));
     // Never empty: the box's own height says this row is part of the shape.
     const left = Math.min(Math.ceil(cx - half - 0.5), Math.floor(cx - 0.5));

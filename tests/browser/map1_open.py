@@ -3,11 +3,11 @@ painted cells pixel for pixel, and its view can be moved about. In a throwaway
 world: the sidebar has a Maps group and New map asks for a name and a size; a
 painted map (its chunks stored through the API, two terrains written into the
 scratch data, since painting and the terrain library come in the next phase)
-draws each cell as a whole number of pixels in its terrain's colour, with no
+draws each cell as a whole number of pixels in one colour of its terrain's ramp, with no
 smoothing, and unpainted cells as paper; plus and minus walk the zoom steps;
 below 100% a pixel takes the terrain most of its cells have; the wheel zooms
 where the pointer is, Ctrl and the wheel too, and a sideways scroll pans;
-dragging (also with the middle button) and the arrow keys pan, and the map
+dragging with the Move tool (also with the middle button) and the arrow keys pan, and the map
 can't be lost off the edge; 0 fits it; the minimap shows when part of the map
 is out of view and moves the view; the cell grid; the view and the grid are
 kept across a reload. The same map in a second pane and in a second window
@@ -47,11 +47,14 @@ api.patch(f"/api/worlds/{world}", json={"style": "ember-tide"}).raise_for_status
 W = f"/api/worlds/{world}"
 results = []
 
-A, B = [64, 128, 192], [112, 160, 64]   # the middle of each terrain's ramp, as R, G, B
 TERRAINS = {"terrains": [
     {"id": "terrain-a", "name": "Terrain A", "ramp": ["#204060", "#3060a0", "#4080c0", "#60a0e0"]},
     {"id": "terrain-b", "name": "Terrain B", "ramp": ["#305020", "#508030", "#70a040", "#90c050"], "priority": 1},
 ]}
+# Since Phase 3 a terrain is textured: each cell takes one colour of its ramp
+# (map/terrain.js). A and B are those colours, as [R, G, B].
+ramp = lambda terrain: [[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in terrain["ramp"]]  # noqa: E731
+A, B = ramp(TERRAINS["terrains"][0]), ramp(TERRAINS["terrains"][1])
 
 
 def check(name, ok, detail=""):
@@ -185,7 +188,7 @@ try:
         check("an unpainted map is a sheet of paper on the pane", inside[3] == 255 and outside[3] == 0, f"{inside} {outside}")
         paper = rgb(inside)
 
-        # --- a painted map: each cell whole pixels in its terrain's colour ---
+        # --- a painted map: each cell whole pixels in one colour of its terrain's ramp ---
         page.evaluate(f"worldbuilder.workspace.open('map', '{painted}', {{ focus: true }})")
         page.wait_for_function(f"worldbuilder.workspace.activeKey() === 'map:{painted}'")
         check("the painted map loads", settled() and state()["summary"] == "600 × 300 cells", str(state()))
@@ -193,9 +196,9 @@ try:
         settled()
         c = cell(5, 5)
         around = [cell(4, 5)["first"], cell(6, 5)["first"], cell(5, 4)["first"], cell(5, 6)["first"]]
-        check("at 400% a cell is 4 by 4 pixels of its terrain's colour, with nothing blended at its edges",
-              rgb(c["first"]) == B and rgb(c["last"]) == B and rgb(c["left"]) == A and rgb(c["above"]) == A
-              and all(rgb(n) == A for n in around), f"{c} {around}")
+        check("at 400% a cell is 4 by 4 pixels of one colour of its terrain's ramp, with nothing blended inside it",
+              rgb(c["first"]) in B and c["last"] == c["first"] and rgb(c["left"]) in A and rgb(c["above"]) in A
+              and all(rgb(n) in A for n in around), f"{c} {around}")
         check("an unpainted cell shows the paper", rgb(cell(10, 10)["first"]) == paper and rgb(cell(10, 10)["last"]) == paper, str(cell(10, 10)))
 
         # --- zoom: the steps, by keyboard ---
@@ -214,11 +217,11 @@ try:
         settled()
         most, tie = cell(20, 20), cell(30, 30)
         check("at 50% a pixel takes the terrain most of its four cells have, never a mix",
-              rgb(most["first"]) == B and rgb(tie["first"]) == A and rgb(cell(22, 20)["first"]) == A, f"{most} {tie}")
+              rgb(most["first"]) in B and rgb(tie["first"]) in A and rgb(cell(22, 20)["first"]) in A, f"{most} {tie}")
         page.evaluate(f"{VIEW}.renderer.centreOn(300, 150, 0.125)")
         settled()
         far = cell(200, 140)
-        check("at 12.5% the picture is still there (the chunk of Terrain B is a block of its colour)", rgb(far["first"]) == B, str(far))
+        check("at 12.5% the picture is still there (the chunk of Terrain B is a block of its colour)", rgb(far["first"]) in B, str(far))
 
         # --- zoom with the wheel, at the pointer ---
         page.evaluate(f"{VIEW}.renderer.centreOn(40, 40, 2)")
@@ -250,6 +253,9 @@ try:
         page.wait_for_timeout(350)
 
         # --- pan: drag, middle button, arrows; never lost ---
+        # Since Phase 3 the main button paints; the Move tool (H) makes it pan.
+        page.evaluate(f"{VIEW}.canvas.focus()")
+        page.keyboard.press("h")
         s0 = state()
         page.mouse.move(*point)
         page.mouse.down()
@@ -301,7 +307,7 @@ try:
         settled()
         ruled = line()
         check("Cell grid rules a line between cells and shows as pressed",
-              rgb(plain) == A and rgb(ruled) != A and page.locator(".pane.is-active .map-view button", has_text="Cell grid").get_attribute("aria-pressed") == "true",
+              rgb(plain) in A and rgb(ruled) not in A and page.locator(".pane.is-active .map-view button", has_text="Cell grid").get_attribute("aria-pressed") == "true",
               f"{plain} {ruled}")
 
         # --- kept across a reload ---
@@ -332,7 +338,7 @@ try:
         done = page.evaluate(PANE.format(0) + ".paint([{ x: 100, y: 100, terrain: 2 }, { x: 101, y: 100, terrain: 1 }])")
         settled(0)
         check("only the editing pane can change cells, and shows the change at once",
-              refused == 0 and done == 2 and rgb(cell(100, 100, 0)["first"]) == B and rgb(cell(101, 100, 0)["first"]) == A
+              refused == 0 and done == 2 and rgb(cell(100, 100, 0)["first"]) in B and rgb(cell(101, 100, 0)["first"]) in A
               and rgb(cell(100, 100, 1)["first"]) == paper, f"{refused} {done} {cell(100, 100, 0)} {cell(100, 100, 1)}")
         check("nothing is on the server until it's saved", cell_on_server(painted, 100, 100) is None)
         saved = page.evaluate(PANE.format(0) + ".save()")
@@ -340,7 +346,7 @@ try:
         settled(1)
         check("saving stores the chunk, and the pane looking on shows it",
               saved is True and cell_on_server(painted, 100, 100) == 2 and cell_on_server(painted, 101, 100) == 1
-              and rgb(cell(100, 100, 1)["first"]) == B and rgb(cell(101, 100, 1)["first"]) == A, f"{saved} {cell(100, 100, 1)}")
+              and rgb(cell(100, 100, 1)["first"]) in B and rgb(cell(101, 100, 1)["first"]) in A, f"{saved} {cell(100, 100, 1)}")
 
         # --- taking over: what wasn't saved goes out first ---
         page.evaluate(PANE.format(0) + ".paint([{ x: 110, y: 100, terrain: 2 }])")

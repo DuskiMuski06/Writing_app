@@ -434,10 +434,10 @@ test("terrainWindow", () => {
   assert.equal(w[3], 0);
   const edge = m.terrainWindow(250, 185, 32);
   assert.equal(edge.length, 1024);
-  assert.equal(edge[6 * 32 + 5], 8);     // (255, 191)
-  assert.equal(edge[6 * 32 + 6], 0);     // past the stored width
-  assert.equal(edge[7 * 32 + 0], 0);     // past the stored height
-  assert.equal(edge.reduce((a, b) => a + b, 0), 8);
+  // (255, 191) is in the padding of the last chunks, not the map: it reads as
+  // outside, whatever the padding holds (2026-11-15; it used to read through).
+  assert.equal(edge[6 * 32 + 5], 0);
+  assert.equal(edge.reduce((a, b) => a + b, 0), 0);
   const full = m.terrainWindow(0, 0, 64);
   assert.equal(full[10 * 64 + 20], 5);
   const far = m.terrainWindow(256, 0, 64);

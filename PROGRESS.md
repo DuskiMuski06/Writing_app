@@ -6118,7 +6118,7 @@ Written for Jose, 2026-11-11. Branch `panes`, from `master` at `ba5bb47`, not me
 
 Two parts, from a written brief of 2026-11-11: (A) make the existing views faster with nothing else changed, and (B) maps painted in the app as pixel art, linked to cards and to the timeline. Phases 0 to 7, one or more commits per phase, the user's go-ahead between phases. The plan and the user's decisions are in `MAPS_PLAN.md` (Phase 0, 2026-11-11). Branch `maps-performance` from `master` at `4674f56`, which is `panes` merged by fast-forward on 2026-11-12 at the user's word ("Merge panes, then branch"). Not merged: merges are the user's call.
 
-> **Status (2026-11-14):** Phase 2's pane has been run in Edge and its faults fixed; every Phase 2 target is met ("Phase 2: verified in Edge", below). The user's answers to the open questions of Phases 1 and 2 are applied or scheduled there too. Phase 3 (painting) is being built.
+> **Status (2026-11-15):** Phase 3 (painting) built and committed; every Phase 3 target met in headless Edge ("Phase 3: measured", below). Phase 4 (elevation and water) is next.
 
 ### Steps
 | Step | Commit | Status |
@@ -6126,7 +6126,7 @@ Two parts, from a written brief of 2026-11-11: (A) make the existing views faste
 | Phase 0. Survey and plan (`MAPS_PLAN.md`) | in Phase 1's commit | done 2026-11-11 |
 | Phase 1. Performance groundwork | `f95bd3b` | done 2026-11-12 |
 | Phase 2. Map storage and engine | `d3153b6` | built 2026-11-13; run in Edge and fixed 2026-11-14 |
-| Phase 3. Painting | | being built |
+| Phase 3. Painting | `d8d01aa` (the user's checkpoint of the work in progress, 2026-11-14) and this commit | done 2026-11-15 |
 | Phases 4–7 | | |
 
 ### Module → tests and Edge checks (started here; every new module is added)
@@ -6149,6 +6149,10 @@ There was no single table before: each job's brief carried its own. This one cov
 | `static/js/map/renderer.js`, `map/view.js`, `kinds/map.js`, `workers/mapchunks.js` (new); `workspace.css`, `partials/icons.html`, `trash.js`, `app.js` | none: they need a page | `map1_open` | `map_speed` |
 | `tests/synthetic_world.py` (`--map`) | | builds the map `map1_open` and `map_speed` open | |
 | `static/css/effects.css` (the glass styles' blur on graph cards) | | `f6_graph`, `styles_extremes` | `f6_speed` |
+| `app/map_library.py`, `app/map_data/*.json`, `storage/map_library.py` (new, Phase 3); `routes/maps.py` (library, terrain table, stamps), `storage/maps.py` (`patch_stamps`), `storage/paths.py`, `storage/restore.py` (library files), `maps.py` (`Stamp`, a terrain's pattern) | `test_map_library` (new), `test_maps`, `test_restore`, `test_backups` | `map2_paint` (new) | |
+| `static/js/map/terrain.js` (new: how cells look) | `test_map_render` (new; `tests/js/map_render_test.mjs`, golden grids in `tests/fixtures/map_render/`), `test_map_js` (the downsample) | `map1_open`, `map2_paint`, `map0_styles` | `map_speed` |
+| `static/js/map/tools.js`, `map/undo.js` (new); `map/model.js` | `test_map_js` (`tests/js/map_tools_test.mjs`, new; `map_test.mjs`) | `map2_paint` | |
+| `static/js/map/editor.js`, `map/stamps.js`, `map/library.js`, `workers/mapfill.js` (new); `map/renderer.js`, `map/view.js`, `workers/mapchunks.js`, `kinds/map.js`, `workspace.css` (the tool row) | none: they need a page | `map2_paint` (new), `map0_styles` (new; all four styles), `map1_open` | `map_speed` |
 
 ### Phase 1: baseline (before any change, 2026-11-12)
 Measured on the code at `4674f56`, served from a git worktree, on scratch data: a copy of the worlds folder plus the synthetic world (2,012 cards; built once this job, 73 s with its manuscript, kept and copied). Headless Edge, mains power. Two gaps were filled first, as the plan said: nothing measured the sidebar (new script `tests/browser/pf1_speed.py`), and `f6_speed` reported a graph of 0 cards. **`f6_speed`'s fault:** a layout of more than 100 cards shows its progress in the message box, and the script took that box for a finished drawing. It now waits for the drawing, and also pans at 100% zoom.
@@ -6484,3 +6488,100 @@ Before any painting code, `map1_open` and `map_speed` had their first runs (head
 | **Total** | **about 217 s** | |
 
 Not run: the fast tier (it runs at Phase 3's end, over these changes too), `styles_extremes` and `f6_oldtree` (the blur change moves nothing; both run in the full tier), every other Edge check.
+
+### Phase 3: as built (2026-11-14 and 15)
+
+**How the cells look** (`map/terrain.js`, new; pure arithmetic, run on the page, in the workers and under Node).
+- **Order of the rules for a pixel:** unpainted is clear (the sheet shows); a shoreline (land with water above, below, left or right takes the shore colour; water with land there takes the foam colour); an edge (a cell with a higher-priority terrain among its 8 neighbours takes that terrain's outline colour if it has one, otherwise a 2 × 2 ordered dither mixes in one, two or three pixels in four of the other terrain, by how many neighbours are it); otherwise the texture.
+- **Texture:** a colour of the terrain's own ramp, picked by a hash of the cell's place and the map's seed, weighted toward the middle (a 5-colour ramp: 1, 3, 8, 3, 1 sixteenths); or the terrain's pattern, repeated at `(x mod w, y mod h)`.
+- **Below 100%** a pixel takes the terrain most of its cells have (as in Phase 2), then the same rules run on those pixels.
+- **Deterministic:** the same cells, seed and terrains always give the same pixels; golden 16 × 16 grids pin it (`tests/fixtures/map_render/`).
+
+**Drawing** (`map/renderer.js`).
+- Workers make tiles by those rules from the cells under each tile and one pixel round it (edges depend on neighbours).
+- **A stroke is drawn on the page itself:** the tiles it touches, at the zoom in view and at the minimap's level, have just the changed pixels redrawn before the next frame (up to 12 tiles; more, and the workers make them again). Other zooms are marked stale. A tile a worker was making from the cells as they were is made again.
+- **Stamps** are a layer of their own tiles over the ground (`map/stamps.js`, new): drawn on the page the first time they're in view, at most 4 ms of a frame each frame, found with the shared spatial grid, kept in a 24 MB cache. A stamp stands with its foot on its cell, and one further down the map is drawn in front. A stamp whose picture is missing (deleted, or the synthetic map's) is a plain outline.
+
+**The library** (`app/map_library.py`, `storage/map_library.py`, new; `app/map_data/terrains.json`, `stamps.json`).
+- **Built-in terrains (14)** and **built-in stamps (16)** are the app's own data, never copied into a world: peaks (2), hills (2), trees (3), settlements of four sizes, ruins, towers (2), bridges (2), each drawn in its data as rows of letters. Their colours are data, not code; checklist 52.13 asks which to change.
+- **A world's own terrains:** name, a ramp of 3 to 6 colours, priority, water, an optional outline, an optional PNG pattern up to 32 × 32. **Its own stamps:** a PNG up to 128 × 128, one pixel a cell. Both are checked as card images are (header, then a full decode), must be PNG, at most 1 MB, and are stored under a name the app makes up.
+- **Deleting** a terrain a map's table names, or a stamp placed on a map, is refused with the maps' names. Built-in ones can't be changed.
+- **A map's terrain table** (`POST /maps/{id}/terrains`, the endpoint Phase 2 left out): a terrain joins it the first time it's painted with; the table only grows, so a cell's number keeps its meaning.
+- **Stamps are saved a few at a time** (`POST /maps/{id}/stamps`, add and remove by id) instead of the whole `overlays.json`; the whole-file PUT stays for Phase 5.
+- **Restore** has a rule for each new file (`stamps.json` against its model; patterns and stamps by their name rule). Backups carry them already.
+
+**Painting** (`map/editor.js`, `map/tools.js`, `map/undo.js`, `map/library.js`, `workers/mapfill.js`, new).
+- **Tools, with their letters:** Move H, Brush B, Eraser E, Fill G, Line L, Rectangle R, Ellipse O, Eyedropper I, Select M, Stamp S. A row under the toolbar shows the chosen tool's options; only the view that edits shows it.
+- **Brush and eraser:** size 1 to 64 (`[` `]` and `,` `.`; AltGr is accepted for the brackets), square or round tip, pixel-perfect at size 1 (an L's corner is put back as it was before the stroke). Shift and click draws a straight line from the last point.
+- **Line, rectangle and ellipse** (outline or filled; Shift keeps them square or round) show a preview and are painted on release; an outline uses the brush's tip.
+- **Fill:** 4-connected, in a worker, on a copy of the terrain plane; the page is free meanwhile.
+- **Eyedropper:** picks a cell's terrain and goes back to the tool before it (an unpainted cell picks the eraser).
+- **Select:** drag a box; drag inside it to move the cells (their place becomes unpainted); Enter puts floating cells down, Escape puts them back; Delete; Ctrl+C, Ctrl+X, Ctrl+V. **Paste between maps** carries terrain ids, not numbers, so the cells keep their terrains in a map whose table differs. It works in the same window and, for up to 512 × 512 cells, in another window (through the browser's storage).
+- **Stamps:** click to place; Alt and click takes the top one away; Scatter places one stamp per square of `spacing` cells under the brush, where a seeded hash says (density, a place in the square, a flip), so going over an area again adds nothing; Alt and drag takes away what's under the brush.
+- **Undo:** a step per stroke or edit holding only the changed cells (chunk, cell number, old, new), or the two whole chunks where that's smaller; **a budget of 32 MB**, the oldest steps dropped past it (the newest is kept whatever its size). Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z only while the map has focus; a text field keeps its own Ctrl+Z; Alt+Z stays the app's Undo toast. The stack is cleared when another view takes over editing, and lost on a reload.
+- **Saving:** dirty chunks and stamp changes are saved 1.5 s after the last change (not during a stroke or a move), at once when the window loses focus, when the map is closed, and as the page goes (`keepalive`, when what's unsaved is at most 16 chunks and 60 KB; otherwise the browser's "leave the page?" question gives the save its time). The pane's header shows Unsaved, Saving…, Saved, or an error with Retry, as other views do.
+
+**Shortcuts checked against the code** (one grep of every key handler): the global ones are Ctrl+K, Ctrl+. on a marked name in text, Alt+Shift+PageUp/PageDown, Alt+Z, and two that live only while the gallery or the plan board is open. The map's keys act only on the focused map canvas of the pane that edits. No conflicts. Whether Edge lets the page have Ctrl+Y is checklist 52.10.
+
+**Faults found by the tests written this phase, all fixed in the app:**
+- a round tip of 3 was a full square (the corners' middles fell inside the circle); round tips are now 1, 4, 5, 12, 21… cells for sizes 1 to 5;
+- a filled ellipse two cells high and 8 or more wide didn't reach the ends of its box;
+- `MapModel.window` read the padding past the map's edge as map cells;
+- moving the pointer over the map without painting kept postponing the autosave;
+- the first stroke with a terrain new to the map dropped the pointer's moves while its table was updated.
+
+**How the work was split:** four Sonnet agents wrote, from written briefs, the library's pytest file and the fixes to section 12 of `test_maps`, the Node tests and golden grids, and the two Edge checks; I reviewed each. The Node agent found the first three faults above. One measuring fault was the check's own: the stroke-latency probe counted its pixel readback.
+
+### Phase 3: deviations from the brief and the plan, and why
+| What | Brief or plan | Built | Why |
+|---|---|---|---|
+| Two more letters | B, E, G, L, R, O, I, M | also H (Move) and S (Stamp) | the main button now paints, so panning needed a tool; stamps needed one. No conflicts |
+| Panning | drag pans (Phase 2) | the middle button, the Move tool, Space held, or a pane that only looks | the main button is the tool's |
+| Built-in terrains and stamps | "per World" | the app's data, the same in every world; a world's own are per world | colours can be tuned without touching anyone's files; a built-in id must never be removed (a cell using it would draw in a plain colour) |
+| Stamp saves | whole `overlays.json` (Phase 2) | add and remove by id | moving one stamp of 20,000 needn't rewrite 1.9 MB |
+| Paste between windows | "also between maps" | any pane of a window; another window up to 512 × 512 cells | the browser's storage is the only channel between windows without a server round trip |
+| Eraser | | terrain only; stamps go with Alt in the Stamp tool | erasing a field shouldn't take trees off by surprise |
+| `app/map_library.py` | Phase 3 (plan) | as planned, with `storage/map_library.py` beside it | the routes stay thin, as elsewhere |
+| A pattern's clear pixels | | take the ramp's middle colour | a terrain has no clear cells |
+| Elevation | | not painted yet; a moved or pasted selection carries it | Phase 4 |
+
+### Phase 3: measured
+Headless Edge, Ember Tide, 2026-11-15. These are script times, not what a screen shows (checklist 52.2 and 52.6).
+
+| What | Measured | Target |
+|---|---|---|
+| A brush move to the frame that shows it (60 moves, size 1) | median 3.2 ms, worst 7.3 ms | under 16 ms: **met** |
+| The blended and shaded result | drawn in that same frame: a stroke's tiles are redrawn by the full rules before it | under 50 ms: **met** |
+| Fill of a clear 1024 × 1024 map (1,048,576 cells): every cell set; drawn | 116 ms; 151 ms (95 to 116 and 133 to 151 over three runs); longest gap between frames 28 to 35 ms; no long task | under 300 ms, UI responsive: **met** |
+| 1,000,000 cells' flood fill itself, under Node | 6 ms | |
+| Save after a typical stroke (one chunk, over HTTP) | median 49 ms, 95th percentile 59 ms | under 100 ms: **met** |
+| The 4096² map with textured tiles: pan at every step | 143 to 145 frames a second; 95th percentile 7.1 to 13.9 ms (it was 7.1 to 8.0 with flat colours); worst 28 ms | 55 a second, 95th under 25 ms: **met** |
+| Open: something to see; everything | 801 ms; 835 ms | 1,500; 4,000 ms: **met** |
+| Memory | at most 173 MB | 300 MB: **met** (a sum, as in Phase 2) |
+| The sheet against the pane behind it, largest channel difference | Classic 31, Ember Tide 14, Mirage Dusk 17, Weathered Folio 15 | different in all four (`map0_styles`) |
+
+### Phase 3: open questions
+1. **The built-in colours** (14 terrains, the shore and foam, 16 stamps) are a first pass. Checklist 52.13 asks you which to change; they're data in `app/map_data/`.
+2. **The sheet in Ember Tide** differs from the pane behind it by 14 in its largest channel. It is told apart by the map's border line, but it is faint; say if you want it stronger.
+
+### Phase 3: tests
+**Budget: about 10 minutes, by your choice of 2026-11-15** (asked at about 2 minutes, before building the two Edge checks). **Spent: about 545 s (9 minutes).**
+
+| Run | Time | Result |
+|---|---|---|
+| `test_map_library` (new) and `test_maps` while they were written (Sonnet agent, over two sessions) | 55 s | 66 and 114 passed; no server fault found |
+| `tests/js/map_tools_test.mjs`, `map_render_test.mjs` (new) while written (Sonnet agent) | 15 s | 36 and 16 tests; three faults found in the app (above) |
+| The pattern tests after one fix; the three Node files after the three fixes | 15 s | passing |
+| A throwaway probe of painting in Edge | 10 s | it worked first time, no page errors |
+| `map_speed` with textured tiles | 25 s | the table above |
+| `map2_paint` (new) and `map0_styles` (new) while written (Sonnet agent: three and two runs) | 93 s | `map0_styles` 33 of 33; `map2_paint` ran to case 11 |
+| `map2_paint`, three runs | 122 s | 44 passed and stopped (the check opened the Stamps menu without the Stamp tool); 48 of 49 (the probe counted its own readback); **49 of 49** |
+| **Phase end:** `map1_open` (changed: textured cells, the Move tool), `map0_styles` | 25 s | **44 of 44; 33 of 33** |
+| **Phase end:** fast tier | 185 s | **892 passed** (820 before: 66 in `test_map_library`, 4 in `test_maps` for the crop, 1 each running `map_tools_test.mjs` and `map_render_test.mjs`) |
+| **Total** | **about 545 s (9 minutes)** | |
+
+**Deliberately not run:**
+- `map2_paint` again at the phase end: its last run was on the final code.
+- `b1_backups`, `b2_restore`, `b5_export`: the library's files are covered by `test_map_library` (a backup holds them) and `test_restore` rules; their pages didn't change.
+- `f6_*`, the timeline and sidebar checks: nothing they look at changed.
+- The slow pytest tests and every other Edge check: the full tier.

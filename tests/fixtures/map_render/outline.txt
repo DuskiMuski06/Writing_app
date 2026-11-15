@@ -1,0 +1,25 @@
+a #405060
+b #304050
+c #203040
+d #506070
+e #102030
+f #000000
+g #206020
+h #40a040
+
+abcbbabbabdbcacb
+baaabaaccaabadbb
+bacbbabdbeababba
+abbaebbbbbebccaa
+babbbffffffabbcc
+cbbedfghhhfbdaba
+cdccbfhhggfbdaab
+aabdcfggggfaacab
+bcbacfggghfbabab
+cbacbffffffacbbb
+bbcaabdabaaacaeb
+bbabbbaabacbabbb
+bfffaacbccacccbc
+bfhfbcabdbbcaabb
+bfffbbbccabacbab
+bbaacbbbbbaabcdb

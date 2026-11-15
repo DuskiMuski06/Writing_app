@@ -1,0 +1,1171 @@
+// Painting a map: the tools, their toolbar, what the pointer and keys do with
+// them, undo, and autosaving. The view (map/view.js) owns the cells, the
+// drawing and moving about; this owns changing things.
+//
+// Tools (letter keys while the map has focus, no modifier):
+//   H move the view   B brush        E eraser      G fill       L line
+//   R rectangle       O ellipse      I eyedropper  M select     S stamp
+// [ and ] (also , and .) make the brush smaller and larger. Ctrl+Z undoes,
+// Ctrl+Y and Ctrl+Shift+Z redo, only while the map has focus: a text field
+// keeps its own Ctrl+Z, and Alt+Z stays the app's one Undo (undo.js).
+//
+// A stroke changes cells in memory at once and the drawing follows in the next
+// frame (renderer.touchCells). Changed chunks are saved 1.5 s after the last
+// change, when the window loses focus, when the map is closed, and as the page
+// goes (a request that outlives it, if what's unsaved is small enough).
+import { api } from "../api.js";
+import { confirmDialog, formDialog } from "../dialogs.js";
+import { announce, h, iconButton } from "../dom.js";
+import { openMenu } from "../menu.js";
+import { renderStatus } from "../status.js";
+import { WorkerPool } from "../workerpool.js";
+import { buildChunkPack, packChunk } from "./format.js";
+import { libraryFor, rampBackground, stampDialog, terrainDialog } from "./library.js";
+import { LAYER_KINDS } from "./model.js";
+import { renderRect } from "./terrain.js";
+import { MAX_BRUSH, ellipseSpans, isCorner, lineCells, rectSpans, scatterAt, tipSpans } from "./tools.js";
+import { Recorder, UNDO_BYTES, UndoStack, applyChanges, changesBytes } from "./undo.js";
+
+export const TOOLS = [
+  { id: "move", key: "h", label: "Move" , hint: "Drag to move the view." },
+  { id: "brush", key: "b", label: "Brush", hint: "Drag to paint. Shift and click draws a straight line from the last point." },
+  { id: "eraser", key: "e", label: "Eraser", hint: "Drag to make cells unpainted." },
+  { id: "fill", key: "g", label: "Fill", hint: "Click to fill the area of one terrain joined to that cell." },
+  { id: "line", key: "l", label: "Line", hint: "Drag from one end to the other." },
+  { id: "rect", key: "r", label: "Rectangle", hint: "Drag from corner to corner; Shift keeps it square." },
+  { id: "ellipse", key: "o", label: "Ellipse", hint: "Drag across it; Shift keeps it round." },
+  { id: "picker", key: "i", label: "Eyedropper", hint: "Click a cell to paint with its terrain." },
+  { id: "select", key: "m", label: "Select", hint: "Drag to select. Drag the selection to move it; Ctrl+C, Ctrl+X, Ctrl+V; Delete; Enter places, Escape cancels." },
+  { id: "stamp", key: "s", label: "Stamp", hint: "Click to place the stamp; Alt and click takes one away." },
+];
+const BY_KEY = new Map(TOOLS.map((tool) => [tool.key, tool.id]));
+const PAINTS = new Set(["brush", "eraser", "line", "rect", "ellipse", "fill"]);
+const SAVE_IDLE = 1500;          // ms after the last change
+const KEEPALIVE_LIMIT = 60_000;  // bytes: browsers cap a request that outlives the page at 64 KB
+const SETTINGS = "worldbuilder:map-tools";
+const CLIPBOARD = "worldbuilder:map-clipboard";
+const CLIPBOARD_STORED = 512 * 512;   // cells: larger selections are copied within this window only
+
+let clipboard = null;            // shared by every map open in this window
+let fillPool = null;
+const fillWorkers = () => (fillPool ??= new WorkerPool(new URL("../workers/mapfill.js", import.meta.url), { name: "map-fill", size: 1 }));
+
+// A short whole number from a string (for scatter ids, which must repeat).
+function stringHash(text) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return hash >>> 0;
+}
+
+const newId = (prefix) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+// Brush sizes the keys step through: one cell at a time while small.
+const SIZES = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64];
+const nextSize = (size, direction) => direction > 0
+  ? SIZES.find((step) => step > size) ?? MAX_BRUSH
+  : [...SIZES].reverse().find((step) => step < size) ?? 1;
+const cssOf = (word) => `rgb(${word & 255}, ${(word >>> 8) & 255}, ${(word >>> 16) & 255})`;
+
+function toBase64(bytes) {
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+function loadSettings() {
+  try {
+    return JSON.parse(localStorage.getItem(SETTINGS) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+export class MapEditor {
+  constructor(view) {
+    this.view = view;
+    const saved = loadSettings();
+    this.tool = TOOLS.some((tool) => tool.id === saved.tool) ? saved.tool : "brush";
+    this.size = Math.max(1, Math.min(MAX_BRUSH, Number(saved.size) || 1));
+    this.round = Boolean(saved.round);
+    this.perfect = saved.perfect !== false;
+    this.filled = saved.filled !== false;
+    this.terrainId = saved.terrain || "grassland";
+    this.stampId = saved.stamp || "tree-conifer";
+    this.scatter = Boolean(saved.scatter);
+    this.density = Math.max(1, Math.min(100, Number(saved.density) || 40));
+    this.spacing = Math.max(2, Math.min(64, Number(saved.spacing) || 6));
+    this.flip = saved.flip !== false;
+    this.undo = new UndoStack({ maxBytes: UNDO_BYTES });
+    this.stroke = null;          // the pointer's work in progress
+    this.selection = null;       // { x, y, w, h } in cells
+    this.floating = null;        // cells lifted or pasted, not yet placed
+    this.hover = null;           // the cell under the pointer
+    this.stampsOut = { add: new Map(), remove: new Set() };   // stamp changes not yet saved
+    this.status = "saved";
+    this.version = 0;            // counts changes, so a prepared save can tell it's still current
+    this.prepared = null;
+    this.library = libraryFor(view.ctx.store.worldId);
+    this.onLibrary = (event) => this.libraryChanged(event.detail);
+    this.library.addEventListener("change", this.onLibrary);
+    this.onBlur = () => { if (this.unsaved) this.saveSoon(0); };
+    window.addEventListener("blur", this.onBlur);
+    this.onPageHide = () => this.sendLeaving();
+    window.addEventListener("pagehide", this.onPageHide);
+    this.build();
+  }
+
+  get model() { return this.view.model; }
+  get renderer() { return this.view.renderer; }
+  get table() { return this.view.doc?.data.terrains || []; }
+  get unsaved() { return Boolean(this.model?.unsaved) || this.stampsOut.add.size + this.stampsOut.remove.size > 0; }
+
+  // --- the toolbar ---
+
+  build() {
+    this.toolButtons = new Map();
+    const group = h("div", { class: "rel-modes map-tool-group", role: "group", "aria-label": "Tools" });
+    for (const tool of TOOLS) {
+      const button = h("button", {
+        type: "button", class: "rel-mode", "aria-pressed": "false", title: `${tool.label} (${tool.key.toUpperCase()}). ${tool.hint}`,
+        "aria-keyshortcuts": tool.key.toUpperCase(),
+      }, tool.label);
+      button.addEventListener("click", () => this.setTool(tool.id));
+      this.toolButtons.set(tool.id, button);
+      group.append(button);
+    }
+
+    // The terrain to paint with.
+    this.terrainSelect = h("select", { class: "map-select", "aria-label": "Terrain" });
+    this.terrainSelect.addEventListener("change", () => this.setTerrain(this.terrainSelect.value));
+    this.swatch = h("span", { class: "map-swatch", "aria-hidden": "true" });
+    this.terrainMenu = iconButton("more", "Terrains", { class: "icon-button", "aria-haspopup": "menu", "aria-expanded": "false" });
+    this.terrainMenu.addEventListener("click", () => this.openTerrainMenu());
+    this.terrainTools = h("div", { class: "map-option" }, this.swatch, this.terrainSelect, this.terrainMenu);
+
+    // The brush.
+    this.sizeInput = h("input", { type: "number", class: "map-number", min: 1, max: MAX_BRUSH, step: 1, value: String(this.size), "aria-label": "Brush size, in cells" });
+    this.sizeInput.addEventListener("change", () => this.setSize(Number(this.sizeInput.value)));
+    this.roundButton = this.toggle("Round tip", () => { this.round = !this.round; this.showOptions(); this.remember(); });
+    this.perfectButton = this.toggle("Pixel-perfect", () => { this.perfect = !this.perfect; this.showOptions(); this.remember(); },
+      "A line one cell wide stays one cell wide where it turns.");
+    this.brushTools = h("div", { class: "map-option" }, h("span", { class: "map-option-label", "aria-hidden": "true" }, "Size"), this.sizeInput, this.roundButton, this.perfectButton);
+    this.filledButton = this.toggle("Filled", () => { this.filled = !this.filled; this.showOptions(); this.remember(); });
+
+    // Stamps.
+    this.stampSelect = h("select", { class: "map-select", "aria-label": "Stamp" });
+    this.stampSelect.addEventListener("change", () => { this.stampId = this.stampSelect.value; this.remember(); this.renderer?.requestDraw(); });
+    this.stampMenu = iconButton("more", "Stamps", { class: "icon-button", "aria-haspopup": "menu", "aria-expanded": "false" });
+    this.stampMenu.addEventListener("click", () => this.openStampMenu());
+    this.scatterButton = this.toggle("Scatter", () => { this.scatter = !this.scatter; this.showOptions(); this.remember(); },
+      "Drag to scatter the stamp over an area as big as the brush.");
+    this.densityInput = h("input", { type: "number", class: "map-number", min: 1, max: 100, step: 1, value: String(this.density), "aria-label": "Scatter density, in percent" });
+    this.densityInput.addEventListener("change", () => { this.density = Math.max(1, Math.min(100, Math.round(Number(this.densityInput.value)) || 40)); this.showOptions(); this.remember(); });
+    this.spacingInput = h("input", { type: "number", class: "map-number", min: 2, max: 64, step: 1, value: String(this.spacing), "aria-label": "Scatter spacing, in cells" });
+    this.spacingInput.addEventListener("change", () => { this.spacing = Math.max(2, Math.min(64, Math.round(Number(this.spacingInput.value)) || 6)); this.showOptions(); this.remember(); });
+    this.flipButton = this.toggle("Random flip", () => { this.flip = !this.flip; this.showOptions(); this.remember(); });
+    this.scatterTools = h("div", { class: "map-option" },
+      h("span", { class: "map-option-label", "aria-hidden": "true" }, "Density %"), this.densityInput,
+      h("span", { class: "map-option-label", "aria-hidden": "true" }, "Spacing"), this.spacingInput, this.flipButton);
+    this.stampTools = h("div", { class: "map-option" }, this.stampSelect, this.stampMenu, this.scatterButton);
+
+    // The selection.
+    const action = (label, run) => {
+      const button = h("button", { type: "button", class: "button ghost small" }, label);
+      button.addEventListener("click", () => { run(); this.view.canvas.focus({ preventScroll: true }); });
+      return button;
+    };
+    this.selectTools = h("div", { class: "map-option" },
+      action("Copy", () => this.copy()), action("Cut", () => this.cut()), action("Paste", () => this.paste()),
+      action("Delete", () => this.eraseSelection()));
+
+    this.undoButton = h("button", { type: "button", class: "button ghost small", "aria-keyshortcuts": "Control+Z" }, "Undo");
+    this.redoButton = h("button", { type: "button", class: "button ghost small", "aria-keyshortcuts": "Control+Y" }, "Redo");
+    this.undoButton.addEventListener("click", () => this.stepBack());
+    this.redoButton.addEventListener("click", () => this.stepForward());
+
+    this.root = h("div", { class: "rel-toolbar map-tools", role: "toolbar", "aria-label": "Painting" },
+      group, this.terrainTools, this.brushTools, this.filledButton, this.stampTools, this.scatterTools, this.selectTools,
+      h("span", { class: "rel-spacer" }), this.undoButton, this.redoButton);
+    this.showTool();
+    this.showOptions();
+    this.showUndo();
+  }
+
+  toggle(label, run, title = "") {
+    const button = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "false", title: title || null }, label);
+    button.addEventListener("click", run);
+    return button;
+  }
+
+  remember() {
+    try {
+      localStorage.setItem(SETTINGS, JSON.stringify({
+        tool: this.tool, size: this.size, round: this.round, perfect: this.perfect, filled: this.filled, terrain: this.terrainId,
+        stamp: this.stampId, scatter: this.scatter, density: this.density, spacing: this.spacing, flip: this.flip,
+      }));
+    } catch {
+      // Only a convenience: the next map starts with the defaults.
+    }
+  }
+
+  showTool() {
+    for (const [id, button] of this.toolButtons) {
+      button.classList.toggle("is-on", id === this.tool);
+      button.setAttribute("aria-pressed", String(id === this.tool));
+    }
+    const tool = this.tool;
+    this.terrainTools.hidden = !(PAINTS.has(tool) && tool !== "eraser") && tool !== "picker";
+    this.brushTools.hidden = !["brush", "eraser", "line", "rect", "ellipse"].includes(tool) && !(tool === "stamp" && this.scatter);
+    this.perfectButton.hidden = !["brush", "eraser"].includes(tool);
+    this.filledButton.hidden = !["rect", "ellipse"].includes(tool);
+    this.stampTools.hidden = tool !== "stamp";
+    this.scatterTools.hidden = !(tool === "stamp" && this.scatter);
+    this.selectTools.hidden = tool !== "select";
+    this.view.surface.dataset.tool = tool;
+  }
+
+  showOptions() {
+    const press = (button, on) => {
+      button.setAttribute("aria-pressed", String(on));
+      button.classList.toggle("is-on", on);
+    };
+    press(this.roundButton, this.round);
+    press(this.perfectButton, this.perfect);
+    press(this.filledButton, this.filled);
+    press(this.scatterButton, this.scatter);
+    press(this.flipButton, this.flip);
+    this.perfectButton.disabled = this.size !== 1;
+    this.sizeInput.value = String(this.size);
+    this.densityInput.value = String(this.density);
+    this.spacingInput.value = String(this.spacing);
+    this.showTool();
+    this.renderer?.requestDraw();
+  }
+
+  showUndo() {
+    this.undoButton.disabled = !this.undo.canUndo;
+    this.redoButton.disabled = !this.undo.canRedo;
+  }
+
+  // The library's terrains and stamps in their two lists.
+  fillLists() {
+    const terrains = this.library.terrains;
+    const option = (item) => h("option", { value: item.id }, item.name);
+    const groups = (items, builtinLabel) => {
+      const builtin = items.filter((item) => item.builtin), own = items.filter((item) => !item.builtin);
+      return [h("optgroup", { label: builtinLabel }, builtin.map(option)), own.length ? h("optgroup", { label: "This world's" }, own.map(option)) : null];
+    };
+    this.terrainSelect.replaceChildren(...groups(terrains, "Built-in").filter(Boolean));
+    if (!this.library.terrain(this.terrainId)) this.terrainId = terrains[0]?.id || "";
+    this.terrainSelect.value = this.terrainId;
+    this.showSwatch();
+    const stamps = this.library.stamps;
+    const byGroup = new Map();
+    for (const stamp of stamps.filter((s) => s.builtin)) {
+      if (!byGroup.has(stamp.group)) byGroup.set(stamp.group, []);
+      byGroup.get(stamp.group).push(stamp);
+    }
+    const own = stamps.filter((s) => !s.builtin);
+    this.stampSelect.replaceChildren(...[...byGroup].map(([label, items]) => h("optgroup", { label }, items.map(option))),
+      ...(own.length ? [h("optgroup", { label: "This world's" }, own.map(option))] : []));
+    if (!this.library.stamp(this.stampId)) this.stampId = stamps[0]?.id || "";
+    this.stampSelect.value = this.stampId;
+  }
+
+  showSwatch() {
+    const terrain = this.library.terrain(this.terrainId);
+    this.swatch.style.background = terrain ? rampBackground(terrain.ramp) : "none";
+  }
+
+  // --- choosing ---
+
+  setTool(id) {
+    if (this.tool === id) return;
+    this.commitFloating();
+    if (id !== "picker") this.beforePicker = null;
+    this.tool = id;
+    this.showTool();
+    this.remember();
+    this.renderer?.requestDraw();
+    const tool = TOOLS.find((t) => t.id === id);
+    announce(`${tool.label}. ${tool.hint}`);
+  }
+
+  setSize(size) {
+    this.size = Math.max(1, Math.min(MAX_BRUSH, Math.round(size) || 1));
+    this.showOptions();
+    this.remember();
+  }
+
+  setTerrain(id) {
+    if (!this.library.terrain(id)) return;
+    this.terrainId = id;
+    this.terrainSelect.value = id;
+    this.showSwatch();
+    this.remember();
+  }
+
+  // The number cells of a terrain hold on this map. A terrain the map hasn't used
+  // yet joins its table first (the server's; the table only ever grows).
+  async valueOf(terrainId) {
+    const at = this.table.indexOf(terrainId);
+    if (at >= 0) return at + 1;
+    const doc = await api.post(`${this.view.url}/terrains`, { terrain: terrainId });
+    this.view.doc = doc;
+    this.view.ctx.store.setDocument(doc, this.view);
+    // An entry added at the end: nothing drawn so far changes, so no tile is made again.
+    this.renderer.style = this.view.compileStyle();
+    return this.table.indexOf(terrainId) + 1;
+  }
+
+  // --- library menus ---
+
+  openTerrainMenu() {
+    const terrain = this.library.terrain(this.terrainId);
+    const own = terrain && !terrain.builtin;
+    openMenu(this.terrainMenu, [
+      { label: "New terrain…", icon: "plus", onSelect: () => this.newTerrain() },
+      { label: own ? `Edit “${terrain.name}”…` : "Edit terrain… (built-in terrains can't be changed)", icon: "pen", disabled: !own, onSelect: () => this.editTerrain(terrain) },
+      { label: own ? `Delete “${terrain.name}”…` : "Delete terrain…", icon: "trash", danger: true, disabled: !own, onSelect: () => this.deleteTerrain(terrain) },
+    ], { label: "Terrains" });
+  }
+
+  async newTerrain() {
+    const terrain = await terrainDialog(this.library);
+    if (terrain) this.setTerrain(terrain.id);
+  }
+
+  async editTerrain(terrain) {
+    await terrainDialog(this.library, terrain);
+  }
+
+  async deleteTerrain(terrain) {
+    const sure = await confirmDialog({ title: "Delete terrain?", message: `“${terrain.name}” is removed from this world's terrains. A terrain a map uses can't be deleted.`, confirmLabel: "Delete terrain" });
+    if (!sure) return;
+    try {
+      await this.library.deleteTerrain(terrain.id);
+      announce(`Deleted the terrain ${terrain.name}.`);
+    } catch (error) {
+      this.view.ctx.notify(`Couldn't delete the terrain. ${error.message}`);
+    }
+  }
+
+  openStampMenu() {
+    const stamp = this.library.stamp(this.stampId);
+    const own = stamp && !stamp.builtin;
+    openMenu(this.stampMenu, [
+      { label: "Upload a stamp…", icon: "upload", onSelect: () => this.uploadStamp() },
+      { label: own ? `Rename “${stamp.name}”…` : "Rename stamp… (built-in stamps can't be changed)", icon: "pen", disabled: !own, onSelect: () => this.renameStamp(stamp) },
+      { label: own ? `Delete “${stamp.name}”…` : "Delete stamp…", icon: "trash", danger: true, disabled: !own, onSelect: () => this.deleteStamp(stamp) },
+    ], { label: "Stamps" });
+  }
+
+  async uploadStamp() {
+    const stamp = await stampDialog(this.library);
+    if (stamp) {
+      this.stampId = stamp.id;
+      this.stampSelect.value = stamp.id;
+      this.remember();
+    }
+  }
+
+  async renameStamp(stamp) {
+    await formDialog({
+      title: "Rename stamp", submitLabel: "Rename",
+      fields: [{ name: "name", label: "Name", required: true, value: stamp.name }],
+      onSubmit: ({ name }) => this.library.renameStamp(stamp.id, name),
+    });
+  }
+
+  async deleteStamp(stamp) {
+    const sure = await confirmDialog({ title: "Delete stamp?", message: `“${stamp.name}” is removed from this world's stamps. A stamp placed on a map can't be deleted.`, confirmLabel: "Delete stamp" });
+    if (!sure) return;
+    try {
+      await this.library.deleteStamp(stamp.id);
+    } catch (error) {
+      this.view.ctx.notify(`Couldn't delete the stamp. ${error.message}`);
+    }
+  }
+
+  libraryChanged(what) {
+    this.fillLists();
+    if (!this.renderer) return;
+    if (what === "terrains") this.renderer.setStyle(this.view.compileStyle());   // colours may have changed: everything is drawn again
+    else this.view.stamps?.refresh();
+    this.renderer.requestDraw();
+  }
+
+  // --- the pointer ---
+
+  // Whether a press of the main button is the tool's (not a pan).
+  wants(event) {
+    if (!this.view.editing || this.tool === "move" || this.view.spaceHeld || !this.view.loaded) return false;
+    return true;
+  }
+
+  cellOf(event) {
+    const [px, py] = this.view.pixelOf(event);
+    const cell = this.renderer.cellAt(px, py);
+    return { x: Math.floor(cell.x), y: Math.floor(cell.y) };
+  }
+
+  down(event) {
+    const cell = this.cellOf(event);
+    const tool = this.tool;
+    this.hover = cell;
+    if (tool === "picker") return this.pick(cell);
+    if (tool === "fill") return this.fill(cell);
+    if (tool === "select") return this.selectDown(cell, event);
+    if (tool === "stamp") return this.stampDown(cell, event);
+    if ((tool === "brush" || tool === "eraser") && this.view.reloads.size) return;
+    const stroke = this.stroke = { tool, from: cell, to: cell, path: [], box: null, waiting: null };
+    if (tool === "brush" || tool === "eraser") {
+      const from = event.shiftKey && this.lastPoint ? this.lastPoint : cell;
+      // To where the pointer is by then: a terrain's first use waits for a request.
+      this.begin(tool === "eraser" ? Promise.resolve(0) : this.valueOf(this.terrainId), () => this.paintTo(from, stroke.to));
+    }
+    this.renderer.requestDraw();
+  }
+
+  move(event) {
+    const events = event.getCoalescedEvents?.() || [event];
+    const stroke = this.stroke;
+    for (const each of events.length ? events : [event]) {
+      const cell = this.cellOf(each);
+      this.hover = cell;
+      if (!stroke) continue;
+      if (stroke.tool === "brush" || stroke.tool === "eraser") {
+        if (cell.x !== stroke.to.x || cell.y !== stroke.to.y) this.paintTo(stroke.to, cell);
+      } else if (stroke.tool === "select") this.selectMove(cell);
+      else if (stroke.tool === "stamp") this.stampMove(cell, each);
+      stroke.to = cell;
+    }
+    if (stroke) {
+      this.flushTouched();
+      clearTimeout(this.saveTimer);   // still painting: the idle wait starts when the stroke ends
+    }
+    this.renderer.requestDraw();
+  }
+
+  up() {
+    const stroke = this.stroke;
+    if (!stroke) return;
+    if (stroke.tool === "line" || stroke.tool === "rect" || stroke.tool === "ellipse") {
+      this.begin(this.valueOf(this.terrainId), () => this.shapeCells(stroke).forEach(([x, y, x1]) => {
+        if (x1 === undefined) this.tip(x, y);
+        else this.row(y, x, x1);
+      }), { finish: true });
+      this.stroke = null;
+      return;
+    }
+    if (stroke.tool === "select") return this.selectUp();
+    if (stroke.tool === "stamp") return this.stampUp();
+    if (stroke.waiting) stroke.waiting.then(() => this.endStroke(stroke));
+    else this.endStroke(stroke);
+    this.stroke = null;
+  }
+
+  leave() {
+    this.hover = null;
+    this.renderer?.requestDraw();
+  }
+
+  // Start recording a change once the value to paint with is known (adding a
+  // terrain to the map's table takes a request the first time).
+  begin(valuePromise, run, { finish = false } = {}) {
+    const stroke = this.stroke || { tool: this.tool, path: [], box: null };
+    const start = (value) => {
+      if (!this.model || !this.view.editing) return;
+      stroke.value = value;
+      this.model.recorder ??= new Recorder(this.model);
+      this.active = stroke;
+      run();
+      this.flushTouched();
+      if (finish) this.endStroke(stroke);
+    };
+    stroke.waiting = valuePromise.then(start, (error) => {
+      this.view.ctx.notify(`Couldn't use that terrain. ${error.message}`);
+      this.model.recorder = null;
+    });
+  }
+
+  // Cells in a box changed: the drawing catches up in the next frame.
+  touch(x0, y0, x1, y1) {
+    const box = this.touched;
+    this.touched = box ? { x0: Math.min(box.x0, x0), y0: Math.min(box.y0, y0), x1: Math.max(box.x1, x1), y1: Math.max(box.y1, y1) } : { x0, y0, x1, y1 };
+  }
+
+  flushTouched() {
+    const box = this.touched;
+    if (!box) return;
+    this.touched = null;
+    this.renderer.touchCells(box.x0, box.y0, box.x1 - box.x0 + 1, box.y1 - box.y0 + 1);
+    this.changed();
+  }
+
+  value() {
+    return this.active?.value ?? 0;
+  }
+
+  row(y, x0, x1) {
+    if (this.model.fillRow("terrain", y, x0, x1, this.value())) this.touch(x0, y, x1, y);
+  }
+
+  // The brush's tip with its middle on a cell.
+  tip(x, y) {
+    for (const span of tipSpans(this.size, this.round)) this.row(y + span.dy, x + span.x0, x + span.x1);
+  }
+
+  // A brush stroke from one cell to the next.
+  paintTo(from, to) {
+    const stroke = this.active;
+    if (!stroke) return;
+    const cells = lineCells(from.x, from.y, to.x, to.y);
+    for (const [x, y] of cells) {
+      const last = stroke.path[stroke.path.length - 1];
+      if (last && last[0] === x && last[1] === y) continue;
+      if (this.size === 1 && this.perfect && stroke.path.length >= 2 && isCorner(stroke.path[stroke.path.length - 2], last, [x, y])) {
+        // The corner of an L: put back what it held before the stroke.
+        const [cx, cy] = stroke.path.pop();
+        this.model.set("terrain", cx, cy, this.model.recorder.valueBefore("terrain", cx, cy));
+        this.touch(cx, cy, cx, cy);
+      }
+      this.tip(x, y);
+      stroke.path.push([x, y]);
+      if (stroke.path.length > 3) stroke.path.shift();
+    }
+    this.lastPoint = to;
+  }
+
+  // The cells a line, rectangle or ellipse covers: [x, y] where the tip goes,
+  // or [x0, y, x1] for a row of a filled shape.
+  shapeCells({ tool, from, to }) {
+    let { x: bx, y: by } = to;
+    if (tool !== "line" && this.shiftHeld) {
+      const side = Math.max(Math.abs(bx - from.x), Math.abs(by - from.y));
+      bx = from.x + Math.sign(bx - from.x || 1) * side;
+      by = from.y + Math.sign(by - from.y || 1) * side;
+    }
+    if (tool === "line") return lineCells(from.x, from.y, bx, by);
+    const spans = (tool === "rect" ? rectSpans : ellipseSpans)(from.x, from.y, bx, by, this.filled);
+    if (this.filled || this.size === 1) return spans.map(({ y, x0, x1 }) => [x0, y, x1]);
+    return spans.flatMap(({ y, x0, x1 }) => Array.from({ length: x1 - x0 + 1 }, (_, i) => [x0 + i, y]));
+  }
+
+  endStroke(stroke) {
+    const recorder = this.model?.recorder;
+    if (!recorder || this.active !== stroke) return;
+    this.model.recorder = null;
+    this.active = null;
+    const changes = recorder.finish();
+    if (changes.length) this.push({ kind: "cells", changes, bytes: changesBytes(changes) });
+    this.saveSoon();
+  }
+
+  // --- fill, eyedropper ---
+
+  async fill({ x, y }) {
+    if (!this.model.inside(x, y) || this.filling) return;
+    this.filling = true;
+    this.view.surface.classList.add("is-busy");
+    try {
+      const value = await this.valueOf(this.terrainId);
+      if (this.model.get("terrain", x, y) === value) return;
+      const { model } = this;
+      const plane = model.terrain.slice();
+      const { spans } = await fillWorkers().run({ plane, stride: model.stride, width: model.width, height: model.height, x, y }, { transfer: [plane.buffer] });
+      if (!this.view.editing || model !== this.model) return;
+      model.recorder = new Recorder(model);
+      let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+      for (let i = 0; i < spans.length; i += 3) {
+        model.fillRow("terrain", spans[i], spans[i + 1], spans[i + 2], value);
+        y0 = Math.min(y0, spans[i]); y1 = Math.max(y1, spans[i]);
+        x0 = Math.min(x0, spans[i + 1]); x1 = Math.max(x1, spans[i + 2]);
+      }
+      const changes = model.recorder.finish();
+      model.recorder = null;
+      if (!changes.length) return;
+      this.renderer.touchCells(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+      this.push({ kind: "cells", changes, bytes: changesBytes(changes) });
+      this.changed();
+      this.saveSoon();
+      this.lastFill = spans.length / 3;
+    } catch (error) {
+      this.view.ctx.notify(`Couldn't fill. ${error.message}`);
+    } finally {
+      this.filling = false;
+      this.view.surface.classList.remove("is-busy");
+    }
+  }
+
+  pick({ x, y }) {
+    const value = this.model.get("terrain", x, y);
+    const id = value ? this.table[value - 1] : "";
+    const back = this.beforePicker || "brush";
+    if (!value) {
+      announce("That cell is unpainted. The eraser is chosen.");
+      this.setTool("eraser");
+      return;
+    }
+    const terrain = this.library.terrain(id);
+    if (!terrain) {
+      announce("That cell's terrain isn't in this world's library any more.");
+      return;
+    }
+    this.setTerrain(id);
+    this.setTool(back === "eraser" || back === "picker" ? "brush" : back);
+    announce(`Painting with ${terrain.name}.`);
+  }
+
+  // --- selection ---
+
+  inside(rect, { x, y }) {
+    return rect && x >= rect.x && y >= rect.y && x < rect.x + rect.w && y < rect.y + rect.h;
+  }
+
+  selectDown(cell) {
+    this.stroke = { tool: "select", from: cell, to: cell };
+    if (this.floating && this.inside(this.floating, cell)) {
+      this.stroke.drag = { dx: cell.x - this.floating.x, dy: cell.y - this.floating.y };
+    } else if (!this.floating && this.inside(this.selection, cell)) {
+      this.lift();
+      this.stroke.drag = { dx: cell.x - this.floating.x, dy: cell.y - this.floating.y };
+    } else {
+      this.commitFloating();
+      this.selection = null;
+    }
+  }
+
+  selectMove(cell) {
+    const { stroke } = this;
+    if (stroke.drag) {
+      this.floating.x = cell.x - stroke.drag.dx;
+      this.floating.y = cell.y - stroke.drag.dy;
+    } else {
+      const x = Math.min(stroke.from.x, cell.x), y = Math.min(stroke.from.y, cell.y);
+      this.selection = this.clip({ x, y, w: Math.abs(cell.x - stroke.from.x) + 1, h: Math.abs(cell.y - stroke.from.y) + 1 });
+    }
+  }
+
+  selectUp() {
+    const { stroke } = this;
+    this.stroke = null;
+    if (stroke.drag) return;
+    if (stroke.from.x === stroke.to.x && stroke.from.y === stroke.to.y) this.selection = null;
+    if (this.selection) announce(`Selected ${this.selection.w} by ${this.selection.h} cells.`);
+    this.renderer.requestDraw();
+  }
+
+  clip(rect) {
+    const x0 = Math.max(0, rect.x), y0 = Math.max(0, rect.y);
+    const x1 = Math.min(this.model.width, rect.x + rect.w), y1 = Math.min(this.model.height, rect.y + rect.h);
+    return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  }
+
+  // The selected cells, as planes of their own.
+  grab(rect) {
+    return {
+      x: rect.x, y: rect.y, w: rect.w, h: rect.h,
+      terrain: this.model.window("terrain", rect.x, rect.y, rect.w, rect.h),
+      elevation: this.model.window("elevation", rect.x, rect.y, rect.w, rect.h, this.model.defaultElevation),
+    };
+  }
+
+  // Pick the selection up to move it: its place becomes unpainted.
+  lift() {
+    const rect = this.selection;
+    this.model.recorder = new Recorder(this.model);
+    this.floating = { ...this.grab(rect), lifted: true };
+    for (let y = rect.y; y < rect.y + rect.h; y += 1) {
+      this.model.fillRow("terrain", y, rect.x, rect.x + rect.w - 1, 0);
+      this.model.fillRow("elevation", y, rect.x, rect.x + rect.w - 1, this.model.defaultElevation);
+    }
+    this.renderer.touchCells(rect.x, rect.y, rect.w, rect.h);
+    this.preview(this.floating);
+  }
+
+  // A picture of floating cells, drawn by the map's own rules, for the preview.
+  preview(floating) {
+    const { w, h: height } = floating;
+    const cells = new Uint8Array((w + 2) * (height + 2));
+    for (let row = 0; row < height; row += 1) cells.set(floating.terrain.subarray(row * w, (row + 1) * w), (row + 1) * (w + 2) + 1);
+    const pixels = renderRect(cells, w, height, floating.x, floating.y, 0, this.renderer.style);
+    const canvas = new OffscreenCanvas(w, height);
+    canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), w, height), 0, 0);
+    floating.image = canvas;
+  }
+
+  // Put floating cells down where they are now: one step of undo with the lift.
+  commitFloating() {
+    const floating = this.floating;
+    if (!floating || !this.model) return;
+    this.floating = null;
+    this.model.recorder ??= new Recorder(this.model);
+    const { model } = this;
+    for (let row = 0; row < floating.h; row += 1) {
+      for (let col = 0; col < floating.w; col += 1) {
+        const x = floating.x + col, y = floating.y + row, at = row * floating.w + col;
+        model.set("terrain", x, y, floating.terrain[at]);
+        model.set("elevation", x, y, floating.elevation[at]);
+      }
+    }
+    const changes = model.recorder.finish();
+    model.recorder = null;
+    this.selection = this.clip(floating);
+    this.renderer.touchCells(floating.x, floating.y, floating.w, floating.h);
+    if (changes.length) {
+      this.push({ kind: "cells", changes, bytes: changesBytes(changes) });
+      this.changed();
+      this.saveSoon();
+    }
+    this.renderer.requestDraw();
+  }
+
+  cancelFloating() {
+    const floating = this.floating;
+    if (!floating) return false;
+    this.floating = null;
+    if (floating.lifted && this.model.recorder) {
+      const changes = this.model.recorder.finish();
+      this.model.recorder = null;
+      applyChanges(this.model, changes, false);
+      this.renderer.touchCells(floating.x, floating.y, floating.w, floating.h);
+    }
+    this.renderer.requestDraw();
+    return true;
+  }
+
+  copy() {
+    const rect = this.floating || this.selection;
+    if (!rect) return announce("Nothing is selected.");
+    const cells = this.floating || this.grab(rect);
+    clipboard = { w: cells.w, h: cells.h, terrain: cells.terrain.slice(), elevation: cells.elevation.slice(), ids: [null, ...this.table], at: Date.now() };
+    if (cells.w * cells.h <= CLIPBOARD_STORED) {
+      try {
+        localStorage.setItem(CLIPBOARD, JSON.stringify({ ...clipboard, terrain: toBase64(clipboard.terrain), elevation: toBase64(clipboard.elevation) }));
+      } catch {
+        // Too big for this browser's storage: it can still be pasted in this window.
+      }
+    }
+    announce(`Copied ${cells.w} by ${cells.h} cells.`);
+  }
+
+  cut() {
+    if (!this.floating && !this.selection) return announce("Nothing is selected.");
+    this.copy();
+    if (this.floating) {
+      this.floating = null;
+      if (this.model.recorder) this.commitFloating();   // the lifted place stays unpainted
+    } else this.eraseSelection();
+  }
+
+  // The newest of what was copied here and in another window.
+  clipboardNow() {
+    let stored = null;
+    try {
+      const raw = JSON.parse(localStorage.getItem(CLIPBOARD) || "null");
+      if (raw) stored = { ...raw, terrain: fromBase64(raw.terrain), elevation: fromBase64(raw.elevation) };
+    } catch {
+      stored = null;
+    }
+    return !clipboard || (stored && stored.at > clipboard.at) ? stored : clipboard;
+  }
+
+  // Paste as floating cells, at the selection's corner or the top left of the view.
+  async paste() {
+    const copied = this.clipboardNow();
+    if (!copied) return announce("Nothing has been copied.");
+    this.commitFloating();
+    // The copy's terrain numbers belong to the map it came from: each becomes
+    // this map's number for the same terrain.
+    const values = new Uint8Array(256);
+    let unknown = 0;
+    for (const value of new Set(copied.terrain)) {
+      if (!value) continue;
+      const id = copied.ids[value];
+      if (id && this.library.terrain(id)) values[value] = await this.valueOf(id);
+      else unknown += 1;
+    }
+    const terrain = copied.terrain.map((value) => values[value]);
+    const at = this.selection || (() => {
+      const cell = this.renderer.cellAt(0, 0);
+      return { x: Math.max(0, Math.ceil(cell.x)), y: Math.max(0, Math.ceil(cell.y)) };
+    })();
+    this.floating = { x: at.x, y: at.y, w: copied.w, h: copied.h, terrain, elevation: copied.elevation, lifted: false };
+    this.preview(this.floating);
+    this.setTool("select");
+    this.renderer.requestDraw();
+    announce(`Pasted ${copied.w} by ${copied.h} cells. Drag to place them; Enter puts them down, Escape cancels.`
+      + (unknown ? " Some of their terrains aren't in this world, so those cells stay unpainted." : ""));
+  }
+
+  eraseSelection() {
+    if (this.floating) return this.cancelFloating();
+    const rect = this.selection;
+    if (!rect) return announce("Nothing is selected.");
+    this.model.recorder = new Recorder(this.model);
+    for (let y = rect.y; y < rect.y + rect.h; y += 1) this.model.fillRow("terrain", y, rect.x, rect.x + rect.w - 1, 0);
+    const changes = this.model.recorder.finish();
+    this.model.recorder = null;
+    this.renderer.touchCells(rect.x, rect.y, rect.w, rect.h);
+    if (changes.length) {
+      this.push({ kind: "cells", changes, bytes: changesBytes(changes) });
+      this.changed();
+      this.saveSoon();
+    }
+  }
+
+  // --- stamps ---
+
+  get stampSize() {
+    const stamp = this.library.stamp(this.stampId);
+    return stamp ? { width: stamp.width, height: stamp.height } : null;
+  }
+
+  // A stamp stands on the cell: centred across it, its foot on it.
+  stampAt(cell, size) {
+    return { x: cell.x - Math.floor(size.width / 2), y: cell.y - size.height + 1 };
+  }
+
+  stampDown(cell, event) {
+    if (!this.stampSize && !event.altKey) return;
+    this.stroke = { tool: "stamp", from: cell, to: cell, erase: event.altKey, added: [], removed: [] };
+    this.stampMove(cell, event);
+  }
+
+  stampMove(cell) {
+    const { stroke } = this;
+    const layer = this.view.stamps;
+    if (!stroke || !layer) return;
+    if (stroke.erase) {
+      const found = this.scatter ? layer.inRect(...this.tipBox(cell)) : layer.at(cell.x, cell.y).slice(0, 1);
+      const gone = layer.remove(found.map((instance) => instance.id));
+      stroke.removed.push(...gone);
+      for (const instance of gone) this.stampOut(instance, false);
+      return;
+    }
+    const size = this.stampSize;
+    if (!this.scatter) {
+      if (stroke.placed) return;
+      stroke.placed = true;
+      const flip = this.flip && Math.random() < 0.5;
+      this.placeStamps(stroke, [{ id: newId("st"), stamp: this.stampId, ...this.stampAt(cell, size), flip }]);
+      return;
+    }
+    // Scatter: one place per square of `spacing` cells under the brush, the
+    // same every time, so going over an area again adds nothing.
+    const [x0, y0, w, h] = this.tipBox(cell);
+    const spacing = this.spacing, density = this.density / 100;
+    const seed = (this.view.doc.data.seed ^ stringHash(this.stampId)) >>> 0;
+    const key = stringHash(`${this.stampId}:${spacing}`).toString(36);
+    const fresh = [];
+    for (let gy = Math.floor(y0 / spacing); gy <= Math.floor((y0 + h - 1) / spacing); gy += 1) {
+      for (let gx = Math.floor(x0 / spacing); gx <= Math.floor((x0 + w - 1) / spacing); gx += 1) {
+        const spot = scatterAt(gx, gy, spacing, density, seed);
+        if (!spot || !this.inTip(cell, spot) || !this.model.inside(spot.x, spot.y)) continue;
+        const id = `sc-${key}-${gx}-${gy}`;
+        if (layer.byId.has(id)) continue;
+        fresh.push({ id, stamp: this.stampId, ...this.stampAt(spot, size), flip: this.flip && spot.flip });
+      }
+    }
+    this.placeStamps(stroke, fresh);
+  }
+
+  placeStamps(stroke, instances) {
+    if (!instances.length) return;
+    this.view.stamps.add(instances);
+    stroke.added.push(...instances);
+    for (const instance of instances) this.stampOut(instance, true);
+  }
+
+  // The brush's box around a cell: [x, y, width, height].
+  tipBox(cell) {
+    const lead = Math.floor(this.size / 2);
+    return [cell.x - lead, cell.y - lead, this.size, this.size];
+  }
+
+  inTip(cell, spot) {
+    const dy = spot.y - cell.y, dx = spot.x - cell.x;
+    return tipSpans(this.size, this.round).some((span) => span.dy === dy && dx >= span.x0 && dx <= span.x1);
+  }
+
+  stampUp() {
+    const { stroke } = this;
+    this.stroke = null;
+    if (stroke.added.length || stroke.removed.length) {
+      this.push({ kind: "stamps", added: stroke.added, removed: stroke.removed, bytes: (stroke.added.length + stroke.removed.length) * 120 });
+      this.changed();
+      this.saveSoon();
+    }
+  }
+
+  // Note a stamp to be saved: placed (true) or taken away (false).
+  stampOut(instance, placed) {
+    const { add, remove } = this.stampsOut;
+    if (placed) {
+      remove.delete(instance.id);
+      add.set(instance.id, instance);
+    } else {
+      add.delete(instance.id);
+      remove.add(instance.id);
+    }
+  }
+
+  // --- undo ---
+
+  push(step) {
+    this.undo.push(step);
+    this.showUndo();
+  }
+
+  stepBack() {
+    this.commitFloating();
+    const step = this.undo.undo();
+    if (!step) return announce("Nothing to undo.");
+    this.apply(step, false);
+    announce(step.kind === "stamps" ? "Undone: stamps." : "Undone.");
+  }
+
+  stepForward() {
+    const step = this.undo.redo();
+    if (!step) return announce("Nothing to redo.");
+    this.apply(step, true);
+    announce("Redone.");
+  }
+
+  apply(step, forward) {
+    if (step.kind === "cells") {
+      const places = applyChanges(this.model, step.changes, forward);
+      const xs = places.map((p) => p.x), ys = places.map((p) => p.y);
+      this.renderer.touchCells(Math.min(...xs), Math.min(...ys), Math.max(...xs) + 64 - Math.min(...xs), Math.max(...ys) + 64 - Math.min(...ys));
+    } else {
+      const layer = this.view.stamps;
+      const on = forward ? step.added : step.removed, off = forward ? step.removed : step.added;
+      layer.remove(off.map((instance) => instance.id));
+      layer.add(on);
+      for (const instance of off) this.stampOut(instance, false);
+      for (const instance of on) this.stampOut(instance, true);
+    }
+    this.showUndo();
+    this.changed();
+    this.saveSoon();
+    this.renderer.requestDraw();
+  }
+
+  // Another view edits now: steps here would undo over its work.
+  forget() {
+    this.cancelFloating();
+    this.stroke = null;
+    this.active = null;
+    if (this.model) this.model.recorder = null;
+    this.undo.clear();
+    this.showUndo();
+  }
+
+  // --- keys ---
+
+  // Returns whether the key was the editor's.
+  keydown(event) {
+    const key = event.key;
+    const altGraph = event.getModifierState?.("AltGraph");
+    if (key === "Shift") this.shiftHeld = true;
+    if (!this.view.editing) return false;
+    // [ and ] need AltGr on some keyboards (it reports Ctrl and Alt): , and . don't.
+    if ("[],.".includes(key) && key.length === 1 && (altGraph || (!event.ctrlKey && !event.metaKey && !event.altKey))) {
+      this.setSize(nextSize(this.size, key === "]" || key === "." ? 1 : -1));
+      announce(`Brush ${this.size} cells.`);
+      return true;
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+      const lower = key.toLowerCase();
+      if (lower === "z" && !event.shiftKey) this.stepBack();
+      else if (lower === "y" || (lower === "z" && event.shiftKey)) this.stepForward();
+      else if (lower === "c" && (this.selection || this.floating)) this.copy();
+      else if (lower === "x" && (this.selection || this.floating)) this.cut();
+      else if (lower === "v") this.paste();
+      else return false;
+      return true;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return false;
+    if (key === "Escape" && (this.floating || this.selection || this.stroke)) {
+      if (!this.cancelFloating()) this.selection = null;
+      if (this.stroke && this.stroke.tool !== "brush" && this.stroke.tool !== "eraser") this.stroke = null;
+      this.renderer.requestDraw();
+      return true;
+    }
+    if (key === "Enter" && this.floating) {
+      this.commitFloating();
+      return true;
+    }
+    if ((key === "Delete" || key === "Backspace") && (this.selection || this.floating)) {
+      this.eraseSelection();
+      return true;
+    }
+    if (!event.shiftKey && BY_KEY.has(key.toLowerCase())) {
+      const tool = BY_KEY.get(key.toLowerCase());
+      if (tool === "picker" && this.tool !== "picker") this.beforePicker = this.tool;
+      this.setTool(tool);
+      return true;
+    }
+    return false;
+  }
+
+  keyup(event) {
+    if (event.key === "Shift") this.shiftHeld = false;
+  }
+
+  // --- drawing what's in hand (in canvas pixels, over the map) ---
+
+  drawOverlay(ctx) {
+    const r = this.renderer, z = r.zoom, { left, top } = r;
+    if (!r || !this.view.editing) return;
+    const colours = this.view.tokens;
+    const at = (x, y) => [left + x * z, top + y * z];
+    ctx.save();
+    const stroke = this.stroke;
+    if (stroke && (stroke.tool === "line" || stroke.tool === "rect" || stroke.tool === "ellipse")) {
+      const value = this.table.indexOf(this.terrainId) + 1;
+      ctx.fillStyle = value ? cssOf(r.style.flat[value]) : colours.frame;
+      ctx.globalAlpha = 0.85;
+      const tip = tipSpans(this.size, this.round);
+      for (const [x, y, x1] of this.shapeCells(stroke)) {
+        if (x1 !== undefined) {
+          const [px, py] = at(x, y);
+          ctx.fillRect(px, py, (x1 - x + 1) * z, z);
+        } else {
+          for (const span of tip) {
+            const [px, py] = at(x + span.x0, y + span.dy);
+            ctx.fillRect(px, py, (span.x1 - span.x0 + 1) * z, z);
+          }
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+    if (this.floating) {
+      const f = this.floating;
+      const [px, py] = at(f.x, f.y);
+      ctx.imageSmoothingEnabled = false;
+      ctx.globalAlpha = 0.9;
+      ctx.drawImage(f.image, px, py, f.w * z, f.h * z);
+      ctx.globalAlpha = 1;
+      this.frame(ctx, px, py, f.w * z, f.h * z, colours);
+    } else if (this.selection && this.tool === "select") {
+      const s = this.selection;
+      const [px, py] = at(s.x, s.y);
+      this.frame(ctx, px, py, s.w * z, s.h * z, colours);
+    }
+    const hover = this.hover;
+    if (hover && !stroke && this.tool === "stamp" && !this.scatter) {
+      const size = this.stampSize, sprite = this.library.sprite(this.stampId);
+      if (size && sprite) {
+        const place = this.stampAt(hover, size);
+        const [px, py] = at(place.x, place.y);
+        ctx.imageSmoothingEnabled = false;
+        ctx.globalAlpha = 0.6;
+        ctx.drawImage(sprite, px, py, size.width * z, size.height * z);
+      }
+    } else if (hover && ["brush", "eraser", "line", "rect", "ellipse"].includes(this.tool) || (hover && this.tool === "stamp" && this.scatter)) {
+      // The brush's outline, cell by cell, under the pointer.
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = colours.frame;
+      for (const span of tipSpans(this.size, this.round)) {
+        const [px, py] = at(hover.x + span.x0, hover.y + span.dy);
+        ctx.fillRect(px, py, (span.x1 - span.x0 + 1) * z, z);
+      }
+    }
+    ctx.restore();
+  }
+
+  // A selection's frame: dashes of the accent over dashes of the paper, so it
+  // shows on any terrain.
+  frame(ctx, x, y, w, h, colours) {
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = colours.paper;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    ctx.lineDashOffset = 4;
+    ctx.strokeStyle = colours.frame;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+  }
+
+  // --- saving ---
+
+  changed() {
+    this.version += 1;
+    this.prepared = null;
+    this.setStatus(this.unsaved ? "dirty" : "saved");
+  }
+
+  setStatus(status, error = "") {
+    this.status = status;
+    this.error = error;
+    renderStatus(this.view.ctx.pane?.status, { status, error, retry: () => this.saveSoon(0) });
+  }
+
+  // Save after the map has been left alone for a moment (0: at once).
+  saveSoon(delay = SAVE_IDLE) {
+    clearTimeout(this.saveTimer);
+    if (!this.unsaved) return;
+    this.saveTimer = setTimeout(() => {
+      if (this.stroke || this.floating || this.filling) return this.saveSoon();   // not half-way through something
+      this.view.save();
+    }, delay);
+    if (delay) this.prepare();
+  }
+
+  // Before the page can go: what a save would send, compressed now, so it can be
+  // sent as the page goes without waiting for anything.
+  async prepare() {
+    const version = this.version;
+    const model = this.model;
+    if (!model || !model.dirty.ground.size || model.dirty.ground.size > 16) return;
+    const items = await Promise.all([...model.dirty.ground].map(async (n) => {
+      const cx = n % model.across, cy = Math.floor(n / model.across);
+      const raw = model.chunkRaw("ground", cx, cy);
+      return { cx, cy, payload: raw ? await packChunk(raw) : null };
+    }));
+    if (version !== this.version) return;
+    const body = buildChunkPack(LAYER_KINDS.ground, items);
+    if (body.length <= KEEPALIVE_LIMIT) this.prepared = { version, body };
+  }
+
+  sendLeaving() {
+    if (!this.view.editing) return;
+    const url = this.view.url;
+    if (this.prepared && this.prepared.version === this.version) {
+      fetch(`${url}/chunks`, { method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: this.prepared.body, keepalive: true }).catch(() => {});
+    }
+    const body = this.stampsBody();
+    if (body && body.length <= KEEPALIVE_LIMIT) {
+      fetch(`${url}/stamps`, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => {});
+    }
+  }
+
+  stampsBody() {
+    const { add, remove } = this.stampsOut;
+    if (!add.size && !remove.size) return "";
+    return JSON.stringify({ add: [...add.values()], remove: [...remove] });
+  }
+
+  // Send the stamp changes; what changes meanwhile goes with the next save.
+  async saveStamps() {
+    const { add, remove } = this.stampsOut;
+    if (!add.size && !remove.size) return;
+    const sent = { add: new Map(add), remove: new Set(remove) };
+    const answer = await api.post(`${this.view.url}/stamps`, { add: [...sent.add.values()], remove: [...sent.remove] });
+    for (const [id, instance] of sent.add) if (add.get(id) === instance) add.delete(id);
+    for (const id of sent.remove) if (!add.has(id)) remove.delete(id);
+    if (this.view.overlays) this.view.overlays.revision = answer.revision;
+    this.view.session?.saved("stamps", []);
+  }
+
+  destroy() {
+    clearTimeout(this.saveTimer);
+    this.library.removeEventListener("change", this.onLibrary);
+    window.removeEventListener("blur", this.onBlur);
+    window.removeEventListener("pagehide", this.onPageHide);
+    if (this.view.ctx.pane?.status) this.view.ctx.pane.status.replaceChildren();
+  }
+}

@@ -87,7 +87,8 @@ def _pattern_pixels(path: str, _changed: int, under: str) -> dict[str, Any] | No
         return None
     if rgba.width > maps.MAX_PATTERN_SIDE or rgba.height > maps.MAX_PATTERN_SIDE:
         return None
-    pixels = [under if a < 128 else f"#{r:02x}{g:02x}{b:02x}" for r, g, b, a in rgba.getdata()]
+    raw = rgba.tobytes()
+    pixels = [under if raw[i + 3] < 128 else f"#{raw[i]:02x}{raw[i + 1]:02x}{raw[i + 2]:02x}" for i in range(0, len(raw), 4)]
     return {"width": rgba.width, "height": rgba.height, "pixels": pixels}
 
 

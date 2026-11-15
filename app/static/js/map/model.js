@@ -68,14 +68,15 @@ export class MapModel {
   }
 
   // A plane's values in a rectangle of width x height cells from (x, y), as an
-  // array of its own, rows across. The rectangle may reach outside the map:
-  // cells out there read as `outside` (unpainted, for terrain).
+  // array of its own, rows across. The rectangle may reach outside the map
+  // (its width and height, not the padding of its last chunks): cells out there
+  // read as `outside` (unpainted, for terrain).
   window(name, x, y, width, height, outside = 0) {
     const plane = this.plane(name);
     const out = new plane.constructor(width * height);
     if (outside) out.fill(outside);
-    const x0 = Math.max(0, x), x1 = Math.min(this.stride, x + width);
-    const y0 = Math.max(0, y), y1 = Math.min(this.rows, y + height);
+    const x0 = Math.max(0, x), x1 = Math.min(this.width, x + width);
+    const y0 = Math.max(0, y), y1 = Math.min(this.height, y + height);
     if (x1 <= x0) return out;
     for (let row = y0; row < y1; row += 1) {
       const from = row * this.stride + x0;
