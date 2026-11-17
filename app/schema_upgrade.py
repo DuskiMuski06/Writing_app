@@ -28,7 +28,7 @@ CARD_SCHEMA = 2
 TONE_COUNT = 6
 
 # World styles (theme.css :root[data-style]). Classic is the original look.
-STYLES = ("classic", "ember-tide", "mirage-dusk", "weathered-folio")
+STYLES = ("classic", "ember-tide", "mirage-dusk", "weathered-folio", "clearing", "firefly-hollow")
 NEW_WORLD_STYLE = "ember-tide"
 BUILTIN_TONES = {"character": 1, "place": 2, "item": 3, "faction": 6}
 

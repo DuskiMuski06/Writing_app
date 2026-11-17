@@ -33,23 +33,46 @@
     </p>
   {% endif %}
 
-  <div class="type-basics">
-    <div class="field{% if errors.get('name') %} is-invalid{% endif %}">
-      <label for="name">Name <span class="req">*</span></label>
-      <input id="name" name="name" value="{{ card_type.name }}" required {% if is_new %}autofocus{% endif %} placeholder="e.g. Syndicate">
-      {% if errors.get('name') %}<p class="error">{{ errors['name'] }}</p>{% endif %}
-    </div>
-    <div class="field icon-field">
-      <label for="icon">Icon</label>
-      <input id="icon" name="icon" value="{{ card_type.icon }}" maxlength="16" placeholder="shield" list="type-icons">
-      <datalist id="type-icons">{% for name in TYPE_ICONS %}<option value="{{ name }}">{% endfor %}</datalist>
-    </div>
+  <div class="field{% if errors.get('name') %} is-invalid{% endif %}">
+    <label for="name">Name <span class="req">*</span></label>
+    <input id="name" name="name" value="{{ card_type.name }}" required {% if is_new %}autofocus{% endif %} placeholder="e.g. Syndicate">
+    {% if errors.get('name') %}<p class="error">{{ errors['name'] }}</p>{% endif %}
   </div>
 
   <div class="field">
     <label for="description">Description</label>
     <input id="description" name="description" value="{{ card_type.description }}" placeholder="What kind of thing is this?">
   </div>
+
+  {# One radio per icon, saved as the same `icon` string the old text box sent. None
+     keeps the type's initial; an icon from before the picker that isn't in the list
+     stays, as a chosen "custom" entry, so saving never loses it. #}
+  {% set icon = card_type.icon or "" %}
+  <fieldset class="field icon-field">
+    <legend>Icon</legend>
+    <div class="icon-choices">
+      <label class="icon-choice is-text" title="None">
+        <input type="radio" name="icon" value="" {% if not icon %}checked{% endif %}>
+        <span aria-hidden="true">None</span>
+        <span class="visually-hidden">No icon</span>
+      </label>
+      {% if icon and icon not in TYPE_ICONS %}
+        <label class="icon-choice is-text" title="Custom: {{ icon }}">
+          <input type="radio" name="icon" value="{{ icon }}" checked>
+          <span aria-hidden="true">{{ icon }}</span>
+          <span class="visually-hidden">Custom: {{ icon }}</span>
+        </label>
+      {% endif %}
+      {% for name in TYPE_ICONS %}
+        {% set label = name.replace("-", " ") | capitalize %}
+        <label class="icon-choice" title="{{ label }}">
+          <input type="radio" name="icon" value="{{ name }}" {% if icon == name %}checked{% endif %}>
+          <svg class="icon" aria-hidden="true"><use href="#i-{{ name }}"/></svg>
+          <span class="visually-hidden">{{ label }}</span>
+        </label>
+      {% endfor %}
+    </div>
+  </fieldset>
 
   {# A custom colour wins over the tone; one typed wrong comes back for fixing. #}
   {% set custom = typed_color or card_type.color or "" %}

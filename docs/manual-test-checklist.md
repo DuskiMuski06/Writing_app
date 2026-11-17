@@ -1063,3 +1063,38 @@ A scratch world with two cards linked, a tag and an alias on one, a canvas with 
 - [ ] **49.5** In a saved relation tree, right-click a node and choose "Centre on this card": the tree centres on it, as a click does.
 - [ ] **49.6** Select some words in a card's text and right-click, or Shift+right-click a tile: Edge's menu.
 - [ ] **49.7** With a screen reader: the Menu key on a tile, a tab and a filter row reads the menu's name and first item.
+
+## 50. Forest styles and card-type icons (§21)
+
+A scratch world with two or three cards, a graph, a timeline, and one card type to try icons on. Nothing here needs real text.
+
+**Style picker and the two new styles**
+- [ ] **50.1** In World settings, the Style field shows six tiles in two rows of three.
+- [ ] **50.2** Click Clearing, then Firefly Hollow: the page previews live before you save. Save and reload: the style you saved stays. Choose another style and press Cancel: the saved style comes back.
+
+**Clearing**
+- [ ] **50.3** The sidebar is visibly lighter and greener than the workspace, with a faint sunlit sheen at its top. The sheen runs across the sidebar's header and list as one piece, with no seam between them.
+- [ ] **50.4** The current world in the rail is spring green. The selected sidebar item is spring green too.
+- [ ] **50.5** The selected graph card and the switches are moss green. Primary buttons are gold.
+
+**Firefly Hollow**
+- [ ] **50.6** The panes are near-black glass. Firefly dots show sharply wherever they fall in the gaps between panes, and in the picker's sample tile.
+- [ ] **50.7** A faint teal glow rises from the bottom of the sidebar. Behind the panes the blur makes the fireflies all but invisible. That matches the approved preview, so it is not a fault.
+
+**Both new styles**
+- [ ] **50.8** Headings and body text are Alegreya. The interface (buttons, labels, menus) is Nunito Sans.
+- [ ] **50.9** Turn the network off (offline) and reload: both styles still load, with their fonts.
+- [ ] **50.10** Menus, dialogs and the card-type chip stay readable. The chip takes the card type's own colour.
+
+**The four older styles**
+- [ ] **50.11** Classic, Ember Tide, Mirage Dusk and Weathered Folio look as they did before this job.
+
+**Card-type icons**
+- [ ] **50.12** On the card type form, the Icon field is a grid of icon buttons, with None first. Hover over each one: its name shows.
+- [ ] **50.13** Click one: it is marked in the style's selection colour. The arrow keys move between the icons. Save, then reload: the icon is kept.
+- [ ] **50.14** A type whose icon was typed by hand before (one that is not in the list) opens with that text shown as a chosen custom entry. Saving keeps it.
+- [ ] **50.15** The 12 new icons (leaf, paw, users, castle, mountain, sword, scroll, flask, hourglass, sun, ship, coins) read clearly at sidebar size, on tabs, on graph cards, on the type chip, and as a card's image placeholder.
+- [ ] **50.16** Built-in types (Character, Place, Item, Faction) keep their icons.
+
+**With a screen reader**
+- [ ] **50.17** The Icon field reads as a group named "Icon". Each choice is read by its name, and None is read as "No icon".

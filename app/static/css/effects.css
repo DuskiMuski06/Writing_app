@@ -11,59 +11,63 @@
   .rail, .sidebar, .main, .topbar, .tabstrip { transition: background-color .25s ease; }
 }
 
-/* ---------- glass: Ember Tide, Mirage Dusk ---------- */
+/* ---------- glass: Ember Tide, Mirage Dusk, Clearing, Firefly Hollow ---------- */
 
 /* The rail, the sidebar (with its header) and the workspace (with its tabs) become
    separate rounded panes over the backdrop, a gap between them and around them.
    The top bar stays one grid item, so its two halves are painted as the tops of
    the panes below them. */
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) body.workspace {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) body.workspace {
   column-gap: var(--gap);
   padding: var(--gap);
 }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.rail, .topbar-lead, .sidebar, .tabstrip, .main) {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) :is(.rail, .topbar-lead, .sidebar, .tabstrip, .main) {
   backdrop-filter: blur(var(--blur));
   -webkit-backdrop-filter: blur(var(--blur));
 }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .rail {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) .rail {
   border-right: 0;
   border-radius: var(--frame-radius);
   box-shadow: var(--pane-ring);
 }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .topbar {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) .topbar {
   gap: var(--gap);
   border-bottom: 0;
   background: none;
 }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .topbar-lead {
-  background: var(--side);
+/* The sidebar's sheen runs down the whole pane, header included: both pieces size it
+   to the column (the body's height less its padding) and the sidebar shifts it up by
+   the header's height, so it reads as one gradient. */
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) .topbar-lead {
+  background: var(--side-sheen) 0 0 / 100% calc(100vh - 2 * var(--gap)) no-repeat, var(--side);
   border-radius: var(--frame-radius) var(--frame-radius) 0 0;
   box-shadow: inset 0 1px var(--pane-edge), inset 1px 0 var(--pane-edge), inset -1px 0 var(--pane-edge);
 }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .sidebar {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) .sidebar {
+  background: var(--side-sheen) 0 calc(-1 * var(--topbar-h)) / 100% calc(100vh - 2 * var(--gap)) no-repeat, var(--side);
   border-right: 0;
   border-radius: 0 0 var(--frame-radius) var(--frame-radius);
   box-shadow: inset 0 -1px var(--pane-edge), inset 1px 0 var(--pane-edge), inset -1px 0 var(--pane-edge);
 }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .tabstrip {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) .tabstrip {
   padding-left: 8px;
   background: linear-gradient(var(--tabs), var(--tabs)), linear-gradient(var(--main), var(--main));
   border-bottom: 1px solid var(--hairline);
   border-radius: var(--frame-radius) var(--frame-radius) 0 0;
   box-shadow: inset 0 1px var(--pane-edge), inset 1px 0 var(--pane-edge), inset -1px 0 var(--pane-edge);
 }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .main {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) .main {
   border-radius: 0 0 var(--frame-radius) var(--frame-radius);
   box-shadow: inset 0 -1px var(--pane-edge), inset 1px 0 var(--pane-edge), inset -1px 0 var(--pane-edge);
 }
 /* Rounded panes clip what scrolls inside them. */
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.sidebar, .main) { overflow: hidden; }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) :is(.sidebar, .main) { overflow: hidden; }
 
 /* Sidebar collapsed: its empty column would leave two gaps, so the workspace moves
    left over one, and the header joins the workspace's top as one bar. */
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) body.sidebar-collapsed .main { margin-left: calc(-1 * var(--gap)); }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) body.sidebar-collapsed .sidebar { box-shadow: none; }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) body.sidebar-collapsed .topbar {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) body.sidebar-collapsed .main { margin-left: calc(-1 * var(--gap)); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) body.sidebar-collapsed .sidebar { box-shadow: none; }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) body.sidebar-collapsed .topbar {
   gap: 0;
   background: linear-gradient(var(--tabs), var(--tabs)), linear-gradient(var(--main), var(--main));
   border-bottom: 1px solid var(--hairline);
@@ -72,54 +76,54 @@
   backdrop-filter: blur(var(--blur));
   -webkit-backdrop-filter: blur(var(--blur));
 }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) body.sidebar-collapsed :is(.topbar-lead, .tabstrip) {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) body.sidebar-collapsed :is(.topbar-lead, .tabstrip) {
   background: none; border-bottom: 0; box-shadow: none;
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 
 /* Floating layers stay readable: an opaque raised surface (theme.css), blurred. */
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.menu, .dialog, .toast, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip, .colour-pop) {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) :is(.menu, .dialog, .toast, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip, .colour-pop) {
   backdrop-filter: blur(var(--blur));
   -webkit-backdrop-filter: blur(var(--blur));
 }
 
 /* Cards on the graph and canvas, timeline pills and line labels: frosted surface.
    Long lists are never blurred item by item. */
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.rel-node, .cv-tile, .tla-pill, .rel-edge-label) {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) :is(.rel-node, .cv-tile, .tla-pill, .rel-edge-label) {
   backdrop-filter: blur(var(--blur));
   -webkit-backdrop-filter: blur(var(--blur));
 }
 
 /* Cards on the graph and canvas, timeline pills and line labels are outlined in
    the strong border, as the preview draws them. */
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) :is(.rel-node, .cv-tile) { box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 6px 18px -10px var(--shadow-color); }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .tla-pill { box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 6px 16px -8px var(--shadow-color); }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .rel-edge-label { box-shadow: inset 0 0 0 1px var(--hairline); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"], [data-style="weathered-folio"])) :is(.rel-node, .cv-tile) { box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 6px 18px -10px var(--shadow-color); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"], [data-style="weathered-folio"])) .tla-pill { box-shadow: inset 0 0 0 1px var(--hairline-strong), 0 6px 16px -8px var(--shadow-color); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"], [data-style="weathered-folio"])) .rel-edge-label { box-shadow: inset 0 0 0 1px var(--hairline); }
 
 /* Type colours: fills are a thin mix of the colour itself; lines and icons use its
    readable variant (js/tones.js). Spans without a card take the style's span fill. */
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .doc-thumb.is-icon {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"], [data-style="weathered-folio"])) .doc-thumb.is-icon {
   background: color-mix(in srgb, var(--tone, var(--accent-3)) var(--tone-fill-mix), transparent);
 }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .card-image.is-empty { color: var(--tone-ui); }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .tla-span { background-color: var(--span-1); }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .tla-span:not(:focus-visible) { box-shadow: inset 0 0 0 1px var(--accent); }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .tla-span.has-tone { background-color: color-mix(in srgb, var(--tone) var(--tone-fill-mix), transparent); }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) .tla-span.has-tone:not(:focus-visible) { box-shadow: inset 0 0 0 1px var(--tone-ui); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"], [data-style="weathered-folio"])) .card-image.is-empty { color: var(--tone-ui); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"], [data-style="weathered-folio"])) .tla-span { background-color: var(--span-1); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"], [data-style="weathered-folio"])) .tla-span:not(:focus-visible) { box-shadow: inset 0 0 0 1px var(--accent); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"], [data-style="weathered-folio"])) .tla-span.has-tone { background-color: color-mix(in srgb, var(--tone) var(--tone-fill-mix), transparent); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"], [data-style="weathered-folio"])) .tla-span.has-tone:not(:focus-visible) { box-shadow: inset 0 0 0 1px var(--tone-ui); }
 
 /* Glow on primary-accent elements: primary buttons, the current world, timeline
    dots and switches that are on. */
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) :is(.button.primary, .rail-world.is-current, .lx-switch[aria-checked="true"] .lx-switch-track, .switch[aria-checked="true"] .switch-track) {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) :is(.button.primary, .rail-world.is-current, .lx-switch[aria-checked="true"] .lx-switch-track, .switch[aria-checked="true"] .switch-track) {
   box-shadow: var(--accent-glow);
 }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .tla-dot { box-shadow: 0 0 0 3px var(--bg), var(--accent-glow); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) .tla-dot { box-shadow: 0 0 0 3px var(--bg), var(--accent-glow); }
 
 /* A select's open list in Mirage Dusk: dark ink on a light ground (theme.css). */
 :where(:root[data-style="mirage-dusk"]) select option { background-color: var(--option-bg); color: var(--option-ink); }
 
 /* Standalone pages (card types, calendar…): the page is the outside of the app, the
    content sits on a pane like the workspace's. */
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"])) .shell {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) .shell {
   margin-block: var(--gap);
   border-radius: var(--frame-radius);
   background: linear-gradient(var(--main), var(--main)), var(--backdrop);
@@ -128,12 +132,12 @@
 
 /* ---------- paper: Weathered Folio ---------- */
 
-/* Each surface: its wash, the paper, its colour (theme.css). */
+/* Each surface: its sheen, its wash, the paper, its colour (theme.css). */
 :where(:root[data-style="weathered-folio"]) :is(.sidebar, .colour-ground.is-side) {
-  background: linear-gradient(var(--paper-wash-side), var(--paper-wash-side)), var(--paper), var(--side);
+  background: var(--side-sheen), linear-gradient(var(--paper-wash-side), var(--paper-wash-side)), var(--paper), var(--side);
 }
 :where(:root[data-style="weathered-folio"]) :is(.main, .colour-ground.is-main) {
-  background: linear-gradient(var(--paper-wash-main), var(--paper-wash-main)), var(--paper), var(--main);
+  background: var(--work-sheen), linear-gradient(var(--paper-wash-main), var(--paper-wash-main)), var(--paper), var(--main);
 }
 :where(:root[data-style="weathered-folio"]) :is(.menu, .dialog, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip, .toast, .colour-pop) {
   background: linear-gradient(var(--paper-wash-raised), var(--paper-wash-raised)), var(--paper), var(--surface-raised);
@@ -157,6 +161,6 @@
 
 /* ---------- every new style ---------- */
 
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) body:not(.workspace) > .topbar .brand { color: var(--page-ink); }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) body:not(.workspace) > .topbar :is(.crumbs, .crumbs .sep, .crumbs a) { color: var(--page-ink-2); }
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="weathered-folio"])) body:not(.workspace) > .topbar { border-bottom-color: color-mix(in srgb, var(--page-ink) 14%, transparent); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"], [data-style="weathered-folio"])) body:not(.workspace) > .topbar .brand { color: var(--page-ink); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"], [data-style="weathered-folio"])) body:not(.workspace) > .topbar :is(.crumbs, .crumbs .sep, .crumbs a) { color: var(--page-ink-2); }
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"], [data-style="weathered-folio"])) body:not(.workspace) > .topbar { border-bottom-color: color-mix(in srgb, var(--page-ink) 14%, transparent); }

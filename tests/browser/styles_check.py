@@ -18,11 +18,12 @@ second = api.post("/api/worlds", json={"name": "Style check two"}).json()["id"]
 shots = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 results = []
 
-STYLES = ("classic", "ember-tide", "mirage-dusk", "weathered-folio")
+STYLES = ("classic", "ember-tide", "mirage-dusk", "weathered-folio", "clearing", "firefly-hollow")
 FACES = ['400 1em "Crimson Pro"', '600 1em "Crimson Pro"', 'italic 400 1em "Crimson Pro"', "700 1em Syncopate",
          "400 1em Spectral", "600 1em Spectral", "italic 1em Spectral", "400 1em Barlow", "500 1em Barlow", "600 1em Barlow",
          '1em "IM Fell English"', 'italic 1em "IM Fell English"', '1em "IM Fell English SC"', '400 1em "EB Garamond"',
-         '500 1em "EB Garamond"', '600 1em "EB Garamond"', 'italic 1em "EB Garamond"']
+         '500 1em "EB Garamond"', '600 1em "EB Garamond"', 'italic 1em "EB Garamond"', '400 1em Alegreya', '600 1em Alegreya', 'italic 400 1em Alegreya',
+         '400 1em "Nunito Sans"', '600 1em "Nunito Sans"', '700 1em "Nunito Sans"']
 
 
 def check(name, ok, detail=""):
@@ -53,13 +54,13 @@ try:
         page = browser.new_page(viewport={"width": 1300, "height": 820}, reduced_motion="reduce")
         open_world(page, first)
         page.click("#open-settings")
-        check("the Style field has four tiles", page.locator(".style-radio").count() == 4)
+        check("the Style field has six tiles", page.locator(".style-radio").count() == 6)
         page.focus(".style-radio:checked")
         seen = []
-        for _ in range(3):
+        for _ in range(5):
             page.keyboard.press("ArrowRight")
             seen.append(style(page))
-        check("arrow keys preview each style live", seen == ["ember-tide", "mirage-dusk", "weathered-folio"], seen)
+        check("arrow keys preview each style live", seen == ["ember-tide", "mirage-dusk", "weathered-folio", "clearing", "firefly-hollow"], seen)
         if shots:
             page.screenshot(path=str(shots / "picker-folio.png"))
         page.keyboard.press("Escape")
@@ -100,13 +101,13 @@ try:
             page.evaluate(f"document.documentElement.dataset.style = {s!r}")
             missing = page.evaluate("""async (faces) => { const out = [];
               for (const f of faces) if (!(await document.fonts.load(f, 'Ab')).length) out.push(f); return out; }""", FACES)
-            check(f"{s}: all 17 font faces load locally", not missing, missing)
+            check(f"{s}: all {len(FACES)} font faces load locally", not missing, missing)
         check("nothing was requested from outside", not outside, outside)
         page.close()
 
         # --- menus and dialogs readable on the glass styles ---
         page = browser.new_page(viewport={"width": 1300, "height": 820})
-        for s in ("ember-tide", "mirage-dusk"):
+        for s in ("ember-tide", "mirage-dusk", "clearing", "firefly-hollow"):
             api.patch(f"/api/worlds/{second}", json={"style": s})
             open_world(page, second)
             page.click(".world-menu-button")

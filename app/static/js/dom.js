@@ -59,7 +59,8 @@ export function iconButton(name, label, props = {}) {
 
 // Card types store either a named icon or (from older data) a short glyph.
 const GLYPH_ICONS = { "@": "user", "#": "map-pin", "*": "gem", "&": "shield" };
-export const TYPE_ICONS = ["user", "map-pin", "gem", "shield", "flag", "crown", "book", "star", "shapes"];
+export const TYPE_ICONS = ["user", "map-pin", "gem", "shield", "flag", "crown", "book", "star", "shapes",
+                              "leaf", "paw", "users", "castle", "mountain", "sword", "scroll", "flask", "hourglass", "sun", "ship", "coins"];
 
 export function typeIcon(cardType, className = "icon") {
   const raw = cardType?.icon || "";

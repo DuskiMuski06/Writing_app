@@ -6110,3 +6110,119 @@ Written for Jose, 2026-11-11. Branch `panes`, from `master` at `ba5bb47`, not me
 **Reference times now:** the fast tier takes 147 to 172 s (680 tests); it was 91 to 135 s when the testing policy was written. The full tier took 2,003 s without `f6_limit`.
 
 **Why every phase went over:** the phase-end runs stayed near the budget; the runs of each new check while building did not. Each run starts at the top of the check. A way to run one section of a check (an argument naming where to start) would have cut each phase by two to four minutes; I'd add it before the next job like this, with your go-ahead.
+
+## 21. Forest styles and card-type icons (branch `forest-styles`)
+
+### Brief
+
+Two new world styles, Clearing (`clearing`) and Firefly Hollow (`firefly-hollow`), from the spec in `docs/styles-spec-forest.md`, which builds on `docs/styles-spec.md` (its rules still apply). The reference is `docs/style-previews/theme-lab-round6.html`, skins `clearing` and `firefly`. Three changes: the two styles; per-area colour variables; twelve new card-type icons and a grid icon picker. Branch `forest-styles` from `master` on 2026-11-17, at the user's choice, while `maps-performance` (Phases 1–5) was still unmerged.
+
+### The user's decisions
+
+- Base branch: master (not the maps-performance tip).
+- Per-area defaults are declared on `:root, [data-style-preview]`, not `:root` alone. A `var()` inside a custom property resolves where it is declared, so on `:root` alone a picker sample would show the page's style.
+- Fonts: Nunito Sans instanced with `fontTools.varLib.instancer` (opsz 12, wdth 100, YTLC 500 pinned to their defaults; wght 400–700). Alegreya 400–600 plus italic 400.
+- The 13 Edge checks with hard-coded four-style loops (e1–e5, f5_marks, m2–m4, p1_gallery, p2_notes, pa1_move, pa2_context) and `styles_extremes` stay at four styles. The new styles are covered by `contrast_table`, `styles_check` and the STOP screenshots.
+- The card-type chip uses the type's own colour (as Ember Tide does), not the preview's fixed blue/violet chip.
+- The icon picker has a "None" option first.
+- Clearing's sidebar raised to .72 opacity, and the fireflies left as the preview draws them. Both were approved at the Phase 4 stop.
+
+### Phase 1: per-area variables
+
+- New variables: `--rail-on`, `--rail-on-ink`, `--side-select`, `--side-select-soft`, `--side-label`, `--tab-mark`, `--side-sheen`, `--work-sheen`. Each defaults to what that spot used before: accent, on-accent, select, select-soft, text-muted, accent, none, none.
+- Used only at: the current world in the rail and its bar; the selected tab's mark; the sidebar's current item (bar and tint); the sidebar's section labels and their counts; the `.sidebar` and `.main` backgrounds (workspace.css); the glass `.topbar-lead` and `.sidebar`, and Folio's paper rules (effects.css); and the colour preview grounds on the type form (app.css).
+- In glass, the sidebar's sheen is sized to the whole column (100vh less twice the gap) on both `.topbar-lead` and `.sidebar`. The sidebar's copy is shifted up by `--topbar-h`, so it reads as one gradient.
+- Proof: 4 views (card, graph, timeline, World settings) × 4 existing styles, before and after, pixel-identical. The graph's layout depends on card ids, so one world was kept for all runs. One Folio settings shot differed by one pixel, by 2 levels in one channel, on the paper texture; a rerun matched. Each picker sample's computed per-area variables equal its own style's (0 mismatches in 112 checks).
+
+### Phase 2: fonts
+
+| File | Size | Note |
+|---|---|---|
+| `alegreya-400-600.woff2` | 34.7 KB | variable, 400–600 |
+| `alegreya-italic-400.woff2` | 20.3 KB | |
+| `nunito-sans-400-700.woff2` | 20.5 KB | variable, 400–700 |
+
+For comparison: Crimson Pro 400–600 is 29.5 KB, EB Garamond 400–600 is 41.8 KB, and Barlow is 22.0–22.8 KB a weight.
+
+- Latin subset (the same `unicode-range` as the other families). fontTools' default layout features are kept, so kerning and ligatures stay; keeping every feature had made Alegreya 52 KB.
+- OFL files beside them (`alegreya-OFL.txt`, `nunito-sans-OFL.txt`). Declared in `fonts.css`.
+- Nunito's internal name was renamed from the variable font's "12pt ExtraLight" default.
+
+### Phase 3: the two styles
+
+- `theme.css` blocks: `:root[data-style="clearing"], [data-style-preview="clearing"]`, and the same for `firefly-hollow`. Values come from the spec, mapped as Ember Tide was. `--bg` is the main pane over the backdrop's base: #050D08 and #030906.
+- Fonts: Alegreya (serif and display, headings 600) and Nunito Sans (UI).
+- Both ids are added to every glass selector in `effects.css` (30), to the chip rule, to `schema_upgrade.STYLES`, `card_types.TONE_NAMES`, `styles.js` `STYLES`, `contrast_table.py` and `styles_check.py`.
+- `NEW_WORLD_STYLE` stays `ember-tide`.
+- The style picker now shows at most three tiles a row, so six make two even rows.
+
+### Phase 4: contrast
+
+- The table's method was wrong for these styles. It measured a firefly's sharp 3px core (the pane's 22px blur turns it to haze), left out Clearing's sheen, and counted the backdrop showing past rounded corners.
+- `contrast_table.py` now measures glass through the pane's own blur. It also measures the sidebar as rendered, sheen included, in a bare workspace at 1000×700, 1400×860 and 1920×1080, with rounded-corner squares left out. The brighter ground counts.
+- Re-run that way, the two older glass styles (Ember Tide, Mirage Dusk) move by 0.3 or less and still pass every row. Their recorded rows and `--tone-grounds` were left as first measured, since new grounds would shift their type colours.
+- New rows: `--side-label`, `--side-select`, `--rail-ink`, `--rail-on`, and `--rail-on-ink` on `--rail-on`; and a rail ground. The `--select` row no longer counts the sidebar, since Phase 1 gave it `--side-select`.
+- Raised from the preview, each to the least value that passes:
+  - Clearing: `--side` .6 → .72 (links 3.8, muted text 4.0 and labels 4.4 fell under 4.5 over the spring patch with the sheen); `--hairline-strong` .52; `--edge` .38 → .45; `--text-faint` .58 → .61.
+  - Firefly Hollow: `--hairline-strong` .38; `--edge` .36 → .38.
+- Fireflies: behind the panes they are all but invisible, in Edge, in the app and in the preview alike. At usual window sizes none of the six falls in a 10px gap. They show clearly in the picker's sample tile. Left as the preview draws them (the user's decision).
+
+### Phase 5: icons and the picker
+
+- 12 icons (leaf, paw, users, castle, mountain, sword, scroll, flask, hourglass, sun, ship, coins), drawn to the sprite's rules: 24 grid, stroke 1.75, round caps and joins, `currentColor`, no fills. Added to `icons.html` after the old type icons, and to `TYPE_ICONS` in `app/card_types.py` and `app/static/js/dom.js`, in the same order.
+- The leaf was widened after review. Coins is a side-view stack, close to a common "database" icon, which the app doesn't use.
+- The type form's Icon field is a fieldset of native radios, full width between Description and Tone:
+  - None first;
+  - an old icon outside the list, as a chosen "Custom: …" entry;
+  - then every icon, with its name as tooltip and hidden label.
+  The chosen one is marked with `--select`.
+- `type_colours.js` listens for `change` on the form, to update the preview chip.
+- Bug found and fixed: `app/storage/types.py` cut icons to 8 characters, so "hourglass" saved as "hourglas". The cap is now 16, the old text box's limit.
+- Built-in types keep their icons.
+
+### Test map (this job)
+
+- `theme.css`, `workspace.css`, `effects.css` → `tests/test_styles.py`, `tests/test_glyph_logic.py` (loads `theme.css` and `workspace.css`).
+- `card_types.py`, `dom.js`, `icons.html`, `type_form.html`, `storage/types.py` → `tests/test_type_icons.py` (new).
+- Edge:
+  - `styles_check.py`: picker, fonts, floating layers in all glass styles.
+  - `contrast_table.py`: prints the table; `[style ...]` measures only those.
+  - `icons_picker.py` (new): the picker's own check, all six styles once. Uses an empty scratch server on 8765.
+
+### For the merge with maps-performance
+
+- maps-performance adds a rule in `effects.css` that turns off the blur on graph cards when more than 200 are in view (`.rel-nodes.is-dense .rel-node`), listing only ember-tide and mirage-dusk. When the branches meet, add `[data-style="clearing"]` and `[data-style="firefly-hollow"]` to it.
+- Expect small conflicts in `effects.css`, `icons.html`, `PROGRESS.md` and `docs/manual-test-checklist.md`.
+
+### The full tier (2026-11-17)
+Run once, in the background, on fresh scratch data (a copy of the worlds folder plus a synthetic world built for it, 48 s). `f6_limit` was left out: no graph code changed. **1,116 s for the run, plus 249 s of reruns.**
+
+| Part | Time | Result |
+|---|---|---|
+| All of pytest, the slow ones included | 172 s | **696 passed** |
+| 50 Edge checks (every check in `tests/browser` but `f6_limit`, `f6_oldtree`, `s4_oldtimeline` and `s5_toolbar`; `icons_picker` included) | 675 s | 50 passing first time; `b3_lastworld` 7 of 8, then 8 of 8 rerun once alone |
+| 17 speed scripts | 207 s | 13 ran; 4 crashed at once (below), then ran: all met |
+
+**What stopped, and what it was:**
+- **`b3_lastworld`, 7 of 8:** "...and Deleted worlds…" counts the button straight after the delete, without waiting for it to be drawn; a later step uses the same button after a page load and passed. Nothing in this job touches the start page. 8 of 8 rerun once alone. It isn't on the known-flaky list: noted here as a likely race in the check.
+- **`m2_perf`, `m3_perf`, `m4_perf`, `e_speed` crashed at once:** they name the kept synthetic world (`synthetic-large-world-6e9b16`) and the tier had built a new one (random id), against the testing policy's "build once, keep, copy". (`m4_perf` also takes the scratch root, not a subfolder.) Rerun on a copy of the kept world: `m2_perf` typing 14 ms (ratio 1.00 to the bare editor); `m3_perf` typing inside a link 21 ms; `m4_perf` Ctrl+K's last of quick keys 164 ms; `e_speed` "acceptance: all met", typing 20.7 ms, the same as `master`'s code.
+- **`contrast_table`:** every row met in the six styles but two older ones: Classic's `--edge-dim` (documented before) and **Weathered Folio's `--rail-on`, 1.4:1** on the leather rail. That is a row this job added; it shows how faintly Folio's current world (oxblood) stands off its rail. Documented in theme.css, not changed (Folio's look doesn't change in this job).
+- `fidelity` prints its measurements without a pass or fail, as before.
+
+**After the tier:** card view, graph and timeline in Classic, Ember Tide, Mirage Dusk and Weathered Folio are pixel-identical to the Phase 1 baseline (World settings differs only inside the dialog: six tiles). The language view in both new styles matches the preview's skins. In Clearing the selected graph card is moss (`#78B862`); the gold ring seen in a screenshot was the keyboard focus.
+
+### Final report
+**Done:** two styles (Clearing, Firefly Hollow), the per-area colour roles, the two fonts, twelve icons and the icon picker, as the spec asks, with the user's choices above. The four older styles are unchanged.
+
+**Different from the spec or the preview, all approved or reported:**
+- Clearing's sidebar is .72 opaque (preview .6), and five other values were raised to reach their contrast targets (Phase 4).
+- The type chip takes the type's colour, not the preview's fixed chip.
+- The fireflies don't show through the panes, in the app or the preview.
+- The style picker shows three tiles a row.
+- Icons are no longer cut to 8 characters (a bug the picker's check found).
+
+**Left for later:**
+- Folio's current world in the rail is 1.4:1 against the rail (the button's text is 9.2:1).
+- Coins reads close to a common "database" icon.
+- `b3_lastworld` may race on its third step.
+- The four speed scripts above name one kept world; a runner for the full tier isn't kept in the repo.
