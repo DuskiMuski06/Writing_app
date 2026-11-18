@@ -2612,6 +2612,13 @@ body.ms-focus .sidebar { display: none; }
 .map-tl-route { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); }
 .map-tl-route input { accent-color: var(--accent); }
 .map-paint-group[hidden] { display: none; }
+/* Export the map as a picture (Phase 7). */
+.map-export-group { border: 0; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.map-export-group legend { padding: 0; margin-bottom: 6px; font-weight: 600; }
+.map-export-option { display: flex; align-items: center; gap: 8px; }
+.map-export-option input { accent-color: var(--accent); }
+.map-export-progress { width: 100%; accent-color: var(--accent); }
+.map-export-progress[hidden] { display: none; }
 /* The map and its side panel (layers, the chosen place, the ruler). */
 .map-body { flex: 1 1 auto; min-height: 0; display: flex; }
 .map-body > .map-surface { flex: 1 1 auto; min-width: 0; }

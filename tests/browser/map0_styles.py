@@ -5,7 +5,7 @@ behind it; the tool row has names and readable text with each tool's options
 showing (Brush, Rectangle, Stamp with Scatter on, Select, Height, River) and the relief row open; the side panel with the ruler and with a pin's settings; the Terrains menu and
 the New terrain dialog are readable and named; a selection's frame shows on the
 map (some pixels on its line differ from the same pixels without it); the Timeline bar (Phase 6)
-open, and the tool row with Territory chosen, each with names and readable text. A
+open, the tool row with Territory chosen, and the Export picture dialog (Phase 7), each with names and readable text. A
 screenshot for each style when a folder is given. Against the scratch server on
 8765 (never the real data). Placeholder names only.
 
@@ -198,6 +198,15 @@ try:
             check(says("the New terrain dialog has names and readable text"), not problems, "; ".join(map(str, problems[:3])))
             dialog.locator("button", has_text="Cancel").click()
             dialog.wait_for(state="hidden")
+
+            # the Export picture dialog (Phase 7)
+            page.locator(".pane.is-active button", has_text="Export picture").click()
+            page.locator("dialog.dialog").wait_for()
+            problems = found("dialog.dialog")
+            check(says("the Export picture dialog has names and readable text"),
+                  not problems and page.locator("dialog.dialog input[name=scale]").count() == 3, "; ".join(map(str, problems[:3])))
+            page.keyboard.press("Escape")
+            page.locator("dialog.dialog").wait_for(state="detached", timeout=4000)
 
             # a selection's frame shows
             press("m")

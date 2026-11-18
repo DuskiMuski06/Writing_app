@@ -1218,3 +1218,66 @@ The Edge check `map4_links` covers what a script can. These need your eyes and h
 **Distances**
 - [ ] **54.14** Ruler (K): click points along a road; the length shows by the pointer and in the panel. "Set the map's scale from this line…" with a distance you know: from then on lengths are in that unit, and a path's settings show its length too.
 - [ ] **54.15** Travel modes…: add the modes your world uses (a distance a day or an hour, in km, mi, m, ft or a unit of your own). The ruler lists how long each takes. None are built in: say if you'd like any to be.
+
+## 55. Maps: the timeline, territories and characters (§20, Phase 6)
+
+The Edge check `map5_timeline` covers what a script can. These need your eyes and hands. A scratch world is best, with a timeline that has a few dated entries and a few cards followed; nothing here needs real names.
+
+**The bar and the date**
+- [ ] **55.1** The **Timeline** button opens and closes a bar under the toolbar: Base, previous and next arrows, a slider, the date, and a line saying what painting changes now ("Editing the base, before the first keyframe." at Base).
+- [ ] **55.2** Next and previous step through the dated things on the map in order, and the date follows; at the first one, Previous is greyed out. Base takes you back before everything.
+- [ ] **55.3** Drag the slider: the date changes as you drag. Keyframes show as diamonds and other events as small ticks. Dragging close to a keyframe catches on it; it doesn't get in the way of reaching dates between.
+- [ ] **55.4** Click the date: **Go to date** asks for one. A date in your calendar moves the slider there; a date the calendar doesn't have is refused with a message.
+
+**Painting territory**
+- [ ] **55.5** With a painting tool chosen (brush, fill, rectangle...), a **Terrain / Territory** switch appears. Choose Territory: a territory picker and a ⋯ menu replace the terrain choices.
+- [ ] **55.6** At Base, paint some territory: it shows as a soft tint of the territory's colour with a stronger edge where it meets another territory (or open ground). Reload the map: it's still there.
+- [ ] **55.7** Move to a date between keyframes (or after the first one, where you are not on a keyframe) and try to paint territory: it says it can't there and offers **Add keyframe here**. Terrain painting is not stopped.
+- [ ] **55.8** Click **Add keyframe here**, then paint territory. The line says "Editing the keyframe at" and the date. Go back to an earlier date: the old territory is unchanged. Go to a later date: your new painting shows there, and what you didn't touch still shows as before.
+- [ ] **55.9** Paint at a later keyframe, then at an earlier one: the later keyframe's own painting isn't overwritten by the earlier change.
+- [ ] **55.10** The keyframe's ⋯ menu: **Change this keyframe's date…** moves the diamond to the new date, and the territory with it. Two keyframes can't share a date.
+- [ ] **55.11** **Delete this keyframe…** asks first and says how many parts of the map go. After you confirm, the map from that date shows what the keyframe before it showed. Ctrl+Z on the map brings the keyframe back with its painting, while the map stays open.
+- [ ] **55.12** Make a territory change at one date, move to another date, then press Ctrl+Z: the timeline goes back to the date where you made it, and the change is undone.
+
+**Territories**
+- [ ] **55.13** ⋯ → **New territory** adds the next one to the picker. ⋯ → **Edit** changes its card (a card from your world) and its colour; the map redraws in the new colour. A territory with no colour gets one of its own.
+- [ ] **55.14** Delete a card that a territory uses: the territory stays and is called "Territory" and its number. Restore the card from the trash: the name comes back.
+- [ ] **55.15** The **Territories** button hides and shows the tint on this pane only; a second pane on the same map keeps its own choice.
+
+**Who is where**
+- [ ] **55.16** **Positions from** lists your world's timelines and None. Choose a timeline: the list under the bar shows each followed card and where it is at the date. Choose None: the list and the badges go away. Reload: None is still chosen.
+- [ ] **55.17** The list's wording reads sensibly: "in Place C (on Map 02)", "...which isn't on this map", "no pin here opens it", "place unknown", "not yet born", "dead by then". Clicking a card centres the map on it.
+- [ ] **55.18** With **Characters** on, a card in a place that has a pin on this map shows a round badge beside the pin with the card's initial. Several cards in one place show one badge with a number. Characters off hides them.
+- [ ] **55.19** A card in a place on a map nested under this one (even a few levels down) shows on the pin that opens the way to it.
+- [ ] **55.20** With **Routes** on, a card with two or more known places has straight lines between them in time order: solid up to the date, dashed after it. A card's **Route** checkbox in the list hides only its route; a card with fewer than two places on this map has none.
+- [ ] **55.21** Badges and routes are easy to read beside pins, zoomed out to 25% and in to 400%. Say if any are too small or too faint.
+
+**Two panes, and smoothness**
+- [ ] **55.22** Open the same map in a second pane. Paint territory in the editing pane: the second pane shows what was saved. Add or delete a keyframe in the editing pane: the second pane reloads and shows it.
+- [ ] **55.23** On a big map (4096 cells) with a few keyframes, drag the slider back and forth with a mouse, then with a touchpad. The territory should change smoothly while you drag, at the whole map and at 100%. Say if it stutters or catches keyframes too eagerly.
+
+**The look**
+- [ ] **55.24** In each of the four styles, the territory tint (about a third of the colour) and its border show clearly over the terrain without hiding it, and the badges are readable. Say which style needs a stronger or fainter tint.
+
+## 56. Maps: a picture of the map (§20, Phase 7)
+
+The Edge check `map6_export` covers what a script can. These need your eyes and hands. A scratch world is best; nothing here needs real names.
+
+**The dialog**
+- [ ] **56.1** The toolbar has **Export picture…**. It opens a window with three sizes (1×, 2×, 4×), each with its pixel count (a 4096-cell map at 4× reads 16,384 × 16,384), the things to include, and the layers of places by name.
+- [ ] **56.2** A size too long for the picture format is greyed out and can't be chosen.
+
+**What the picture shows**
+- [ ] **56.3** The ground is always in, with its relief and rivers as on screen. **Territories** is a tick box labelled with the timeline's date ("as at" that date, or "the base"); move the timeline, open the window again, and the date in the label changes.
+- [ ] **56.4** Export with Territories ticked and unticked, with Stamps ticked and unticked: each appears or not as chosen. Untick all but the ground to see the plain terrain.
+- [ ] **56.5** Choose only some of the layers of places: only those layers' pins, regions, paths and labels are in the picture, drawn at the picture's size.
+- [ ] **56.6** The grid, the chosen place, the selection, the characters' badges and the routes are never in the picture, however the map looks on screen.
+- [ ] **56.7** Cells with no ground painted are transparent: open the picture over a coloured background to see it show through.
+- [ ] **56.8** A layer limited to a zoom range follows it at the picture's size: at 1× it behaves like 100% on screen, at 2× like 200%, at 4× like 400%.
+
+**Making it**
+- [ ] **56.9** Press **Export**: a progress bar fills while the picture is made, and the page stays usable (you can scroll the world list and move the mouse over the buttons without it freezing).
+- [ ] **56.10** **Cancel** while it works stops it, says so, and saves no file.
+- [ ] **56.11** When it finishes the file is saved by the browser, named after the map and the size, like "Map 01 (2x).png", and the window closes.
+- [ ] **56.12** Export a 4096-cell map at 4× and open it in an image viewer: it is 16,384 pixels a side. Zoom right in: each cell is a sharp square (no blur between cells). Say how long it took and how big the file is.
+- [ ] **56.13** If the map's data folder is in OneDrive, exporting still works. The file goes to your Downloads folder (a big download is fine), and nothing is written into the world's folder.

@@ -6129,8 +6129,8 @@ Two parts, from a written brief of 2026-11-11: (A) make the existing views faste
 | Phase 3. Painting | `d8d01aa` (the user's checkpoint of the work in progress, 2026-11-14) and this commit | done 2026-11-15 |
 | Phase 4. Elevation and water | this commit | done 2026-11-15 |
 | Phase 5. The linking layer | `91973bb` | done 2026-11-15 |
-| Phase 6. The timeline on maps | this commit | done 2026-11-18 |
-| Phase 7 | | |
+| Phase 6. The timeline on maps | `c7854d9` | done 2026-11-18 |
+| Phase 7. Picture export, `f6_limit`, the full tier | this commit (the full tier: on the merged `master`) | built 2026-11-18 |
 
 ### Module → tests and Edge checks (started here; every new module is added)
 There was no single table before: each job's brief carried its own. This one covers what this job adds or changes.
@@ -6165,6 +6165,7 @@ There was no single table before: each job's brief carried its own. This one cov
 | `app/maps.py` (`Keyframe`, `keyframes`, `positions_from`, `date`, `keyframe_order`, `chunk_source`), `storage/maps.py` (keyframes, territories, resize with keyframes), `routes/maps.py` (`/keyframes`, `/territories`, `/nested`, `?keyframe=`), `export.py` (territories, keyframes) (Phase 6) | `test_map_keyframes` (new; runs `tests/fixtures/keyframe_cases.json`), `test_maps`, `test_export` | `map5_timeline` (new) | `map_speed` (scrub) |
 | `static/js/map/political.js`, `map/positions.js` (new, Phase 6) | `test_map_keyframes_js` (new; `tests/js/map_political_test.mjs`, `map_positions_test.mjs`; the case table) | `map5_timeline` | `map_speed` (scrub) |
 | `static/js/map/timeline.js` (new, Phase 6); `map/view.js`, `map/editor.js` (Terrain / Territory, territory undo), `map/renderer.js` (the territory layer), `map/model.js`, `map/placing.js`, `map/session.js` (the keyframe in "saved"), `workspace.css` (the bar) | `test_map_js` (the session) | `map5_timeline`, `map0_styles` (the bar and Territory in all four styles), `s5_overlays` (the overlays it reads) | `map_speed` |
+| `static/js/map/export.js` (new, Phase 7: the PNG writer and the map's picture in strips); `map/view.js` (Export picture…), `workspace.css` (the dialog) | `test_map_export_js` (new; `tests/js/map_export_test.mjs`, which decodes the PNG itself) | `map6_export` (new), `map0_styles` (the dialog in all four styles) | |
 
 ### Phase 1: baseline (before any change, 2026-11-12)
 Measured on the code at `4674f56`, served from a git worktree, on scratch data: a copy of the worlds folder plus the synthetic world (2,012 cards; built once this job, 73 s with its manuscript, kept and copied). Headless Edge, mains power. Two gaps were filled first, as the plan said: nothing measured the sidebar (new script `tests/browser/pf1_speed.py`), and `f6_speed` reported a graph of 0 cards. **`f6_speed`'s fault:** a layout of more than 100 cards shows its progress in the message box, and the script took that box for a finished drawing. It now waits for the drawing, and also pans at 100% zoom.
@@ -6869,3 +6870,39 @@ Headless Edge, Ember Tide, 2026-11-18, the kept synthetic world's 4096² map (50
 - `b1_backups`, `b2_restore`, `b5_export`: keyframe folders travel as map files already do (the restore rule for `political/<keyframe>/` existed since Phase 2); export and trash are covered by `test_map_keyframes`.
 - The timeline's own checks other than `s5_overlays` (`s4_timeline`, `s5_echo`, …): no timeline code changed; the map only reads `overlays.js`.
 - The slow pytest tests and every other Edge check: the full tier (Phase 7).
+
+### Phase 7: as built (2026-11-18)
+You said "go" to the plan: all of Phase 7, then the merge; about 12 minutes of tests before the full tier, which runs once, on the merged result.
+
+**A picture of the map** (`map/export.js`, new; the toolbar's **Export picture…**).
+- **The first step the plan set, measured:** Edge does make and export a single 16,384 × 16,384 canvas (a flat fill: 1.7 s to a 5 MB PNG). But that canvas is a gigabyte of pixels, over three times the 300 MB the job allows, so the picture is never one canvas: it is made in **horizontal strips** (about two megapixels each), whose rows go straight into the PNG's compressed stream (`CompressionStream("deflate")`, no new dependency). The file is a Blob, which the browser may keep on disk.
+- **Sizes:** 1, 2 or 4 screen pixels a cell (a 4096-cell map at 4× is 16,384 pixels a side, the limit).
+- **What it shows:** the ground always (its relief, hillshade, contours, sea and rivers, by the map's own rules, made by the view's workers as its tiles are); territories as at the timeline's date (ticked when the pane shows them); stamps; and the layers of places chosen (every pin, never clustered; a layer's zoom range applies as at that scale). Never the grid, the selection, characters or routes. Unpainted cells are transparent.
+- **Rows are filtered** so pixel art compresses well: a row that repeats the one above inside a cell is "Up" (all zeros), the others "Sub". A 4× picture of the synthetic map is 23 MB.
+- **A progress bar and Cancel;** the file is saved as "<map name> (2x).png". A Cancel during the last strip was ignored (found by the test agent) and is fixed.
+
+**`f6_limit` adapted** to the graph Phase 1 built: "cards drawn" counts the drawing's cards (`drawnIds`), since past 200 only those in view are in the page, and selecting clicks cards that are in the page. Every rule it checks is unchanged. It runs in the full tier (graph code changed in Phase 1).
+
+**The manual checklist:** sections 55 (the timeline, territories and characters) and 56 (a picture of the map), written by a Sonnet agent from this record and the code, read through by me.
+
+### Phase 7: measured (export, headless Edge, the synthetic 4096² map, every layer)
+| Scale | Picture | Time | Longest task | Page memory |
+|---|---|---|---|---|
+| 1× | 4,096² px, 14.4 MB | 7.0 s | (the probe's own base64 copy of the file) | 139 MB |
+| 2× | 8,192² px, 20.0 MB | 13.0 s | 85 ms | 118 MB |
+| 4× | 16,384² px, 23.2 MB | 26.7 s | 99 ms | 139 MB |
+
+The first try drew the ground on the page's thread: 12 s at 1× with tasks up to 2 s. It now uses the view's workers and filters rows a megabyte at a time with a pause between. There was no time target for an export; the page stays usable while it works.
+
+### Phase 7: tests before the full tier
+**Budget: about 12 minutes. Spent: about 170 s.**
+
+| Run | Time | Result |
+|---|---|---|
+| Throwaway export probe in Edge, twice (the one-canvas test, then 1×/2×/4× before and after moving the ground to the workers; the 1× file decoded by Pillow) | 122 s | the table above |
+| `tests/js/map_export_test.mjs` (new, 25 tests) and its wrapper (Sonnet agent, once each) | 3 s | passed; a decoder written in the test checks every CRC and pixel |
+| `map6_export` (new, 29 checks; Sonnet agent, 3 runs) | 26 s | 22, 28, then **29 of 29** (the first two were the check's own) |
+| `map0_styles` with the dialog in all four styles (Sonnet agent) | 13 s | **65 of 65** |
+| The wrapper after the Cancel fix | 3 s | passed |
+
+**Deliberately not run before the merge:** `f6_limit` (about 800 s; adapted, it runs once in the full tier), and every other speed script and Edge check (the full tier, on the merged `master`).

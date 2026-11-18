@@ -23,6 +23,12 @@ after Show anyway", which only cheaper drawing could meet): never a surprise.
 - "Freeze" is the longest gap between two animation frames while an action runs:
   script, style, layout and paint together, as the user feels it.
 
+Adapted 2026-11-18 (maps-performance, Phase 7) to the graph Phase 1 built: the
+layout runs in a worker (slices only where a worker can't start), and past 200
+cards only the cards in view are in the page. So "cards drawn" counts the
+drawing's cards (`drawnIds`), not buttons in the page, and selecting clicks
+cards that are in the page. Every rule checked is the same.
+
 Usage: f6_limit.py <synthetic world id>   (scratch server on port 8765)"""
 import json
 import re
@@ -126,10 +132,11 @@ with sync_playwright() as p:
     # The relations view of the active pane (a saved tree's pane holds one inside).
     view = "((p) => p.drawSize ? p : p.relations)(worldbuilder.workspace.activePane.view)"
     message = page.locator(f"{pane} .rel-message")
-    nodes = lambda: page.evaluate(f"document.querySelectorAll('{pane} .rel-node').length")  # noqa: E731
+    # The drawing's cards, in the page or not (past 200 only those in view are).
+    nodes = lambda: page.evaluate(f"{view}.drawnIds.length")  # noqa: E731
     announced = lambda: page.evaluate("document.getElementById('announcer').textContent")  # noqa: E731
     size = lambda: page.evaluate(f"{view}.size")  # noqa: E731
-    drawn = f"!document.querySelector('{pane} .rel-canvas').hidden && document.querySelectorAll('{pane} .rel-node').length > 0 && !{view}.job"
+    drawn = f"!document.querySelector('{pane} .rel-canvas').hidden && {view}.drawnIds.length > 0 && document.querySelectorAll('{pane} .rel-node').length > 0 && !{view}.job"
     asking = f"document.querySelector('{pane} .rel-message:not([hidden])')?.textContent.includes('This graph has') || false"
 
     def asked_since():
@@ -168,7 +175,7 @@ with sync_playwright() as p:
     page.wait_for_function(f"{view}?.data", timeout=60000)
     watch_asks()
     page.wait_for_selector(f"{pane} .rel-progress[role=progressbar]", timeout=10000)
-    check("a fresh view of 500 cards: laid out in slices, with a named progress bar and Cancel",
+    check("a fresh view of 500 cards: laid out (in a worker), with a named progress bar and Cancel",
           page.locator(f"{pane} .rel-progress").get_attribute("aria-label") == "Laying out the graph"
           and message.locator("button", has_text="Cancel").count() == 1)
     check("...announced", "Laying out 500 cards" in announced(), announced())
@@ -183,11 +190,12 @@ with sync_playwright() as p:
 
     # Selecting a card doesn't lay the graph out again.
     before = page.evaluate(POSITIONS)
-    ids = sorted(before)
+    ids = sorted(page.evaluate(f"[...{view}.nodeEls.keys()]"))   # cards in the page: past 200, only those in view
+    step = max(1, len(ids) // 7)
     times = []
-    for i in range(7):
+    for i in range(min(7, len(ids))):
         times.append(page.evaluate(f"""async () => {{ const t = performance.now();
-          document.querySelector(`{pane} .rel-node[data-id="{ids[i * 40]}"]`).click();
+          document.querySelector(`{pane} .rel-node[data-id="{ids[i * step]}"]`).click();
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return performance.now() - t; }}"""))
     after = page.evaluate(POSITIONS)
     check("selecting cards moves no card", before == after, f"{sum(before[k] != after.get(k) for k in before)} moved")
@@ -305,9 +313,9 @@ with sync_playwright() as p:
       const after = __log.filter(([t]) => t >= __shown);
       return { slicing: Math.round(Math.max(0, ...before.map(([, g]) => g))), shown: __shown,
         drawing: Math.round(Math.max(0, ...after.map(([, g]) => g))) }; }""")
-    print(f"INFO the sliced layout took {(timing['shown'] - started) / 1000:.0f} s")
+    print(f"INFO the layout took {(timing['shown'] - started) / 1000:.0f} s")
     check("the progress goes up as it works", len(seen) > 3 and seen == sorted(seen) and seen[-1] > 80, str(seen[:3] + ["…"] + seen[-3:]))
-    check(f"the mentions layer laid out in slices, never freezing over {FREEZE_LIMIT} ms", timing["slicing"] < FREEZE_LIMIT,
+    check(f"the mentions layer laid out (in a worker), never freezing over {FREEZE_LIMIT} ms", timing["slicing"] < FREEZE_LIMIT,
           f"longest frame {timing['slicing']} ms")
     check(f"...{whole[0]:,} cards drawn", nodes() == whole[0], str(nodes()))
     # Measurement only (not judged): an approved drawing of this size freezes the

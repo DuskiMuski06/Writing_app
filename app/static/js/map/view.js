@@ -19,13 +19,15 @@
 // Only one open view of a map edits it (session.js); the others say so, offer
 // to take over, and load what the editor saves.
 import { ApiError, api, urls } from "../api.js";
-import { position } from "../calendar.js";
+import { formatDate, position } from "../calendar.js";
+import { dialogShell } from "../dialogs.js";
 import { docUrl } from "../docactions.js";
 import { announce, h, icon, iconButton, uid } from "../dom.js";
 import { openMenu } from "../menu.js";
 import { WorkerPool } from "../workerpool.js";
 import { CHUNK, REGION_SIDE, buildChunkPack, packChunk } from "./format.js";
 import { MapEditor } from "./editor.js";
+import { exportDialog } from "./export.js";
 import { libraryFor } from "./library.js";
 import { LAYER_KINDS, MapModel } from "./model.js";
 import { RELIEF_FIELDS, ReliefBar, WaterAnimation, reliefOf } from "./relief.js";
@@ -134,6 +136,9 @@ export class MapView {
       title: "Show the territories painted on the political layer, as they are at the timeline's date. Only in this pane." }, "Territories");
     this.politicalButton.addEventListener("click", () => this.setPolitical(!this.politicalOn, { say: true }));
     this.timelineButton = h("button", { type: "button", class: "button ghost small", "aria-expanded": "false" }, "Timeline");
+    this.exportButton = h("button", { type: "button", class: "button ghost small", "aria-haspopup": "dialog",
+      title: "Save the map as a PNG picture, at 1, 2 or 4 pixels a cell" }, icon("download", "icon small"), "Export picture…");
+    this.exportButton.addEventListener("click", () => this.exportPicture());
     this.sideButton = h("button", { type: "button", class: "button ghost small", "aria-expanded": "false" }, "Layers");
     this.sideButton.addEventListener("click", () => this.showSide(this.editor.placing.panel.hidden));
     this.parentButton = h("button", { type: "button", class: "button ghost small", hidden: true }, icon("arrow-up", "icon small"), h("span", {}, ""));
@@ -181,7 +186,7 @@ export class MapView {
     this.timelineButton.addEventListener("click", () => this.showTimeline(this.timeline.root.hidden));
     this.root = h("div", { class: "map-view" },
       h("div", { class: "rel-toolbar" }, this.parentButton, this.gridButton, this.heightButton, this.reliefButton, this.politicalButton,
-        this.timelineButton, this.sideButton, h("span", { class: "rel-spacer" }), this.zoomTools),
+        this.timelineButton, this.sideButton, this.exportButton, h("span", { class: "rel-spacer" }), this.zoomTools),
       this.reliefBar.root, this.timeline.root, this.editor.root, this.summary, this.notice, this.message,
       h("div", { class: "map-body" }, this.surface, this.editor.placing.panel));
     container.append(this.root);
@@ -228,7 +233,7 @@ export class MapView {
   // the map's table, with its seed and relief. A number the table doesn't
   // explain, or a terrain gone from the library, is drawn flat in a plain
   // theme colour.
-  compileStyle() {
+  compileStyle({ heightView = this.heightView } = {}) {
     const library = this.library, data = this.doc.data;
     const relief = this.relief || reliefOf(data);
     return compileStyle({
@@ -236,7 +241,7 @@ export class MapView {
       shore: library.shore, foam: library.foam, unknown: toHex(this.tokens.unknown),
       sea: library.sea, river: library.river, depthStep: library.depthStep,
       seaLevel: relief.sea_level, light: relief.light, bands: relief.shade_bands, contour: relief.contour_every,
-      heightView: this.heightView, width: data.width, height: data.height,
+      heightView, width: data.width, height: data.height,
     });
   }
 
@@ -245,6 +250,15 @@ export class MapView {
     if (!this.renderer) return;
     this.styleVersion += 1;
     this.renderer.setStyle(this.compileStyle());
+  }
+
+  // --- a picture of the map (map/export.js) ---
+
+  async exportPicture() {
+    if (!this.loaded) return announce("The map is still loading.");
+    await this.editor.saveItems?.().catch(() => {});
+    const calendar = this.ctx.store.world?.calendar || { eras: [], months: [] };
+    await exportDialog(this, { h, dialogShell, announce, formatDate: (date) => formatDate(calendar, date) });
   }
 
   // --- the timeline and the territories ---
