@@ -461,6 +461,19 @@ def map_markdown(ex: WorldExport, doc: Document, here: str) -> str:
             lines += [f"- {_inline(label['text'])} ({round(label['x'])}, {round(label['y'])})" for label in layer["labels"]]
             lines.append("")
     lines += [f"Stamps: {len(overlays['stamps'])}", ""]
+    territories = doc.data.get("territories", [])
+    if territories:
+        lines += ["## Territories", ""]
+        for territory in territories:
+            card = ex.cards.get(territory.get("card_id", ""))
+            what = ex.link(here, "card", card.id, card.title) if card else "(not linked)"
+            lines.append(f"- {territory['id']}: {what}")
+        lines.append("")
+    keyframes = map_rules.keyframe_order(doc.data.get("keyframes", []),
+                                         lambda date: world_calendar.position(ex.world.calendar, date))
+    if keyframes:
+        lines += ["## Keyframes", "", "Dates at which the territories change.", ""]
+        lines += [f"- {_inline(world_calendar.format_date(ex.world.calendar, k['date']))}" for k in keyframes] + [""]
     return "\n".join(lines).rstrip() + "\n"
 
 

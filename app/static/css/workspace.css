@@ -2583,6 +2583,35 @@ body.ms-focus .sidebar { display: none; }
 .map-range { width: 160px; accent-color: var(--accent); cursor: pointer; }
 .map-range:disabled, .map-relief .map-select:disabled, .map-relief .map-number:disabled { cursor: default; opacity: 0.6; }
 .map-range:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* The timeline bar (Phase 6): the date, the keyframes, who is where. */
+.map-timeline { padding: 0 18px 8px; display: flex; flex-direction: column; gap: 6px; }
+.map-timeline[hidden] { display: none; }
+.map-tl-row { display: flex; align-items: center; gap: 6px 10px; min-width: 0; }
+.map-tl-wrap { flex-wrap: wrap; }
+.map-tl-group { display: inline-flex; align-items: center; gap: 6px; }
+.map-tl-track { position: relative; flex: 1 1 200px; min-width: 120px; height: 28px; display: flex; align-items: center; }
+.map-tl-slider { width: 100%; margin: 0; accent-color: var(--accent); cursor: pointer; position: relative; z-index: 1; background: transparent; }
+.map-tl-slider:disabled { cursor: default; opacity: 0.6; }
+.map-tl-slider:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.map-tl-marks { position: absolute; inset: 0 8px; pointer-events: none; }
+.map-tl-mark { position: absolute; top: 2px; width: 2px; height: 7px; margin-left: -1px; border-radius: 1px; background: var(--text-muted); }
+.map-tl-mark.is-keyframe { top: 0; width: 8px; height: 8px; margin-left: -4px; border-radius: 1px; transform: rotate(45deg); background: var(--accent); }
+.map-tl-date { min-width: 12ch; justify-content: center; }
+.map-tl-editing { color: var(--text-muted); font-size: var(--text-sm); }
+.map-tl-note { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.map-tl-note:empty { display: none; }
+.map-tl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 18px; }
+.map-tl-list:empty { display: none; }
+.map-tl-item { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-sm); }
+.map-tl-card { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; border: 0; border-radius: var(--radius-control); background: none; color: var(--text); font: inherit; cursor: pointer; }
+.map-tl-card:disabled { cursor: default; }
+.map-tl-card:not(:disabled):hover { background: var(--surface-raised); }
+.map-tl-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.map-tl-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1px var(--hairline-strong); }
+.map-tl-state { color: var(--text-muted); }
+.map-tl-route { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); }
+.map-tl-route input { accent-color: var(--accent); }
+.map-paint-group[hidden] { display: none; }
 /* The map and its side panel (layers, the chosen place, the ruler). */
 .map-body { flex: 1 1 auto; min-height: 0; display: flex; }
 .map-body > .map-surface { flex: 1 1 auto; min-width: 0; }

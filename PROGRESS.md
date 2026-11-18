@@ -6118,7 +6118,7 @@ Written for Jose, 2026-11-11. Branch `panes`, from `master` at `ba5bb47`, not me
 
 Two parts, from a written brief of 2026-11-11: (A) make the existing views faster with nothing else changed, and (B) maps painted in the app as pixel art, linked to cards and to the timeline. Phases 0 to 7, one or more commits per phase, the user's go-ahead between phases. The plan and the user's decisions are in `MAPS_PLAN.md` (Phase 0, 2026-11-11). Branch `maps-performance` from `master` at `4674f56`, which is `panes` merged by fast-forward on 2026-11-12 at the user's word ("Merge panes, then branch"). Not merged: merges are the user's call.
 
-> **Status (2026-11-15):** Phase 5 (the linking layer) built and committed; every Phase 5 target met in headless Edge ("Phase 5: measured", below). Phase 6 (the timeline on maps) is next.
+> **Status (2026-11-18):** Phase 6 (the timeline on maps) built and committed; every Phase 6 target met in headless Edge ("Phase 6: measured", below). Phase 7 (the final performance pass, PNG export, `f6_limit` and the full tier) is next; then, at your word (2026-11-18), `maps-performance` and `forest-styles` are merged into `master`.
 
 ### Steps
 | Step | Commit | Status |
@@ -6128,8 +6128,9 @@ Two parts, from a written brief of 2026-11-11: (A) make the existing views faste
 | Phase 2. Map storage and engine | `d3153b6` | built 2026-11-13; run in Edge and fixed 2026-11-14 |
 | Phase 3. Painting | `d8d01aa` (the user's checkpoint of the work in progress, 2026-11-14) and this commit | done 2026-11-15 |
 | Phase 4. Elevation and water | this commit | done 2026-11-15 |
-| Phase 5. The linking layer | this commit | done 2026-11-15 |
-| Phases 6–7 | | |
+| Phase 5. The linking layer | `91973bb` | done 2026-11-15 |
+| Phase 6. The timeline on maps | this commit | done 2026-11-18 |
+| Phase 7 | | |
 
 ### Module → tests and Edge checks (started here; every new module is added)
 There was no single table before: each job's brief carried its own. This one covers what this job adds or changes.
@@ -6161,6 +6162,9 @@ There was no single table before: each job's brief carried its own. This one cov
 | `static/js/map/overlays.js`, `map/scale.js` (new, Phase 5) | `test_map_overlays_js` (new; `tests/js/map_overlays_test.mjs`) | `map4_links` (new) | |
 | `static/js/map/placing.js`, `map/pins.js` (new, Phase 5); `map/editor.js`, `map/view.js`, `map/library.js`, `kinds/card.js` (On maps), `kinds/map.js` (Parent map…), `searchpalette.js` (Map places), `workspace.css` (the side panel), `partials/icons.html` (lock, unlock) | none: they need a page | `map4_links` (new), `map0_styles`, `map2_paint`, `map3_water`, `f3_search`, `m4_backlinks` | `map_speed` (pan with many places) |
 | `app/map_index.py` (new, Phase 5); `app/maps.py` (layers' regions, paths, labels, zoom range; scale; pin icons; travel), `storage/maps.py` (`patch_layers`, `set_parent`, resize, unlink and relink), `routes/maps.py`, `storage/map_library.py`, `map_library.py`, `storage/paths.py`, `documents.py` (`maps`), `search.py` (`mapitem`), `storage/docs.py` (`sweep_card`), `storage/trash.py`, `export.py`, `storage/restore.py` | `test_maps`, `test_map_library`, `test_map_index` (new), `test_search`, `test_trash`, `test_export`, `test_restore`, `test_card_api`, `test_read_cache` | `map4_links`, `f3_search`, `m4_backlinks` | |
+| `app/maps.py` (`Keyframe`, `keyframes`, `positions_from`, `date`, `keyframe_order`, `chunk_source`), `storage/maps.py` (keyframes, territories, resize with keyframes), `routes/maps.py` (`/keyframes`, `/territories`, `/nested`, `?keyframe=`), `export.py` (territories, keyframes) (Phase 6) | `test_map_keyframes` (new; runs `tests/fixtures/keyframe_cases.json`), `test_maps`, `test_export` | `map5_timeline` (new) | `map_speed` (scrub) |
+| `static/js/map/political.js`, `map/positions.js` (new, Phase 6) | `test_map_keyframes_js` (new; `tests/js/map_political_test.mjs`, `map_positions_test.mjs`; the case table) | `map5_timeline` | `map_speed` (scrub) |
+| `static/js/map/timeline.js` (new, Phase 6); `map/view.js`, `map/editor.js` (Terrain / Territory, territory undo), `map/renderer.js` (the territory layer), `map/model.js`, `map/placing.js`, `map/session.js` (the keyframe in "saved"), `workspace.css` (the bar) | `test_map_js` (the session) | `map5_timeline`, `map0_styles` (the bar and Territory in all four styles), `s5_overlays` (the overlays it reads) | `map_speed` |
 
 ### Phase 1: baseline (before any change, 2026-11-12)
 Measured on the code at `4674f56`, served from a git worktree, on scratch data: a copy of the worlds folder plus the synthetic world (2,012 cards; built once this job, 73 s with its manuscript, kept and copied). Headless Edge, mains power. Two gaps were filled first, as the plan said: nothing measured the sidebar (new script `tests/browser/pf1_speed.py`), and `f6_speed` reported a graph of 0 cards. **`f6_speed`'s fault:** a layout of more than 100 cards shows its progress in the message box, and the script took that box for a finished drawing. It now waits for the drawing, and also pans at 100% zoom.
@@ -6780,3 +6784,88 @@ Headless Edge, Ember Tide, 2026-11-15.
 - `b1_backups`, `b2_restore`, `b5_export`: the new library files are covered by `test_restore`, and export by `test_export`.
 - `f6_*`, the timeline and sidebar checks: nothing they look at changed.
 - The slow pytest tests and every other Edge check: the full tier.
+
+### Phase 6: as built (2026-11-18)
+Your answers that day (asked once, together): **all of Phase 7 before the merge**; **the political base is a paintable stop** (painting is allowed at Base, before the first keyframe, and exactly on a keyframe; blocked at any other date); the test budget **about 12 minutes**.
+
+**Keyframes** (`app/maps.py`, `app/storage/maps.py`, `routes/maps.py`).
+- The manifest gains `keyframes` (each an id and a world date; at most 500; two can't fall on one date), `positions_from` (the timeline character positions come from; "" means the world's only timeline, if it has exactly one) and `date` (where the timeline bar was left; none means Base). `keyframes` changes only through its own endpoints (`POST /maps/{id}/keyframes`, `PATCH` and `DELETE /maps/{id}/keyframes/{kf}`); the other two through the generic document PATCH.
+- A keyframe's folder, `maps/<id>/political/<kf>/`, holds only the chunks changed at it. A chunk it holds is stored even when it is all zeros ("no territory from this date"); a chunk it doesn't hold is inherited. `PUT /chunks?keyframe=<kf>` and `GET /regions/political/rx/ry?keyframe=<kf>` read and write them; `GET /maps/{id}` lists them under `regions.keyframes`.
+- **Resolution:** for a date, each chunk comes from the latest keyframe at or before it that holds the chunk, else the base. Keyframes whose date the calendar can't place come after all the others, so the timeline never reaches them. The rule is written twice, in `app/maps.py` (`keyframe_order`, `chunk_source`) and `static/js/map/political.js`, and both run one table of cases (`tests/fixtures/keyframe_cases.json`).
+- **Deleting a keyframe** removes its folder first, then the manifest entry, so a crash between leaves a keyframe with nothing changed at it, never chunks no keyframe owns. The page asks first, naming how many parts of the map go, and keeps them for its own undo while the map is open.
+- **Resize** carries each keyframe through in date order, laid over what it inherits: a new chunk belongs to the keyframe when any of its cells came from one of the keyframe's chunks. A shift by whole chunks (any anchor on a map whose sides are multiples of 64) moves keyframes exactly; any other shift fixes, in such a chunk, the cells it took from inherited neighbours. Cropped territory in keyframes is counted in the crop's question.
+- **Territories** (`POST /maps/{id}/territories`): add one (the next number) or change its card and colour. As with terrains, none is ever taken away, so painted cells keep their meaning. A territory linked to a deleted card reads as "Territory n" and is linked again if the card comes back.
+- **Markdown export** lists a map's territories (with their cards) and its keyframes' dates.
+
+**In the browser.**
+- **The keyframes' store** (`map/political.js`, new): the model's territory plane always shows the chosen date; the store keeps each keyframe's chunks and a copy of the base of every chunk a keyframe holds. Moving the date copies in only the chunks whose source changes. The first change to a chunk at a keyframe copies the chunk as it reads there (copy-on-write), so a later change at an earlier keyframe doesn't reach a keyframe with its own copy. Changed chunks are saved to where they were painted.
+- **Territories drawn** (`TerritoryLayer`): a tint of the territory's colour with a stronger border where it meets another (or none), on tiles of their own between the ground and the stamps, drawn on the page's thread within 4 ms a frame like the stamps; the old picture stays up until the new one is drawn. A territory with no colour gets one from its number. The **Territories** button shows or hides them in that pane (on by default when the map has territories). The minimap doesn't show them.
+- **Painting territory:** the painting tools (brush, eraser, fill, line, rectangle, ellipse, eyedropper) get a **Terrain / Territory** switch, with a territory picker and its ⋯ menu (New territory; Edit: card and colour). Painting territory where the date allows none says so and offers **Add keyframe here**. A territory change is one undo step, filed under where it was made: undoing it from another date moves the timeline back there first, and a chunk the step copied into a keyframe is given back.
+- **The timeline bar** (`map/timeline.js`, new; the **Timeline** button): Base, previous and next event, a slider with the keyframes (diamonds) and events (ticks) marked, the date (click: Go to date), what painting changes now ("Editing the keyframe at 20 EA." …), Add keyframe here, the keyframe's ⋯ (Change this keyframe's date…, Delete this keyframe…), **Positions from**, **Characters** and **Routes**, and the list of who is where. Near a keyframe the slider catches it. Adding, moving and deleting a keyframe are steps of the map's undo.
+- **Who is where** (`map/positions.js`, new, pure): the "Positions from" timeline's followed cards (up to 8), its entries with a place, the dated scenes of the plans it shows, and its "stays where last known" switch, worked out by the same code as that timeline's overlays (`overlays.js`). A place shows at a pin linked to its card, else a region's middle; a place on a map nested under this one (at any depth) shows at this map's pin (or region) that opens the child map on the way down. One badge per place: the card's initial, or how many are there. The list says, for each card, where it is ("in Place C (on Map 02)", "…, which isn't on this map", "…; no pin here opens it", "place unknown", "not yet born", "dead by then"); a click centres the map there.
+- **Routes:** straight lines between a card's known places in time order, solid up to the date and dashed after; a checkbox per card hides its route.
+- **Another pane on the map** loads the keyframe's chunks the editor saves; a change to the keyframes made elsewhere reloads the map there.
+- **A damaged chunk in a keyframe** is left out (the keyframe before it shows there) and reported with the base's.
+
+**How the work was split:** three Sonnet agents worked from written briefs: the server's tests (`test_map_keyframes`, 44); the Node tests of the store and the positions (56, in two files); and the Edge check `map5_timeline` with `map0_styles`' new checks. The Edge agent found two faults of mine, both fixed: style strings ignored by `h()` (the slider's marks all sat at its left end; the list's colour dots were blank), and "Positions from: None" not staying chosen in a world with one timeline.
+
+### Phase 6: deviations from the brief and the plan, and why
+| What | Brief or plan | Built | Why |
+|---|---|---|---|
+| Painting the base | "blocked unless the scrubber is on a keyframe" | allowed at Base and before the first keyframe too | your answer: otherwise the base could never be painted |
+| A place with no pin | "a card with a pin on this map" | a pin, else a linked region's middle | a region is a place too; said in the plan |
+| "Positions from: None" | | stored as `none`; empty means "not chosen", which falls back to the world's only timeline | so None can be chosen in a world with one timeline |
+| Files | `map/timeline.js`, `map/political.js` | and `map/positions.js` | the working-out is pure, so Node can test it |
+| Deleting a keyframe | | asks first, naming how much goes; the map's undo brings it back while the map is open; not the trash | like painting, a map's own undo; say if you want keyframes in the trash |
+| Territories | | added and changed, never removed | painted numbers keep their meaning, as terrains' do |
+| The Select tool | | moves, copies and pastes ground only | territory selections would need their own design |
+| The minimap | | doesn't show territories | it's drawn from the ground's coarsest tiles |
+| Badges | | the card's initial (or a count) in a colour of its own, beside the pin | type colours could repeat between cards |
+| `map_speed`'s memory line | | now counts the stamp and territory tile caches' caps (24 MB each) | they were left out before, so its total isn't comparable with Phase 5's 178 MB |
+
+### Phase 6: open questions
+1. **Keyframes in the trash?** Today a deleted keyframe comes back only by the map's undo, while the map is open.
+2. **Previous from the first event:** it's disabled there; Base is its own button. Should Previous step to Base?
+3. **The minimap** could show territories too (a second picture per coarse tile).
+4. **The look** of the territory tint (36% fill, a stronger border) and of the badges: checklist (hand checks below).
+
+### Phase 6: hand checks (only you can confirm)
+- Dragging the slider with a mouse and a touchpad: does it feel smooth on the 4096 map, and does it catch keyframes (within about 1% of its length) without getting in the way?
+- The territory tint and borders over real terrain in each style; a territory's colour chosen in the Edit dialog.
+- The badges and routes: readable beside pins, at 25% and at 400%.
+
+### Phase 6: measured
+Headless Edge, Ember Tide, 2026-11-18, the kept synthetic world's 4096² map (50 territories in its base) with three keyframes added to the scratch copy (years 100, 200 and 300, each holding a 16 × 16 block of 256 chunks of its own). Territories are now drawn by default on that map, so every pan figure below includes them.
+
+| What | Measured | Target |
+|---|---|---|
+| Scrub the timeline (the date moved every frame through nine dates, 120 frames), the whole map in view | 145 frames a second; 95th percentile 13.7 ms; each date change 1.7 ms (worst 4.5, up to 256 chunks swapped) | 55 a second, 95th under 25 ms: **met** |
+| The same at 100% | 137 frames a second; 95th percentile 20.9 ms; each date change 2.0 ms (worst 57.4 once: one task over 50 ms in 120 changes) | **met** (the one long task is noted) |
+| The first try at 100%, before territory tiles were kept by what they show | 48 frames a second | missed; fixed (below) |
+| Pan at every zoom step, zoom, open, sea level, tracer, places, saves | as in Phase 5 (open 924/971 ms median; sea level 125 and 201 ms with no long task; saves 33/57 ms median) | **met** |
+| Memory | at most 245 MB (now counting both layer caches' caps) | 300 MB: **met** |
+
+**The fix the first measurement led to:** a territory tile is kept under what it shows (each chunk's source and how often its cells were changed), so moving the date back and forth reuses the pictures already drawn instead of drawing them again every frame; and a change of relief no longer redraws territory tiles at all (the first run had two long tasks on a sea-level change, now none).
+
+### Phase 6: tests
+**Budget: about 12 minutes (your answer). Spent: about 540 s (9 minutes).**
+
+| Run | Time | Result |
+|---|---|---|
+| A throwaway probe in Edge (the whole flow), three runs and two narrowed ones | 55 s | everything worked; one apparent fault was the probe's own (the canvas moves down when the bar grows a line) |
+| `test_map_keyframes` (new) while written (Sonnet agent, 2 runs) | 21 s | 44 passed; no app fault |
+| `tests/js/map_political_test.mjs`, `map_positions_test.mjs` (new) and their wrapper `test_map_keyframes_js` (Sonnet agent, 1 run each) | 1 s | 30 and 26 tests; no app fault |
+| `map5_timeline` (new) and `map0_styles` (extended) while written (Sonnet agent: 2 + 1 runs, a slider probe) | 68 s | 38 of 42 (two faults of mine, above), `map0_styles` 61 of 61 |
+| `test_maps`, after the answers gained `keyframes` and `keyframe` (four runs, one `--lf`) | 40 s | its expected answers updated; 184 passed |
+| `map5_timeline` after the fixes, twice | 47 s | 41 of 42 (the check's own reference: a route passes the pin it compared), then **42 of 42** |
+| `map_speed`, twice | 66 s | scrubbing at 100% missed (48 a second); after the fix every target met |
+| **Phase end:** fast tier | 182 s | 1,067 passed, 1 failed: `test_map_js`'s session test compares the "saved" message whole, which now names the keyframe. Expected value updated; that file alone: passed (6 s) |
+| **Phase end:** `map5_timeline`, `map0_styles`, `s5_overlays` | 55 s | **42 of 42, 61 of 61, 36 of 36** |
+| **Total** | **about 540 s** | |
+
+**Deliberately not run:**
+- The fast tier a second time: only `tests/js/map_test.mjs`'s expected value changed after it, and that file was run.
+- `map1_open`, `map2_paint`, `map3_water`, `map4_links`: their tools didn't change; the painting path's territory branch is covered by `map5_timeline`, and `map_speed` opened and panned the big map.
+- `b1_backups`, `b2_restore`, `b5_export`: keyframe folders travel as map files already do (the restore rule for `political/<keyframe>/` existed since Phase 2); export and trash are covered by `test_map_keyframes`.
+- The timeline's own checks other than `s5_overlays` (`s4_timeline`, `s5_echo`, …): no timeline code changed; the map only reads `overlays.js`.
+- The slow pytest tests and every other Edge check: the full tier (Phase 7).

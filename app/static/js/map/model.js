@@ -27,6 +27,7 @@ export class MapModel {
     this.dirty = { ground: new Set(), political: new Set() };   // chunk numbers: cy * across + cx
     this.damaged = [];                        // { layer, cx, cy }: chunks whose saved bytes can't be trusted
     this.recorder = null;                     // { touch(plane, chunk) } while a stroke is recorded
+    this.political = null;                    // { touch(chunk) }: the keyframes' store (map/political.js), told before a territory cell changes
   }
 
   get bytes() {
@@ -142,6 +143,7 @@ export class MapModel {
     if (plane[at] === value) return false;
     const chunk = Math.floor(y / CHUNK) * this.across + Math.floor(x / CHUNK);
     this.recorder?.touch(name, chunk);
+    if (name === "territory") this.political?.touch(chunk);
     plane[at] = value;
     this.dirty[PLANE_LAYERS[name]].add(chunk);
     return true;
@@ -158,6 +160,7 @@ export class MapModel {
     for (let cx = Math.floor(from / CHUNK); cx <= Math.floor(to / CHUNK); cx += 1) {
       const chunk = cy * this.across + cx;
       this.recorder?.touch(name, chunk);
+      if (name === "territory") this.political?.touch(chunk);
       this.dirty[layer].add(chunk);
     }
     plane.fill(value, y * this.stride + from, y * this.stride + to + 1);
@@ -185,6 +188,7 @@ export class MapModel {
   // Put values back into a chunk: all of them (`index` null), or those at the
   // cell numbers in `index`. Not recorded: this is undo and redo themselves.
   putChunkValues(name, chunk, index, values) {
+    if (name === "territory") this.political?.touch(chunk);
     const plane = this.plane(name);
     const { x, y } = this.chunkPlace(chunk);
     if (index) {

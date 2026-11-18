@@ -7,6 +7,10 @@
 //   R rectangle       O ellipse      I eyedropper  M select     S stamp
 //   U height          W river
 //   P pin   A region   D path   T label   V arrange   K ruler (map/placing.js)
+// The painting tools (brush to eyedropper) paint either terrain or territory
+// (the political layer, map/political.js): territory changes only where the
+// timeline bar's date allows it (the base, or exactly at a keyframe).
+//
 // [ and ] (also , and .) make the brush smaller and larger (with the river
 // tool, the river narrower and wider). Ctrl+Z undoes,
 // Ctrl+Y and Ctrl+Shift+Z redo, only while the map has focus: a text field
@@ -17,6 +21,7 @@
 // change, when the window loses focus, when the map is closed, and as the page
 // goes (a request that outlives it, if what's unsaved is small enough).
 import { api } from "../api.js";
+import { cardCombobox } from "../cardpicker.js";
 import { confirmDialog, formDialog } from "../dialogs.js";
 import { announce, h, iconButton } from "../dom.js";
 import { openMenu } from "../menu.js";
@@ -28,6 +33,7 @@ import { HEIGHT_MODES, heightValue, meanAround } from "./elevation.js";
 import { LAYER_KINDS } from "./model.js";
 import { PLACING_TOOLS, Placing } from "./placing.js";
 import { MAX_RIVER_WIDTH, centreCells, riverAt, riverTip, simplifyPath } from "./rivers.js";
+import { territoryColour } from "./political.js";
 import { renderRect } from "./terrain.js";
 import { MAX_BRUSH, ellipseSpans, isCorner, lineCells, rectSpans, scatterAt, tipSpans } from "./tools.js";
 import { Recorder, UNDO_BYTES, UndoStack, applyChanges, changesBytes } from "./undo.js";
@@ -52,6 +58,7 @@ const STROKES = new Set(["brush", "eraser", "height"]);   // tools that paint as
 const DOUBLE_CLICK = 500;        // ms: a second click on the last point finishes a river
 const BY_KEY = new Map(TOOLS.map((tool) => [tool.key, tool.id]));
 const PAINTS = new Set(["brush", "eraser", "line", "rect", "ellipse", "fill"]);
+const ON_PLANE = new Set([...PAINTS, "picker"]);   // the tools Terrain / Territory switches between
 const SAVE_IDLE = 1500;          // ms after the last change
 const KEEPALIVE_LIMIT = 60_000;  // bytes: browsers cap a request that outlives the page at 64 KB
 const SETTINGS = "worldbuilder:map-tools";
@@ -102,6 +109,8 @@ export class MapEditor {
     this.perfect = saved.perfect !== false;
     this.filled = saved.filled !== false;
     this.terrainId = saved.terrain || "grassland";
+    this.paint = saved.paint === "territory" ? "territory" : "terrain";   // what the painting tools paint
+    this.territoryId = Math.max(0, Math.round(Number(saved.territory)) || 0);
     this.stampId = saved.stamp || "tree-conifer";
     this.scatter = Boolean(saved.scatter);
     this.density = Math.max(1, Math.min(100, Number(saved.density) || 40));
@@ -139,7 +148,7 @@ export class MapEditor {
   get renderer() { return this.view.renderer; }
   get table() { return this.view.doc?.data.terrains || []; }
   get unsaved() {
-    return Boolean(this.model?.unsaved) || Object.values(this.out).some(({ add, remove }) => add.size + remove.size > 0) || Boolean(this.placing?.unsaved);
+    return Boolean(this.model?.unsaved) || Boolean(this.view.political?.unsaved) || Object.values(this.out).some(({ add, remove }) => add.size + remove.size > 0) || Boolean(this.placing?.unsaved);
   }
 
   // --- the toolbar ---
@@ -164,6 +173,21 @@ export class MapEditor {
     this.terrainMenu = iconButton("more", "Terrains", { class: "icon-button", "aria-haspopup": "menu", "aria-expanded": "false" });
     this.terrainMenu.addEventListener("click", () => this.openTerrainMenu());
     this.terrainTools = h("div", { class: "map-option" }, this.swatch, this.terrainSelect, this.terrainMenu);
+
+    // Terrain or territory: what the painting tools paint.
+    this.paintButtons = ["terrain", "territory"].map((id) => {
+      const button = h("button", { type: "button", class: "rel-mode", "aria-pressed": "false" }, id === "terrain" ? "Terrain" : "Territory");
+      button.addEventListener("click", () => this.setPaint(id));
+      button.dataset.paint = id;
+      return button;
+    });
+    this.paintGroup = h("div", { class: "rel-modes map-paint-group", role: "group", "aria-label": "Paint" }, ...this.paintButtons);
+    this.territorySelect = h("select", { class: "map-select", "aria-label": "Territory" });
+    this.territorySelect.addEventListener("change", () => this.setTerritory(Number(this.territorySelect.value)));
+    this.territorySwatch = h("span", { class: "map-swatch", "aria-hidden": "true" });
+    this.territoryMenu = iconButton("more", "Territories", { class: "icon-button", "aria-haspopup": "menu", "aria-expanded": "false" });
+    this.territoryMenu.addEventListener("click", () => this.openTerritoryMenu());
+    this.territoryTools = h("div", { class: "map-option" }, this.territorySwatch, this.territorySelect, this.territoryMenu);
 
     // The brush.
     this.sizeInput = h("input", { type: "number", class: "map-number", min: 1, max: MAX_BRUSH, step: 1, value: String(this.size), "aria-label": "Brush size, in cells" });
@@ -226,7 +250,7 @@ export class MapEditor {
     this.redoButton.addEventListener("click", () => this.stepForward());
 
     this.root = h("div", { class: "rel-toolbar map-tools", role: "toolbar", "aria-label": "Painting" },
-      group, this.terrainTools, this.brushTools, this.filledButton, this.stampTools, this.scatterTools, this.heightTools, this.riverTools, this.selectTools,
+      group, this.paintGroup, this.terrainTools, this.territoryTools, this.brushTools, this.filledButton, this.stampTools, this.scatterTools, this.heightTools, this.riverTools, this.selectTools,
       h("span", { class: "rel-spacer" }), this.undoButton, this.redoButton);
     this.showTool();
     this.showOptions();
@@ -243,6 +267,7 @@ export class MapEditor {
     try {
       localStorage.setItem(SETTINGS, JSON.stringify({
         tool: this.tool, size: this.size, round: this.round, perfect: this.perfect, filled: this.filled, terrain: this.terrainId,
+        paint: this.paint, territory: this.territoryId,
         stamp: this.stampId, scatter: this.scatter, density: this.density, spacing: this.spacing, flip: this.flip,
         heightMode: this.heightMode, strength: this.strength, heightTarget: this.heightTarget, riverWidth: this.riverWidth, trace: this.trace,
         ...this.placing?.settings(),
@@ -258,7 +283,15 @@ export class MapEditor {
       button.setAttribute("aria-pressed", String(id === this.tool));
     }
     const tool = this.tool;
-    this.terrainTools.hidden = !(PAINTS.has(tool) && tool !== "eraser") && tool !== "picker";
+    const onPlane = ON_PLANE.has(tool), territory = this.paint === "territory";
+    this.paintGroup.hidden = !onPlane;
+    for (const button of this.paintButtons) {
+      const on = button.dataset.paint === this.paint;
+      button.classList.toggle("is-on", on);
+      button.setAttribute("aria-pressed", String(on));
+    }
+    this.terrainTools.hidden = territory || (!(PAINTS.has(tool) && tool !== "eraser") && tool !== "picker");
+    this.territoryTools.hidden = !territory || (!(PAINTS.has(tool) && tool !== "eraser") && tool !== "picker");
     this.brushTools.hidden = !["brush", "eraser", "line", "rect", "ellipse", "height"].includes(tool) && !(tool === "stamp" && this.scatter);
     this.perfectButton.hidden = !["brush", "eraser"].includes(tool);
     this.filledButton.hidden = !["rect", "ellipse"].includes(tool);
@@ -334,6 +367,122 @@ export class MapEditor {
     this.swatch.style.background = terrain ? rampBackground(terrain.ramp) : "none";
   }
 
+  // --- territories ---
+
+  get territories() { return this.view.doc?.data.territories || []; }
+
+  territoryName(number) {
+    const territory = this.territories.find((t) => t.id === number);
+    const card = territory?.card_id ? this.view.ctx.store.getDoc("card", territory.card_id) : null;
+    return card ? card.title : `Territory ${number}`;
+  }
+
+  territoryRgb(number) {
+    return territoryColour(number, this.territories.find((t) => t.id === number)?.color);
+  }
+
+  fillTerritories() {
+    const list = this.territories;
+    if (!list.some((t) => t.id === this.territoryId)) this.territoryId = list[0]?.id || 0;
+    this.territorySelect.replaceChildren(...(list.length
+      ? list.map((t) => h("option", { value: String(t.id) }, this.territoryName(t.id)))
+      : [h("option", { value: "0" }, "No territories yet")]));
+    this.territorySelect.value = String(this.territoryId);
+    this.territorySelect.disabled = !list.length;
+    const [r, g, b] = this.territoryRgb(this.territoryId || 1);
+    this.territorySwatch.style.background = this.territoryId ? `rgb(${r}, ${g}, ${b})` : "none";
+  }
+
+  setPaint(id) {
+    if (this.paint === id) return;
+    this.paint = id;
+    this.showTool();
+    this.remember();
+    if (id === "territory") this.view.setPolitical(true);
+    announce(id === "territory" ? `Painting territory. ${this.view.timeline.editingText()}` : "Painting terrain.");
+  }
+
+  setTerritory(number) {
+    if (!this.territories.some((t) => t.id === number)) return;
+    this.territoryId = number;
+    this.fillTerritories();
+    this.remember();
+  }
+
+  openTerritoryMenu() {
+    const has = this.territories.some((t) => t.id === this.territoryId);
+    const name = has ? this.territoryName(this.territoryId) : "";
+    openMenu(this.territoryMenu, [
+      { label: "New territory", icon: "plus", disabled: !this.view.editing, onSelect: () => this.putTerritory({}) },
+      { label: has ? `Edit “${name}”…` : "Edit territory…", icon: "pen", disabled: !has || !this.view.editing, onSelect: () => this.editTerritory() },
+    ], { label: "Territories" });
+  }
+
+  // Add a territory (no id) or change one; the map's table is the server's.
+  async putTerritory(change) {
+    try {
+      const answer = await api.post(`${this.view.url}/territories`, change);
+      this.view.doc = answer.document;
+      this.view.ctx.store.setDocument(answer.document, this.view);
+      this.territoryId = answer.id;
+      this.fillTerritories();
+      this.remember();
+      this.view.territoriesChanged();
+      if (change.id == null) announce(`Added ${this.territoryName(answer.id)}. Painting with it.`);
+    } catch (error) {
+      this.view.ctx.notify(`Couldn't change the territories. ${error.message}`);
+    }
+  }
+
+  // A territory's card and colour, in one dialog.
+  async editTerritory() {
+    const number = this.territoryId;
+    const territory = this.territories.find((t) => t.id === number);
+    if (!territory) return;
+    const store = this.view.ctx.store;
+    const [r, g, b] = this.territoryRgb(number);
+    const colour = h("input", { type: "color", name: "color", class: "map-colour",
+      value: territory.color || `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}` });
+    const cardId = h("input", { type: "hidden", name: "card_id", value: territory.card_id || "" });
+    const linked = h("p", { class: "form-hint" });
+    const unlink = h("button", { type: "button", class: "button ghost small" }, "Unlink");
+    const showLinked = () => {
+      const doc = cardId.value ? store.getDoc("card", cardId.value) : null;
+      linked.textContent = doc ? `Linked to ${doc.title}.` : cardId.value ? "Linked to a card that's gone." : "Not linked to a card.";
+      unlink.hidden = !cardId.value;
+    };
+    unlink.addEventListener("click", () => { cardId.value = ""; showLinked(); });
+    const combo = cardCombobox(this.view.ctx, { label: "Link to a card", onPick: (doc) => { cardId.value = doc.id; showLinked(); } });
+    showLinked();
+    await formDialog({
+      title: `Territory ${number}`, submitLabel: "Save",
+      fields: [
+        { control: h("div", { class: "form-field" }, h("span", { class: "form-label" }, "Card"), linked, h("div", { class: "map-link-row" }, combo.el, unlink), cardId) },
+        { control: h("div", { class: "form-field" }, h("label", {}, "Colour ", colour)) },
+      ],
+      onSubmit: ({ color, card_id: card }) => this.putTerritory({ id: number, color, card_id: card }),
+    });
+  }
+
+  // Whether territory can be painted now; says why not when it can't.
+  politicalAllowed() {
+    const political = this.view.political;
+    if (!political?.ready) {
+      announce("The map's territories are still loading.");
+      return false;
+    }
+    if (!political.target) {
+      this.view.ctx.notify("Territories change only at a keyframe. Move the timeline onto one, or add a keyframe at this date.",
+        { action: "Add keyframe here", run: () => this.view.timeline.addKeyframeHere() });
+      return false;
+    }
+    if (!this.territories.length && this.tool !== "eraser" && this.tool !== "picker") {
+      this.view.ctx.notify("This map has no territories yet.", { action: "New territory", run: () => this.putTerritory({}) });
+      return false;
+    }
+    return true;
+  }
+
   // --- choosing ---
 
   setTool(id) {
@@ -378,6 +527,15 @@ export class MapEditor {
 
   // The number cells of a terrain hold on this map. A terrain the map hasn't used
   // yet joins its table first (the server's; the table only ever grows).
+  // The value the painting tools put in cells now, and in which plane.
+  get plane() {
+    return this.paint === "territory" ? "territory" : "terrain";
+  }
+
+  paintValue() {
+    return this.paint === "territory" ? Promise.resolve(this.territoryId) : this.valueOf(this.terrainId);
+  }
+
   async valueOf(terrainId) {
     const at = this.table.indexOf(terrainId);
     if (at >= 0) return at + 1;
@@ -485,6 +643,7 @@ export class MapEditor {
     const cell = this.cellOf(event);
     const tool = this.tool;
     this.hover = cell;
+    if (ON_PLANE.has(tool) && this.paint === "territory" && tool !== "picker" && !this.politicalAllowed()) return;
     if (tool === "picker") return this.pick(cell);
     if (tool === "fill") return this.fill(cell);
     if (tool === "select") return this.selectDown(cell, event);
@@ -501,7 +660,7 @@ export class MapEditor {
         stroke.target = this.model.get("elevation", from.x, from.y);
       }
       // To where the pointer is by then: a terrain's first use waits for a request.
-      this.begin(tool === "brush" ? this.valueOf(this.terrainId) : Promise.resolve(0), () => this.paintTo(from, stroke.to));
+      this.begin(tool === "brush" ? this.paintValue() : Promise.resolve(0), () => this.paintTo(from, stroke.to));
     }
     this.renderer.requestDraw();
   }
@@ -532,7 +691,7 @@ export class MapEditor {
     const stroke = this.stroke;
     if (!stroke) return;
     if (stroke.tool === "line" || stroke.tool === "rect" || stroke.tool === "ellipse") {
-      this.begin(this.valueOf(this.terrainId), () => this.shapeCells(stroke).forEach(([x, y, x1]) => {
+      this.begin(this.paintValue(), () => this.shapeCells(stroke).forEach(([x, y, x1]) => {
         if (x1 === undefined) this.tip(x, y);
         else this.row(y, x, x1);
       }), { finish: true });
@@ -555,10 +714,12 @@ export class MapEditor {
   // terrain to the map's table takes a request the first time).
   begin(valuePromise, run, { finish = false } = {}) {
     const stroke = this.stroke || { tool: this.tool, path: [], box: null };
+    stroke.plane = stroke.tool === "height" ? "elevation" : this.plane;
     const start = (value) => {
       if (!this.model || !this.view.editing) return;
       stroke.value = value;
       this.model.recorder ??= new Recorder(this.model);
+      this.recordCopies(stroke.plane);
       this.active = stroke;
       run();
       this.flushTouched();
@@ -589,7 +750,27 @@ export class MapEditor {
   }
 
   row(y, x0, x1) {
-    if (this.model.fillRow("terrain", y, x0, x1, this.value())) this.touch(x0, y, x1, y);
+    if (this.model.fillRow(this.active?.plane || "terrain", y, x0, x1, this.value())) this.touch(x0, y, x1, y);
+  }
+
+  // A change to territory is filed under where it was made (the base or a
+  // keyframe), with the chunks the keyframe copied for it, so undo can go
+  // back there and give them back.
+  recordCopies(plane) {
+    const political = this.view.political;
+    if (plane === "territory" && political && !political.copied) {
+      political.copied = new Set();
+      this.politicalStep = { target: political.target };
+    }
+  }
+
+  finishCopies(step) {
+    const political = this.view.political;
+    if (!this.politicalStep || !political) return step;
+    step.political = { ...this.politicalStep, copied: political.copied || new Set() };
+    political.copied = null;
+    this.politicalStep = null;
+    return step;
   }
 
   // The brush's tip with its middle on a cell.
@@ -641,7 +822,7 @@ export class MapEditor {
       if (this.size === 1 && this.perfect && stroke.path.length >= 2 && isCorner(stroke.path[stroke.path.length - 2], last, [x, y])) {
         // The corner of an L: put back what it held before the stroke.
         const [cx, cy] = stroke.path.pop();
-        this.model.set("terrain", cx, cy, this.model.recorder.valueBefore("terrain", cx, cy));
+        this.model.set(stroke.plane, cx, cy, this.model.recorder.valueBefore(stroke.plane, cx, cy));
         this.touch(cx, cy, cx, cy);
       }
       this.tip(x, y);
@@ -672,7 +853,8 @@ export class MapEditor {
     this.model.recorder = null;
     this.active = null;
     const changes = recorder.finish();
-    if (changes.length) this.push({ kind: "cells", changes, bytes: changesBytes(changes) });
+    const step = this.finishCopies({ kind: "cells", changes, bytes: changesBytes(changes) });
+    if (changes.length || step.political?.copied.size) this.push(step);
     this.saveSoon();
   }
 
@@ -683,24 +865,28 @@ export class MapEditor {
     this.filling = true;
     this.view.surface.classList.add("is-busy");
     try {
-      const value = await this.valueOf(this.terrainId);
-      if (this.model.get("terrain", x, y) === value) return;
+      const value = await this.paintValue();
+      const name = this.plane;
+      if (this.model.get(name, x, y) === value) return;
       const { model } = this;
-      const plane = model.terrain.slice();
+      const plane = model.plane(name).slice();
       const { spans } = await fillWorkers().run({ plane, stride: model.stride, width: model.width, height: model.height, x, y }, { transfer: [plane.buffer] });
       if (!this.view.editing || model !== this.model) return;
+      if (name === "territory" && !this.view.political?.target) return;   // the date moved while it filled
       model.recorder = new Recorder(model);
+      this.recordCopies(name);
       let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
       for (let i = 0; i < spans.length; i += 3) {
-        model.fillRow("terrain", spans[i], spans[i + 1], spans[i + 2], value);
+        model.fillRow(name, spans[i], spans[i + 1], spans[i + 2], value);
         y0 = Math.min(y0, spans[i]); y1 = Math.max(y1, spans[i]);
         x0 = Math.min(x0, spans[i + 1]); x1 = Math.max(x1, spans[i + 2]);
       }
       const changes = model.recorder.finish();
       model.recorder = null;
+      const step = this.finishCopies({ kind: "cells", changes, bytes: changesBytes(changes) });
       if (!changes.length) return;
       this.renderer.touchCells(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
-      this.push({ kind: "cells", changes, bytes: changesBytes(changes) });
+      this.push(step);
       this.changed();
       this.saveSoon();
       this.lastFill = spans.length / 3;
@@ -713,6 +899,7 @@ export class MapEditor {
   }
 
   pick({ x, y }) {
+    if (this.paint === "territory") return this.pickTerritory({ x, y });
     const value = this.model.get("terrain", x, y);
     const id = value ? this.table[value - 1] : "";
     const back = this.beforePicker || "brush";
@@ -729,6 +916,23 @@ export class MapEditor {
     this.setTerrain(id);
     this.setTool(back === "eraser" || back === "picker" ? "brush" : back);
     announce(`Painting with ${terrain.name}.`);
+  }
+
+  pickTerritory({ x, y }) {
+    const value = this.model.get("territory", x, y);
+    const back = this.beforePicker || "brush";
+    if (!value) {
+      announce("That cell has no territory. The eraser is chosen.");
+      this.setTool("eraser");
+      return;
+    }
+    if (!this.territories.some((t) => t.id === value)) {
+      announce(`That cell holds territory ${value}, which isn't in this map's table.`);
+      return;
+    }
+    this.setTerritory(value);
+    this.setTool(back === "eraser" || back === "picker" ? "brush" : back);
+    announce(`Painting with ${this.territoryName(value)}.`);
   }
 
   // --- selection ---
@@ -1156,10 +1360,23 @@ export class MapEditor {
   }
 
   apply(step, forward) {
-    if (step.kind === "cells") {
+    if (step.kind === "keyframe") {
+      this.view.timeline.applyKeyframeStep(step, forward);
+    } else if (step.kind === "cells") {
+      const political = step.political ? this.view.political : null;
+      if (political && political.target !== step.political.target) {
+        // Made at another date: the timeline goes back there first.
+        if (!this.view.timeline.goToTarget(step.political.target)) {
+          announce("That change was made at a keyframe that's gone.");
+          return;
+        }
+      }
       const places = applyChanges(this.model, step.changes, forward);
+      if (political && !forward && step.political.copied.size) {
+        this.view.territoryChunks(political.uncopy(step.political.target, step.political.copied), { edited: true });
+      }
       const xs = places.map((p) => p.x), ys = places.map((p) => p.y);
-      this.renderer.touchCells(Math.min(...xs), Math.min(...ys), Math.max(...xs) + 64 - Math.min(...xs), Math.max(...ys) + 64 - Math.min(...ys));
+      if (places.length) this.renderer.touchCells(Math.min(...xs), Math.min(...ys), Math.max(...xs) + 64 - Math.min(...xs), Math.max(...ys) + 64 - Math.min(...ys));
     } else if (step.kind === "layers") {
       this.placing.apply(step, forward);
     } else if (step.kind === "rivers") {
@@ -1279,8 +1496,13 @@ export class MapEditor {
     ctx.save();
     const stroke = this.stroke;
     if (stroke && (stroke.tool === "line" || stroke.tool === "rect" || stroke.tool === "ellipse")) {
-      const value = this.table.indexOf(this.terrainId) + 1;
-      ctx.fillStyle = value ? cssOf(r.style.flat[value]) : colours.frame;
+      if (this.paint === "territory") {
+        const [cr, cg, cb] = this.territoryRgb(this.territoryId || 1);
+        ctx.fillStyle = `rgb(${cr}, ${cg}, ${cb})`;
+      } else {
+        const value = this.table.indexOf(this.terrainId) + 1;
+        ctx.fillStyle = value ? cssOf(r.style.flat[value]) : colours.frame;
+      }
       ctx.globalAlpha = 0.85;
       const tip = tipSpans(this.size, this.round);
       for (const [x, y, x1] of this.shapeCells(stroke)) {

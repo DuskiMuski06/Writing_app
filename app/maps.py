@@ -51,6 +51,7 @@ MAX_RIVER_POINTS = 20_000
 MAX_RIVER_WIDTH = 8       # cells
 SHADE_BANDS = (0, 2, 3, 4, 5)   # 0: no hillshade
 MAX_CONTOUR = 64          # levels between contour lines; 0: none
+MAX_KEYFRAMES = 500       # dates at which the political layer changes
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,80}$")
 
@@ -110,6 +111,23 @@ class Territory(BaseModel):
         return _color(value)
 
 
+class Keyframe(BaseModel):
+    """A date at which the political layer changes. Its folder holds only the
+    chunks changed at it (copy-on-write); every other chunk is inherited from the
+    keyframe before it, and so on down to the base layer (see `chunk_source`)."""
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    date: dict[str, Any]   # a world date as written (world_calendar), checked by its endpoints
+
+    @field_validator("id")
+    @classmethod
+    def _kf_id(cls, value: str) -> str:
+        if value == "base":
+            raise ValueError("a keyframe can't be called base")
+        return _id(value, "a keyframe's id", allow_empty=False)
+
+
 class MapScale(BaseModel):
     """What a map's cells measure: `cells` cells are `distance` of `unit` (a
     built-in unit, or the id of one in the world's travel.json)."""
@@ -142,6 +160,18 @@ class MapData(BaseModel):
     view: MapView | None = None
     grid: bool = False   # cell lines when zoomed far in
     scale: MapScale | None = None
+    # The political layer through time (Phase 6): keyframes in no particular
+    # order (their dates order them), the timeline character positions come from
+    # ("" = none chosen; a deleted one reads as none), and the date the scrubber
+    # was left at (None = the base layer, before every keyframe).
+    keyframes: list[Keyframe] = Field(default_factory=list, max_length=MAX_KEYFRAMES)
+    positions_from: str = ""
+    date: dict[str, Any] | None = None
+
+    @field_validator("positions_from")
+    @classmethod
+    def _timeline(cls, value: str) -> str:
+        return _id(value, "positions_from")
 
     @field_validator("shade_bands")
     @classmethod
@@ -174,12 +204,38 @@ def check_map(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
     ids = [t["id"] for t in data.get("territories", [])]
     if len(ids) != len(set(ids)):
         errors["data.territories"] = "Two territories have the same number."
+    keyframes = [k["id"] for k in data.get("keyframes", [])]
+    if len(keyframes) != len(set(keyframes)):
+        errors["data.keyframes"] = "Two keyframes have the same id."
     return data, errors
 
 
 # Only their own endpoints change these: the size goes with the region files
 # (resize), the tables with what's painted, the parent with a check for loops.
-MANAGED = {"width", "height", "seed", "terrains", "territories", "parent_map_id"}
+MANAGED = {"width", "height", "seed", "terrains", "territories", "parent_map_id", "keyframes"}
+
+
+# --- the political layer through time ---
+# static/js/map/political.js mirrors keyframe_order and chunk_source exactly;
+# tests/fixtures/keyframe_cases.json runs both through one table.
+
+def keyframe_order(keyframes: list[dict[str, Any]], position) -> list[dict[str, Any]]:
+    """Keyframes in the order they apply: by `position(date)` (a number, or None
+    when the date can't be placed in the calendar), then by id. Keyframes that
+    can't be placed come after all the others, so they never come before one
+    that can, and the scrubber never reaches them."""
+    placed = [(position(k["date"]), k["id"], k) for k in keyframes]
+    return [k for _, _, k in sorted(placed, key=lambda t: (t[0] is None, t[0] or 0, t[1]))]
+
+
+def chunk_source(ordered: list[str], holds, chunk: int, upto: int) -> str:
+    """Where a chunk's territory comes from with the first `upto` keyframes of
+    `ordered` (ids, in keyframe_order) in force: the latest of them that holds
+    the chunk (`holds(keyframe id, chunk)`), else "base"."""
+    for keyframe_id in reversed(ordered[:upto]):
+        if holds(keyframe_id, chunk):
+            return keyframe_id
+    return "base"
 
 
 def chunks_across(cells: int) -> int:

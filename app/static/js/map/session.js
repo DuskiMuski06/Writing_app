@@ -86,8 +86,8 @@ export class MapSession extends EventTarget {
     });
   }
 
-  saved(layer, regions) {
-    this.post({ type: "saved", layer, regions });
+  saved(layer, regions, keyframe = "base") {
+    this.post({ type: "saved", layer, regions, keyframe });
   }
 
   async receive(message) {
@@ -125,7 +125,7 @@ export class MapSession extends EventTarget {
         if (message.to === this.id) this.claim();
         break;
       case "saved":
-        this.dispatchEvent(new CustomEvent("saved", { detail: { layer: message.layer, regions: message.regions } }));
+        this.dispatchEvent(new CustomEvent("saved", { detail: { layer: message.layer, regions: message.regions, keyframe: message.keyframe || "base" } }));
         break;
       case "bye":
         if (!this.editing) this.start();

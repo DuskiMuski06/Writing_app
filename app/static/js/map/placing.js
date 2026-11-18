@@ -77,6 +77,7 @@ export class Placing {
     if (!this.layers.some((layer) => layer.id === this.active)) this.active = this.layers.at(-1)?.id || "";
     for (const id of [...this.selected]) if (!this.find(id)) this.selected.delete(id);
     this.render();
+    this.view.timeline?.placesChanged();   // where characters show follows the pins and regions
   }
 
   layer(id) { return this.layers.find((layer) => layer.id === id) || null; }
@@ -150,6 +151,7 @@ export class Placing {
       }
     }
     if (reordered || pairs.some(([, layer]) => !layer)) this.out.order = true;
+    this.view.timeline?.placesChanged();
     this.editor.changed();
     this.editor.saveSoon();
     this.render();

@@ -218,7 +218,7 @@ def test_a_sea_level_out_of_range_is_refused(client, world):
 @pytest.mark.parametrize("key", sorted(maps.MANAGED))
 def test_every_managed_key_is_refused(client, world, key):
     doc = make_map(client, world)
-    value = {"width": 100, "height": 100, "seed": 1, "terrains": ["terrain-a"], "territories": [], "parent_map_id": "map-02"}[key]
+    value = {"width": 100, "height": 100, "seed": 1, "terrains": ["terrain-a"], "territories": [], "parent_map_id": "map-02", "keyframes": []}[key]
     answer = client.patch(api(world, f"/documents/{doc['id']}"), json={"data": {key: value, "grid": True}})
     assert answer.status_code == 422 and f"data.{key}" in detail(answer)["errors"]
     assert doc_of(client, world, doc["id"])["data"] == doc["data"]  # nothing of the patch went in
@@ -256,7 +256,7 @@ def test_saved_chunks_come_back_from_the_region_endpoint(client, world):
     doc = make_map(client, world, 512, 512)
     one, two = ground_chunk({(1, 2): 3, (60, 61): 4}), ground_chunk({(0, 0): 9})
     answer = put_chunks(client, world, doc["id"], GROUND, {(1, 0): one, (2, 3): two})
-    assert answer == {"layer": "ground", "chunks": 2, "regions": [[0, 0]]}
+    assert answer == {"layer": "ground", "keyframe": "base", "chunks": 2, "regions": [[0, 0]]}
 
     got = client.get(api(world, f"/maps/{doc['id']}/regions/ground/0/0"))
     assert got.status_code == 200 and got.headers["content-type"] == "application/octet-stream"
@@ -267,7 +267,7 @@ def test_saved_chunks_come_back_from_the_region_endpoint(client, world):
     assert {i: mf.unpack_chunk(p) for i, p in region.chunks.items()} == {1: one, 3 * 8 + 2: two}
 
     opened = client.get(api(world, f"/maps/{doc['id']}")).json()
-    assert opened["regions"] == {"ground": [[0, 0]], "political": []}
+    assert opened["regions"] == {"ground": [[0, 0]], "political": [], "keyframes": {}}
     assert opened["document"]["id"] == doc["id"] and opened["zooms"] == list(maps.ZOOMS)
 
 
@@ -303,7 +303,7 @@ def test_political_chunks_go_to_the_base_folder(client, world):
     assert layer_chunks(world, doc["id"], "political/base") == {(1, 1): raw}
     got = client.get(api(world, f"/maps/{doc['id']}/regions/political/0/0"))
     assert got.status_code == 200 and mf.read_region(got.content).kind == POLITICAL
-    assert client.get(api(world, f"/maps/{doc['id']}")).json()["regions"] == {"ground": [], "political": [[0, 0]]}
+    assert client.get(api(world, f"/maps/{doc['id']}")).json()["regions"] == {"ground": [], "political": [[0, 0]], "keyframes": {}}
 
 
 def test_chunks_in_different_regions_rewrite_only_their_own_files(client, world):
@@ -1098,7 +1098,7 @@ def test_deleting_a_map_takes_its_files_and_restoring_brings_them_back(client, w
     assert result["id"] == mid and result["as_copy"] is False and result["doc_kind"] == "map"
     assert tree(world, mid) == files
     assert {k: v for k, v in doc_of(client, world, mid).items() if k != "updated_at"} == {k: v for k, v in manifest.items() if k != "updated_at"}
-    assert client.get(api(world, f"/maps/{mid}")).json()["regions"] == {"ground": [[0, 0]], "political": [[0, 0]]}
+    assert client.get(api(world, f"/maps/{mid}")).json()["regions"] == {"ground": [[0, 0]], "political": [[0, 0]], "keyframes": {}}
 
 
 def test_a_map_whose_id_was_taken_meanwhile_comes_back_as_a_copy(client, world):

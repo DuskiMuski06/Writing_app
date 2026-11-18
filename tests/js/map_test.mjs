@@ -593,8 +593,9 @@ test("session: saved reaches the others, not the sender", async () => {
   const detail = { layer: "ground", regions: [[0, 0], [1, 2]] };
   a.saved(detail.layer, detail.regions);
   await tick();
-  assert.deepEqual(b.log, [["saved", detail]]);
-  assert.deepEqual(c.log, [["saved", detail]]);
+  // Phase 6: a save also says which keyframe it went to ("base" when none).
+  assert.deepEqual(b.log, [["saved", { ...detail, keyframe: "base" }]]);
+  assert.deepEqual(c.log, [["saved", { ...detail, keyframe: "base" }]]);
   assert.deepEqual(a.log, [["state", true]]);
   r.done();
 });

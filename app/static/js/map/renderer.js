@@ -15,7 +15,8 @@
 // - many at once (a fill, loading): `invalidateCells`. Their tiles are marked
 //   stale and made again by the workers; the old picture stays up until then.
 //
-// Stamps are a layer of their own tiles over the ground's (map/stamps.js).
+// Territories (map/political.js) and then stamps (map/stamps.js) are layers
+// of their own tiles over the ground's.
 //
 // Positions are in the canvas's own pixels (device pixels), so a cell is always
 // a whole number of them whatever the screen's scaling.
@@ -37,10 +38,10 @@ export class MapRenderer {
   // pool: a WorkerPool of workers/mapchunks.js. style: the map's terrains
   // (terrain.js compileStyle). ready(x, y, size): whether the cells of that
   // square have all been loaded. colours: { paper, edge, grid }. stamps: a
-  // StampLayer or null. overlay(ctx): draws on top of everything (the editor's
-  // previews), in canvas pixels.
-  constructor(canvas, model, pool, { style, colours, ready = () => true, onFrame = null, stamps = null, overlay = null }) {
-    Object.assign(this, { canvas, model, pool, style, colours, ready, onFrame, stamps, overlay });
+  // StampLayer or null; political: a TerritoryLayer or null. overlay(ctx):
+  // draws on top of everything (the editor's previews), in canvas pixels.
+  constructor(canvas, model, pool, { style, colours, ready = () => true, onFrame = null, stamps = null, political = null, overlay = null }) {
+    Object.assign(this, { canvas, model, pool, style, colours, ready, onFrame, stamps, political, overlay });
     this.ctx = canvas.getContext("2d", { alpha: true });
     this.left = 0;
     this.top = 0;
@@ -146,6 +147,8 @@ export class MapRenderer {
 
   // Many cells changed (a fill, a paste, loading): their tiles at every level
   // are made again by the workers.
+  // (Territory tiles follow their own cells: a change of style or of the
+  // ground never touches them, and painting reaches them through touchCells.)
   invalidateCells(x, y, width, height) {
     for (let level = 0; level <= MAX_LEVEL; level += 1) this.markStale(level, x, y, width, height);
     this.requestDraw();
@@ -153,6 +156,7 @@ export class MapRenderer {
 
   // A few cells changed (a stroke): put right before the next frame is drawn.
   touchCells(x, y, width, height) {
+    this.political?.forget(x, y, width, height);
     this.touched.push({ x, y, width, height });
     this.requestDraw();
   }
@@ -345,7 +349,18 @@ export class MapRenderer {
         }
       }
     }
-    // Stamps, over the ground: a second pass, so one never lies under the next tile's ground.
+    // Territories, then stamps, over the ground: passes of their own, so neither
+    // lies under the next tile's ground.
+    if (this.political) {
+      this.political.startFrame();
+      for (let ty = y0; ty < y1; ty += 1) {
+        for (let tx = x0; tx < x1; tx += 1) {
+          const picture = this.political.tile(level, tx, ty);
+          if (picture) ctx.drawImage(picture, left + tx * size, top + ty * size, size, size);
+        }
+      }
+      if (this.political.waiting) this.requestDraw();
+    }
     if (this.stamps) {
       this.stamps.startFrame();
       for (let ty = y0; ty < y1; ty += 1) {
@@ -426,7 +441,7 @@ export class MapRenderer {
   }
 
   get cacheBytes() {
-    return this.cache.bytes + this.base.size * TILE_BYTES + (this.stamps ? this.stamps.bytes : 0);
+    return this.cache.bytes + this.base.size * TILE_BYTES + (this.stamps ? this.stamps.bytes : 0) + (this.political ? this.political.bytes : 0);
   }
 
   destroy() {

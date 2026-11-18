@@ -4,7 +4,8 @@ cells painted through the API: the sheet is opaque and differs from the pane
 behind it; the tool row has names and readable text with each tool's options
 showing (Brush, Rectangle, Stamp with Scatter on, Select, Height, River) and the relief row open; the side panel with the ruler and with a pin's settings; the Terrains menu and
 the New terrain dialog are readable and named; a selection's frame shows on the
-map (some pixels on its line differ from the same pixels without it). A
+map (some pixels on its line differ from the same pixels without it); the Timeline bar (Phase 6)
+open, and the tool row with Territory chosen, each with names and readable text. A
 screenshot for each style when a folder is given. Against the scratch server on
 8765 (never the real data). Placeholder names only.
 
@@ -168,6 +169,22 @@ try:
                   not problems and page.locator(".pane.is-active .map-details input.map-text").is_visible(), "; ".join(map(str, problems[:3])))
             press("Control+z")
             press("b")
+
+            # the timeline bar and the Territory tool row (Phase 6)
+            page.locator(".pane.is-active .map-view > .rel-toolbar").get_by_role("button", name="Timeline", exact=True).click()
+            page.wait_for_function(f"!{V}.timeline.root.hidden", timeout=4000)
+            calm()
+            problems = found(".pane.is-active .map-timeline")
+            check(says("names and contrast in the Timeline bar"), not problems and page.locator(".pane.is-active .map-timeline").is_visible(),
+                  "; ".join(map(str, problems[:3])))
+            page.locator(".pane.is-active .map-paint-group button", has_text="Territory").click()
+            calm()
+            problems = found(".pane.is-active .map-tools")
+            check(says("names and contrast in the tool row with Territory chosen"),
+                  not problems and page.locator(".pane.is-active select[aria-label=Territory]").is_visible(), "; ".join(map(str, problems[:3])))
+            page.locator(".pane.is-active .map-paint-group button", has_text="Terrain").click()
+            page.locator(".pane.is-active .map-view > .rel-toolbar").get_by_role("button", name="Timeline", exact=True).click()
+            calm()
 
             # the Terrains menu and the New terrain dialog
             page.locator(".pane.is-active button[aria-label='Terrains']").click()

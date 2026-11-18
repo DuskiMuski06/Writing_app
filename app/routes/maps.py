@@ -7,8 +7,12 @@ document can't hold goes through the endpoints here:
 
 - POST   /maps                               a new map of a given size
 - GET    /maps/{id}                          all a view needs to open it, but the cells
-- GET    /maps/{id}/regions/{layer}/{rx}/{ry}  one region file, as it is on disk
-- PUT    /maps/{id}/chunks                   changed chunks (a chunk pack, map_format)
+- GET    /maps/{id}/regions/{layer}/{rx}/{ry}  one region file, as it is on disk (?keyframe=)
+- PUT    /maps/{id}/chunks                   changed chunks (a chunk pack, map_format; ?keyframe=)
+- POST   /maps/{id}/keyframes                a keyframe of the political layer at a date
+- PATCH, DELETE /maps/{id}/keyframes/{kf}    its date; taking it away with its chunks
+- POST   /maps/{id}/territories              add a territory, or change one's card or colour
+- GET    /maps/{id}/nested                   the maps under this one and the cards placed on them
 - GET, PUT /maps/{id}/overlays
 - POST   /maps/{id}/stamps                   place and take away stamps, a few at a time
 - POST   /maps/{id}/rivers                   draw and take away rivers, the same way
@@ -36,9 +40,10 @@ from fastapi import APIRouter, Body, File, Form, HTTPException, Query, Request, 
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from app import map_format, map_library, maps
+from app import map_format, map_index, map_library, maps
 from app.models import Document
 from app.storage import docs as doc_store
+from app.storage import docsnapshot
 from app.storage import images as image_store
 from app.storage import map_library as library_store
 from app.storage import maps as map_store
@@ -87,7 +92,7 @@ def open_map(world_id: str, map_id: str):
     library = library_store.terrains(world_id)
     return JSONResponse({
         "document": doc.model_dump(mode="json"),
-        "regions": map_store.region_list(world_id, map_id),
+        "regions": map_store.region_list(world_id, map_id, [k["id"] for k in doc.data.get("keyframes", [])]),
         "terrains": library["terrains"],
         "shore": library["shore"],
         "foam": library["foam"],
@@ -99,18 +104,23 @@ def open_map(world_id: str, map_id: str):
 
 
 @router.get("/maps/{map_id}/regions/{layer}/{rx}/{ry}")
-def get_region(world_id: str, map_id: str, layer: str, rx: int, ry: int):
+def get_region(world_id: str, map_id: str, layer: str, rx: int, ry: int, keyframe: str = Query("base")):
     map_store.get_map(world_id, map_id)
-    data = map_store.region_bytes(world_id, map_id, layer, rx, ry)
+    if keyframe != "base" and layer != "political":
+        raise HTTPException(404, "Only the political layer has keyframes.")
+    data = map_store.region_bytes(world_id, map_id, layer, rx, ry, keyframe)
     # Never cached: the same address holds different cells after every save.
     return Response(data, media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
 
 
 @router.put("/maps/{map_id}/chunks")
-async def save_chunks(world_id: str, map_id: str, request: Request, overwrite_damaged: bool = Query(False)):
+async def save_chunks(world_id: str, map_id: str, request: Request, overwrite_damaged: bool = Query(False),
+                      keyframe: str = Query("base")):
     """Body: a chunk pack. Answers which region files were rewritten. 409 with
     `damaged` when a touched region file holds damaged chunks; sending it again
-    with ?overwrite_damaged=1 writes anyway (those chunks become unpainted)."""
+    with ?overwrite_damaged=1 writes anyway (those chunks become unpainted).
+    ?keyframe=<id> saves political chunks changed at that keyframe; there an
+    empty chunk is inherited again from the keyframes before it."""
     length = request.headers.get("content-length", "")
     if length.isdigit() and int(length) > MAX_PACK:
         raise HTTPException(413, "That save is too large.")
@@ -118,7 +128,7 @@ async def save_chunks(world_id: str, map_id: str, request: Request, overwrite_da
     if len(body) > MAX_PACK:
         raise HTTPException(413, "That save is too large.")
     try:
-        return await run_in_threadpool(map_store.save_chunks, world_id, map_id, body, overwrite_damaged)
+        return await run_in_threadpool(map_store.save_chunks, world_id, map_id, body, overwrite_damaged, keyframe)
     except map_format.FormatError as exc:
         raise HTTPException(422, {"errors": {"body": str(exc)}})
     except map_store.MapError as exc:
@@ -211,6 +221,67 @@ def set_parent(world_id: str, map_id: str, payload: dict[str, Any] = Body(...)):
         return map_store.set_parent(world_id, map_id, parent)
     except map_store.MapError as exc:
         raise HTTPException(422, {"errors": {"parent_map_id": str(exc)}})
+
+
+@router.post("/maps/{map_id}/keyframes", response_model=Document, status_code=201)
+def add_keyframe(world_id: str, map_id: str, payload: dict[str, Any] = Body(...)):
+    """Body: {"date": a world date, "id": optional (bringing a deleted one back)}.
+    Answers the map; the new keyframe is the one whose id it didn't have."""
+    keyframe_id = payload.get("id") or ""
+    if not isinstance(keyframe_id, str):
+        raise HTTPException(422, {"errors": {"id": "A keyframe's id must be text."}})
+    try:
+        return map_store.add_keyframe(world_id, map_id, payload.get("date"), keyframe_id)
+    except map_store.MapError as exc:
+        raise HTTPException(422, {"errors": {"date": str(exc)}})
+
+
+@router.patch("/maps/{map_id}/keyframes/{keyframe_id}", response_model=Document)
+def move_keyframe(world_id: str, map_id: str, keyframe_id: str, payload: dict[str, Any] = Body(...)):
+    """Body: {"date": a world date}. Answers the map."""
+    try:
+        return map_store.move_keyframe(world_id, map_id, keyframe_id, payload.get("date"))
+    except map_store.MapError as exc:
+        raise HTTPException(422, {"errors": {"date": str(exc)}})
+
+
+@router.delete("/maps/{map_id}/keyframes/{keyframe_id}", response_model=Document)
+def delete_keyframe(world_id: str, map_id: str, keyframe_id: str):
+    """Takes the keyframe and the chunks changed at it away. Answers the map."""
+    return map_store.delete_keyframe(world_id, map_id, keyframe_id)
+
+
+@router.post("/maps/{map_id}/territories")
+def put_territory(world_id: str, map_id: str, payload: dict[str, Any] = Body(...)):
+    """Body: {"id": number (to change one; leave out to add one), "card_id", "color"}.
+    Answers {"document": the map, "id": the territory's number}."""
+    try:
+        doc, number = map_store.put_territory(world_id, map_id, payload)
+    except map_store.MapError as exc:
+        raise HTTPException(422, {"errors": {"territory": str(exc)}})
+    return JSONResponse({"document": doc.model_dump(mode="json"), "id": number}, status_code=200)
+
+
+@router.get("/maps/{map_id}/nested")
+def nested(world_id: str, map_id: str):
+    """For showing characters on a map: every map's parent ({id: parent id}),
+    and the pins and regions linked to cards on the maps nested under this one,
+    at any depth ([{map_id, card_id, kind, item_id, x, y}])."""
+    map_store.get_map(world_id, map_id)
+    parents = {d.id: str(d.data.get("parent_map_id") or "") for d in docsnapshot.docs(world_id) if d.kind == "map"}
+    under: set[str] = set()
+    for other in parents:
+        seen, at = set(), parents.get(other, "")
+        while at and at not in seen:   # set_parent refuses loops; a hand-edited file might not
+            if at == map_id:
+                under.add(other)
+                break
+            seen.add(at)
+            at = parents.get(at, "")
+    places = [{"map_id": p["map_id"], "card_id": card_id, "kind": p["kind"], "item_id": p["item_id"], "x": p["x"], "y": p["y"]}
+              for card_id, found in map_index.index_for(world_id).by_card.items()
+              for p in found if p["map_id"] in under and p["kind"] in ("pin", "region")]
+    return JSONResponse({"parents": parents, "places": places})
 
 
 @router.post("/maps/{map_id}/terrains", response_model=Document)

@@ -15,6 +15,10 @@ two chunks of the scratch map (saved, to time a save).
 - the downhill tracer from four places on the map
 - panning at 25% and 100% with 5,000 pins, 300 regions, 300 paths and 1,000
   labels in a layer (in the page only, not saved)
+- scrubbing the timeline (Phase 6): three keyframes of the political layer, each
+  holding 256 chunks of its own (added to the scratch map the first time), and
+  the date moved every frame through them and between them, with the whole map
+  in view and at 100%: frame times, the work of each date change, long tasks
 - memory: the cells, the tile cache, and the page's JavaScript heap
 
 Usage: map_speed.py <synthetic world id> [frames per pan, default 120]"""
@@ -30,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from app import map_format  # noqa: E402
-from app.map_format import CELLS, GROUND  # noqa: E402
+from app.map_format import CELLS, GROUND, POLITICAL  # noqa: E402
 
 WORLD = sys.argv[1]
 FRAMES = int(sys.argv[2]) if len(sys.argv) > 2 else 120
@@ -136,6 +140,34 @@ CROWD = """() => {
   for (let i = 0; i < 1000; i += 1) layer.labels.push({ id: `l${i}`, x: at(i, 5), y: at(i, 6), text: `Label ${i + 1}`, size: 'medium', color: '' });
   view.editor.placing.setLayers([layer]);
 }"""
+# Move the timeline's date every frame through `dates` (round and round) for
+# `frames` frames: frame gaps, the page's own work for each change, long tasks.
+SCRUB = """async ([frames, dates, zoom, x, y]) => {
+  const view = worldbuilder.workspace.activePane.view, r = view.renderer;
+  const frame = () => new Promise((f) => requestAnimationFrame(f));
+  if (zoom) r.centreOn(x, y, zoom); else view.fit();
+  for (let i = 0; i < 900 && (r.pending || r.frame || r.jobs); i += 1) await frame();
+  const long = [];
+  const observer = new PerformanceObserver((found) => { for (const e of found.getEntries()) long.push(e.duration); });
+  observer.observe({ type: 'longtask' });
+  const gaps = [], work = [], changed = [];
+  let last = await frame();
+  for (let i = 0; i < frames; i += 1) {
+    const started = performance.now();
+    const chunks = view.political.setDate(dates[i % dates.length]);
+    view.territoryChunks(chunks);
+    view.timeline.positionsNow();
+    work.push(performance.now() - started);
+    changed.push(chunks.length);
+    const now = await frame();
+    gaps.push(now - last); last = now;
+  }
+  await new Promise((f) => setTimeout(f, 60));
+  observer.disconnect();
+  gaps.sort((a, b) => a - b); work.sort((a, b) => a - b);
+  return { median: gaps[gaps.length >> 1], p95: gaps[Math.floor(gaps.length * 0.95)], worst: gaps.at(-1),
+    work: work[work.length >> 1], workWorst: work.at(-1), chunks: Math.max(...changed), long: long.length };
+}"""
 ZOOMING = """async (zooms) => {
   const view = worldbuilder.workspace.activePane.view, r = view.renderer;
   const frame = () => new Promise((f) => requestAnimationFrame(f));
@@ -156,10 +188,29 @@ def line(name, value, target, ok):
     print(f"{'ok  ' if ok else 'OVER'} {name}: {value}   (target {target})")
 
 
+def keyframes_for_scrubbing():
+    """Three keyframes at years 100, 200 and 300 on the scratch map, each with a
+    16 x 16 block of chunks of its own (painted with territory 1 to 3), made the
+    first time only. Returns the dates to scrub through."""
+    era = api.get(f"{W}/calendar").json()["eras"][0]["id"]
+    have = api.get(f"{W}/documents/{MAP}").json()["data"].get("keyframes", [])
+    if len(have) < 3:
+        for n, year in enumerate((100, 200, 300)):
+            made = api.post(f"{W}/maps/{MAP}/keyframes", json={"date": {"era": era, "year": year}}).json()
+            kf = next(k["id"] for k in made["data"]["keyframes"] if k["date"]["year"] == year)
+            raw = bytes([n + 1, 0]) * CELLS
+            items = [(cx, cy, map_format.pack_chunk(raw)) for cy in range(8 + 8 * n, 24 + 8 * n) for cx in range(8 + 8 * n, 24 + 8 * n)]
+            api.put(f"{W}/maps/{MAP}/chunks", params={"keyframe": kf}, content=map_format.write_chunk_pack(POLITICAL, items),
+                    headers={"Content-Type": "application/octet-stream"}).raise_for_status()
+    return [None] + [{"era": era, "year": year} for year in (100, 150, 200, 250, 300, 350, 250, 150)]
+
+
 def chunk(seed):
     terrain = bytes((seed + i // 7) % 12 + 1 for i in range(CELLS))
     return map_format.pack_chunk(map_format.ground_raw(terrain, bytes((seed * 3 + i) % 256 for i in range(CELLS))))
 
+
+SCRUB_DATES = keyframes_for_scrubbing()
 
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="msedge")
@@ -232,9 +283,20 @@ with sync_playwright() as p:
              "55 a second or more, 95th under 25 ms", fps >= 55 and stats["p95"] < 25)
     page.evaluate(f"{VIEW}.editor.placing.setLayers([])")
 
+    # --- scrubbing the timeline: the territories as they were at each date ---
+    page.evaluate(f"{VIEW}.setPolitical(true); {VIEW}.showTimeline(true)")
+    for label, zoom, x, y in (("the whole map in view", 0, 0, 0), ("at 100%", 1, 1536, 1536)):
+        stats = page.evaluate(SCRUB, [FRAMES, SCRUB_DATES, zoom, x, y])
+        fps = 1000 / stats["median"]
+        line(f"scrub the timeline, {label}",
+             f"{fps:.0f} frames a second, 95th percentile {stats['p95']:.1f} ms, worst {stats['worst']:.1f}; each date change {stats['work']:.2f} ms "
+             f"(worst {stats['workWorst']:.1f}, up to {stats['chunks']} chunks swapped); tasks over 50 ms: {stats['long']}",
+             "55 a second or more, 95th under 25 ms", fps >= 55 and stats["p95"] < 25)
+    page.evaluate(f"{VIEW}.timeline.setDate(null, {{ save: false }})")
+
     # --- memory ---
     page.evaluate(SETTLED)
-    memory = page.evaluate(f"(() => {{ const v = {VIEW}; return [v.model.bytes, v.renderer.cacheBytes, v.renderer.cache.maxBytes, performance.memory ? performance.memory.usedJSHeapSize : 0]; }})()")
+    memory = page.evaluate(f"(() => {{ const v = {VIEW}; return [v.model.bytes + v.political.bytes, v.renderer.cacheBytes, v.renderer.cache.maxBytes + 2 * 24 * 1048576, performance.memory ? performance.memory.usedJSHeapSize : 0]; }})()")
     session = page.context.new_cdp_session(page)
     session.send("Performance.enable")
     metrics = {m["name"]: m["value"] for m in session.send("Performance.getMetrics")["metrics"]}

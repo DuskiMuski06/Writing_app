@@ -1,0 +1,57 @@
+{
+  "about": "Keyframe rules run by both sides: app/maps.py (keyframe_order, chunk_source) and static/js/map/political.js (keyframeOrder, chunkSource, inForce). A keyframe's date is given as {\"at\": position}; {\"at\": null} is a date the calendar can't place. Positions stand in for calendar.position.",
+  "order": [
+    {"name": "by position", "keyframes": [{"id": "k3", "at": 30}, {"id": "k1", "at": 10}, {"id": "k2", "at": 20}], "expect": ["k1", "k2", "k3"]},
+    {"name": "fractions of a year", "keyframes": [{"id": "b", "at": 10.5}, {"id": "a", "at": 10.25}], "expect": ["a", "b"]},
+    {"name": "one position: by id", "keyframes": [{"id": "kb", "at": 5}, {"id": "ka", "at": 5}], "expect": ["ka", "kb"]},
+    {"name": "position 0 is a position", "keyframes": [{"id": "k2", "at": 1}, {"id": "k1", "at": 0}], "expect": ["k1", "k2"]},
+    {"name": "unplaced after the rest, by id", "keyframes": [{"id": "kz", "at": null}, {"id": "k2", "at": 20}, {"id": "ka", "at": null}, {"id": "k1", "at": 10}], "expect": ["k1", "k2", "ka", "kz"]},
+    {"name": "none", "keyframes": [], "expect": []}
+  ],
+  "source": [
+    {
+      "name": "missing chunks fall through to earlier keyframes, then the base",
+      "ordered": ["k1", "k2", "k3"],
+      "holds": {"k1": [0, 1], "k2": [1], "k3": [0]},
+      "queries": [
+        {"chunk": 0, "upto": 0, "expect": "base"},
+        {"chunk": 0, "upto": 1, "expect": "k1"},
+        {"chunk": 0, "upto": 2, "expect": "k1"},
+        {"chunk": 0, "upto": 3, "expect": "k3"},
+        {"chunk": 1, "upto": 1, "expect": "k1"},
+        {"chunk": 1, "upto": 2, "expect": "k2"},
+        {"chunk": 1, "upto": 3, "expect": "k2"},
+        {"chunk": 2, "upto": 3, "expect": "base"},
+        {"chunk": 0, "upto": 9, "expect": "k3"}
+      ]
+    },
+    {
+      "name": "a keyframe holding nothing changes nothing",
+      "ordered": ["k1", "k2"],
+      "holds": {"k1": [], "k2": [7]},
+      "queries": [
+        {"chunk": 7, "upto": 1, "expect": "base"},
+        {"chunk": 7, "upto": 2, "expect": "k2"}
+      ]
+    },
+    {
+      "name": "a later keyframe that overrides a chunk hides edits at an earlier one",
+      "ordered": ["k1", "k2"],
+      "holds": {"k1": [3], "k2": [3]},
+      "queries": [
+        {"chunk": 3, "upto": 1, "expect": "k1"},
+        {"chunk": 3, "upto": 2, "expect": "k2"}
+      ]
+    }
+  ],
+  "in_force": [
+    {"positions": [10, 20, 30], "at": null, "expect": 0},
+    {"positions": [10, 20, 30], "at": 5, "expect": 0},
+    {"positions": [10, 20, 30], "at": 10, "expect": 1},
+    {"positions": [10, 20, 30], "at": 25, "expect": 2},
+    {"positions": [10, 20, 30], "at": 30, "expect": 3},
+    {"positions": [10, 20, 30], "at": 99, "expect": 3},
+    {"positions": [10, null], "at": 99, "expect": 1},
+    {"positions": [], "at": 4, "expect": 0}
+  ]
+}

@@ -12,9 +12,14 @@
 // and contour lines, which are the map's own settings; the height-map view and
 // the water animation only change what this pane shows.
 //
+// The timeline bar (map/timeline.js) chooses a date: the territories show as
+// they were then (map/political.js keeps the keyframes), and so do the
+// followed cards of the map's "Positions from" timeline.
+//
 // Only one open view of a map edits it (session.js); the others say so, offer
 // to take over, and load what the editor saves.
 import { ApiError, api, urls } from "../api.js";
+import { position } from "../calendar.js";
 import { docUrl } from "../docactions.js";
 import { announce, h, icon, iconButton, uid } from "../dom.js";
 import { openMenu } from "../menu.js";
@@ -26,10 +31,12 @@ import { LAYER_KINDS, MapModel } from "./model.js";
 import { RELIEF_FIELDS, ReliefBar, WaterAnimation, reliefOf } from "./relief.js";
 import { MapRenderer } from "./renderer.js";
 import { rasterizeRivers, riverBox } from "./rivers.js";
+import { BASE, PoliticalStore, TerritoryLayer, territoryColour } from "./political.js";
 import { MapSession } from "./session.js";
 import { StampLayer } from "./stamps.js";
 import { compileStyle } from "./terrain.js";
 import { ZOOMS } from "./tiles.js";
+import { MapTimeline } from "./timeline.js";
 
 const SAVE_DELAY = 600;        // ms before where the view was left is saved, as for other views
 const RELIEF_DELAY = 400;      // ms after the last change to the relief before it is saved
@@ -62,6 +69,8 @@ export class MapView {
     this.relief = null;                // the map's relief settings as this view has them (map/relief.js)
     this.pendingRelief = null;         // what's changed in them and not saved yet
     this.heightView = false;
+    this.politicalOn = false;          // territories drawn in this pane
+    this.political = null;             // the keyframes' store (map/political.js)
     this.rivers = [];
     this.styleVersion = 0;
     this.lastMoved = 0;
@@ -85,9 +94,12 @@ export class MapView {
       const { doc, origin } = event.detail;
       if (doc.id !== this.id || !this.doc) return;
       const resized = doc.data.width !== this.doc.data.width || doc.data.height !== this.doc.data.height;
+      const before = this.doc.data;
       if (origin !== this) this.doc = doc;
       this.label();
       if (resized) return this.load();
+      if (origin !== this && JSON.stringify(before.keyframes || []) !== JSON.stringify(doc.data.keyframes || [])) return this.load();
+      if (JSON.stringify(before.territories || []) !== JSON.stringify(doc.data.territories || [])) this.territoriesChanged();
       // The relief changed in another view: drawn as it is there (unless this
       // view has changes of its own on their way).
       if (origin !== this && this.relief && !this.pendingRelief) {
@@ -118,6 +130,10 @@ export class MapView {
       title: "Show each cell's height as a grey, dark low and light high. Only in this pane." }, "Height map");
     this.heightButton.addEventListener("click", () => this.setHeightView(!this.heightView));
     this.reliefButton = h("button", { type: "button", class: "button ghost small", "aria-expanded": "false" }, "Relief");
+    this.politicalButton = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "false",
+      title: "Show the territories painted on the political layer, as they are at the timeline's date. Only in this pane." }, "Territories");
+    this.politicalButton.addEventListener("click", () => this.setPolitical(!this.politicalOn, { say: true }));
+    this.timelineButton = h("button", { type: "button", class: "button ghost small", "aria-expanded": "false" }, "Timeline");
     this.sideButton = h("button", { type: "button", class: "button ghost small", "aria-expanded": "false" }, "Layers");
     this.sideButton.addEventListener("click", () => this.showSide(this.editor.placing.panel.hidden));
     this.parentButton = h("button", { type: "button", class: "button ghost small", hidden: true }, icon("arrow-up", "icon small"), h("span", {}, ""));
@@ -156,13 +172,17 @@ export class MapView {
         "Arrow keys move the view, with Shift further. Plus and minus zoom, 0 fits the whole map; the wheel zooms where the pointer is. "
         + "Tools: H move, B brush, E eraser, G fill, L line, R rectangle, O ellipse, I eyedropper, M select, S stamp, U height, W river, "
         + "P pin, A region, D path, T label, V arrange, K ruler. The Layers button opens the side panel: layers, the chosen place, the ruler. "
+        + "The painting tools paint terrain or territory; the Timeline button opens the date, the keyframes and who is where. "
         + "Square brackets, or comma and full stop, change the brush size, or a river's width. Control and Z undoes, Control and Y redoes. "
         + "The middle button, or Space held, drags the view with any tool."));
     this.message = h("p", { class: "pane-message" }, "Loading…");
     this.editor = new MapEditor(this);
+    this.timeline = new MapTimeline(this);
+    this.timelineButton.addEventListener("click", () => this.showTimeline(this.timeline.root.hidden));
     this.root = h("div", { class: "map-view" },
-      h("div", { class: "rel-toolbar" }, this.parentButton, this.gridButton, this.heightButton, this.reliefButton, this.sideButton, h("span", { class: "rel-spacer" }), this.zoomTools),
-      this.reliefBar.root, this.editor.root, this.summary, this.notice, this.message,
+      h("div", { class: "rel-toolbar" }, this.parentButton, this.gridButton, this.heightButton, this.reliefButton, this.politicalButton,
+        this.timelineButton, this.sideButton, h("span", { class: "rel-spacer" }), this.zoomTools),
+      this.reliefBar.root, this.timeline.root, this.editor.root, this.summary, this.notice, this.message,
       h("div", { class: "map-body" }, this.surface, this.editor.placing.panel));
     container.append(this.root);
     this.bind();
@@ -227,6 +247,63 @@ export class MapView {
     this.renderer.setStyle(this.compileStyle());
   }
 
+  // --- the timeline and the territories ---
+
+  showTimeline(open) {
+    this.timeline.root.hidden = !open;
+    this.timelineButton.setAttribute("aria-expanded", String(open));
+    this.timelineButton.classList.toggle("is-on", open);
+    this.timeline.remember();
+    if (open) this.timeline.render();
+    this.renderer?.requestDraw();
+  }
+
+  setPolitical(on, { say = false } = {}) {
+    this.politicalOn = on;
+    this.politicalButton.setAttribute("aria-pressed", String(on));
+    this.politicalButton.classList.toggle("is-on", on);
+    if (this.renderer) {
+      this.renderer.political = on && !this.heightView ? this.territories : null;
+      this.renderer.requestDraw();
+    }
+    if (say) announce(on ? "Territories shown." : "Territories hidden.");
+  }
+
+  territoryRgb(number) {
+    return territoryColour(number, (this.doc?.data.territories || []).find((t) => t.id === number)?.color);
+  }
+
+  // The territory table changed (a colour, a card): drawn again.
+  territoriesChanged() {
+    this.territories?.clear();
+    this.editor.fillTerritories();
+    this.renderer?.requestDraw();
+  }
+
+  // Chunks of the territory plane put in whole: by the date or a keyframe
+  // (their tiles follow the source each shows), or with new cells (`edited`:
+  // a region loaded, a copy given back), whose tiles are drawn again.
+  territoryChunks(chunks, { edited = false } = {}) {
+    if (!chunks?.length || !this.territories) return;
+    if (edited) this.territories.forgetChunks(chunks);
+    this.renderer?.requestDraw();
+  }
+
+  applyDate(date) {
+    if (!this.political?.ready) return;
+    this.territoryChunks(this.political.setDate(date));
+    this.editor.placing?.render?.();
+  }
+
+  // A keyframe was added, moved or taken away on the server: the map's
+  // manifest, then the store (`change` returns the chunks whose cells changed).
+  keyframesChanged(doc, change) {
+    this.doc = doc;
+    this.ctx.store.setDocument(doc, this);
+    this.territoryChunks(change() || []);
+    this.timeline.recompute();
+  }
+
   // --- relief ---
 
   showRelief(open) {
@@ -270,7 +347,10 @@ export class MapView {
     this.heightView = on;
     this.heightButton.setAttribute("aria-pressed", String(on));
     this.heightButton.classList.toggle("is-on", on);
-    if (this.renderer) this.renderer.stamps = on ? null : this.stamps;
+    if (this.renderer) {
+      this.renderer.stamps = on ? null : this.stamps;
+      this.renderer.political = on || !this.politicalOn ? null : this.territories;
+    }
     this.restyle();
     announce(on ? "Height map: dark is low, light is high." : "Height map off.");
   }
@@ -325,8 +405,20 @@ export class MapView {
     this.reliefBar.show(this.relief, this.editing);
     this.renderer?.destroy();
     this.model = new MapModel(data);
+    const calendar = this.ctx.store.world?.calendar || { eras: [], months: [] };
+    this.political = new PoliticalStore(this.model, (date) => position(calendar, date));
+    this.political.setKeyframes(data.keyframes || []);
+    this.model.political = this.political;
+    this.territories = new TerritoryLayer(this.model, (number) => this.territoryRgb(number), this.political);
     this.tokens = this.colours();
     this.editor.fillLists();
+    this.editor.fillTerritories();
+    if (this.firstLoad !== false) {
+      // On by default where there's something to see; after that, as this pane had it.
+      this.firstLoad = false;
+      this.setPolitical((data.territories || []).length > 0);
+      this.showTimeline(this.timeline.openByDefault || (data.keyframes || []).length > 0);
+    }
     this.stamps = new StampLayer({
       sizes: (id) => this.library.stamp(id),
       picture: (id) => this.library.sprite(id),
@@ -338,9 +430,11 @@ export class MapView {
       ready: (x, y, size) => this.cellsReady(x, y, size),
       onFrame: () => this.afterFrame(),
       stamps: this.heightView ? null : this.stamps,
+      political: this.heightView || !this.politicalOn ? null : this.territories,
       overlay: (ctx) => {
         this.water.draw(ctx);
         this.editor.placing.draw(ctx);
+        this.timeline.draw(ctx);
         this.editor.drawOverlay(ctx);
       },
     });
@@ -352,8 +446,9 @@ export class MapView {
     this.startSession();
 
     const ground = payload.regions.ground, political = payload.regions.political;
+    const keyframed = Object.entries(payload.regions.keyframes || {}).flatMap(([id, regions]) => regions.map(([rx, ry]) => [id, rx, ry]));
     this.pendingRegions = new Set(ground.map(([rx, ry]) => `${rx}.${ry}`));
-    this.total = ground.length + political.length;
+    this.total = ground.length + political.length + keyframed.length;
     this.done = 0;
     this.summarise();
     this.renderer.invalidateCells(0, 0, this.model.width, this.model.height);
@@ -363,6 +458,7 @@ export class MapView {
     const jobs = [
       ...[...ground].sort((a, b) => near(a) - near(b)).map(([rx, ry]) => this.loadRegion("ground", rx, ry, current)),
       ...[...political].sort((a, b) => near(a) - near(b)).map(([rx, ry]) => this.loadRegion("political", rx, ry, current)),
+      ...keyframed.map(([id, rx, ry]) => this.loadRegion("political", rx, ry, current, id)),
       api.get(`${this.url}/overlays`).then((overlays) => {
         if (!current()) return;
         this.overlays = overlays;
@@ -373,6 +469,11 @@ export class MapView {
     ];
     const results = await Promise.allSettled(jobs);
     if (!current()) return;
+    // Every political region is in: keep the base the keyframes may cover, then
+    // show the date the timeline was left at.
+    this.political.finish(data.date || null);
+    this.territories.clear();
+    this.timeline.loadSources();
     this.loaded = true;
     this.summarise();
     this.renderer.requestDraw();   // one more frame, so "loaded" is noted even if the overlays came last
@@ -380,18 +481,27 @@ export class MapView {
     if (failed.length) {
       this.ctx.notify(`Couldn't load part of this map. ${failed[0].reason?.message || ""}`, { action: "Retry", run: () => this.load() });
     }
-    if (this.model.damaged.length) this.reportDamage();
+    if (this.model.damaged.length || this.political.damaged.length) this.reportDamage();
     if (this.focusWhenReady) this.focus(this.focusWhenReady);
   }
 
-  async loadRegion(layer, rx, ry, current = () => this.alive) {
+  // A region file into the model: ground and the political base straight into
+  // the cells while the map loads; a keyframe's (and, once loaded, the base's)
+  // through the keyframes' store, which knows what the date shows.
+  async loadRegion(layer, rx, ry, current = () => this.alive, keyframe = BASE) {
     try {
-      const response = await fetch(`${this.url}/regions/${layer}/${rx}/${ry}`);
+      const query = keyframe !== BASE ? `?keyframe=${encodeURIComponent(keyframe)}` : "";
+      const response = await fetch(`${this.url}/regions/${layer}/${rx}/${ry}${query}`);
       if (!response.ok) throw new ApiError(response.status, response.status === 404 ? "A part of the map is missing." : response.statusText);
       const buffer = await response.arrayBuffer();
       if (!current()) return;
       const region = await chunkWorkers().run({ op: "region", buffer, defaultElevation: this.model.defaultElevation }, { transfer: [buffer] });
       if (!current()) return;
+      if (layer === "political" && (keyframe !== BASE || this.political.ready)) {
+        const changed = keyframe !== BASE ? this.political.putKeyframeRegion(keyframe, rx, ry, region) : this.political.putBaseRegion(rx, ry, region);
+        this.territoryChunks(changed, { edited: true });
+        return;
+      }
       const cells = this.model.putRegion(rx, ry, region);
       if (layer === "ground") this.pendingRegions.delete(`${rx}.${ry}`);
       if (cells && layer === "ground") this.renderer.invalidateCells(cells.x, cells.y, cells.width, cells.height);
@@ -423,10 +533,12 @@ export class MapView {
   }
 
   reportDamage() {
-    const where = this.model.damaged.slice(0, 6).map(({ layer, cx, cy }) => `${layer} ${cx},${cy}`).join("; ");
-    const more = this.model.damaged.length > 6 ? "; and more" : "";
-    this.ctx.notify(`${plural(this.model.damaged.length, "part")} of this map's saved picture ${this.model.damaged.length === 1 ? "is" : "are"} damaged and `
-      + `${this.model.damaged.length === 1 ? "shows" : "show"} as unpainted (${where}${more}). The files are left as they are.`);
+    // A keyframe's damaged chunk is left out of it, so the one before shows there.
+    const damaged = [...this.model.damaged, ...(this.political?.damaged || []).map((d) => ({ ...d, layer: "political (a keyframe)" }))];
+    const where = damaged.slice(0, 6).map(({ layer, cx, cy }) => `${layer} ${cx},${cy}`).join("; ");
+    const more = damaged.length > 6 ? "; and more" : "";
+    this.ctx.notify(`${plural(damaged.length, "part")} of this map's saved picture ${damaged.length === 1 ? "is" : "are"} damaged and `
+      + `${damaged.length === 1 ? "shows" : "show"} as unpainted (${where}${more}). The files are left as they are.`);
   }
 
   afterFrame() {
@@ -709,7 +821,7 @@ export class MapView {
   }
 
   // The editor saved these region files: load them again.
-  async reloadRegions({ layer, regions }) {
+  async reloadRegions({ layer, regions, keyframe = BASE }) {
     if ((layer === "stamps" || layer === "rivers" || layer === "layers") && this.model) {
       const run = this.run;
       const overlays = await api.get(`${this.url}/overlays`).catch(() => null);
@@ -724,7 +836,7 @@ export class MapView {
     }
     if (!this.model || !Array.isArray(regions) || !(layer in LAYER_KINDS)) return;
     const run = this.run;
-    const load = Promise.allSettled(regions.map(([rx, ry]) => this.loadRegion(layer, rx, ry, () => this.alive && this.run === run)));
+    const load = Promise.allSettled(regions.map(([rx, ry]) => this.loadRegion(layer, rx, ry, () => this.alive && this.run === run, keyframe)));
     this.reloads.add(load);
     await load;
     this.reloads.delete(load);
@@ -779,32 +891,51 @@ export class MapView {
   }
 
   async saveCells({ overwriteDamaged = false } = {}) {
-    for (const layer of ["ground", "political"]) {
-      if (!this.model.dirty[layer].size) continue;
-      const { chunks, putBack } = this.model.takeDirty(layer);
-      try {
-        const items = await Promise.all(chunks.map(async ({ cx, cy }) => {
-          const raw = this.model.chunkRaw(layer, cx, cy);
-          return { cx, cy, payload: raw ? await packChunk(raw) : null };
-        }));
-        const response = await fetch(`${this.url}/chunks${overwriteDamaged ? "?overwrite_damaged=1" : ""}`, {
-          method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: buildChunkPack(LAYER_KINDS[layer], items),
-        }).catch(() => { throw new ApiError(0, "Can't reach the server."); });
-        const answer = await response.json().catch(() => null);
-        if (!response.ok) throw new ApiError(response.status, answer?.detail ?? response.statusText);
-        this.session?.saved(layer, answer.regions);
-      } catch (error) {
-        putBack();
-        this.editor.setStatus("error", error.status === 409 && error.detail?.damaged ? "Not saved: part of the map is damaged." : `Couldn't save. ${error.message}`);
-        if (error.status === 409 && error.detail?.damaged) {
-          // Never written over without a yes: saving would finish the damage.
-          this.ctx.notify("Part of this map's saved picture is damaged, so your changes weren't saved. Saving anyway leaves the damaged parts unpainted.",
-            { action: "Save anyway", run: () => this.save({ overwriteDamaged: true }) });
-        } else {
-          this.ctx.notify(`Couldn't save the map. ${error.message}`, { action: "Retry", run: () => this.save() });
-        }
-        return false;
+    if (this.model.dirty.ground.size) {
+      const { chunks, putBack } = this.model.takeDirty("ground");
+      const items = () => Promise.all(chunks.map(async ({ cx, cy }) => {
+        const raw = this.model.chunkRaw("ground", cx, cy);
+        return { cx, cy, payload: raw ? await packChunk(raw) : null };
+      }));
+      if (!await this.sendChunks("ground", BASE, items, putBack, overwriteDamaged)) return false;
+    }
+    // Territory: each keyframe's (and the base's) chunks to it. In the base an
+    // absent chunk is one of no territory; in a keyframe, one it inherits.
+    if (this.political && this.political.unsaved) {
+      const { saves, putBack } = this.political.takeSaves();
+      for (let i = 0; i < saves.length; i += 1) {
+        const { source, items: wanted } = saves[i];
+        const items = () => Promise.all(wanted.map(async ({ cx, cy, values }) => ({
+          cx, cy, payload: values ? await packChunk(new Uint8Array(values.buffer, values.byteOffset, values.byteLength)) : null,
+        })));
+        if (!await this.sendChunks("political", source, items, () => putBack(saves.slice(i)), overwriteDamaged)) return false;
       }
+    }
+    return true;
+  }
+
+  async sendChunks(layer, keyframe, items, putBack, overwriteDamaged) {
+    try {
+      const query = new URLSearchParams();
+      if (overwriteDamaged) query.set("overwrite_damaged", "1");
+      if (keyframe !== BASE) query.set("keyframe", keyframe);
+      const response = await fetch(`${this.url}/chunks${query.toString() ? `?${query}` : ""}`, {
+        method: "PUT", headers: { "Content-Type": "application/octet-stream" }, body: buildChunkPack(LAYER_KINDS[layer], await items()),
+      }).catch(() => { throw new ApiError(0, "Can't reach the server."); });
+      const answer = await response.json().catch(() => null);
+      if (!response.ok) throw new ApiError(response.status, answer?.detail ?? response.statusText);
+      this.session?.saved(layer, answer.regions, keyframe);
+    } catch (error) {
+      putBack();
+      this.editor.setStatus("error", error.status === 409 && error.detail?.damaged ? "Not saved: part of the map is damaged." : `Couldn't save. ${error.message}`);
+      if (error.status === 409 && error.detail?.damaged) {
+        // Never written over without a yes: saving would finish the damage.
+        this.ctx.notify("Part of this map's saved picture is damaged, so your changes weren't saved. Saving anyway leaves the damaged parts unpainted.",
+          { action: "Save anyway", run: () => this.save({ overwriteDamaged: true }) });
+      } else {
+        this.ctx.notify(`Couldn't save the map. ${error.message}`, { action: "Retry", run: () => this.save() });
+      }
+      return false;
     }
     return true;
   }
@@ -837,6 +968,7 @@ export class MapView {
     cancelAnimationFrame(this.restyleFrame);
     this.water.destroy();
     this.editor.destroy();
+    this.timeline.destroy();
     const flushed = this.flusher.flush();
     flushed.catch(() => {}).finally(() => {
       this.ctx.store.flushers.delete(this.flusher);

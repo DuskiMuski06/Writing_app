@@ -27,7 +27,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from app import doc_kinds, map_format, maps
+from app import doc_kinds, map_format, maps, world_calendar
 from app.map_format import CELLS, CHUNK, GROUND, POLITICAL, REGION_SIDE
 from app.models import Document
 from app.storage import atomic, docs, paths, worlds
@@ -81,11 +81,13 @@ def create_map(world_id: str, title: str, width: int, height: int, folder_id: st
 
 # --- region files ---
 
-def region_list(world_id: str, map_id: str) -> dict[str, list[list[int]]]:
-    """Which region files each layer has: {"ground": [[rx, ry], …], "political": […]}."""
-    found: dict[str, list[list[int]]] = {}
+def region_list(world_id: str, map_id: str, keyframes: list[str] = ()) -> dict[str, Any]:
+    """Which region files each layer has: {"ground": [[rx, ry], …], "political":
+    […] (the base), "keyframes": {keyframe id: […]}} for the keyframes named."""
+    found: dict[str, Any] = {}
     for layer in paths.MAP_LAYERS:
         found[layer] = sorted(_regions_in(paths.map_layer_dir(world_id, map_id, layer)))
+    found["keyframes"] = {k: sorted(_regions_in(paths.map_layer_dir(world_id, map_id, "political", k))) for k in keyframes}
     return found
 
 
@@ -101,10 +103,10 @@ def _regions_in(folder: Path) -> list[list[int]]:
     return regions
 
 
-def region_bytes(world_id: str, map_id: str, layer: str, rx: int, ry: int) -> bytes:
+def region_bytes(world_id: str, map_id: str, layer: str, rx: int, ry: int, keyframe: str = "base") -> bytes:
     """A region file as it is on disk; the reader checks each chunk (map/format.js)."""
     try:
-        return atomic.read_bytes(paths.region_file(world_id, map_id, layer, rx, ry))
+        return atomic.read_bytes(paths.region_file(world_id, map_id, layer, rx, ry, keyframe))
     except FileNotFoundError:
         raise NotFound(f"map region {rx}.{ry} not found")
 
@@ -122,14 +124,23 @@ def _read_region(path: Path, kind: int) -> map_format.Region | None:
     return region
 
 
-def save_chunks(world_id: str, map_id: str, body: bytes, overwrite_damaged: bool = False) -> dict[str, Any]:
+def save_chunks(world_id: str, map_id: str, body: bytes, overwrite_damaged: bool = False,
+                keyframe: str = "base") -> dict[str, Any]:
     """Store the chunks of a chunk pack (map_format). An empty chunk makes that
-    chunk absent again. Raises FormatError (not a chunk pack), MapError (a chunk
-    outside the map) or Damaged; in each case nothing was written."""
+    chunk absent again: in a keyframe, inherited from the one before (a chunk of
+    no territory at all is sent as a real chunk of zeros). `keyframe` is "base"
+    or the id of one of the map's keyframes, for political chunks only. Raises
+    FormatError (not a chunk pack), MapError (a chunk outside the map, an unknown
+    keyframe) or Damaged; in each case nothing was written."""
     kind, items = map_format.read_chunk_pack(body)
     layer = KIND_LAYERS[kind]
     with docs.doc_lock(world_id, map_id):
         doc = get_map(world_id, map_id)
+        if keyframe != "base":
+            if kind != POLITICAL:
+                raise MapError("Only the political layer changes at keyframes.")
+            if not any(k["id"] == keyframe for k in doc.data.get("keyframes", [])):
+                raise MapError("That keyframe isn't on this map.")
         across, down = maps.chunks_across(doc.data["width"]), maps.chunks_across(doc.data["height"])
         by_region: dict[tuple[int, int], dict[int, bytes]] = defaultdict(dict)
         for cx, cy, payload in items:
@@ -142,7 +153,7 @@ def save_chunks(world_id: str, map_id: str, body: bytes, overwrite_damaged: bool
         bad_chunks: list[list[int]] = []
         bad_regions: list[list[int]] = []
         for (rx, ry), changed in sorted(by_region.items()):
-            path = paths.region_file(world_id, map_id, layer, rx, ry)
+            path = paths.region_file(world_id, map_id, layer, rx, ry, keyframe)
             chunks: dict[int, bytes] = {}
             try:
                 region = _read_region(path, kind)
@@ -164,7 +175,131 @@ def save_chunks(world_id: str, map_id: str, body: bytes, overwrite_damaged: bool
         for path, data in files.items():
             atomic.write_bytes(path, data)
     worlds.touch(world_id)
-    return {"layer": layer, "chunks": len(items), "regions": [list(key) for key in sorted(by_region)]}
+    return {"layer": layer, "keyframe": keyframe, "chunks": len(items), "regions": [list(key) for key in sorted(by_region)]}
+
+
+# --- keyframes and territories (the political layer through time) ---
+
+def _position(world_id: str):
+    calendar = worlds.get_world(world_id).calendar
+    return lambda date: world_calendar.position(calendar, date)
+
+
+def _clean_keyframe_date(world_id: str, doc: Document, raw: Any, keyframe_id: str = "") -> dict[str, Any]:
+    """A keyframe's date checked against the world's calendar and the map's other
+    keyframes (two can't fall on one date)."""
+    calendar = worlds.get_world(world_id).calendar
+    date, error = world_calendar.clean_date(calendar, raw, "The keyframe's date")
+    if error or date is None:
+        raise MapError(error or "A keyframe needs a date.")
+    at = world_calendar.position(calendar, date)
+    for other in doc.data.get("keyframes", []):
+        if other["id"] != keyframe_id and world_calendar.position(calendar, other["date"]) == at:
+            raise MapError(f"There's already a keyframe at {world_calendar.format_date(calendar, other['date'])}.")
+    return date
+
+
+def _save_data(world_id: str, doc: Document, **changes: Any) -> Document:
+    doc.data = doc_kinds.clean_data("map", {**doc.data, **changes})
+    return docs.save_doc(world_id, doc)
+
+
+def add_keyframe(world_id: str, map_id: str, date: Any, keyframe_id: str = "") -> Document:
+    """A new keyframe at `date`, holding no chunks yet (everything inherited).
+    `keyframe_id` brings one back under its own id (the map's undo of a delete);
+    otherwise one is made."""
+    with docs.doc_lock(world_id, map_id):
+        doc = get_map(world_id, map_id)
+        keyframes = list(doc.data.get("keyframes", []))
+        if len(keyframes) >= maps.MAX_KEYFRAMES:
+            raise MapError(f"A map can have at most {maps.MAX_KEYFRAMES} keyframes.")
+        if keyframe_id:
+            try:
+                paths.check_id(keyframe_id)
+                maps.Keyframe(id=keyframe_id, date={})
+            except (paths.InvalidId, ValueError):
+                raise MapError("That isn't a keyframe's id.")
+            if any(k["id"] == keyframe_id for k in keyframes):
+                raise MapError("That keyframe is already on this map.")
+        else:
+            taken = {k["id"] for k in keyframes}
+            keyframe_id = "kf-" + secrets.token_hex(4)
+            while keyframe_id in taken:
+                keyframe_id = "kf-" + secrets.token_hex(4)
+        date = _clean_keyframe_date(world_id, doc, date)
+        # A folder a stopped delete left behind would be inherited unseen: it goes.
+        shutil.rmtree(paths.map_layer_dir(world_id, map_id, "political", keyframe_id), ignore_errors=True)
+        doc = _save_data(world_id, doc, keyframes=keyframes + [{"id": keyframe_id, "date": date}])
+    worlds.touch(world_id)
+    return doc
+
+
+def move_keyframe(world_id: str, map_id: str, keyframe_id: str, date: Any) -> Document:
+    """Give a keyframe another date. Its chunks stay its own; what it inherits
+    and what inherits from it follow the new order."""
+    with docs.doc_lock(world_id, map_id):
+        doc = get_map(world_id, map_id)
+        keyframes = [dict(k) for k in doc.data.get("keyframes", [])]
+        found = next((k for k in keyframes if k["id"] == keyframe_id), None)
+        if found is None:
+            raise NotFound("keyframe not found")
+        found["date"] = _clean_keyframe_date(world_id, doc, date, keyframe_id)
+        doc = _save_data(world_id, doc, keyframes=keyframes)
+    worlds.touch(world_id)
+    return doc
+
+
+def delete_keyframe(world_id: str, map_id: str, keyframe_id: str) -> Document:
+    """Remove a keyframe and the chunks changed at it. The page asks first and
+    keeps them for its own undo (add_keyframe with the id, then the chunks).
+    The folder goes first: a crash before the manifest is saved leaves a
+    keyframe with nothing changed at it, never chunks that no keyframe owns."""
+    with docs.doc_lock(world_id, map_id):
+        doc = get_map(world_id, map_id)
+        keyframes = [k for k in doc.data.get("keyframes", []) if k["id"] != keyframe_id]
+        if len(keyframes) == len(doc.data.get("keyframes", [])):
+            raise NotFound("keyframe not found")
+        folder = paths.map_layer_dir(world_id, map_id, "political", keyframe_id)
+        if folder.exists():
+            atomic._retrying(lambda: shutil.rmtree(folder))
+        doc = _save_data(world_id, doc, keyframes=keyframes)
+    worlds.touch(world_id)
+    return doc
+
+
+def put_territory(world_id: str, map_id: str, raw: Any) -> tuple[Document, int]:
+    """Add a territory (no `id`: the next free number) or change one's card or
+    colour. Territories are never taken away, so painted cells keep their meaning,
+    as the terrain table's entries do. Returns the map and the territory's number."""
+    if not isinstance(raw, dict):
+        raise MapError("A territory must be an object.")
+    unknown = set(raw) - {"id", "card_id", "color"}
+    if unknown:
+        raise MapError(f"{sorted(unknown)[0]!r} isn't part of a territory.")
+    with docs.doc_lock(world_id, map_id):
+        doc = get_map(world_id, map_id)
+        table = [dict(t) for t in doc.data.get("territories", [])]
+        number = raw.get("id")
+        if number is None:
+            number = max((t["id"] for t in table), default=0) + 1
+            if number > maps.MAX_TERRITORY:
+                raise MapError("This map has as many territories as it can hold.")
+            entry = {"id": number, "card_id": "", "color": ""}
+            table.append(entry)
+        else:
+            entry = next((t for t in table if t["id"] == number and not isinstance(number, bool)), None)
+            if entry is None:
+                raise NotFound("territory not found")
+        for key in ("card_id", "color"):
+            if key in raw:
+                entry[key] = raw[key] if raw[key] is not None else ""
+        try:
+            maps.Territory.model_validate(entry)
+        except ValueError:
+            raise MapError("That isn't a card or a colour a territory can have.")
+        doc = _save_data(world_id, doc, territories=table)
+    worlds.touch(world_id)
+    return doc, number
 
 
 # --- overlays.json ---
@@ -430,9 +565,10 @@ class _Plane:
             self.cells[dst:dst + (x1 - x0) * self.size] = other.cells[src:src + (x1 - x0) * self.size]
 
 
-def _load_layer(folder: Path, kind: int, planes: list[_Plane], layer: str) -> None:
+def _load_layer(folder: Path, kind: int, planes: list[_Plane], layer: str, present: set | None = None) -> None:
     """Every chunk of a layer's region files into the planes (ground: terrain and
-    elevation; political: one). Damage is an error: a resize rewrites every file."""
+    elevation; political: one), adding each chunk's (cx, cy) to `present` if given.
+    Damage is an error: a resize rewrites every file."""
     bad_chunks, bad_regions = [], []
     across, down = planes[0].across, planes[0].down
     for rx, ry in sorted(_regions_in(folder)):
@@ -449,6 +585,8 @@ def _load_layer(folder: Path, kind: int, planes: list[_Plane], layer: str) -> No
             if cx >= across or cy >= down:
                 continue  # beyond the map: nothing shows it
             raw = map_format.unpack_chunk(payload)
+            if present is not None:
+                present.add((cx, cy))
             if kind == GROUND:
                 planes[0].put_chunk(cx, cy, raw[:CELLS])
                 planes[1].put_chunk(cx, cy, raw[CELLS:])
@@ -470,12 +608,30 @@ def _region_files(folder: Path, kind: int, planes: list[_Plane], default: bytes)
     return {folder / f"r.{rx}.{ry}.bin": map_format.write_region(kind, chunks) for (rx, ry), chunks in regions.items()}
 
 
-def _political_folders(folder: Path) -> list[str]:
-    """The political layer's folders: "base" and, later, each keyframe's."""
-    political = folder / "political"
-    if not political.is_dir():
-        return []
-    return sorted(entry.name for entry in os.scandir(political) if entry.is_dir())
+def _keyframe_files(folder: Path, resolved: _Plane, present: set, dx: int, dy: int,
+                    width: int, height: int, old_w: int, old_h: int) -> dict[Path, bytes]:
+    """A keyframe's region files after a resize. `resolved` is the political layer
+    as it reads at this keyframe (the keyframes before it and this one laid over
+    the base), `present` the chunks the keyframe held. A new chunk is the
+    keyframe's when any of its cells came from one of them, and takes its cells
+    from `resolved`, so it reads as before at this keyframe. (When the shift isn't
+    a whole number of chunks, the cells such a chunk takes from inherited
+    neighbours are fixed at what they were; a whole-chunk shift moves exactly.)"""
+    after = _Plane(maps.chunks_across(width), maps.chunks_across(height), 2)
+    after.copy_from(resolved, dx, dy, width, height, old_w, old_h)
+    regions: dict[tuple[int, int], dict[int, bytes]] = defaultdict(dict)
+    for cy in range(after.down):
+        for cx in range(after.across):
+            # This chunk's cells in the old picture's terms, inside the old map.
+            x0, y0 = max(cx * CHUNK - dx, 0), max(cy * CHUNK - dy, 0)
+            x1, y1 = min((cx + 1) * CHUNK - dx, old_w), min((cy + 1) * CHUNK - dy, old_h)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            if any((ox, oy) in present for oy in range(y0 // CHUNK, (y1 - 1) // CHUNK + 1)
+                   for ox in range(x0 // CHUNK, (x1 - 1) // CHUNK + 1)):
+                rx, ry, index = map_format.region_of(cx, cy)
+                regions[(rx, ry)][index] = map_format.pack_chunk(after.chunk(cx, cy))
+    return {folder / f"r.{rx}.{ry}.bin": map_format.write_region(POLITICAL, chunks) for (rx, ry), chunks in regions.items()}
 
 
 def _meets(points: list[list[float]], width: int, height: int) -> bool:
@@ -512,9 +668,8 @@ def resize(world_id: str, map_id: str, width: int, height: int, anchor: str = "n
         lost = {"cells": 0, "territory": 0, "pins": 0, "stamps": 0, "rivers": 0, "regions": 0, "paths": 0, "labels": 0}
         files: dict[Path, bytes] = {}
 
-        layers = [("ground", "ground", GROUND)] + [
-            ("political", f"political/{name}", POLITICAL) for name in _political_folders(folder)]
-        for layer, rel, kind in layers:
+        resolved = None   # the political layer as it reads at the keyframe being moved
+        for layer, rel, kind in (("ground", "ground", GROUND), ("political", "political/base", POLITICAL)):
             if not _regions_in(folder / rel):
                 continue
             sizes = [(1, 0), (1, elevation)] if kind == GROUND else [(2, 0)]
@@ -526,7 +681,25 @@ def resize(world_id: str, map_id: str, width: int, height: int, anchor: str = "n
             for old, new in zip(before, after):
                 new.copy_from(old, dx, dy, width, height, old_w, old_h)
             files.update(_region_files(staged / rel, kind, after, map_format.default_raw(kind, elevation)))
+            if kind == POLITICAL:
+                resolved = before[0]
             del before, after
+        # Keyframes in the order they apply, each laid over what it inherits. A
+        # folder no keyframe in the manifest names (a delete a crash stopped) is
+        # read by nothing, and isn't carried over.
+        for keyframe in maps.keyframe_order(doc.data.get("keyframes", []), _position(world_id)):
+            rel = f"political/{keyframe['id']}"
+            if not _regions_in(folder / rel):
+                continue
+            own, present = _Plane(old_across, old_down, 2), set()
+            _load_layer(folder / rel, POLITICAL, [own], "political", present)
+            lost["territory"] += own.painted(0, 0, old_w, old_h) - own.painted(*kept)
+            if resolved is None:
+                resolved = _Plane(old_across, old_down, 2)
+            for cx, cy in present:
+                resolved.put_chunk(cx, cy, own.chunk(cx, cy))
+            del own
+            files.update(_keyframe_files(staged / rel, resolved, present, dx, dy, width, height, old_w, old_h))
 
         overlays = atomic.read_json(folder / "overlays.json")
         if overlays is not None:
