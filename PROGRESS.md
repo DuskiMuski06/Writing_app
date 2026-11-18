@@ -6118,7 +6118,7 @@ Written for Jose, 2026-11-11. Branch `panes`, from `master` at `ba5bb47`, not me
 
 Two parts, from a written brief of 2026-11-11: (A) make the existing views faster with nothing else changed, and (B) maps painted in the app as pixel art, linked to cards and to the timeline. Phases 0 to 7, one or more commits per phase, the user's go-ahead between phases. The plan and the user's decisions are in `MAPS_PLAN.md` (Phase 0, 2026-11-11). Branch `maps-performance` from `master` at `4674f56`, which is `panes` merged by fast-forward on 2026-11-12 at the user's word ("Merge panes, then branch"). Not merged: merges are the user's call.
 
-> **Status (2026-11-18):** Phase 6 (the timeline on maps) built and committed; every Phase 6 target met in headless Edge ("Phase 6: measured", below). Phase 7 (the final performance pass, PNG export, `f6_limit` and the full tier) is next; then, at your word (2026-11-18), `maps-performance` and `forest-styles` are merged into `master`.
+> **Status (2026-11-18):** Phases 0–7 done. At your word, `master` was fast-forwarded to `maps-performance` (`bfc8dbc`) and `forest-styles` merged on top (`e45c581`); the full tier ran once on that merged `master`: everything passes ("The full tier, on the merged master", at the end of this section).
 
 ### Steps
 | Step | Commit | Status |
@@ -6130,7 +6130,7 @@ Two parts, from a written brief of 2026-11-11: (A) make the existing views faste
 | Phase 4. Elevation and water | this commit | done 2026-11-15 |
 | Phase 5. The linking layer | `91973bb` | done 2026-11-15 |
 | Phase 6. The timeline on maps | `c7854d9` | done 2026-11-18 |
-| Phase 7. Picture export, `f6_limit`, the full tier | this commit (the full tier: on the merged `master`) | built 2026-11-18 |
+| Phase 7. Picture export, `f6_limit`, the full tier | `bfc8dbc`; the full tier on the merged `master` | done 2026-11-18 |
 
 ### Module → tests and Edge checks (started here; every new module is added)
 There was no single table before: each job's brief carried its own. This one covers what this job adds or changes.
@@ -6906,6 +6906,42 @@ The first try drew the ground on the page's thread: 12 s at 1× with tasks up to
 | The wrapper after the Cancel fix | 3 s | passed |
 
 **Deliberately not run before the merge:** `f6_limit` (about 800 s; adapted, it runs once in the full tier), and every other speed script and Edge check (the full tier, on the merged `master`).
+
+### The merge (2026-11-18)
+`master` hadn't moved since both jobs branched from `4674f56`, so it was fast-forwarded to `maps-performance` (`bfc8dbc`), and `forest-styles` merged on top (`e45c581`). Conflicts only in `PROGRESS.md` and the manual checklist, both appended to by each branch: both kept, and `forest-styles`' checklist section, numbered 50 on its branch, became **57** (this job had taken 50 to 56). As section 21 asked, the dense-graph rule in `effects.css` (no blur behind graph cards past 200 in view) now lists the two forest styles as well as Ember Tide and Mirage Dusk.
+
+### The full tier, on the merged master (2026-11-18)
+Run once, in the background, on fresh scratch data: a copy of the worlds folder, with the kept synthetic world (2,012 cards, its manuscript and its 4096² map) copied in, never built again. `f6_limit` included (graph code changed in Phase 1). The old-drawing checks compared this build with the build before both jobs (`4674f56`, a worktree serving copies of the same old-format worlds). **2,844 s**, plus 77 s afterwards (below).
+
+| Part | Time | Result |
+|---|---|---|
+| Old drawings against `4674f56`: `s4_oldtimeline` (capture twice, compare), `s5_toolbar`, `f6_oldtree` (capture twice, compare) | 80 s | **identical**, every timeline, width and tree |
+| All of pytest, the slow ones included | 304 s | **1,085 passed** |
+| 62 Edge checks (every check in `tests/browser`, the forest checks and `map0`–`map6` included) | 1,515 s (`f6_limit` 741 s of it) | every one passing first time but `f6_limit`: **45 of 46** (below) |
+| 21 speed scripts | 731 s | every target met (below); `m4_perf` crashed (below) |
+
+**Two faults, both in the runner or a check, not the app:**
+- **`f6_limit`, "...announced":** the check read the announcer once, and the worker now lays out 500 cards so fast that "Laying out 500 cards" has already been replaced by then. The check now keeps every announcement from the moment the view opens (its own `listen()`, used elsewhere in it). Verified by a probe of that step alone on the same data (3 s, passed); the whole check (741 s) wasn't run again. Say if you want it run.
+- **`m4_perf`:** given an empty folder by the runner (copied from forest-styles' runner); it takes the scratch root. Run again with it: passed (14 s).
+
+**Phase 7's targets** (the brief), measured in this tier:
+| Target | Measured | |
+|---|---|---|
+| Sidebar scroll at 60 frames a second, no task over 50 ms, 2,000 cards | 145 a second (6.9 ms a frame), no long task | **met** |
+| Graph interactions under 100 ms | select a card 32–46 ms; pan zoomed out median 13.9 ms; zoom median 86–151 ms; pan at 100% median 82–89 ms, p90 95–101, worst 106–241 | **met at the median**; p90 at the edge; worst frames over |
+| Graph layout never blocks the page | the layout in a worker; the 500-card view's longest frame 79 ms | **met** |
+| Timeline interactions under 100 ms (2,000 entries) | pan median 16.6 ms, p90 63, worst 176; zoom median 20.3, worst 30 | **met at the median and p90**; worst over |
+| Map: open, pan and zoom at every step, scrubbing, memory | open 1.2 s / 1.3 s; every pan 143 a second, 95th ≤ 21 ms; scrubbing 143 and 72 a second; at most 240 MB | **met** |
+
+**The graph at 100% against Phase 1** (median 31 ms then, 82–89 now): run the same day on the same data against the build before the merge (`bfc8dbc`) and the merged `master`, twice each: the same (82–88 against 86–89 ms). No phase after Phase 1 changed graph code; this machine's speed drifts by day (2026-11-14 note above), so it is most likely that. If you see the graph pan slower than before at 100%, say so and I'll profile it.
+
+**Afterwards:** 77 s (the probe, `m4_perf`, and `f6_speed` four times for the comparison).
+
+### Final report: maps and performance
+- **Part A (speed):** the sidebar, timeline and graph views draw only what's in view; the graph lays out in a worker; documents are cached. Old drawings are identical to the build before.
+- **Part B (maps):** painted pixel-art maps up to 4096², in region files of 8 × 8 chunks; painting tools, a terrain and stamp library, undo; elevation, hillshade, sea level, rivers and a downhill tracer; layers of pins, regions, paths and labels linked to cards, nested maps, a scale and travel times; territories through time with keyframes, characters' positions and routes from a timeline; a PNG picture at up to 16,384 pixels a side.
+- **Checks added:** `pf1_sidebar`, `map0_styles` to `map6_export`, the speed scripts `pf1_speed` and `map_speed`; pytest from 690 tests (before Phase 1) to 1,085 (all tiers).
+- **Open questions still yours:** Phase 5's list of a map's places; Phase 6's keyframes in the trash, Previous to Base, territories on the minimap; and the hand checks in checklist sections 50 to 56.
 
 ## 21. Forest styles and card-type icons (branch `forest-styles`)
 

@@ -171,6 +171,7 @@ with sync_playwright() as p:
     # ===== (b) A fresh view, and anything under the threshold: never asks, never freezes =====
     # The whole-world graph: 500 related cards and 1,500 lines, under the threshold.
     page.evaluate(WATCH)
+    listen()   # the worker can finish before the announcer is read, so every message is kept
     page.evaluate("worldbuilder.workspace.open('relations', 'world')")
     page.wait_for_function(f"{view}?.data", timeout=60000)
     watch_asks()
@@ -178,7 +179,7 @@ with sync_playwright() as p:
     check("a fresh view of 500 cards: laid out (in a worker), with a named progress bar and Cancel",
           page.locator(f"{pane} .rel-progress").get_attribute("aria-label") == "Laying out the graph"
           and message.locator("button", has_text="Cancel").count() == 1)
-    check("...announced", "Laying out 500 cards" in announced(), announced())
+    check("...announced", any("Laying out 500 cards" in m for m in said()), said())
     page.wait_for_function(drawn, timeout=120000)
     limit = page.evaluate(f"{view}.drawLimit")
     froze = page.evaluate(FROZE)
