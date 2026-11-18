@@ -1281,3 +1281,38 @@ The Edge check `map6_export` covers what a script can. These need your eyes and 
 - [ ] **56.11** When it finishes the file is saved by the browser, named after the map and the size, like "Map 01 (2x).png", and the window closes.
 - [ ] **56.12** Export a 4096-cell map at 4× and open it in an image viewer: it is 16,384 pixels a side. Zoom right in: each cell is a sharp square (no blur between cells). Say how long it took and how big the file is.
 - [ ] **56.13** If the map's data folder is in OneDrive, exporting still works. The file goes to your Downloads folder (a big download is fine), and nothing is written into the world's folder.
+
+## 57. Forest styles and card-type icons (§21)
+
+A scratch world with two or three cards, a graph, a timeline, and one card type to try icons on. Nothing here needs real text.
+
+**Style picker and the two new styles**
+- [ ] **57.1** In World settings, the Style field shows six tiles in two rows of three.
+- [ ] **57.2** Click Clearing, then Firefly Hollow: the page previews live before you save. Save and reload: the style you saved stays. Choose another style and press Cancel: the saved style comes back.
+
+**Clearing**
+- [ ] **57.3** The sidebar is visibly lighter and greener than the workspace, with a faint sunlit sheen at its top. The sheen runs across the sidebar's header and list as one piece, with no seam between them.
+- [ ] **57.4** The current world in the rail is spring green. The selected sidebar item is spring green too.
+- [ ] **57.5** The selected graph card and the switches are moss green. Primary buttons are gold.
+
+**Firefly Hollow**
+- [ ] **57.6** The panes are near-black glass. Firefly dots show sharply wherever they fall in the gaps between panes, and in the picker's sample tile.
+- [ ] **57.7** A faint teal glow rises from the bottom of the sidebar. Behind the panes the blur makes the fireflies all but invisible. That matches the approved preview, so it is not a fault.
+
+**Both new styles**
+- [ ] **57.8** Headings and body text are Alegreya. The interface (buttons, labels, menus) is Nunito Sans.
+- [ ] **57.9** Turn the network off (offline) and reload: both styles still load, with their fonts.
+- [ ] **57.10** Menus, dialogs and the card-type chip stay readable. The chip takes the card type's own colour.
+
+**The four older styles**
+- [ ] **57.11** Classic, Ember Tide, Mirage Dusk and Weathered Folio look as they did before this job.
+
+**Card-type icons**
+- [ ] **57.12** On the card type form, the Icon field is a grid of icon buttons, with None first. Hover over each one: its name shows.
+- [ ] **57.13** Click one: it is marked in the style's selection colour. The arrow keys move between the icons. Save, then reload: the icon is kept.
+- [ ] **57.14** A type whose icon was typed by hand before (one that is not in the list) opens with that text shown as a chosen custom entry. Saving keeps it.
+- [ ] **57.15** The 12 new icons (leaf, paw, users, castle, mountain, sword, scroll, flask, hourglass, sun, ship, coins) read clearly at sidebar size, on tabs, on graph cards, on the type chip, and as a card's image placeholder.
+- [ ] **57.16** Built-in types (Character, Place, Item, Faction) keep their icons.
+
+**With a screen reader**
+- [ ] **57.17** The Icon field reads as a group named "Icon". Each choice is read by its name, and None is read as "No icon".

@@ -103,7 +103,8 @@ function customColour(radio) {
     });
   }
   nameInput.addEventListener("input", renderChips);
-  iconInput.addEventListener("input", renderChips);
+  // The icon is a group of radios (its RadioNodeList's value is the chosen one).
+  form.addEventListener("change", (event) => { if (event.target.name === "icon") renderChips(); });
 
   // Never saved silently: an invalid custom colour stops the form here.
   form.addEventListener("submit", (event) => {

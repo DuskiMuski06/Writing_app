@@ -116,11 +116,14 @@ TONE_NAMES = {
     "ember-tide": {1: "Amber", 2: "Teal", 3: "Rose", 4: "Periwinkle", 5: "Ember", 6: "Sage"},
     "mirage-dusk": {1: "Spice", 2: "Sky", 3: "Sand", 4: "Rust", 5: "Dusk violet", 6: "Oasis"},
     "weathered-folio": {1: "Oxblood", 2: "Blue-black", 3: "Iron green", 4: "Sepia", 5: "Ochre", 6: "Plum"},
+    "clearing": {1: "Spring", 2: "Gold", 3: "Moss", 4: "Water", 5: "Fern", 6: "Bark"},
+    "firefly-hollow": {1: "Firefly", 2: "Glow teal", 3: "Violet", 4: "Moonlight", 5: "Ember", 6: "Moss"},
 }
 TONES = TONE_NAMES["classic"]
 
 # Icons a type can show (names in templates/partials/icons.html).
-TYPE_ICONS = ["user", "map-pin", "gem", "shield", "flag", "crown", "book", "star", "shapes"]
+TYPE_ICONS = ["user", "map-pin", "gem", "shield", "flag", "crown", "book", "star", "shapes",
+              "leaf", "paw", "users", "castle", "mountain", "sword", "scroll", "flask", "hourglass", "sun", "ship", "coins"]
 
 KIND_LABELS = {
     FieldKind.TEXT: "Short text",

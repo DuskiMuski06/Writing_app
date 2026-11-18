@@ -1,4 +1,4 @@
-// World styles: the four looks in theme.css, chosen per world in World settings.
+// World styles: the looks in theme.css, chosen per world in World settings.
 // The server writes the world's style on <html data-style>; this module switches it
 // live (the picker previews before saving) and tells the page it changed.
 import { h, uid } from "./dom.js";
@@ -9,6 +9,8 @@ export const STYLES = [
   { id: "ember-tide", name: "Ember Tide" },
   { id: "mirage-dusk", name: "Mirage Dusk" },
   { id: "weathered-folio", name: "Weathered Folio" },
+  { id: "clearing", name: "Clearing" },
+  { id: "firefly-hollow", name: "Firefly Hollow" },
 ];
 
 export function currentStyle() {

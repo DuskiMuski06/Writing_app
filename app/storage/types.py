@@ -98,7 +98,7 @@ def _normalise(
     return CardType(
         id=type_id,
         name=draft.name.strip(),
-        icon=draft.icon.strip()[:8],
+        icon=draft.icon.strip()[:16],   # the longest listed name is 9 ("hourglass"); 16 was the old text box's limit
         tone=draft.tone,
         color=draft.color,
         description=draft.description.strip(),

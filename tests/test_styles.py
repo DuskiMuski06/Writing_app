@@ -22,7 +22,7 @@ TONES_JS = (ROOT / "app/static/js/tones.js").as_uri()
 
 # --- World.style ---
 
-def test_style_accepts_the_four_ids_only():
+def test_style_accepts_the_listed_ids_only():
     for style in schema_upgrade.STYLES:
         assert World(id="w", name="W", style=style).style == style
     for bad in ("", "Classic", "neon", "ember tide"):
@@ -215,7 +215,7 @@ def test_classic_tones_keep_their_old_mix():
     assert weights == [75] * 6
 
 
-@pytest.mark.parametrize("style", ["classic", "ember-tide", "mirage-dusk", "weathered-folio"])
+@pytest.mark.parametrize("style", ["classic", "ember-tide", "mirage-dusk", "weathered-folio", "clearing", "firefly-hollow"])
 def test_extreme_custom_colours_read_in_every_style(style):
     inputs = style_inputs(style)
     result = node(f"""
@@ -239,11 +239,34 @@ def _block(style):
 @pytest.mark.parametrize("style, faint, border", [
     ("ember-tide", "rgba(240,238,232,.61)", "rgba(220,235,255,.4)"),
     ("mirage-dusk", "rgba(248,234,210,.63)", "rgba(255,226,190,.41)"),
+    ("clearing", "rgba(241,245,233,.61)", "rgba(220,250,205,.52)"),
+    ("firefly-hollow", "rgba(237,243,233,.57)", "rgba(200,255,230,.38)"),
 ])
 def test_the_glass_styles_keep_their_approved_contrast_values(style, faint, border):
     block = _block(style)
     assert f"--text-faint: {faint};" in block and f"--hairline-strong: {border};" in block
     assert "--text-disabled: var(--text-faint);" in block  # disabled text follows, by the user's choice
+
+
+def test_the_forest_styles_keep_their_raised_values_and_per_area_roles():
+    """Clearing's sidebar, both styles' edges: raised from the preview until they passed
+    (theme.css header). Clearing gives the rail and sidebar their own marks; Firefly
+    Hollow keeps the defaults except its sheen."""
+    clearing, firefly = _block("clearing"), _block("firefly-hollow")
+    for line in ("--side: rgba(18,44,22,.72);", "--edge: rgba(190,225,180,.45);", "--rail-on: #A8E56C;",
+                 "--rail-on-ink: #0F2408;", "--side-select: #B0E868;", "--side-select-soft: rgba(176,232,104,.2);",
+                 "--side-label: rgba(232,250,204,.84);", "--tab-mark: var(--accent);", "--select: var(--accent-2);"):
+        assert line in clearing, line
+    assert "--edge: rgba(170,240,210,.38);" in firefly
+    assert "--side-sheen: linear-gradient(0deg, rgba(95,232,204,.09), transparent 40%);" in firefly
+    for name in ("--rail-on:", "--side-select:", "--side-label:", "--tab-mark:"):
+        assert name not in firefly, name
+
+
+def test_per_area_defaults_are_declared_on_every_preview_too():
+    """A var() in a custom property resolves where it is declared: on :root alone, a
+    picker sample would show the page's style instead of its own."""
+    assert ":root, [data-style-preview] {\n  --rail-on: var(--accent);" in THEME
 
 
 def test_weathered_folio_and_classic_keep_their_approved_contrast_values():

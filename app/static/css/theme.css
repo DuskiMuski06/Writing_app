@@ -2,13 +2,15 @@
   The only file in the project that names colours. Everything else uses these
   variables, so every style can be retuned here.
 
-  A world picks one of four styles (World settings). The server writes it on
+  A world picks one of six styles (World settings). The server writes it on
   <html data-style="…">; pages outside a world have no data-style and use Classic.
   [data-style-preview="…"] applies a style to one element: the picker's samples.
     Classic          :root below: the original look.
     Ember Tide       :root[data-style="ember-tide"]: navy glass over amber, teal and plum glows.
     Mirage Dusk      :root[data-style="mirage-dusk"]: umber glass over a dusk desert.
     Weathered Folio  :root[data-style="weathered-folio"]: aged paper and ink, opaque.
+    Clearing         :root[data-style="clearing"]: a sunlit green sidebar beside a shaded workspace.
+    Firefly Hollow   :root[data-style="firefly-hollow"]: near-black glass with fireflies behind it.
   Each style has its own palette, and card types may also carry any custom colour
   (their readable variants are derived in js/tones.js). Glass and paper effects that
   need more than values live in effects.css, still using only these variables.
@@ -17,6 +19,13 @@
   tests/browser/contrast_table.py: glass panes over the brightest point of their
   backdrop, Folio's paper at its darkest mottling (each surface washed, see --paper-wash),
   translucent colours composited. Each row lists the grounds it is drawn on.
+  Since Clearing and Firefly Hollow (2026-11), glass is measured through the pane's own
+  blur, as drawn, and the sidebar also as rendered with its sheen at three window sizes
+  (the brighter ground counts): a firefly's sharp core and a sheen over the brightest
+  patch made the older method wrong for them. Re-run that way, Ember Tide's and Mirage
+  Dusk's rows move by 0.3 or less and all still meet their targets; their rows below
+  are kept as first measured, and their colours and --tone-grounds are unchanged.
+  (Classic and Folio aren't glass: the change doesn't reach them.)
 
   Classic, against --bg #1D1A1C / --surface #2C343B (unchanged by the styles):
     --text        13.8 / 10.1   body text
@@ -63,6 +72,36 @@
     --edge         5.5 on main; --edge-dim 3.5; --edge-axis 5.5
     --hairline-strong  3.1 /  3.7 /  3.7
     --rail-focus   the rail ink: oxblood is 1.5:1 on the leather rail
+    --rail-on      1.4 on the rail (a row added in 2026-11): the current world's oxblood
+                   button barely stands off the leather; its monogram on it is 9.2.
+                   Left as it is: Folio's look doesn't change in that job.
+
+  Clearing, against side #415E32 / main #28391B / surface #354729 / raised #0F1B0F / rail #1C2814:
+    --text         6.6 / 11.2 /  9.1 / 16.0
+    --text-muted   4.7 /  7.3 /  6.2 /  9.8
+    --text-faint   4.5 on surface, 6.6 on raised   placeholders and disabled text (preview .58: 4.3)
+    --accent       6.4 main / 9.2 raised as text; 3.8 side as icons; --on-accent on it 9.6
+    --select       5.2 /  4.2 (main / surface): the workspace's moss
+    --side-select  5.1 on side; --side-label 5.2 on side
+    --link         4.5 /  7.7 /  6.2 / 11.0
+    --edge         3.0 on main (also --edge-dim, --edge-axis). Alpha .45, not the preview's .38 (2.6).
+    --hairline-strong  3.0 /  4.2 /  5.1
+    --rail-ink 8.9 on rail; --rail-on 10.3 on rail, --rail-on-ink on it 11.0
+    The sidebar is .72 opaque, not the preview's .6: its sheen lies over the spring patch,
+    and at .6 links (3.8), muted text (4.0) and labels (4.4) fell under 4.5. .72 is the
+    least that passes; the hue is the preview's.
+
+  Firefly Hollow, against side #0F3129 / main #061A14 / surface #122821 / raised #07110E / rail #051511
+  (the fireflies are 3px cores that the pane's blur turns to haze; they don't set the ground):
+    --text        12.5 / 16.0 / 13.8 / 17.0
+    --text-muted   7.8 /  9.5 /  8.5 / 10.0
+    --text-faint   5.4 on surface, 6.0 on raised   placeholders and disabled text
+    --accent      14.5 main / 15.4 raised as text; 11.3 side as icons; --on-accent on it 13.2
+    --select      11.9 / 10.3 (main / surface); --side-select 9.3 on side; --side-label 7.8
+    --link        10.5 / 13.4 / 11.6 / 14.3
+    --edge         3.0 on main (also --edge-dim, --edge-axis). Alpha .38, not the preview's .36 (2.9).
+    --hairline-strong  3.1 /  3.3 /  3.3
+    --rail-ink 10.3 on rail; --rail-on 15.0 on rail, --rail-on-ink on it 13.2
 
   Type colours (quick tones and custom) are not in these tables: js/tones.js makes
   each one reach 3:1 (icons) and 4.5:1 (text) on --tone-grounds in every style.
@@ -182,6 +221,22 @@
   --radius: 10px;
   --radius-lg: 14px;                   /* dialogs */
   --radius-pill: 999px;
+}
+
+/* Per-area roles: a style may give the rail, the sidebar and the tab bar marks of
+   their own. By default each is what that place always used. They are declared on
+   every [data-style-preview] too, not only :root: a var() in a custom property is
+   resolved where it is declared, so a picker sample works them out from its own
+   style instead of inheriting the page's. */
+:root, [data-style-preview] {
+  --rail-on: var(--accent);            /* the current world in the rail */
+  --rail-on-ink: var(--on-accent);
+  --side-select: var(--select);        /* the current document in the sidebar: bar and tint */
+  --side-select-soft: var(--select-soft);
+  --side-label: var(--text-muted);     /* the sidebar's section labels */
+  --tab-mark: var(--accent);           /* the line on the selected tab */
+  --side-sheen: none;                  /* a gradient over the sidebar's colour */
+  --work-sheen: none;                  /* a gradient over the workspace's colour */
 }
 
 /* ---------- Ember Tide ---------- */
@@ -504,6 +559,224 @@
   --radius-pill: 3px;
 }
 
+/* ---------- Clearing ---------- */
+/* Zoned: a sunlit spring-green sidebar beside a shaded near-black workspace, the
+   rail darkest of all. The per-area roles carry the sidebar's own green. */
+:root[data-style="clearing"], [data-style-preview="clearing"] {
+  color-scheme: dark;
+
+  --bg: #050D08;                       /* --main over the backdrop's base */
+  --surface: rgba(220,250,205,.07);
+  --surface-2: rgba(220,250,205,.13);
+  --surface-glass: var(--surface);
+  --surface-soft: var(--surface);
+  --surface-raised: rgba(8,18,11,.94);
+  --border: rgba(220,250,205,.26);
+  --hairline: rgba(220,250,205,.11);
+  --hairline-strong: rgba(220,250,205,.52);   /* stronger than --border (.26) until it reaches 3:1 */
+  --text: #F1F5E9;
+  --text-muted: rgba(241,245,233,.77);
+  --text-faint: rgba(241,245,233,.61);   /* preview .58: 4.3:1 on a surface */
+  --text-disabled: var(--text-faint);
+  --accent: #DCB650;
+  --on-accent: #191303;
+  --accent-soft: rgba(220,182,80,.16);
+  --accent-glow: 0 0 14px rgba(220,182,80,.26);
+  --accent-2: #78B862;
+  --accent-2-soft: rgba(120,184,98,.16);
+  --accent-3: var(--text-muted);
+  --accent-3-soft: var(--surface);
+  --accent-3-text: var(--link);
+  --shadow-color: rgba(0,0,0,.4);
+  --shadow: 0 8px 24px rgba(0,0,0,.4);
+  --shadow-float: var(--shadow);
+
+  --page: #040906;
+  --page-ink: #E8EFE0;
+  --page-ink-2: #97A78E;
+  --backdrop:
+    radial-gradient(34% 62% at 16% 18%, rgba(176,232,104,.75), transparent 70%),
+    radial-gradient(26% 40% at 6% 72%, rgba(120,196,84,.5), transparent 70%),
+    radial-gradient(38% 36% at 88% 8%, rgba(214,176,74,.22), transparent 70%),
+    radial-gradient(60% 52% at 72% 102%, rgba(10,74,56,.55), transparent 70%),
+    #061009;
+  --rail: rgba(3,9,6,.8);
+  --rail-ink: rgba(232,240,224,.8);
+  --rail-chip: color-mix(in srgb, var(--rail-ink) 14%, transparent);
+  --rail-hover-bg: color-mix(in srgb, var(--rail-ink) 24%, transparent);
+  --rail-hover-ink: var(--text);
+  --rail-on: #A8E56C;
+  --rail-on-ink: #0F2408;
+  --side: rgba(18,44,22,.72);           /* preview .6: links and muted text fell under 4.5:1 over the spring patch */
+  --side-label: rgba(232,250,204,.84);
+  --side-select: #B0E868;
+  --side-select-soft: rgba(176,232,104,.2);
+  --side-sheen: linear-gradient(170deg, rgba(226,250,170,.15), transparent 45%);
+  --main: rgba(4,11,7,.7);
+  --tabs: rgba(3,9,6,.45);
+  --tab-active: rgba(215,245,205,.08);
+  --tab-mark: var(--accent);
+  --hover-bg: var(--surface-2);
+  --hover-ink: var(--text);
+  --select: var(--accent-2);
+  --select-soft: var(--accent-2-soft);
+  --select-bar: 3px;
+  --link: #A9D98C;
+  --link-line: var(--link);
+  --field-bg: color-mix(in srgb, var(--surface) 70%, transparent);
+  --edge: rgba(190,225,180,.45);         /* preview .38: 2.6:1 on the workspace; .45 is the least at 3:1 */
+  --edge-dim: var(--edge);             /* a dimmer line would fall under 3:1; lit lines still stand out */
+  --edge-axis: var(--edge);
+  --edge-label-bg: var(--surface-2);
+  --dot: rgba(215,245,205,.07);
+  --era: var(--accent);
+  --span-1: rgba(220,182,80,.24);
+  --span-2: rgba(120,184,98,.22);
+  --gap: 10px;
+  --frame-radius: 20px;
+  --blur: 22px;
+  --pane-ring: inset 0 0 0 1px rgba(215,245,205,.09);
+  --pane-edge: rgba(215,245,205,.09);
+
+  --tone-1: #B0E868;   /* spring */
+  --tone-2: #DCB650;   /* gold */
+  --tone-3: #78B862;   /* moss */
+  --tone-4: #6CB4D0;   /* water */
+  --tone-5: #5CC49A;   /* fern */
+  --tone-6: #C99A6A;   /* bark */
+  --tone-mix-start: 100;
+  --tone-grounds: #0F2312, #415E32, #040C07, #28391B;
+
+  --font-sans: "Nunito Sans", "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Alegreya", Georgia, serif;
+  --font-display: var(--font-serif);
+  --font-label: var(--font-sans);
+  --display-weight: 600;
+  --display-case: none;
+  --display-track: normal;
+  --title-track: normal;
+  --label-size: .72rem;
+  --text-body: 1.16rem;
+  --text-h2: calc(var(--text-title) * .58);
+  --text-title: 2.6rem;
+  --body-lh: 1.75;
+
+  --radius-sm: 10px;
+  --radius-control: 10px;
+  --radius: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+}
+
+/* ---------- Firefly Hollow ---------- */
+/* Near-black glass at night: fireflies glow in the backdrop, softly through the
+   panes and sharply in the gaps; teal and violet light near the ground. */
+:root[data-style="firefly-hollow"], [data-style-preview="firefly-hollow"] {
+  color-scheme: dark;
+
+  --bg: #030906;                       /* --main over the backdrop's base */
+  --surface: rgba(200,255,230,.06);
+  --surface-2: rgba(200,255,230,.11);
+  --surface-glass: var(--surface);
+  --surface-soft: var(--surface);
+  --surface-raised: rgba(6,14,11,.95);
+  --border: rgba(200,255,230,.24);
+  --hairline: rgba(200,255,230,.1);
+  --hairline-strong: rgba(200,255,230,.38);   /* stronger than --border (.24) until it reaches 3:1 */
+  --text: #EDF3E9;
+  --text-muted: rgba(237,243,233,.76);
+  --text-faint: rgba(237,243,233,.57);
+  --text-disabled: var(--text-faint);
+  --accent: #D9F26A;
+  --on-accent: #1A2203;
+  --accent-soft: rgba(217,242,106,.15);
+  --accent-glow: 0 0 18px rgba(217,242,106,.42);
+  --accent-2: #5FE8CC;
+  --accent-2-soft: rgba(95,232,204,.15);
+  --accent-3: var(--text-muted);
+  --accent-3-soft: var(--surface);
+  --accent-3-text: var(--link);
+  --shadow-color: rgba(0,0,0,.45);
+  --shadow: 0 8px 24px rgba(0,0,0,.45);
+  --shadow-float: var(--shadow);
+
+  --page: #020504;
+  --page-ink: #E4ECE2;
+  --page-ink-2: #8C9C8A;
+  /* Six fireflies (a bright core, a halo, a fade), then three glows, then the base. */
+  --backdrop:
+    radial-gradient(circle at 17% 24%, rgba(220,250,110,.95) 0 3px, rgba(220,250,110,.22) 5px, transparent 22px),
+    radial-gradient(circle at 43% 9%, rgba(220,250,110,.9) 0 2px, rgba(220,250,110,.2) 4px, transparent 18px),
+    radial-gradient(circle at 71% 30%, rgba(220,250,110,.9) 0 3px, rgba(220,250,110,.2) 5px, transparent 22px),
+    radial-gradient(circle at 88% 64%, rgba(220,250,110,.85) 0 2px, rgba(220,250,110,.18) 4px, transparent 18px),
+    radial-gradient(circle at 29% 76%, rgba(220,250,110,.85) 0 2px, rgba(220,250,110,.18) 4px, transparent 18px),
+    radial-gradient(circle at 57% 88%, rgba(220,250,110,.9) 0 3px, rgba(220,250,110,.2) 5px, transparent 22px),
+    radial-gradient(42% 46% at 10% 92%, rgba(40,200,170,.32), transparent 70%),
+    radial-gradient(34% 38% at 88% 86%, rgba(150,100,240,.3), transparent 70%),
+    radial-gradient(46% 50% at 22% 8%, rgba(50,96,40,.42), transparent 70%),
+    #030806;
+  --rail: rgba(2,7,5,.76);
+  --rail-ink: rgba(226,240,226,.8);
+  --rail-chip: color-mix(in srgb, var(--rail-ink) 14%, transparent);
+  --rail-hover-bg: color-mix(in srgb, var(--rail-ink) 24%, transparent);
+  --rail-hover-ink: var(--text);
+  --side: rgba(3,15,13,.66);
+  --side-sheen: linear-gradient(0deg, rgba(95,232,204,.09), transparent 40%);   /* a glow rising from the bottom */
+  --main: rgba(3,9,6,.7);
+  --tabs: rgba(2,7,5,.45);
+  --tab-active: rgba(200,255,230,.08);
+  --hover-bg: var(--surface-2);
+  --hover-ink: var(--text);
+  --select: var(--accent-2);
+  --select-soft: var(--accent-2-soft);
+  --select-bar: 3px;
+  --link: #8FF0DA;
+  --link-line: var(--link);
+  --field-bg: color-mix(in srgb, var(--surface) 70%, transparent);
+  --edge: rgba(170,240,210,.38);         /* preview .36: 2.9:1 on the workspace */
+  --edge-dim: var(--edge);             /* a dimmer line would fall under 3:1; lit lines still stand out */
+  --edge-axis: var(--edge);
+  --edge-label-bg: var(--surface-2);
+  --dot: rgba(200,255,230,.07);
+  --era: var(--accent);
+  --span-1: rgba(217,242,106,.22);
+  --span-2: rgba(95,232,204,.2);
+  --gap: 10px;
+  --frame-radius: 20px;
+  --blur: 22px;
+  --pane-ring: inset 0 0 0 1px rgba(200,255,230,.07);
+  --pane-edge: rgba(200,255,230,.07);
+
+  --tone-1: #D9F26A;   /* firefly */
+  --tone-2: #5FE8CC;   /* glow teal */
+  --tone-3: #B48CFF;   /* violet */
+  --tone-4: #A8C4E8;   /* moonlight */
+  --tone-5: #F0A060;   /* ember */
+  --tone-6: #8FBF70;   /* moss */
+  --tone-mix-start: 100;
+  --tone-grounds: #030C0A, #0F3129, #030806, #061A14;
+
+  --font-sans: "Nunito Sans", "Segoe UI", system-ui, sans-serif;
+  --font-serif: "Alegreya", Georgia, serif;
+  --font-display: var(--font-serif);
+  --font-label: var(--font-sans);
+  --display-weight: 600;
+  --display-case: none;
+  --display-track: normal;
+  --title-track: normal;
+  --label-size: .72rem;
+  --text-body: 1.16rem;
+  --text-h2: calc(var(--text-title) * .58);
+  --text-title: 2.6rem;
+  --body-lh: 1.75;
+
+  --radius-sm: 10px;
+  --radius-control: 10px;
+  --radius: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+}
+
 /* The card-type chip ("Faction ▾") takes its type's colour, --tone, which is only in
    scope inside the card, so its roles are declared on the chip itself. */
 .type-badge {
@@ -511,7 +784,7 @@
   --chip-border: color-mix(in srgb, var(--tone) 55%, transparent);
   --chip-ink: var(--text);
 }
-:root[data-style="ember-tide"] .type-badge {
+:root:is([data-style="ember-tide"], [data-style="clearing"], [data-style="firefly-hollow"]) .type-badge {
   --chip-bg: color-mix(in srgb, var(--tone) 16%, transparent);
   --chip-border: color-mix(in srgb, var(--tone) 45%, transparent);
   --chip-ink: var(--tone-text, var(--text));
