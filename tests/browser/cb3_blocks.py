@@ -105,8 +105,8 @@ try:
               page.locator(f"{blk('t2aaaaaaaa')} .block-title").is_hidden() and page.locator(f"{blk('t1aaaaaaaa')} .block-title").is_visible())
         bar = f"{PANE} .quick-add-bar"
         names = [n.strip() for n in page.locator(f"{bar} .quick-add-button:not(.quick-add-more)").all_text_contents()]
-        check("the quick-add bar: Paste block, then one button per kind in the spec's order",
-              names == ["Paste block", "Text", "Media", "Stats", "Map", "Canvas", "Timeline", "Relation tree", "Note", "Conversation"], str(names))
+        check("the quick-add bar: Templates, Paste block, then one button per kind in the spec's order",
+              names == ["Templates", "Paste block", "Text", "Media", "Stats", "Map", "Canvas", "Timeline", "Relation tree", "Note", "Conversation"], str(names))
         check("...Paste block is disabled with nothing copied", page.locator(f"{bar} .quick-add-button", has_text="Paste block").is_disabled())
         check("...no 'Get started with' on a card with blocks", page.locator(f"{PANE} .quick-add-start").is_hidden())
 

@@ -24,6 +24,7 @@ import { optionToneStyle, TONE_KEYS } from "../pickers.js";
 import { copyBlock, pasteBlock, hasBlock, clipboardEvents } from "./clipboard.js";
 import { adoptMediaBlock } from "./media.js";
 import { EMBED_KINDS, HEIGHT as EMBED_HEIGHT, openEmbedPicker } from "./embed.js";
+import { applyTemplate, openTemplateMenu, templatesFor } from "./templates.js";
 import { openPopMenu } from "./popmenu.js";
 import { kindLabel, kindOf, KINDS, OFFERED } from "./kinds.js";
 import * as ops from "./ops.js";
@@ -108,6 +109,7 @@ export class BodyEditor {
     const empty = !body.some((row) => (row.blocks || []).length);
     this.view.root?.classList.toggle("has-no-sections", empty);
     if (this.start) this.start.hidden = !empty;
+    this.drawGuided(empty);
     this.refreshPaste();
   }
 
@@ -602,10 +604,42 @@ export class BodyEditor {
     });
   }
 
+  // The guided row under "Get started with": this type's templates, then Freeform,
+  // which closes the row and starts a text block. Drawn only when it changes.
+  drawGuided(empty) {
+    if (!this.guided) return;
+    const list = this.freeform ? [] : templatesFor(this.ctx.store, this.view.card?.type);
+    const show = empty && list.length > 0;
+    const key = show ? list.map((t) => `${t.id}:${t.name}`).join("|") : "";
+    this.guided.hidden = !show;
+    if (key === this.guidedKey) return;
+    this.guidedKey = key;
+    if (!show) { this.guided.replaceChildren(); return; }
+    const buttons = list.map((t) => {
+      const b = h("button", { type: "button", class: "guided-button" }, icon("file", "icon small"), h("span", {}, t.name));
+      b.addEventListener("click", () => applyTemplate(this.ctx, this.view.id, t, {
+        focus: () => setTimeout(() => this.focusFirst(), 0),
+      }));
+      return b;
+    });
+    const free = h("button", { type: "button", class: "guided-button is-freeform" }, icon("pen", "icon small"), h("span", {}, "Freeform"));
+    free.addEventListener("click", () => {
+      this.freeform = true;
+      this.drawGuided(false);
+      this.add("text");
+    });
+    this.guided.replaceChildren(...buttons, free);
+  }
+
   // --- the quick-add bar (spec 11) ---
 
   buildBar() {
     this.start = h("h2", { class: "quick-add-start", hidden: true }, "Get started with");
+    // Spec 14: on an empty card, a button per template of its type, and Freeform.
+    this.guided = h("div", { class: "guided-templates", role: "group", "aria-label": "Guided templates", hidden: true });
+    this.templatesButton = h("button", { type: "button", class: "quick-add-button quick-add-templates", "aria-haspopup": "menu", "aria-expanded": "false" },
+      icon("file", "icon small"), "Templates");
+    this.templatesButton.addEventListener("click", () => openTemplateMenu(this.templatesButton, this.ctx, this.view.id, this.view.card?.type));
     this.pasteButton = h("button", { type: "button", class: "quick-add-button", disabled: true }, icon("clipboard", "icon small"), "Paste block");
     this.pasteButton.addEventListener("click", () => this.paste(null));
     this.barButtons = {};
@@ -623,8 +657,10 @@ export class BodyEditor {
       this.moreButton.focus();
     });
     this.barKinds = kinds;
-    this.bar = h("div", { class: "quick-add-bar", role: "group", "aria-label": "Add a block" }, this.pasteButton, ...kinds, this.moreButton);
-    this.barWrap = h("div", { class: "quick-add" }, this.start, this.bar);
+    this.bar = h("div", { class: "quick-add-bar", role: "group", "aria-label": "Add a block" }, this.templatesButton, this.pasteButton, ...kinds, this.moreButton);
+    this.barWrap = h("div", { class: "quick-add" }, this.start, this.guided, this.bar);
+    this.onWorld = () => this.drawGuided(!this.body.some((row) => (row.blocks || []).length));
+    this.ctx.store.addEventListener("world", this.onWorld);
     this.el.append(this.barWrap);
     this.onClipboard = () => this.refreshPaste();
     clipboardEvents.addEventListener("block-clipboard", this.onClipboard);
@@ -664,6 +700,7 @@ export class BodyEditor {
 
   destroy() {
     for (const parts of this.blockEls.values()) parts.content.destroy?.();
+    if (this.onWorld) this.ctx.store.removeEventListener("world", this.onWorld);
     this.barObserver?.disconnect();
     if (this.onClipboard) clipboardEvents.removeEventListener("block-clipboard", this.onClipboard);
     this.el.remove();

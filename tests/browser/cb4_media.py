@@ -106,7 +106,7 @@ try:
         # --- the bar offers Media; a new one asks for pictures ---
         open_card(TARGET)
         names = [n.strip() for n in page.locator(f"{PANE} .quick-add-button:visible").all_inner_texts()]
-        check("the bar offers Media after Text", names[1:3] == ["Text", "Media"], str(names))
+        check("the bar offers Media after Text", names[2:4] == ["Text", "Media"], str(names))
         page.locator(f"{PANE} .quick-add-bar [data-kind='media']").click()
         saved(TARGET)
         block = media_of(TARGET)

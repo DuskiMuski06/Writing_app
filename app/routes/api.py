@@ -10,7 +10,7 @@ from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFil
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app import appearances, canvases, doc_kinds, documents, filters, mentions, relations, search, tags as tag_rules, timelines, world_calendar
+from app import appearances, canvases, card_templates, doc_kinds, documents, filters, mentions, relations, search, tags as tag_rules, timelines, world_calendar
 from app.models import (Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Row, World,
                         WorldSummary, check_color, check_style)
 from app.routes.images import read_upload
@@ -78,6 +78,7 @@ class CardCreate(BaseModel):
     fields: dict[str, Any] = Field(default_factory=dict)
     tags: list[str] = Field(default_factory=list)
     body: list[dict[str, Any]] = Field(default_factory=list)
+    use_template: bool = True  # the type's template for new cards, if it has one (spec 14)
 
     @model_validator(mode="before")
     @classmethod
@@ -622,9 +623,14 @@ async def create_card(world_id: str, payload: CardCreate):
     body, error = clean_body(payload.body, set())  # a new card holds no pictures yet
     if error:
         raise HTTPException(422, {"errors": {"body": error}})
-    return card_store.create_card(
+    card = card_store.create_card(
         world_id, card_type.id, payload.title, values, tags, [Row.model_validate(r) for r in body]
     )
+    # Spec 14: a type with exactly one template marked "Use for new cards" starts its cards with it.
+    template = card_templates.default_for(world, card_type.id) if payload.use_template else None
+    if template:
+        card = _apply_template(world_id, world, card, template, None, replace_blank=True)
+    return card
 
 
 @router.get("/worlds/{world_id}/cards/{card_id}")
@@ -706,6 +712,93 @@ async def update_card(world_id: str, card_id: str, payload: dict[str, Any] = Bod
             "message": "This card was saved somewhere else since you started editing.",
             "card": exc.current.model_dump(mode="json"),
         })
+
+
+# --- templates (spec 14): the user's own structure, saved from a card ---
+
+def _template_or_404(world: World, template_id: str):
+    template = next((t for t in world.templates if t.id == template_id), None)
+    if template is None:
+        raise HTTPException(404, "That template isn't in this world.")
+    return template
+
+
+def _apply_template(world_id: str, world: World, card: Card, template, base_revision, replace_blank: bool = False) -> Card:
+    card_type = _card_type_or_400(world, card.type)
+    patch = card_templates.patch_for(card, template, world, replace_blank=replace_blank)
+    changes, errors = validate_card_patch(patch, card_type, card.fields, card_store.card_index(world_id), world.calendar,
+                                          existing_tags=card.tags, world=world, image_ids=media_refs_allowed(card))
+    if errors:
+        raise HTTPException(422, {"errors": errors})
+    try:
+        return card_store.patch_card(world_id, card.id, changes, base_revision)
+    except card_store.RevisionConflict as exc:
+        raise HTTPException(409, {"message": "This card was saved somewhere else since you started editing.",
+                                  "card": exc.current.model_dump(mode="json")})
+
+
+@router.post("/worlds/{world_id}/templates", status_code=201)
+async def save_template(world_id: str, payload: dict[str, Any] = Body(...)):
+    """Save a card's structure as a template: {card_id, name, type_id ("" any type)}.
+    Returns {template, skipped (blocks of unknown kinds left out), world}."""
+    world = world_store.get_world(world_id)
+    card = card_store.get_card(world_id, str(payload.get("card_id") or ""))
+    try:
+        name = card_templates.clean_name(payload.get("name"))
+        type_id = card_templates.clean_type(world, payload.get("type_id"))
+    except card_templates.TemplateError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+    if len(world.templates) >= card_templates.MAX_TEMPLATES:
+        raise HTTPException(422, {"errors": {"name": f"A world can have at most {card_templates.MAX_TEMPLATES} templates."}})
+    template, skipped = card_templates.from_card(card, name, type_id)
+    world = world_store.edit_templates(world_id, lambda templates: templates.append(template))
+    return {"template": template.model_dump(mode="json"), "skipped": skipped, "world": documents.world_payload(world)}
+
+
+@router.patch("/worlds/{world_id}/templates/{template_id}")
+async def update_template(world_id: str, template_id: str, payload: dict[str, Any] = Body(...)):
+    """Rename it, or mark it for new cards of its type ({name}, {use_for_new}): one
+    template a type at most, so marking one unmarks the others of that type."""
+    world = world_store.get_world(world_id)
+    _template_or_404(world, template_id)
+    try:
+        name = card_templates.clean_name(payload["name"]) if "name" in payload else None
+    except card_templates.TemplateError as exc:
+        raise HTTPException(422, {"errors": exc.errors})
+
+    def change(templates):
+        mine = next(t for t in templates if t.id == template_id)
+        if name is not None:
+            mine.name = name
+        if "use_for_new" in payload:
+            mine.use_for_new = bool(payload["use_for_new"]) and bool(mine.type_id)
+            if mine.use_for_new:
+                for other in templates:
+                    if other is not mine and other.type_id == mine.type_id:
+                        other.use_for_new = False
+    world = world_store.edit_templates(world_id, change)
+    return {"world": documents.world_payload(world)}
+
+
+@router.delete("/worlds/{world_id}/templates/{template_id}")
+async def delete_template(world_id: str, template_id: str):
+    world = world_store.get_world(world_id)
+    _template_or_404(world, template_id)
+    world = world_store.edit_templates(world_id, lambda templates: templates.__setitem__(slice(None), [t for t in templates if t.id != template_id]))
+    return {"world": documents.world_payload(world)}
+
+
+@router.post("/worlds/{world_id}/cards/{card_id}/apply-template")
+async def apply_template(world_id: str, card_id: str, payload: dict[str, Any] = Body(...)):
+    """Add a template's properties and rows to a card, after its own; nothing is
+    removed. {template_id, base_revision}. Returns {card, undo}: `undo` is the
+    patch that puts the card back as it was (one step)."""
+    world = world_store.get_world(world_id)
+    template = _template_or_404(world, str(payload.get("template_id") or ""))
+    card = card_store.get_card(world_id, card_id)
+    undo = card_templates.undo_of(card)
+    saved = _apply_template(world_id, world, card, template, payload.get("base_revision"))
+    return {"card": saved.model_dump(mode="json"), "undo": undo}
 
 
 @router.get("/worlds/{world_id}/search")

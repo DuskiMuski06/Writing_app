@@ -29,6 +29,7 @@ import { showRelations } from "./relations.js";
 import { AppearsIn } from "../plan/appears.js";
 import { offerLinkUpdate } from "../manuscript/relink.js";
 import { BodyEditor } from "../blocks/body.js";
+import { saveTemplate } from "../blocks/templates.js";
 import { newBlock, newRow } from "../blocks/ops.js";
 import { WrittenIn } from "../manuscript/written.js";
 
@@ -654,6 +655,7 @@ class CardView {
       placeholder: "Untitled",
       onChange: (text) => {
         this.noteNamesEdited();
+        this.showAliasOffer("");  // spec 15: the next title edit takes the offer away
         this.session.edit("title", text, this);
       },
       onEnter: () => this.blocks.focusFirst(),
@@ -725,6 +727,10 @@ class CardView {
       this.links.root,
       this.stamp,
     );
+    this.aliasOffer = h("button", { type: "button", class: "alias-offer", hidden: true, title: "Add as alias" });
+    this.aliasOffer.addEventListener("click", () => this.useAliasOffer());
+    this.aliases.root.after(this.aliasOffer);
+    this.buildSticky();
     this.update("server");
     if (this.pendingFocus) this.focus(this.pendingFocus);
     this.settled = this.names();
@@ -759,6 +765,13 @@ class CardView {
     if (before.title === after.title && JSON.stringify(before.aliases) === JSON.stringify(after.aliases)) return;
     // Links in chapters that reached the card by an old name: offered, never done on its own.
     offerLinkUpdate(this.ctx, { kind: "card", id: this.id, before, after: after.title });
+    // Spec 15: the old title, offered as an alias (not an empty or default name,
+    // the new title, or an alias already, all ignoring case).
+    const old = (before.title || "").trim();
+    const fold = (text) => text.trim().toLocaleLowerCase();
+    const aliasable = before.title !== after.title && old && !/^untitled\b/i.test(old)
+      && fold(old) !== fold(after.title || "") && !after.aliases.some((a) => fold(a) === fold(old));
+    if (before.title !== after.title) this.showAliasOffer(aliasable ? old : "");
     const { store } = this.ctx;
     const cards = [...store.documents.values()].filter((doc) => doc.kind === "card");
     const was = new TagResolver(cards.map((doc) => (doc.id === this.id ? { ...doc, ...before } : doc)));
@@ -776,11 +789,65 @@ class CardView {
       }
     }
     for (const entry of lost.values()) {
+      // A tag the old title would name again once it's an alias: the chip is the answer, not this offer.
+      if (aliasable && [...entry.spellings].some((s) => tagKey(s) === tagKey(old))) continue;
       const n = entry.cards.size;
       this.ctx.notify(`${n === 1 ? "1 card is" : `${n} cards are`} tagged “${entry.shown}”. Update ${n === 1 ? "it" : "them"} to “${after.title}”?`, {
         action: "Update", icon: "hash", run: () => this.retag([...entry.spellings], after.title, n),
       });
     }
+  }
+
+  showAliasOffer(old) {
+    if (!this.aliasOffer) return;
+    this.aliasOffer.hidden = !old;
+    this.aliasOffer.dataset.old = old;
+    if (!old) return;
+    this.aliasOffer.replaceChildren(icon("plus", "icon small"), h("span", {}, old));
+    this.aliasOffer.setAttribute("aria-label", `Add the old title, ${old}, as an alias`);
+  }
+
+  useAliasOffer() {
+    const old = this.aliasOffer.dataset.old;
+    if (!old) return;
+    const aliases = [...(this.card.aliases || [])];
+    if (!aliases.some((a) => a.toLocaleLowerCase() === old.toLocaleLowerCase())) aliases.push(old);
+    this.session.edit("aliases", aliases, this, { immediate: true });
+    this.settled = { ...this.names(), aliases };  // not a rename of its own: no tag offer for it
+    this.showAliasOffer("");
+    this.update(this);
+    announce(`Added ${old} as an alias.`);
+    this.title.focus();
+  }
+
+  // Spec 16: once the title has scrolled out of the pane, the pane's bar shows the
+  // card's type icon and title; clicking it goes back to the top. The bar keeps
+  // its height.
+  buildSticky() {
+    const pane = this.ctx.pane;
+    if (!pane?.bar || !pane.scroll || !pane.title) return;
+    this.sticky = h("button", { type: "button", class: "pane-sticky", hidden: true, title: "Back to the top" });
+    this.sticky.addEventListener("click", () => {
+      pane.scroll.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      this.title.focus({ preventScroll: true });
+    });
+    pane.title.after(this.sticky);
+    const heading = this.root.querySelector(".card-title");
+    this.stickyObserver = new IntersectionObserver(([entry]) => {
+      // Above the pane's top (scrolled past), not merely out of a hidden pane.
+      const away = !entry.isIntersecting && entry.boundingClientRect.height > 0 && entry.boundingClientRect.bottom <= (entry.rootBounds?.top ?? 0) + 1;
+      this.sticky.hidden = !away;
+      pane.bar.classList.toggle("has-sticky", away);
+    }, { root: pane.scroll, threshold: 0 });
+    if (heading) this.stickyObserver.observe(heading);
+  }
+
+  drawSticky(card, type) {
+    if (!this.sticky) return;
+    const title = card.title || "Untitled";
+    for (const [k, v] of Object.entries(toneStyle(type))) this.sticky.style.setProperty(k, v);
+    this.sticky.replaceChildren(h("span", { class: "pane-sticky-icon" }, typeIcon(type, "icon small")), h("span", { class: "pane-sticky-title" }, title));
+    this.sticky.setAttribute("aria-label", `${title}: back to the top of the card`);
   }
 
   // The F1 tag manager's rename: card by card under each card's lock, failures
@@ -841,6 +908,7 @@ class CardView {
     this.eyeButton.replaceChildren(icon(visible ? "eye" : "eye-off", "icon small"));
 
     this.aliases.update(card.aliases);
+    this.drawSticky(card, type);
     this.tags.update(card.tags);
     this.properties.update(card, type, ownEcho);
     this.image.update(card, type);
@@ -902,6 +970,9 @@ class CardView {
 
   destroy() {
     this.alive = false;
+    this.stickyObserver?.disconnect();
+    this.sticky?.remove();
+    this.ctx.pane?.bar?.classList.remove("has-sticky");
     this.ctx.store.removeEventListener("documents", this.onDocuments);
     this.ctx.store.removeEventListener("world", this.onWorld);
     this.ctx.store.removeEventListener("document", this.onDocument);
@@ -954,6 +1025,7 @@ function menuItems(id, ctx) {
     { label: "Version history…", icon: "restore", onSelect: () => openHistory(ctx, { kind: "card", id, title: store.getDoc("card", id)?.title }) },
     { label: "Export as Markdown", icon: "download", onSelect: () => exportItem(ctx, "card", id, store.getDoc("card", id)?.title || "card") },
     { label: "Print…", icon: "file", onSelect: () => printItem(ctx, "card", id, store.getDoc("card", id)?.title || "card") },
+    { label: "Save as template…", icon: "file", onSelect: () => saveTemplate(ctx, id) },
     {
       label: "Duplicate card", icon: "copy",
       onSelect: async () => {

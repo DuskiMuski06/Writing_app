@@ -3250,3 +3250,54 @@ li:hover > :is(.blk-item-handle, .blk-item-x), li:focus-within > :is(.blk-item-h
 .embed-option:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .embed-new { font-weight: 600; }
 .embed-none { margin: 4px 10px; color: var(--text-muted); font-family: var(--font-sans); font-size: var(--text-ui); }
+
+/* --- templates (spec 14, js/blocks/templates.js) --- */
+
+.guided-templates { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px 8px; }
+.guided-templates[hidden] { display: none; }
+.guided-button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius-pill);
+  background: var(--surface-raised); color: var(--text);
+  font-family: var(--font-sans); font-size: var(--text-ui); font-weight: 600;
+}
+.guided-button .icon { color: var(--text-muted); }
+.guided-button:hover { background: var(--hover-bg); color: var(--hover-ink); }
+.guided-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.guided-button.is-freeform { border-style: dashed; }
+
+.dialog.template-manager { width: min(620px, calc(100vw - 32px)); }
+.tm-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
+.tm-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 10px; }
+.tm-name { width: 100%; }
+.tm-type { color: var(--text-muted); font-family: var(--font-sans); font-size: var(--text-sm); white-space: nowrap; }
+.tm-new { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-sans); font-size: var(--text-sm); white-space: nowrap; }
+@media (max-width: 560px) { .tm-row { grid-template-columns: minmax(0, 1fr) auto; } }
+
+/* --- the old title offered as an alias (spec 15) --- */
+
+.alias-offer {
+  display: inline-flex; align-items: center; gap: 4px; margin: -2px 0 8px;
+  padding: 2px 10px; border: 1px dashed var(--accent-3); border-radius: var(--radius-pill);
+  background: none; color: var(--text); font-size: var(--text-sm); cursor: pointer;
+}
+.alias-offer[hidden] { display: none; }
+.alias-offer .icon { color: var(--accent-3-text); }
+.alias-offer:hover { background: var(--accent-3-soft); }
+.alias-offer:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* --- the sticky card header (spec 16): in the pane's bar, the bar's own height --- */
+
+.pane-sticky {
+  flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 7px;
+  height: 28px; padding: 0 8px; margin-left: -8px;
+  border: 0; border-radius: var(--radius-sm); background: none;
+  color: var(--text); font-family: var(--font-sans); font-size: var(--text-sm); font-weight: 600;
+}
+.pane-sticky[hidden] { display: none; }
+.pane-sticky-icon { display: inline-flex; color: var(--tone-ui, var(--text-muted)); }
+.pane-sticky-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-sticky:hover { background: var(--hover-bg); color: var(--hover-ink); }
+.pane-sticky:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.pane-bar.has-sticky .pane-title { display: none; }
+.pane-bar.has-sticky .pane-status:empty + .pane-controls, .pane-bar.has-sticky .pane-status:not(:empty) { margin-left: auto; }

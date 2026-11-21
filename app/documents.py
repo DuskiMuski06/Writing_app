@@ -33,6 +33,7 @@ def world_payload(world: World) -> dict[str, Any]:
         "calendar": world.calendar.model_dump(mode="json"),
         "style": world.style,
         "manuscript_language": world.manuscript_language,  # chapters' default (spellcheck)
+        "templates": [t.model_dump(mode="json") for t in world.templates],  # spec 14: the user's, none shipped
     }
 
 
