@@ -11,7 +11,7 @@
 // - Where it was left (data.view) and its height (data.height, dragged at the
 //   bottom edge or stepped with the arrow keys) are the block's.
 // - A document that's gone draws "Missing <kind>" with "Remove block".
-import { api, urls } from "../api.js";
+import { api, readsWith, urls } from "../api.js";
 import { docUrl } from "../docactions.js";
 import { announce, fold, h, icon } from "../dom.js";
 import { openPopover } from "../popover.js";
@@ -81,10 +81,10 @@ async function mountView(kind, host, id, ctx, embed) {
     return new MapView(host, id, ctx, { embed });
   }
   const { RelationsView, fromTreeData } = await import("../kinds/relations.js");
-  const doc = await api.get(docUrl(ctx, id));
+  const doc = await readsWith(embed.signal).get(docUrl(ctx, id));
   const state = fromTreeData(doc.data);
   return new RelationsView(host, id, ctx, {
-    live: false, embed: true, state: { ...state, view: embed.view || state.view },
+    live: false, embed: true, signal: embed.signal, state: { ...state, view: embed.view || state.view },
     save: (snapshot) => { if (snapshot.view) embed.onView(snapshot.view); },
   });
 }
@@ -161,6 +161,7 @@ export const embed = {
     let data = block.data || {};
     let view = null;          // the document's view, once built
     let mounting = null;
+    let reads = null;         // the AbortController of the view's own reads
     let idle = null;
     let offTimer = null;
     let viewTimer = null;
@@ -191,6 +192,7 @@ export const embed = {
     };
     const embedOptions = () => ({
       view: data.view || null,
+      signal: reads.signal,
       onView: (next) => {
         pendingView = next;
         clearTimeout(viewTimer);
@@ -202,6 +204,7 @@ export const embed = {
       if (view || mounting || !doc()) return;
       const token = {};
       mounting = token;
+      reads = new AbortController();
       try {
         const made = await mountView(data.doc_kind, host, data.doc_id, ctx.ctx || ctx, embedOptions());
         if (mounting !== token) { made.destroy?.(); return; }
@@ -209,6 +212,7 @@ export const embed = {
         placeholder.hidden = true;
         root.classList.add("is-mounted");
       } catch (error) {
+        if (error.aborted || error.name === "AbortError") return;  // taken down while it loaded
         placeholder.lastChild.textContent = `Couldn't show this ${noun(data.doc_kind)}. ${error.message}`;
       } finally {
         if (mounting === token) mounting = null;
@@ -216,6 +220,9 @@ export const embed = {
     };
     const takeDown = () => {
       mounting = null;
+      // Its own reads still on their way go too: their answers would only be thrown away.
+      reads?.abort();
+      reads = null;
       saveView();
       deactivate(false);
       view?.destroy?.();

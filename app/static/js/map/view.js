@@ -18,7 +18,7 @@
 //
 // Only one open view of a map edits it (session.js); the others say so, offer
 // to take over, and load what the editor saves.
-import { ApiError, api, urls } from "../api.js";
+import { ApiError, api, readsWith, urls } from "../api.js";
 import { formatDate, position } from "../calendar.js";
 import { dialogShell } from "../dialogs.js";
 import { docUrl } from "../docactions.js";
@@ -60,6 +60,8 @@ export class MapView {
   // where it was left is the block's, not the map's.
   constructor(container, id, ctx, { embed = null } = {}) {
     Object.assign(this, { id, ctx, embed });
+    // An embed's own reads stop when it's taken down; the world's map library is shared, so it isn't.
+    this.api = embed?.signal ? readsWith(embed.signal) : api;
     this.uid = uid("map-");
     this.alive = true;
     this.doc = null;
@@ -404,7 +406,7 @@ export class MapView {
     let payload;
     this.library = libraryFor(this.ctx.store.worldId);
     try {
-      [payload] = await Promise.all([api.get(this.url), this.library.load()]);
+      [payload] = await Promise.all([this.api.get(this.url), this.library.load()]);
     } catch (error) {
       this.message.hidden = false;
       this.message.textContent = `Couldn't open this map. ${error.message}`;
@@ -477,7 +479,7 @@ export class MapView {
       ...[...ground].sort((a, b) => near(a) - near(b)).map(([rx, ry]) => this.loadRegion("ground", rx, ry, current)),
       ...[...political].sort((a, b) => near(a) - near(b)).map(([rx, ry]) => this.loadRegion("political", rx, ry, current)),
       ...keyframed.map(([id, rx, ry]) => this.loadRegion("political", rx, ry, current, id)),
-      api.get(`${this.url}/overlays`).then((overlays) => {
+      this.api.get(`${this.url}/overlays`).then((overlays) => {
         if (!current()) return;
         this.overlays = overlays;
         this.stamps.set(overlays.stamps);
@@ -509,7 +511,7 @@ export class MapView {
   async loadRegion(layer, rx, ry, current = () => this.alive, keyframe = BASE) {
     try {
       const query = keyframe !== BASE ? `?keyframe=${encodeURIComponent(keyframe)}` : "";
-      const response = await fetch(`${this.url}/regions/${layer}/${rx}/${ry}${query}`);
+      const response = await fetch(`${this.url}/regions/${layer}/${rx}/${ry}${query}`, { signal: this.embed?.signal });
       if (!response.ok) throw new ApiError(response.status, response.status === 404 ? "A part of the map is missing." : response.statusText);
       const buffer = await response.arrayBuffer();
       if (!current()) return;
@@ -846,7 +848,7 @@ export class MapView {
   async reloadRegions({ layer, regions, keyframe = BASE }) {
     if ((layer === "stamps" || layer === "rivers" || layer === "layers") && this.model) {
       const run = this.run;
-      const overlays = await api.get(`${this.url}/overlays`).catch(() => null);
+      const overlays = await this.api.get(`${this.url}/overlays`).catch(() => null);
       if (overlays && this.alive && this.run === run) {
         this.overlays = overlays;
         this.stamps.set(overlays.stamps);

@@ -24,7 +24,7 @@
 // Notes (P2, canvasnotes.js): items with no card and their own text, moved, stacked
 // and selected like cards. Add note or N starts one; Enter or a double-click edits
 // one. An item naming a card that isn't in the world is still not drawn.
-import { api, urls } from "../api.js";
+import { api, readsWith, urls } from "../api.js";
 import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
 import { announce, fold, h, icon, iconButton, toneStyle, typeIcon, uid } from "../dom.js";
 import { openMenu } from "../menu.js";
@@ -154,6 +154,7 @@ export class CanvasView {
   constructor(container, id, ctx, { embed = null } = {}) {
     this.ctx = ctx;
     this.embed = embed;
+    this.api = embed?.signal ? readsWith(embed.signal) : api;  // an embed's reads stop when it's taken down
     this.id = id;
     this.uid = uid("cv-");
     this.alive = true;
@@ -266,7 +267,7 @@ export class CanvasView {
 
   async load() {
     try {
-      this.doc = await api.get(this.url);
+      this.doc = await this.api.get(this.url);
     } catch (error) {
       this.message.textContent = `Couldn't open this canvas. ${error.message}`;
       return;
@@ -280,7 +281,7 @@ export class CanvasView {
 
   async reload() {
     try {
-      const doc = await api.get(this.url);
+      const doc = await this.api.get(this.url);
       if (this.alive && doc.revision !== this.doc?.revision) this.apply(doc);
     } catch {
       // The canvas was deleted (its tab closes) or the server is away; nothing to do.
@@ -423,7 +424,7 @@ export class CanvasView {
   async loadRelations() {
     clearTimeout(this.relationsTimer);
     try {
-      this.relations = await api.get(`${urls.world(this.ctx.store.worldId)}/relations`);
+      this.relations = await this.api.get(`${urls.world(this.ctx.store.worldId)}/relations`);
     } catch {
       return;  // lines are extra; the cards still show
     }

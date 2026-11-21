@@ -261,6 +261,18 @@ try:
         page.evaluate(f"worldbuilder.store.refreshCard('{TARGET}')")
         page.wait_for_function(f"!document.querySelector(\"{MB} .blk-media-item.is-missing\")", timeout=5000)
         check("...and shows again once it's back from the trash", True)
+        # The same through the gallery itself: Delete on its tile, then the toast's Undo.
+        page.locator(f"{PANE} .gallery-item[data-image='{gone}'] .gallery-tile").focus()
+        page.keyboard.press("Delete")
+        page.wait_for_selector(f"{MB} .blk-media-item.is-missing")
+        check("deleting a block's picture in the gallery shows it missing in the block, and offers Undo",
+              gone not in [i["id"] for i in card(TARGET)["images"]] and "Undo" in page.locator(".toast").last.inner_text())
+        page.keyboard.press("Alt+z")
+        page.wait_for_function(f"!document.querySelector(\"{MB} .blk-media-item.is-missing\")", timeout=5000)
+        data = card(TARGET)
+        check("...Undo brings it back on the card and in the block, its caption kept",
+              gone in [i["id"] for i in data["images"]] and gone in [i["image_id"] for i in media_of(TARGET)["data"]["images"]]
+              and page.locator(f"{MB} .blk-media-item:not(.is-missing)").count() == 4)
 
         # --- copy and paste into another card: pictures copied in ---
         open_menu(BID)

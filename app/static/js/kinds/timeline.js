@@ -17,7 +17,7 @@
 // Overlays (S5, timeline_overlays.js and overlays.js) follow up to 8 cards:
 // their lifespans and ages, where they are, a date cursor with a readout, and
 // checks. All are off until chosen in the Overlays menu.
-import { api } from "../api.js";
+import { api, readsWith } from "../api.js";
 import { cardField } from "../cardpicker.js";
 import { formatDate, position } from "../calendar.js";
 import { TimelineAxis } from "../timeline_axis.js";
@@ -315,6 +315,7 @@ export class TimelineView {
   constructor(container, id, ctx, { embed = null } = {}) {
     this.ctx = ctx;
     this.embed = embed;
+    this.api = embed?.signal ? readsWith(embed.signal) : api;  // an embed's reads stop when it's taken down
     this.id = id;
     this.doc = null;
     this.cardDates = { fields: [], items: [] };
@@ -488,7 +489,7 @@ export class TimelineView {
 
   async load() {
     try {
-      this.doc = await api.get(this.url);
+      this.doc = await this.api.get(this.url);
       await this.loadPlans({ render: false });
       await this.overlays.load();
       await this.loadCardDates();
@@ -501,7 +502,7 @@ export class TimelineView {
 
   async loadCardDates() {
     try {
-      this.cardDates = await api.get(`${this.url}/card-dates`);
+      this.cardDates = await this.api.get(`${this.url}/card-dates`);
     } catch {
       // Cards' dates are extra; the timeline's own entries still show.
     }
@@ -512,7 +513,7 @@ export class TimelineView {
   // The relation graph, to know which cards are within reach of the focus card.
   async loadRelations({ render = true } = {}) {
     try {
-      this.relations = await api.get(`/api/worlds/${encodeURIComponent(this.ctx.store.worldId)}/relations`);
+      this.relations = await this.api.get(`/api/worlds/${encodeURIComponent(this.ctx.store.worldId)}/relations`);
     } catch {
       this.relations = null;
     }
@@ -540,7 +541,7 @@ export class TimelineView {
     const plans = new Map();
     await Promise.all(wanted.map(async (id) => {
       try {
-        plans.set(id, await api.get(`/api/worlds/${encodeURIComponent(this.ctx.store.worldId)}/documents/${encodeURIComponent(id)}`));
+        plans.set(id, await this.api.get(`/api/worlds/${encodeURIComponent(this.ctx.store.worldId)}/documents/${encodeURIComponent(id)}`));
       } catch {
         // Gone meanwhile: left out.
       }
