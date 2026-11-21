@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.datastructures import FormData
 
 from app import relations, world_calendar
-from app.card_types import TONES
+from app.card_types import BUILTIN_CARD_TYPES, TONES
 from app.schema_upgrade import GREGORIAN_CALENDAR
 from app.models import HEX_COLOR, CardType, FieldDef, FieldKind, World
 from app.storage import cards as card_store
@@ -17,6 +17,10 @@ from app.storage.worlds import NotFound
 from app.templating import templates
 
 router = APIRouter()
+
+
+_BUILTIN_IDS = {t.id for t in BUILTIN_CARD_TYPES}
+_BUILTIN_PARENT_ERROR = "A built-in type can't be a subtype."
 
 
 def _kind(value: object) -> FieldKind:
@@ -118,6 +122,9 @@ def _form_response(
             "self_ref": type_store.SELF_REF if stored is None else stored.id,
             "card_count": counts.get(stored.id, 0) if stored else 0,
             "errors": errors or {},
+            "is_builtin": stored is not None and stored.id in _BUILTIN_IDS,
+            "has_subtypes": stored is not None and any(t.parent == stored.id for t in world.card_types),
+            "parent_choices": [t for t in world.card_types if not t.parent and (stored is None or t.id != stored.id)],
             # A custom colour that didn't validate, shown again for fixing.
             "typed_color": typed_color,
         },
@@ -309,8 +316,11 @@ async def save_type(request: Request, world_id: str, type_id: str):
     form = await request.form()
     if error := _color_error(form):
         return _form_response(request, world, _draft_from_form(form, stored), stored, {"color": error}, 422, _typed_color(form))
+    draft = _draft_from_form(form, stored)
+    if type_id in _BUILTIN_IDS and draft.parent:
+        return _form_response(request, world, draft, stored, {"parent": _BUILTIN_PARENT_ERROR}, 422)
     try:
-        type_store.save_card_type(world_id, _draft_from_form(form, stored), type_id)
+        type_store.save_card_type(world_id, draft, type_id)
     except type_store.InvalidCardType as exc:
         return _form_response(request, world, exc.card_type, stored, exc.errors, status_code=422)
     return RedirectResponse(f"/worlds/{world_id}/types?saved=type#type-{type_id}", status_code=303)

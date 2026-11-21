@@ -526,7 +526,8 @@ def clean_body(raw: Any, image_ids: set[str] | None = None) -> tuple[list[dict[s
 def validate_card_type(card_type: CardType, others: list[CardType]) -> dict[str, str]:
     """Check a normalised type definition. Field errors are keyed "field-<index>".
     A subtype's parent must be another top-level type, and a type that has
-    subtypes can't become one itself (one level only)."""
+    subtypes can't become one itself (one level only). A select may start with no
+    options: they can be made while filling in a card (spec 5)."""
     errors: dict[str, str] = {}
     if card_type.parent:
         parent = next((t for t in others if t.id == card_type.parent), None)
@@ -551,8 +552,6 @@ def validate_card_type(card_type: CardType, others: list[CardType]) -> dict[str,
             errors[name] = "Every field needs a label."
         elif field.label.lower() in labels:
             errors[name] = f"There is already a field called {field.label}."
-        elif field.kind in (FieldKind.SELECT, FieldKind.MULTISELECT) and not field.options:
-            errors[name] = f"{field.label} needs at least one option."
         labels.add(field.label.lower())
 
     return errors

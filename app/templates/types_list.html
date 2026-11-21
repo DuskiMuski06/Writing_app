@@ -1,4 +1,31 @@
 {% extends "base.html" %}
+{% macro type_row(card_type, parent=None) %}
+{% set count = counts.get(card_type.id, 0) %}
+            <div class="type-row{% if parent %} is-sub{% endif %}" id="type-{{ card_type.id }}" style="--type: {{ type_color(card_type) }}" data-type-color="{{ type_color(card_type) }}">
+        <span class="type-icon" aria-hidden="true">{% if card_type.icon in TYPE_ICONS %}<svg class="icon"><use href="#i-{{ card_type.icon }}"/></svg>{% else %}{{ card_type.icon or card_type.name[:1] }}{% endif %}</span>
+        <div class="type-info">
+          <h2><a href="/worlds/{{ world.id }}/types/{{ card_type.id }}">{{ card_type.name }}</a></h2>
+          {% if parent %}<p class="subtype-of">Subtype of {{ parent.name }}</p>{% endif %}
+          {% if card_type.description %}<p class="desc">{{ card_type.description }}</p>{% endif %}
+          <p class="meta">
+            {{ card_type.fields | length }} field{{ '' if card_type.fields | length == 1 else 's' }} ·
+            <a href="/worlds/{{ world.id }}?type={{ card_type.id }}">{{ count }} card{{ '' if count == 1 else 's' }}</a>
+          </p>
+        </div>
+        <div class="head-actions">
+          <a class="ghost as-button" href="/worlds/{{ world.id }}/types/{{ card_type.id }}">Edit</a>
+          {% if count %}
+            <button class="ghost danger" type="button" disabled title="Used by {{ count }} card{{ '' if count == 1 else 's' }}">Delete</button>
+          {% else %}
+            <form method="post" action="/worlds/{{ world.id }}/types/{{ card_type.id }}/delete"
+                  data-confirm="Delete the “{{ card_type.name }}” card type?"
+                  onsubmit="return confirm(this.dataset.confirm)">
+              <button class="ghost danger" type="submit">Delete</button>
+            </form>
+          {% endif %}
+        </div>
+      </div>
+{% endmacro %}
 {% block title %}Card types · {{ world.name }}{% endblock %}
 
 {% block breadcrumb %}
@@ -20,30 +47,15 @@
 
 {% if world.card_types %}
   <ul class="type-list">
-    {% for card_type in world.card_types %}
-      {% set count = counts.get(card_type.id, 0) %}
-      <li class="type-row" id="type-{{ card_type.id }}" style="--type: {{ type_color(card_type) }}" data-type-color="{{ type_color(card_type) }}">
-        <span class="type-icon" aria-hidden="true">{% if card_type.icon in TYPE_ICONS %}<svg class="icon"><use href="#i-{{ card_type.icon }}"/></svg>{% else %}{{ card_type.icon or card_type.name[:1] }}{% endif %}</span>
-        <div class="type-info">
-          <h2><a href="/worlds/{{ world.id }}/types/{{ card_type.id }}">{{ card_type.name }}</a></h2>
-          {% if card_type.description %}<p class="desc">{{ card_type.description }}</p>{% endif %}
-          <p class="meta">
-            {{ card_type.fields | length }} field{{ '' if card_type.fields | length == 1 else 's' }} ·
-            <a href="/worlds/{{ world.id }}?type={{ card_type.id }}">{{ count }} card{{ '' if count == 1 else 's' }}</a>
-          </p>
-        </div>
-        <div class="head-actions">
-          <a class="ghost as-button" href="/worlds/{{ world.id }}/types/{{ card_type.id }}">Edit</a>
-          {% if count %}
-            <button class="ghost danger" type="button" disabled title="Used by {{ count }} card{{ '' if count == 1 else 's' }}">Delete</button>
-          {% else %}
-            <form method="post" action="/worlds/{{ world.id }}/types/{{ card_type.id }}/delete"
-                  data-confirm="Delete the “{{ card_type.name }}” card type?"
-                  onsubmit="return confirm(this.dataset.confirm)">
-              <button class="ghost danger" type="submit">Delete</button>
-            </form>
-          {% endif %}
-        </div>
+    {% for card_type in world.card_types if not card_type.parent or not world.card_type(card_type.parent) %}
+      {% set subs = world.card_types | selectattr("parent", "equalto", card_type.id) | list %}
+      <li class="type-item">
+        {{ type_row(card_type) }}
+        {% if subs %}
+          <ul class="type-list subtype-list" aria-label="Subtypes of {{ card_type.name }}">
+            {% for sub in subs %}<li class="type-item">{{ type_row(sub, card_type) }}</li>{% endfor %}
+          </ul>
+        {% endif %}
       </li>
     {% endfor %}
   </ul>
