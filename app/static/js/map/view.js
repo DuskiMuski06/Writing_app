@@ -55,8 +55,11 @@ const percent = (zoom) => `${zoom * 100}%`;
 const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
 
 export class MapView {
-  constructor(container, id, ctx) {
-    Object.assign(this, { id, ctx });
+  // `embed` (spec 13): { view: { x, y, k } | null, onView(view) }, a map shown in a
+  // card's block: only looked at (it never edits, see session.js watchOnly), and
+  // where it was left is the block's, not the map's.
+  constructor(container, id, ctx, { embed = null } = {}) {
+    Object.assign(this, { id, ctx, embed });
     this.uid = uid("map-");
     this.alive = true;
     this.doc = null;
@@ -184,7 +187,7 @@ export class MapView {
     this.editor = new MapEditor(this);
     this.timeline = new MapTimeline(this);
     this.timelineButton.addEventListener("click", () => this.showTimeline(this.timeline.root.hidden));
-    this.root = h("div", { class: "map-view" },
+    this.root = h("div", { class: `map-view${this.embed ? " is-embed" : ""}` },
       h("div", { class: "rel-toolbar" }, this.parentButton, this.gridButton, this.heightButton, this.reliefButton, this.politicalButton,
         this.timelineButton, this.sideButton, this.exportButton, h("span", { class: "rel-spacer" }), this.zoomTools),
       this.reliefBar.root, this.timeline.root, this.editor.root, this.summary, this.notice, this.message,
@@ -455,7 +458,8 @@ export class MapView {
     this.renderer.resize();
     this.renderer.grid = data.grid;
     this.showGrid();
-    if (data.view) this.renderer.centreOn(data.view.x, data.view.y, data.view.zoom);
+    const start = this.embed ? (this.embed.view && { x: this.embed.view.x, y: this.embed.view.y, zoom: this.embed.view.k }) : data.view;
+    if (start) this.renderer.centreOn(start.x, start.y, start.zoom);
     else this.renderer.fit();
     this.startSession();
 
@@ -621,6 +625,10 @@ export class MapView {
     if (!this.pendingView || !this.renderer || !this.doc) return;
     this.pendingView = false;
     const { x, y } = this.renderer.centre;
+    if (this.embed) {
+      this.embed.onView({ x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, k: this.renderer.zoom });
+      return;
+    }
     const data = { view: { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, zoom: this.renderer.zoom }, grid: this.renderer.grid };
     try {
       const doc = await api.patch(docUrl(this.ctx, this.id), { data });
@@ -803,7 +811,7 @@ export class MapView {
 
   startSession() {
     if (this.session) return;
-    this.session = new MapSession(this.ctx.store.worldId, this.id, { beforeRelease: () => this.save() });
+    this.session = new MapSession(this.ctx.store.worldId, this.id, { beforeRelease: () => this.save(), watchOnly: Boolean(this.embed) });
     this.session.addEventListener("state", () => this.showState());
     this.session.addEventListener("saved", (event) => this.reloadRegions(event.detail));
     this.session.start();
@@ -815,7 +823,7 @@ export class MapView {
     if (!this.alive) return;
     const waiting = this.session.asked;
     if (!this.editing && !waiting) this.editor.forget();   // another view edits: steps here would undo over its work
-    this.notice.hidden = this.editing || waiting;
+    this.notice.hidden = this.editing || waiting || Boolean(this.embed);
     this.root.classList.toggle("is-view-only", !this.editing && !waiting);
     if (this.relief) this.reliefBar.show(this.relief, this.editing);
     this.editor.placing.render();

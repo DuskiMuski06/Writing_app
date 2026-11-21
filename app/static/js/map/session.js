@@ -17,6 +17,9 @@
 //   bye                     the editor closed; the others ask again
 //
 // Events: "state" (editing or not changed), "saved" (detail: { layer, regions }).
+//
+// `watchOnly` (a map embedded in a card, spec 13): never edits, never asks to;
+// it only hears what the editor saves.
 
 const ANSWER_MS = 250;     // how long an editor has to say it's there
 const RELEASE_MS = 2500;   // how long it has to save and let go
@@ -25,8 +28,9 @@ let counter = 0;
 
 export class MapSession extends EventTarget {
   // beforeRelease: async, saves what's unsaved before editing passes to another view.
-  constructor(worldId, mapId, { beforeRelease = async () => {}, Channel = globalThis.BroadcastChannel } = {}) {
+  constructor(worldId, mapId, { beforeRelease = async () => {}, Channel = globalThis.BroadcastChannel, watchOnly = false } = {}) {
     super();
+    this.watchOnly = watchOnly;
     this.id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${counter += 1}`;
     this.editing = false;
     this.asked = false;      // has asked who edits, and is waiting
@@ -52,6 +56,7 @@ export class MapSession extends EventTarget {
 
   // Ask who edits; with no answer, this view does.
   start() {
+    if (this.watchOnly) return;
     if (!this.channel) {
       this.setEditing(true);   // nothing to coordinate with
       return;
@@ -64,7 +69,7 @@ export class MapSession extends EventTarget {
 
   claim() {
     clearTimeout(this.timer);
-    if (this.closed) return;
+    if (this.closed || this.watchOnly) return;
     this.asked = false;
     this.setEditing(true);
     this.post({ type: "claim" });
@@ -72,7 +77,7 @@ export class MapSession extends EventTarget {
 
   // Ask the editor to let go. Resolves once this view is the editor.
   takeOver() {
-    if (this.editing) return Promise.resolve();
+    if (this.editing || this.watchOnly) return Promise.resolve();
     this.post({ type: "take" });
     return new Promise((resolve) => {
       const done = () => {

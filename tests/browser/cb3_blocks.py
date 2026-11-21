@@ -90,6 +90,13 @@ try:
             page.locator(f"{blk(bid)} .block-more").click()
             page.wait_for_selector(".pmenu-popover")
 
+        def bar_kind(kind, scope=PANE):
+            """A kind's button on the bar, opening More first when it's folded behind it."""
+            button = page.locator(f"{scope} .quick-add-bar [data-kind='{kind}']")
+            if button.is_hidden() and page.locator(f"{scope} .quick-add-more").is_visible():
+                page.locator(f"{scope} .quick-add-more").click()
+            return button
+
         # --- existing text blocks, drawn as sections were ---
         open_card(HOLDER)
         check("text blocks are drawn with their text", page.locator(f"{PANE} .block-text .section-body").count() == 2
@@ -97,14 +104,14 @@ try:
         check("a block with no title shows no title bar (show_title false)",
               page.locator(f"{blk('t2aaaaaaaa')} .block-title").is_hidden() and page.locator(f"{blk('t1aaaaaaaa')} .block-title").is_visible())
         bar = f"{PANE} .quick-add-bar"
-        names = page.locator(f"{bar} .quick-add-button:visible").all_inner_texts()
-        check("the quick-add bar: Paste block, then Text, Media, Stats, Note, Conversation",
-              [n.strip() for n in names][:6] == ["Paste block", "Text", "Media", "Stats", "Note", "Conversation"], str(names))
+        names = [n.strip() for n in page.locator(f"{bar} .quick-add-button:not(.quick-add-more)").all_text_contents()]
+        check("the quick-add bar: Paste block, then one button per kind in the spec's order",
+              names == ["Paste block", "Text", "Media", "Stats", "Map", "Canvas", "Timeline", "Relation tree", "Note", "Conversation"], str(names))
         check("...Paste block is disabled with nothing copied", page.locator(f"{bar} .quick-add-button", has_text="Paste block").is_disabled())
         check("...no 'Get started with' on a card with blocks", page.locator(f"{PANE} .quick-add-start").is_hidden())
 
         # --- the bar adds a block at the end, focused ---
-        page.locator(f"{bar} [data-kind='note']").click()
+        bar_kind("note").click()
         saved(HOLDER)
         rows = card(HOLDER)["body"]
         note = rows[-1]["blocks"][0]
@@ -358,7 +365,7 @@ try:
         # --- a kind this version doesn't know ---
         open_card(SPEAKER)
         check("an unknown block draws as 'Unknown block'", "Unknown block" in page.locator(f"{blk('u1aaaaaaaa')}").inner_text())
-        page.locator(f"{PANE} .quick-add-bar [data-kind='text']").click()
+        bar_kind("text").click()
         page.keyboard.type("zub")
         saved(SPEAKER)
         kept = find(SPEAKER, "u1aaaaaaaa")
@@ -400,7 +407,7 @@ try:
         check("buttons that don't fit go behind More", more.is_visible() and page.locator(f"{PANE} .quick-add-button[data-overflow]").count() >= 1)
         more.click()
         page.wait_for_timeout(100)
-        check("...More shows them all on two lines", page.locator(f"{PANE} .quick-add-button[data-kind]:visible").count() == 5
+        check("...More shows them all on two lines", page.locator(f"{PANE} .quick-add-button[data-kind]:visible").count() == 9
               and more.get_attribute("aria-expanded") == "true")
         page.screenshot(path=str(SHOTS / "cb3-narrow.png"))
         more.click()

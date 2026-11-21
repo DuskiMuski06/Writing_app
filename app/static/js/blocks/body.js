@@ -23,6 +23,7 @@ import { offerUndo } from "../undo.js";
 import { optionToneStyle, TONE_KEYS } from "../pickers.js";
 import { copyBlock, pasteBlock, hasBlock, clipboardEvents } from "./clipboard.js";
 import { adoptMediaBlock } from "./media.js";
+import { EMBED_KINDS, HEIGHT as EMBED_HEIGHT, openEmbedPicker } from "./embed.js";
 import { openPopMenu } from "./popmenu.js";
 import { kindLabel, kindOf, KINDS, OFFERED } from "./kinds.js";
 import * as ops from "./ops.js";
@@ -32,7 +33,8 @@ const DRAG_START = 4;         // px the pointer moves before a press on the hand
 const TITLE_SIZES = [1, 2, 3];
 const TONE_PROPS = ["--tone", "--tone-ui", "--tone-text"];
 
-const blockName = (block) => (block.title || "").trim() || kindLabel(block.kind);
+const blockName = (block) => (block.title || "").trim()
+  || (block.kind === "embed" ? EMBED_KINDS[block.data?.doc_kind]?.label || "Embed" : kindLabel(block.kind));
 
 export class BodyEditor {
   constructor(view, { only = null } = {}) {
@@ -94,7 +96,7 @@ export class BodyEditor {
     }
     place(this.root, wantedRows);
     for (const [id, parts] of this.blockEls) {
-      if (!seen.has(id)) { parts.root.remove(); this.blockEls.delete(id); }
+      if (!seen.has(id)) { parts.content.destroy?.(); parts.root.remove(); this.blockEls.delete(id); }
     }
     // Watched once in the page: the word engine forgets what isn't connected.
     for (const parts of this.blockEls.values()) {
@@ -116,7 +118,7 @@ export class BodyEditor {
     blocks.forEach((block, index) => {
       if (index > 0) wanted.push(this.divider(parts, row, index - 1, widths).root);
       let frame = this.blockEls.get(block.id);
-      if (frame && frame.kind !== block.kind) { frame.root.remove(); frame = null; }
+      if (frame && frame.kind !== block.kind) { frame.content.destroy?.(); frame.root.remove(); frame = null; }
       if (!frame) {
         frame = this.frame(block);
         this.blockEls.set(block.id, frame);
@@ -147,12 +149,19 @@ export class BodyEditor {
     const remove = iconButton("trash", "Delete block", { class: "icon-button section-tool block-delete" });
     const more = iconButton("more", "Block menu", { class: "icon-button section-tool block-more", "aria-haspopup": "menu", "aria-expanded": "false" });
     const fold = h("button", { type: "button", class: "icon-button section-tool block-fold" }, icon("chevron-down", "icon"));
-    const tools = h("div", { class: "section-tools block-tools", role: "group", "aria-label": "Block" }, remove, more, fold);
+    // An embed opens its document as a tab of its own (spec 13).
+    const ownTab = block.kind === "embed" ? iconButton("external", "Open in its own tab", { class: "icon-button section-tool block-own-tab", title: "Open in its own tab" }) : null;
+    ownTab?.addEventListener("click", () => {
+      const data = this.blockOf(block.id)?.data || {};
+      this.ctx.open(data.doc_kind, data.doc_id, { focus: true });
+    });
+    const tools = h("div", { class: "section-tools block-tools", role: "group", "aria-label": "Block" }, ownTab, remove, more, fold);
     const head = h("div", { class: "section-head block-head" }, handle, heading, tools);
     const kind = kindOf(block.kind);
     const content = kind.mount({
       block, cardId: this.view.id, card: () => this.view.card, store: this.ctx.store, open: this.ctx.open, notify: this.ctx.notify, ctx: this.ctx,
       change: (edit, options) => this.changeBlock(block.id, (b) => { b.data = { ...(b.data || {}) }; edit(b.data); }, options),
+      remove: () => this.deleteBlock(block.id),
     });
     const box = h("div", { class: "block-content" }, content.root);
     const root = h("section", { class: `block block-${KINDS[block.kind] ? block.kind : "unknown"}`, dataset: { id: block.id } }, head, box);
@@ -253,7 +262,22 @@ export class BodyEditor {
 
   // --- adding, deleting, moving ---
 
-  add(kind, target = null, where = "end") {
+  add(kind, target = null, where = "end", anchor = null) {
+    if (kind.startsWith("embed:")) {
+      const docKind = kind.slice(6);
+      const from = anchor || (target && this.blockEls.get(target)?.more) || this.barButtons?.[kind] || this.root;
+      openEmbedPicker(from, {
+        kind: docKind, ctx: this.ctx, folderId: this.view.card?.folder_id || "",
+        onPick: (doc) => {
+          const block = { ...ops.newBlock("embed"), title: doc.title || "", data: { doc_kind: docKind, doc_id: doc.id, view: null, height: EMBED_HEIGHT.initial } };
+          const body = ops.insertBlock(this.body, block, target, where);
+          if (!body) return;
+          this.commit(body, { focus: block.id, where: "content" });
+          announce(`${EMBED_KINDS[docKind].label} “${doc.title}” embedded.`);
+        },
+      });
+      return;
+    }
     const block = ops.newBlock(kind);
     const body = ops.insertBlock(this.body, block, target, where);
     if (!body) return;
@@ -331,7 +355,7 @@ export class BodyEditor {
     if (!block) return;
     const body = this.body;
     const kindItems = (where) => () => OFFERED.map((kind) => ({
-      label: kindLabel(kind), icon: KINDS[kind].icon, onSelect: () => this.add(kind, id, where),
+      label: kindLabel(kind), icon: kindOf(kind).icon, onSelect: () => this.add(kind, id, where),
     }));
     const room = ops.rowHasRoom(body, id);
     const side = (where, label) => ({ label, icon: where === "left" ? "arrow-left" : "arrow-right", disabled: !room, hint: room ? "" : ops.FULL_ROW,
@@ -345,7 +369,12 @@ export class BodyEditor {
     if (this.only) {
       items.push({ label: "Open the card", icon: "card", onSelect: () => this.ctx.open("card", this.view.id, { beside: true }) });
     } else {
-      items.push({ label: "Open in panel", icon: "panel-right", onSelect: () => this.ctx.open("block", `${this.view.id}/${id}`, { beside: true }) });
+      if (block.kind === "embed") {
+        items.push({ label: "Open in full view", icon: "panel-right", disabled: !this.ctx.store.getDoc(block.data?.doc_kind, block.data?.doc_id),
+          onSelect: () => this.ctx.open(block.data.doc_kind, block.data.doc_id, { beside: true }) });
+      } else {
+        items.push({ label: "Open in panel", icon: "panel-right", onSelect: () => this.ctx.open("block", `${this.view.id}/${id}`, { beside: true }) });
+      }
       items.push({ label: "Add block", icon: "plus", submenuLabel: "Add block", submenu: () => [
         { label: "Above", icon: "arrow-up", submenu: kindItems("above"), submenuLabel: "Add block above" },
         { label: "Below", icon: "arrow-down", submenu: kindItems("below"), submenuLabel: "Add block below" },
@@ -581,8 +610,8 @@ export class BodyEditor {
     this.pasteButton.addEventListener("click", () => this.paste(null));
     this.barButtons = {};
     const kinds = OFFERED.map((kind) => {
-      const b = h("button", { type: "button", class: "quick-add-button", dataset: { kind } }, icon(KINDS[kind].icon, "icon small"), kindLabel(kind));
-      b.addEventListener("click", () => this.add(kind));
+      const b = h("button", { type: "button", class: "quick-add-button", dataset: { kind } }, icon(kindOf(kind).icon, "icon small"), kindLabel(kind));
+      b.addEventListener("click", () => this.add(kind, null, "end", b));
       this.barButtons[kind] = b;
       return b;
     });
@@ -634,6 +663,7 @@ export class BodyEditor {
   }
 
   destroy() {
+    for (const parts of this.blockEls.values()) parts.content.destroy?.();
     this.barObserver?.disconnect();
     if (this.onClipboard) clipboardEvents.removeEventListener("block-clipboard", this.onClipboard);
     this.el.remove();

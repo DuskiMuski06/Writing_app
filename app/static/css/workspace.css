@@ -3180,3 +3180,73 @@ li:hover > :is(.blk-item-handle, .blk-item-x), li:focus-within > :is(.blk-item-h
 .asset-foot { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
 .asset-status { margin: 0 auto 0 0; color: var(--text-muted); font-family: var(--font-sans); font-size: var(--text-ui); }
 .dialog.asset-browser.is-dropping { outline: 3px solid var(--accent); outline-offset: -3px; }
+
+/* --- embedded documents (spec 13, js/blocks/embed.js) --- */
+
+.blk-embed { position: relative; }
+.blk-embed-frame {
+  position: relative; height: 420px; overflow: hidden;
+  border: 1px solid var(--hairline-strong); border-radius: var(--radius);
+  background: var(--surface);
+}
+.blk-embed-frame[hidden], .blk-embed-resize[hidden], .blk-embed-missing[hidden] { display: none; }
+.blk-embed-host { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.blk-embed-host > * { flex: 1; min-height: 0; }
+.blk-embed-placeholder {
+  position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px;
+  color: var(--text-muted); font-family: var(--font-sans); font-size: var(--text-ui);
+}
+.blk-embed-placeholder .icon { width: 28px; height: 28px; }
+.blk-embed-placeholder[hidden] { display: none; }
+.blk-embed-shield {
+  position: absolute; inset: 0; z-index: 3; display: grid; align-items: end; justify-items: center; padding: 0 0 14px;
+  border: 0; border-radius: inherit; background: transparent; cursor: pointer;
+}
+.blk-embed-shield[hidden] { display: none; }
+.blk-embed-hint {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px;
+  border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow);
+  font-family: var(--font-sans); font-size: var(--text-ui); font-weight: 600;
+  opacity: 0; transition: opacity 120ms ease;
+}
+.blk-embed-shield:hover .blk-embed-hint, .blk-embed-shield:focus-visible .blk-embed-hint { opacity: 1; }
+.blk-embed-shield:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.blk-embed.is-active .blk-embed-frame { box-shadow: 0 0 0 2px var(--focus); }
+.blk-embed-resize {
+  height: 12px; margin-top: 2px; display: grid; place-items: center; cursor: ns-resize; touch-action: none;
+  border-radius: var(--radius-sm);
+}
+.blk-embed-resize::before { content: ""; width: 44px; height: 4px; border-radius: 2px; background: var(--hairline-strong); }
+.blk-embed-resize:hover::before, .blk-embed.is-resizing .blk-embed-resize::before { background: var(--text-muted); }
+.blk-embed-resize:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.blk-embed-missing {
+  display: flex; align-items: center; gap: 10px; padding: 12px 14px;
+  border: 1px dashed var(--hairline-strong); border-radius: var(--radius-sm);
+  color: var(--text-muted); font-family: var(--font-sans); font-size: var(--text-ui);
+}
+.blk-embed-missing > span { flex: 1; }
+
+/* The views, read-only inside: no toolbars, no side panels. */
+.is-embed > .rel-toolbar, .is-embed > .rel-summary { display: none; }
+.tl-view.is-embed > :not(.tla):not(.tl-list):not(.pane-message) { display: none; }
+.tl-view.is-embed .tl-tool { display: none; }
+.map-view.is-embed > :not(.map-body):not(.pane-message) { display: none; }
+.map-view.is-embed .map-body > :not(.map-surface) { display: none; }
+.blk-embed-host .pane-message { padding: 14px 18px; }
+
+/* The picker for a new embed. */
+.popover.embed-popover { width: 300px; padding: 8px; }
+.embed-picker { display: grid; gap: 4px; }
+.embed-search { width: 100%; margin-bottom: 4px; }
+.embed-list { display: grid; max-height: 260px; overflow: auto; }
+.embed-option {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px;
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; text-align: left;
+}
+.embed-option[hidden] { display: none; }
+.embed-option .icon { color: var(--text-muted); flex: none; }
+.embed-option > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.embed-option:hover, .embed-option:focus-visible { background: var(--hover-bg); }
+.embed-option:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.embed-new { font-weight: 600; }
+.embed-none { margin: 4px 10px; color: var(--text-muted); font-family: var(--font-sans); font-size: var(--text-ui); }

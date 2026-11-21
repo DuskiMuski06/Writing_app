@@ -16,6 +16,7 @@ import { openCardPicker } from "../pickers.js";
 import { api, urls } from "../api.js";
 import { newId } from "./ops.js";
 import { media } from "./media.js";
+import { embed, EMBED_KINDS } from "./embed.js";
 
 // Keep a list of items (stats rows, conversation lines) drawn in order, by id:
 // existing elements are updated in place, never rebuilt, so focus stays put.
@@ -398,9 +399,11 @@ const unknown = {
   },
 };
 
-export const KINDS = { text, media, note, stats, conversation };
-// The kinds offered in "Add block" and the quick-add bar, in their order there.
-export const OFFERED = ["text", "media", "stats", "note", "conversation"];
+export const KINDS = { text, media, note, stats, conversation, embed };
+// What "Add block" and the quick-add bar offer, in their order there (spec 11).
+// "embed:<kind>" is an embed block of that document kind, picked when added.
+export const OFFERED = ["text", "media", "stats", "embed:map", "embed:canvas", "embed:timeline", "embed:tree", "note", "conversation"];
+const OFFERS = Object.fromEntries(Object.entries(EMBED_KINDS).map(([kind, info]) => [`embed:${kind}`, info]));
 
-export const kindOf = (kind) => KINDS[kind] || unknown;
+export const kindOf = (kind) => KINDS[kind] || OFFERS[kind] || unknown;
 export const kindLabel = (kind) => kindOf(kind).label;

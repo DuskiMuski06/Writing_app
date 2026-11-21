@@ -124,7 +124,7 @@ try:
         check("...a card with no pictures starts on This world", tabs.nth(1).get_attribute("aria-selected") == "true"
               and page.evaluate("document.activeElement.getAttribute('role')") == "tab")
         page.wait_for_selector(".asset-browser .asset-group")
-        groups = page.locator(".asset-browser .asset-card").all_inner_texts()
+        groups = page.locator(".asset-browser .asset-card").all_text_contents()  # offscreen groups skip layout (content-visibility)
         check("...every card with pictures, by card", any("Source zub" in g for g in groups) and not any("Target plok" in g for g in groups)
               and page.locator(".asset-browser .asset-group").filter(has_text="Source zub").locator(".asset-tile").count() == 2, str(groups))
         page.fill(".asset-browser .asset-search", "nothing-like-it")
@@ -225,7 +225,7 @@ try:
         page.locator(f"{MB} .blk-media-add").click()
         page.wait_for_selector(".asset-browser")
         page.locator(".asset-browser input[type=file]").set_input_files(files=[{"name": "vend.png", "mimeType": "image/png", "buffer": png((30, 160, 90))}])
-        data = settle(TARGET, lambda c: len(c["images"]) == 3)
+        data = settle(TARGET, lambda c: len(c["images"]) == 3 and len((media_of(TARGET) or {})["data"]["images"]) == 3)
         saved(TARGET)
         check("Upload adds the file to the card and the block", len(data["images"]) == 3
               and media_of(TARGET)["data"]["images"][-1]["image_id"] == data["images"][-1]["id"])
@@ -238,7 +238,7 @@ try:
           el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }));
           el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
         }""", [f"{MB} .blk-media", base64.b64encode(png((220, 200, 40))).decode()])
-        data = settle(TARGET, lambda c: len(c["images"]) == 4)
+        data = settle(TARGET, lambda c: len(c["images"]) == 4 and len((media_of(TARGET) or {})["data"]["images"]) == 4)
         saved(TARGET)
         check("dropping a file on the block uploads it into the block", len(data["images"]) == 4
               and len(media_of(TARGET)["data"]["images"]) == 4)

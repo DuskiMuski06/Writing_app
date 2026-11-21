@@ -147,9 +147,13 @@ function pickCards(ctx, { exclude }) {
 
 // --- the view ---
 
-class CanvasView {
-  constructor(container, id, ctx) {
+export class CanvasView {
+  // `embed` (spec 13): { view: { x, y, k } | null, onView(view) }: a canvas shown in
+  // a card's block, read-only (a press pans, a card opens); where it was left is
+  // the block's, not the canvas's.
+  constructor(container, id, ctx, { embed = null } = {}) {
     this.ctx = ctx;
+    this.embed = embed;
     this.id = id;
     this.uid = uid("cv-");
     this.alive = true;
@@ -251,7 +255,7 @@ class CanvasView {
         + "Enter opens a card or edits a note, Space selects it, Delete takes the selected ones off the canvas. N adds a note. Plus and minus zoom, 0 fits everything in view."));
     this.message = h("p", { class: "pane-message" }, "Loading…");
 
-    this.root = h("div", { class: "cv-view" },
+    this.root = h("div", { class: `cv-view${this.embed ? " is-embed" : ""}` },
       h("div", { class: "rel-toolbar" }, this.addButton, this.noteButton, this.linesButton, h("span", { class: "rel-spacer" }), this.zoomTools),
       this.summary, this.message, this.surface);
     container.append(this.root);
@@ -436,6 +440,7 @@ class CanvasView {
   }
 
   async toggleRelations() {
+    if (this.embed) return;  // shown in a card's block: looked at, never edited
     const on = !this.doc.data.show_relations;
     this.doc = { ...this.doc, data: { ...this.doc.data, show_relations: on } };
     this.render();
@@ -568,7 +573,7 @@ class CanvasView {
   // The saved view, or fitted to the cards (once the surface has a size).
   firstView() {
     if (this.view || !this.surface.clientWidth) return;
-    const saved = this.doc.data.view;
+    const saved = this.embed ? this.embed.view : this.doc.data.view;
     if (saved) this.setView(saved, { persist: false });
     else this.fit({ persist: false });
   }
@@ -624,6 +629,10 @@ class CanvasView {
   }
 
   saveView() {
+    if (this.embed) {
+      this.embed.onView({ x: Math.round(this.view.x * 100) / 100, y: Math.round(this.view.y * 100) / 100, k: this.view.k });
+      return;
+    }
     this.pendingView = { x: Math.round(this.view.x * 100) / 100, y: Math.round(this.view.y * 100) / 100, k: this.view.k };
     clearTimeout(this.viewTimer);
     this.viewTimer = setTimeout(() => this.flushView(), VIEW_SAVE_DELAY);
@@ -656,9 +665,9 @@ class CanvasView {
     surface.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || !this.view) return;
       if (event.target.closest(".cv-note-editor")) return;  // its text, not the board
-      const tile = event.target.closest(".cv-tile");
+      const tile = this.embed ? null : event.target.closest(".cv-tile");
       if (tile) this.pressTile(event, tile);
-      else if (event.shiftKey) this.pressBand(event);
+      else if (event.shiftKey && !this.embed) this.pressBand(event);
       else this.pressBackground(event);
     });
 
@@ -681,10 +690,11 @@ class CanvasView {
     });
     this.layer.addEventListener("dblclick", (event) => {
       const tile = event.target.closest(".cv-tile");
+      if (tile && this.embed) { if (tile.dataset.card) this.ctx.open("card", tile.dataset.card, { beside: true }); return; }
       if (tile) this.openItem(tile.dataset.id);
     });
     surface.addEventListener("dblclick", (event) => {
-      if (event.target.closest(".cv-tile, .cv-note-editor")) return;
+      if (this.embed || event.target.closest(".cv-tile, .cv-note-editor")) return;
       const { sx, sy } = this.pointIn(event);
       this.addCards(this.toBoard(sx, sy));
     });
@@ -713,6 +723,9 @@ class CanvasView {
       if (event.target.closest?.(".cv-note-editor")) return;  // typing, not the board's keys
       const id = event.target.closest?.(".cv-tile")?.dataset.id;
       const arrows = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
+      // Read-only: no moving, removing or adding; Enter opens a card, not a note.
+      if (this.embed && (event.key === "Delete" || event.key === "Backspace" || /^[nN]$/.test(event.key)
+        || (event.shiftKey && arrows[event.key]) || (event.key === "Enter" && !event.target.closest?.(".cv-tile")?.dataset.card))) return;
       if (id && arrows[event.key]) {
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey) return;
         event.preventDefault();
@@ -754,7 +767,7 @@ class CanvasView {
     // Cards dragged in from the sidebar.
     const fromSidebar = (event) => event.dataTransfer?.types.includes(DRAG_TYPE);
     surface.addEventListener("dragover", (event) => {
-      if (!fromSidebar(event)) return;
+      if (this.embed || !fromSidebar(event)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
       surface.classList.add("is-drop-target");
@@ -763,6 +776,7 @@ class CanvasView {
       if (!surface.contains(event.relatedTarget)) surface.classList.remove("is-drop-target");
     });
     surface.addEventListener("drop", (event) => {
+      if (this.embed) return;
       surface.classList.remove("is-drop-target");
       const dragged = event.dataTransfer.getData(DRAG_TYPE);
       if (!dragged) return;
@@ -920,6 +934,7 @@ class CanvasView {
   // Shift+arrows: move the focused card (or, when it's selected, the selection)
   // at once on screen; the run of moves saves together after a pause.
   nudge(id, dx, dy, amount) {
+    if (this.embed) return;  // shown in a card's block: looked at, never edited
     const ids = this.selected.has(id) ? [...this.selected] : [id];
     for (const itemId of ids) {
       const el = this.itemEls.get(itemId);
@@ -965,6 +980,7 @@ class CanvasView {
   // --- actions ---
 
   async commitMove(moves) {
+    if (this.embed) return;  // shown in a card's block: looked at, never edited
     try {
       this.apply((await api.post(`${this.url}/items/move`, { moves })).document);
       const item = moves.length === 1 ? this.item(moves[0].id) : null;
@@ -981,6 +997,7 @@ class CanvasView {
 
   // Put cards on the canvas at `positions` (board units), then select them.
   async place(cardIds, positions) {
+    if (this.embed) return;  // shown in a card's block: looked at, never edited
     const already = cardIds.filter((cardId) => this.doc.data.items.some((i) => i.card_id === cardId));
     const cards = cardIds.map((card_id, i) => ({ card_id, ...positions[i] })).filter((c) => !already.includes(c.card_id));
     if (!cards.length) {
@@ -1007,6 +1024,7 @@ class CanvasView {
   // The picker, then place the chosen cards in a grid at `at` (board units) or in
   // the middle of the view.
   async addCards(at = null) {
+    if (this.embed) return;  // shown in a card's block: looked at, never edited
     if (!this.doc || !this.view) return;
     const ids = await pickCards(this.ctx, { exclude: new Set(this.doc.data.items.map((i) => i.card_id)) });
     if (!ids.length) return;
@@ -1024,6 +1042,7 @@ class CanvasView {
   }
 
   async remove(ids) {
+    if (this.embed) return;  // shown in a card's block: looked at, never edited
     const order = this.items.map((i) => i.id);
     const next = order.find((id, i) => !ids.includes(id) && i > order.indexOf(ids[0])) || order.find((id) => !ids.includes(id));
     const hadFocus = this.root.contains(document.activeElement);
@@ -1074,6 +1093,7 @@ class CanvasView {
 
   // Starts one in the middle of the view. Nothing is saved until something's written.
   async addNote() {
+    if (this.embed) return;  // shown in a card's block: looked at, never edited
     if (!this.doc || !this.view) return;
     if (this.editor && !await this.editor.finish({ focus: true })) return;
     const middle = this.toBoard(this.surface.clientWidth / 2, this.surface.clientHeight / 2);
@@ -1082,6 +1102,7 @@ class CanvasView {
   }
 
   async editNote(item) {
+    if (this.embed) return;  // shown in a card's block: looked at, never edited
     if (this.editor && !await this.editor.finish({ focus: true })) return;
     const tile = this.itemEls.get(item.id);
     const editor = new NoteEditor(this, { id: item.id, x: item.x, y: item.y, text: item.text });

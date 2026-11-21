@@ -309,9 +309,12 @@ function quickEntry(ctx, { date, calendar, cards, onSave, onMore, onClose, ignor
 
 const AXIS_SAVE_DELAY = 600;  // ms; panning and zooming save once they settle
 
-class TimelineView {
-  constructor(container, id, ctx) {
+export class TimelineView {
+  // `embed` (spec 13): { view: { x, y, k } | null, onView(view) }: a timeline shown
+  // in a card's block, read-only; where it was left is the block's.
+  constructor(container, id, ctx, { embed = null } = {}) {
     this.ctx = ctx;
+    this.embed = embed;
     this.id = id;
     this.doc = null;
     this.cardDates = { fields: [], items: [] };
@@ -378,13 +381,14 @@ class TimelineView {
       onLineClick: (at) => this.quickAdd(at),
       onMove: (entry, changes) => this.moveEntry(entry, changes),
       onReorder: (entry, index) => this.reorder(entry, index),
-      onViewChange: (view) => this.saveAxis(view),
+      onViewChange: (view) => (embed ? embed.onView({ x: Math.round(view.x * 100) / 100, y: 0, k: view.k }) : this.saveAxis(view)),
+      readOnly: Boolean(embed),
     });
 
     this.summary = h("p", { class: "rel-summary" });
     this.list = h("div", { class: "tl-list" });
     this.message = h("p", { class: "pane-message" }, "Loading…");
-    this.root = h("div", { class: "tl-view" },
+    this.root = h("div", { class: `tl-view${embed ? " is-embed" : ""}` },
       h("div", { class: "rel-toolbar" },
         this.addButton,
         h("div", { class: "rel-modes", role: "group", "aria-label": "Layout" }, this.layoutButtons),
@@ -653,6 +657,7 @@ class TimelineView {
   }
 
   async moveEntry(entry, changes) {
+    if (this.embed) return null;  // shown in a card's block: looked at, never edited
     try {
       const result = await api.patch(`${this.url}/entries/${encodeURIComponent(entry.id)}`, changes);
       this.apply(result.document);
@@ -665,6 +670,7 @@ class TimelineView {
   }
 
   async reorder(entry, index) {
+    if (this.embed) return null;  // shown in a card's block: looked at, never edited
     try {
       const result = await api.post(`${this.url}/entries/${encodeURIComponent(entry.id)}/move`, { index });
       this.apply(result.document);
@@ -687,6 +693,7 @@ class TimelineView {
   }
 
   async setData(data, message) {
+    if (this.embed) return null;  // shown in a card's block: looked at, never edited
     try {
       this.apply(await api.patch(this.url, { data }));
       if (message) announce(message);
@@ -718,6 +725,7 @@ class TimelineView {
   // The one save path for entries: the entry dialog (Add entry, Edit) and the
   // popover on the line both come through here. Returns the entry's id.
   async saveEntry(entry, values) {
+    if (this.embed) return null;  // shown in a card's block: looked at, never edited
     const result = entry
       ? await api.patch(`${this.url}/entries/${encodeURIComponent(entry.id)}`, values)
       : await api.post(`${this.url}/entries`, values);
@@ -732,6 +740,7 @@ class TimelineView {
   // and an optional card. Nothing is saved until Enter (or clicking away with
   // something typed); Escape leaves nothing behind.
   quickAdd(at) {
+    if (this.embed) return null;  // shown in a card's block: looked at, never edited
     if (this.quick) return;
     const before = document.activeElement;
     const cards = [...this.ctx.store.documents.values()].filter((d) => d.kind === "card")
@@ -762,6 +771,7 @@ class TimelineView {
   }
 
   edit(entry, initial = null) {
+    if (this.embed) return null;  // shown in a card's block: looked at, never edited
     let saved = entry?.id || null;
     entryDialog(this.ctx, {
       entry,
@@ -788,6 +798,7 @@ class TimelineView {
   }
 
   async remove(entry) {
+    if (this.embed) return null;  // shown in a card's block: looked at, never edited
     const index = this.doc.data.entries.findIndex((e) => e.id === entry.id);
     try {
       this.apply((await api.delete(`${this.url}/entries/${encodeURIComponent(entry.id)}`)).document);
@@ -806,6 +817,7 @@ class TimelineView {
   }
 
   async move(entry, delta, button) {
+    if (this.embed) return null;  // shown in a card's block: looked at, never edited
     const index = this.doc.data.entries.findIndex((e) => e.id === entry.id);
     try {
       const result = await api.post(`${this.url}/entries/${encodeURIComponent(entry.id)}/move`, { index: index + delta });
@@ -932,7 +944,7 @@ class TimelineView {
     if (layout === "axis") {
       const { store } = this.ctx;
       this.axis.update({
-        entries, mode, calendar: this.calendar, view: this.doc.data.axis, titleOf: (id) => this.titleOf(id),
+        entries, mode, calendar: this.calendar, view: this.embed ? this.embed.view : this.doc.data.axis, titleOf: (id) => this.titleOf(id),
         cardDates: shownDates, scenes, overlays: this.overlays.axisModel(),
         // A linked card's type icon and colour, for its label pill.
         look: (id) => {
