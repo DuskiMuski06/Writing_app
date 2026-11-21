@@ -502,11 +502,11 @@ def test_summaries_read_schema_two_and_three_cards_alike():
     three = upgrade_card(old2)
     changed3 = upgrade_card(new2)
     same = history.summarise("card", old2, new2)
-    assert same == "1 section changed."
+    assert same == "1 block changed."
     assert history.summarise("card", three, changed3) == same
     assert history.summarise("card", old2, changed3) == same
     assert history.summarise("card", old2, three) == "No visible change."
     widths = {**three, "body": [{**three["body"][0], "widths": [0.5]}, three["body"][1]]}
     assert history.summarise("card", three, widths) == "Layout changed."
     swapped = {**three, "body": [three["body"][1], three["body"][0]]}
-    assert history.summarise("card", three, swapped) == "Sections reordered."
+    assert history.summarise("card", three, swapped) == "Blocks reordered."

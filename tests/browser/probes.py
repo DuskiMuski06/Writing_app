@@ -59,7 +59,7 @@ CONTRAST = r"""(root) => {
     if (!el || el.closest("[hidden],[aria-hidden='true'],script,style,svg")) continue;
     const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
     if (!r.width || !r.height || s.visibility === "hidden" || +s.opacity === 0) continue;
-    if (el.closest("button:disabled")) continue;
+    if (el.closest("button:disabled, [aria-disabled='true']")) continue;  // inactive controls are exempt (WCAG 1.4.3)
     const fg = over(rgba(s.color), background(el)); const bg = background(el);
     const size = parseFloat(s.fontSize); const bold = +s.fontWeight >= 700;
     const need = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5;

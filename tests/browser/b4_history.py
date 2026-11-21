@@ -100,7 +100,7 @@ try:
         dialog = page.locator(DIALOG)
         options = dialog.locator("[role=option]")
         check("Version history… opens the list: now and the 2 versions", options.count() == 3, dialog.inner_text()[:200])
-        check("...each with a one-line summary", "1 section changed" in options.nth(0).inner_text() and "oldest version kept" in options.nth(2).inner_text().lower(),
+        check("...each with a one-line summary", "1 block changed" in options.nth(0).inner_text() and "oldest version kept" in options.nth(2).inner_text().lower(),
               " | ".join(options.nth(i).inner_text() for i in range(3)))
         check("...the newest version chosen and focused", page.evaluate("document.activeElement.getAttribute('aria-selected')") == "true"
               and page.evaluate("document.activeElement.textContent").find("Now") != 0)

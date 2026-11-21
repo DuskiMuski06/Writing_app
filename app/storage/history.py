@@ -572,7 +572,7 @@ def _summary_between(kind: str, older_path: Path | None, older: dict | None, new
 # --- summaries: what changed between two versions, in a line ---
 
 _NOUNS = {
-    "card": [("title", "title"), ("type", "type"), ("body", "section"), ("fields", "property"),
+    "card": [("title", "title"), ("type", "type"), ("body", "block"), ("fields", "property"),
              ("custom_properties", "own property"), ("properties", "property rows"), ("aliases", "aliases"),
              ("tags", "tags"), ("links", "link"), ("images", "picture"), ("hero_image", "main picture"),
              ("visible", "visibility"), ("track_mentions", "mention finding"), ("folder_id", "folder")],

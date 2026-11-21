@@ -28,17 +28,12 @@ import { registerKind } from "./index.js";
 import { showRelations } from "./relations.js";
 import { AppearsIn } from "../plan/appears.js";
 import { offerLinkUpdate } from "../manuscript/relink.js";
-import { blocks as bodyBlocks } from "../cardtext.js";
+import { BodyEditor } from "../blocks/body.js";
+import { newBlock, newRow } from "../blocks/ops.js";
 import { WrittenIn } from "../manuscript/written.js";
 
-// Same shape the server generates: 10 lowercase hex characters.
-const newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 10);
-
-// A row holding one new, empty text block (the body's unit until the block
-// editor: card schema 3, PROGRESS.md section 22).
-export function newTextRow() {
-  return { id: newId(), widths: [1], blocks: [{ id: newId(), kind: "text", title: "", show_title: true, title_size: 2, collapsed: false, data: { body: "" } }] };
-}
+// A row holding one new, empty text block: what a new card starts with.
+export const newTextRow = () => newRow([newBlock("text")]);
 
 const RENAME_SETTLE = 1200;  // ms after a saved title or alias change before offering to update tags
 
@@ -598,7 +593,6 @@ class CardView {
     this.uid = uid("card-");
     this.session = null;
     this.alive = true;
-    this.sectionEls = new Map();  // text block id -> { root, heading, body, up, down }
     this.pendingFocus = null;
 
     this.root = h("article", { class: "card-view", "aria-busy": "true" },
@@ -611,7 +605,7 @@ class CardView {
       if (this.namesEdited && this.session.status === "saved") this.checkRenamedTags();
     };
     // Other cards' titles show up in references and pickers.
-    this.onDocuments = () => { if (this.title) this.renderParts(false); };
+    this.onDocuments = () => { if (this.title) { this.renderParts(false); this.blocks.sync(null); } };
     ctx.store.addEventListener("documents", this.onDocuments);
     // Type and relation-type changes (from the type pages, or another window).
     this.onWorld = () => { if (this.title) this.renderParts(false); };
@@ -662,7 +656,7 @@ class CardView {
         this.noteNamesEdited();
         this.session.edit("title", text, this);
       },
-      onEnter: () => this.focusFirstSection(),
+      onEnter: () => this.blocks.focusFirst(),
     });
 
     this.typeButton = h("button", { type: "button", class: "type-badge", "aria-haspopup": "menu", "aria-expanded": "false" });
@@ -714,9 +708,7 @@ class CardView {
     this.links.timelines.before(this.appears.root);
     this.written = new WrittenIn(this);  // the manuscript: kept apart from the plan's "Appears in"
     this.appears.root.after(this.written.root);
-    this.sectionsEl = h("div", { class: "sections" });
-    this.addSection = h("button", { type: "button", class: "button ghost add-section" }, icon("plus", "icon small"), "Add section");
-    this.addSection.addEventListener("click", () => this.insertSection(this.textBlocks().length));
+    this.blocks = new BodyEditor(this);
     this.stamp = h("p", { class: "card-stamp" });
 
     this.root.replaceChildren(
@@ -728,8 +720,7 @@ class CardView {
           this.tags.root,
           this.properties.root),
         this.image.root),
-      this.sectionsEl,
-      this.addSection,
+      this.blocks.el,
       this.gallery.root,
       this.links.root,
       this.stamp,
@@ -831,7 +822,7 @@ class CardView {
       setText(el, text);
     };
     if (origin !== this) apply(this.title, card.title);
-    this.syncSections(this.textBlocks(), origin !== this ? apply : null);
+    this.blocks.sync(origin !== this ? apply : null);
     this.renderParts(ownEcho);
   }
 
@@ -897,185 +888,6 @@ class CardView {
     });
   }
 
-  // --- the body: text blocks, drawn as sections were ---
-  // Until the block editor (Phase 3) only text blocks are drawn, one per row, in
-  // reading order. Edits change the block in place in a copy of the whole body, so
-  // rows and blocks of other kinds are always carried through untouched.
-
-  textBlocks() {
-    return bodyBlocks(this.card).filter((block) => block.kind === "text")
-      .map((block) => ({ id: block.id, heading: block.title || "", body: block.data?.body || "" }));
-  }
-
-  bodyCopy() {
-    return structuredClone(this.card.body || []);
-  }
-
-  // [row index, block index] of a block in `body`, or null.
-  locate(body, id) {
-    for (let r = 0; r < body.length; r += 1) {
-      const b = (body[r].blocks || []).findIndex((block) => block.id === id);
-      if (b >= 0) return [r, b];
-    }
-    return null;
-  }
-
-  sectionElement(section) {
-    const heading = makeEditable(h("span", { class: "section-heading-text" }), {
-      label: "Section heading",
-      placeholder: "Heading",
-      onChange: (text) => this.editSection(section.id, { heading: text }),
-      onEnter: () => focusStart(body),
-    });
-    const body = makeEditable(h("div", { class: "section-body" }), {
-      multiline: true,
-      label: "Section text",
-      placeholder: "Write here…",
-      onChange: (text) => this.editSection(section.id, { body: text }),
-    });
-    detectWords(body, { card: this.id });  // dictionary words, and other cards' names, are marked
-    const up = iconButton("arrow-up", "Move section up", { class: "icon-button section-tool" });
-    const down = iconButton("arrow-down", "Move section down", { class: "icon-button section-tool" });
-    const remove = iconButton("trash", "Delete section", { class: "icon-button section-tool" });
-    up.addEventListener("click", () => this.moveSection(section.id, -1, up));
-    down.addEventListener("click", () => this.moveSection(section.id, 1, down));
-    remove.addEventListener("click", () => this.deleteSection(section.id));
-
-    const root = h("section", { class: "card-section", dataset: { id: section.id } },
-      h("div", { class: "section-head" },
-        h("h2", { class: "section-heading" }, heading),
-        h("div", { class: "section-tools", role: "group", "aria-label": "Section" }, up, down, remove)),
-      body);
-    const parts = { root, heading, body, up, down };
-    setText(heading, section.heading);
-    setText(body, section.body);
-    return parts;
-  }
-
-  syncSections(sections, apply) {
-    const keep = new Set(sections.map((s) => s.id));
-    for (const [id, parts] of this.sectionEls) {
-      if (!keep.has(id)) {
-        parts.root.remove();
-        this.sectionEls.delete(id);
-      }
-    }
-    sections.forEach((section, index) => {
-      let parts = this.sectionEls.get(section.id);
-      if (!parts) {
-        parts = this.sectionElement(section);
-        this.sectionEls.set(section.id, parts);
-      } else if (apply) {
-        apply(parts.heading, section.heading);
-        apply(parts.body, section.body);
-      }
-      // Only move nodes that are out of place: moving a node drops its focus.
-      if (this.sectionsEl.children[index] !== parts.root) {
-        this.sectionsEl.insertBefore(parts.root, this.sectionsEl.children[index] || null);
-      }
-      // Once it's in the page: the engine forgets what isn't connected, and the
-      // section's body has just been watched, which would have forgotten this.
-      if (!parts.headingWatched) {
-        parts.headingWatched = true;
-        detectWords(parts.heading, { card: this.id, shortField: true });
-      }
-      parts.up.disabled = index === 0;
-      parts.down.disabled = index === sections.length - 1;
-    });
-    this.root.classList.toggle("has-no-sections", !sections.length);
-  }
-
-  editSection(id, change) {
-    const body = this.bodyCopy();
-    const at = this.locate(body, id);
-    if (!at) return;
-    const block = body[at[0]].blocks[at[1]];
-    if ("heading" in change) {
-      block.title = change.heading;
-      if (change.heading) block.show_title = true;  // a title typed in is a title to show
-    }
-    if ("body" in change) block.data = { ...block.data, body: change.body };
-    this.session.edit("body", body, this);
-  }
-
-  // A new text block in its own row, before the index-th text block (or at the end).
-  insertSection(index) {
-    const body = this.bodyCopy();
-    const before = this.textBlocks()[index];
-    const at = before ? this.locate(body, before.id)[0] : body.length;
-    const row = newTextRow();
-    body.splice(at, 0, row);
-    this.session.edit("body", body, this);
-    this.syncSections(this.textBlocks(), null);
-    this.sectionEls.get(row.blocks[0].id)?.heading.focus();
-  }
-
-  // Move a text block past its neighbour: rows swap places. (A block sharing its
-  // row, which only the block editor can make, leaves it for a row of its own.)
-  moveSection(id, delta, button) {
-    const shown = this.textBlocks();
-    const index = shown.findIndex((s) => s.id === id);
-    const other = shown[index + delta];
-    if (index < 0 || !other) return;
-    const body = this.bodyCopy();
-    const [r, b] = this.locate(body, id);
-    let row;
-    if (body[r].blocks.length === 1) {
-      [row] = body.splice(r, 1);
-    } else {
-      const [block] = body[r].blocks.splice(b, 1);
-      body[r].widths = body[r].blocks.map(() => 1 / body[r].blocks.length);
-      row = { id: newId(), widths: [1], blocks: [block] };
-    }
-    const target = this.locate(body, other.id)[0];
-    body.splice(delta < 0 ? target : target + 1, 0, row);
-    this.session.edit("body", body, this, { immediate: true });
-    this.syncSections(this.textBlocks(), null);
-    // Keep focus on the control that moved, unless it's now disabled at an end.
-    const parts = this.sectionEls.get(id);
-    (button.disabled ? (delta < 0 ? parts.down : parts.up) : button).focus();
-    announce(`Section moved ${delta < 0 ? "up" : "down"}.`);
-  }
-
-  deleteSection(id) {
-    const index = this.textBlocks().findIndex((s) => s.id === id);
-    const body = this.bodyCopy();
-    const at = this.locate(body, id);
-    if (index < 0 || !at) return;
-    const [r, b] = at;
-    const removedRow = body[r].blocks.length === 1 ? body.splice(r, 1)[0] : null;
-    const removed = removedRow ? removedRow.blocks[0] : body[r].blocks.splice(b, 1)[0];
-    if (!removedRow) body[r].widths = body[r].blocks.map(() => 1 / body[r].blocks.length);
-    this.session.edit("body", body, this, { immediate: true });
-    const shown = this.textBlocks();
-    this.syncSections(shown, null);
-    const next = shown[Math.min(index, shown.length - 1)];
-    if (next) this.sectionEls.get(next.id)?.heading.focus();
-    else this.addSection.focus();
-
-    const heading = removed.title || "";
-    const hasContent = heading.trim() || (removed.data?.body || "").trim();
-    if (hasContent) {
-      this.ctx.notify(`Deleted section “${heading || "Untitled"}”.`, {
-        action: "Undo",
-        run: () => {
-          const restored = this.bodyCopy();
-          if (removedRow) restored.splice(Math.min(r, restored.length), 0, removedRow);
-          else restored.splice(Math.min(r, restored.length), 0, { id: newId(), widths: [1], blocks: [removed] });
-          this.session.edit("body", restored, this, { immediate: true });
-          this.syncSections(this.textBlocks(), null);
-          this.sectionEls.get(removed.id)?.heading.focus();
-        },
-      });
-    }
-  }
-
-  focusFirstSection() {
-    const first = this.textBlocks()[0];
-    if (first) focusStart(this.sectionEls.get(first.id).body);
-    else this.insertSection(0);
-  }
-
   // --- view interface ---
 
   focus(mode = "title") {
@@ -1098,6 +910,7 @@ class CardView {
     this.appears?.destroy();
     this.written?.destroy();
     this.gallery?.destroy();
+    this.blocks?.destroy();
     clearTimeout(this.renameTimer);
     if (this.session) {
       this.session.removeEventListener("change", this.onChange);

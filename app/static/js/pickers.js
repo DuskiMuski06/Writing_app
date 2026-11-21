@@ -137,9 +137,11 @@ function pickerList({ label, placeholder, rows, onPick, onRowMenu = null, multi 
 /**
  * Pick cards for a reference property.
  * options: label, refTypes ([] = any card), single, selfId, chosen() -> ids,
- * onToggle(id) (single: onPick(id) and close), onCreate(typeId, title) -> Promise<id>.
+ * onToggle(id) (single: onPick(id) and close), onCreate(typeId, title) -> Promise<id>,
+ * extra(typed) -> rows with an `action`, listed first (a conversation's free-text
+ * speaker name; single pickers close after one runs).
  */
-export function openCardPicker(anchor, ctx, { label, refTypes = [], single = false, selfId = "", chosen, onToggle, onCreate, returnFocus }) {
+export function openCardPicker(anchor, ctx, { label, refTypes = [], single = false, selfId = "", chosen, onToggle, onCreate, returnFocus, extra = null }) {
   const { store } = ctx;
   const types = store.world?.card_types || [];
   const allowed = refTypes.length ? expandTypes(types, refTypes) : null;
@@ -163,6 +165,11 @@ export function openCardPicker(anchor, ctx, { label, refTypes = [], single = fal
     const typeOf = (doc) => types.find((t) => t.id === doc.type);
     found.sort((a, b) => (top(typeOf(a))?.name || "").localeCompare(top(typeOf(b))?.name || "")
       || a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
+    const first = (extra?.(typed) || []).map((row) => ({ ...row, group: "", action: async (text) => {
+      await row.action(text);
+      if (single) popover.close({ restoreFocus: true });
+      else list.render();
+    } }));
     const out = found.slice(0, MAX_ROWS).map((doc) => {
       const type = typeOf(doc);
       const sub = type?.parent ? type.name : "";
@@ -173,6 +180,7 @@ export function openCardPicker(anchor, ctx, { label, refTypes = [], single = fal
           h("span", { class: "picker-card-title" }, doc.title), sub ? h("span", { class: "picker-sub" }, sub) : null),
       };
     });
+    out.push(...first);
     if (typed.trim() && !exact && onCreate) {
       const creatable = refTypes.length ? refTypes : types.filter((t) => !t.parent).map((t) => t.id);
       for (const typeId of creatable.slice(0, 8)) {

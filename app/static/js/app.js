@@ -1,6 +1,7 @@
 // Workspace entry point: reads the server's bootstrap data and wires the shell.
 // Registration order is the order of sidebar groups and quick-create buttons.
 import "./kinds/card.js";
+import "./kinds/block.js";
 import "./kinds/relations.js";
 import "./kinds/tree.js";
 import "./kinds/timeline.js";
