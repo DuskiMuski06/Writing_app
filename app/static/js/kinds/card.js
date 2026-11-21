@@ -788,13 +788,14 @@ class CardView {
         lost.set(key, entry);
       }
     }
+    this.aliasResolves = [];  // the offers adding the old title as an alias makes unnecessary
     for (const entry of lost.values()) {
-      // A tag the old title would name again once it's an alias: the chip is the answer, not this offer.
-      if (aliasable && [...entry.spellings].some((s) => tagKey(s) === tagKey(old))) continue;
       const n = entry.cards.size;
-      this.ctx.notify(`${n === 1 ? "1 card is" : `${n} cards are`} tagged “${entry.shown}”. Update ${n === 1 ? "it" : "them"} to “${after.title}”?`, {
+      const toast = this.ctx.notify(`${n === 1 ? "1 card is" : `${n} cards are`} tagged “${entry.shown}”. Update ${n === 1 ? "it" : "them"} to “${after.title}”?`, {
         action: "Update", icon: "hash", run: () => this.retag([...entry.spellings], after.title, n),
       });
+      // A tag the old title names again once it's an alias: using the chip takes this offer away.
+      if (aliasable && [...entry.spellings].some((t) => tagKey(t) === tagKey(old))) this.aliasResolves.push(toast);
     }
   }
 
@@ -815,6 +816,8 @@ class CardView {
     this.session.edit("aliases", aliases, this, { immediate: true });
     this.settled = { ...this.names(), aliases };  // not a rename of its own: no tag offer for it
     this.showAliasOffer("");
+    for (const toast of this.aliasResolves || []) toast?.remove?.();  // spec 15: those tags name the card again
+    this.aliasResolves = [];
     this.update(this);
     announce(`Added ${old} as an alias.`);
     this.title.focus();

@@ -1316,3 +1316,55 @@ A scratch world with two or three cards, a graph, a timeline, and one card type 
 
 **With a screen reader**
 - [ ] **57.17** The Icon field reads as a group named "Icon". Each choice is read by its name, and None is read as "No icon".
+
+## 58. The card editor: properties, blocks, media, embeds, templates (§22)
+
+A scratch world (a copy, never your own): three or four cards of two types, a few pictures, one canvas, one timeline, one relation tree and one map. Placeholder text only.
+
+**Existing cards**
+- [ ] **58.1** A card written before this job opens with the same text in the same order. A section that had a heading shows it as a block title. One that had none shows no title line.
+- [ ] **58.2** Search, Mentioned in, export and Version history show the same text as before. An untitled text block is labelled "Text" in Search and Mentioned in.
+
+**Properties**
+- [ ] **58.3** "Add property" adds any kind (text, number, date, select, reference and the rest). Click a property's label to rename it, change its kind (with a warning when values won't convert) or delete it.
+- [ ] **58.4** A reference property holds several cards as chips. Its picker searches and offers "Create <type>". Subtypes sit under their parent.
+- [ ] **58.5** Select options can be made while filling in, given a colour, renamed and removed.
+- [ ] **58.6** Properties sit in two columns and move with the mouse and the keyboard. In a narrow pane they fall back to one column.
+
+**Blocks**
+- [ ] **58.7** The bar at the end of the body shows Templates, Paste block, then Text, Media, Stats, Map, Canvas, Timeline, Relation tree, Note, Conversation. What doesn't fit goes behind More, and Fewer folds it again.
+- [ ] **58.8** "Add block ▸ Above / Below / Left / Right" works. With three blocks in a row, Left and Right are disabled and say "A row holds up to 3 blocks".
+- [ ] **58.9** Drag the divider between two blocks: it snaps at a third, a half and two thirds. Double-click it to even them. Focus it and use the arrow keys to step 5%.
+- [ ] **58.10** Drag a block by its handle onto another block's edge: a line shows where it lands. Alt+arrows move it by keyboard.
+- [ ] **58.11** Hide and show the title bar. Change the title size. Collapse and expand a block.
+- [ ] **58.12** Copy a block, then paste it into another card. Delete a block and press Undo: it comes back where it was.
+- [ ] **58.13** "Open in panel" opens one block beside the card. Typing in either pane shows in the other at once.
+- [ ] **58.14** Under about 640px of width, side-by-side blocks stack.
+
+**Media**
+- [ ] **58.15** A media block shows one picture large, or a grid: two columns when narrow, three when wide. Captions are edited in place. "Hide captions" hides them and keeps their text.
+- [ ] **58.16** The asset browser offers "This card", "This world" (grouped by card, with a search) and Upload. Dropping files on the block uploads them.
+- [ ] **58.17** A picture taken from another card appears in this card's gallery too. Delete it on one card: the other still has its own.
+- [ ] **58.18** Removing a picture from a block leaves it in the gallery. Delete a block's picture in the gallery: the block says "No longer on this card". Undo brings it back.
+
+**Embeds**
+- [ ] **58.19** Canvas, Timeline, Relation tree and Map open a picker: a search, "New <kind>" and the world's documents of that kind.
+- [ ] **58.20** The embed shows "Click to interact" on hover. Once clicked, panning and zooming work, and nothing can be moved, added or edited. Escape, or a click outside, makes it still again.
+- [ ] **58.21** Pan and zoom, then close and reopen the card: the embed shows the view you left. The document's own view (opened in its tab) hasn't moved.
+- [ ] **58.22** Drag the embed's bottom edge to change its height. "↗" opens the document in its own tab, and "Open in full view" opens it beside the card.
+- [ ] **58.23** Delete the embedded document: the block says "Missing <kind>" and offers "Remove block".
+- [ ] **58.24** A card with three embeds opens as quickly as one without them. Its embeds fill in just after the text.
+
+**Templates**
+- [ ] **58.25** The card's ⋯ menu has "Save as template…". It asks for a name and a type (the card's type is preselected, or Any type). The template keeps the layout and titles, never what's written.
+- [ ] **58.26** "Templates" on the bar adds a template after the card's own blocks. Nothing is removed, and Undo takes it all back in one step.
+- [ ] **58.27** An empty card shows "Get started with", with a button for each template of its type and "Freeform".
+- [ ] **58.28** In Manage templates, rename and delete templates. Tick "Use for new cards": new cards of that type start with that template.
+
+**The old title as an alias, and the sticky header**
+- [ ] **58.29** Rename a card and wait a moment: "+ <old title>" appears after the aliases. Click it to add the old title as an alias. It doesn't appear for an "Untitled…" name.
+- [ ] **58.30** Scroll a long card until its title is gone: the pane's top bar shows the type icon and the title. Click it to go back to the top. The bar keeps its height.
+
+**Everywhere**
+- [ ] **58.31** In each of the six styles, the blocks, menus, the asset browser, the embed picker and Manage templates are readable.
+- [ ] **58.32** With a screen reader: block handles, menus, dividers ("Resize the blocks beside it") and embeds ("Click to interact") are named.

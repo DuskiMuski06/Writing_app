@@ -3299,5 +3299,9 @@ li:hover > :is(.blk-item-handle, .blk-item-x), li:focus-within > :is(.blk-item-h
 .pane-sticky-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-sticky:hover { background: var(--hover-bg); color: var(--hover-ink); }
 .pane-sticky:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.pane-bar.has-sticky .pane-title { display: none; }
-.pane-bar.has-sticky .pane-status:empty + .pane-controls, .pane-bar.has-sticky .pane-status:not(:empty) { margin-left: auto; }
+/* One pane: its title isn't shown anyway, so the header takes its place. Split panes:
+   the pane's title stays (it's the handle a pane is dragged by), and the header is
+   only the type icon beside it, the way back to the top. */
+.panes:not(.is-split) .pane-bar.has-sticky .pane-title { display: none; }
+.panes.is-split .pane-sticky-title { display: none; }
+.panes.is-split .pane-sticky { margin-left: -4px; padding: 0 6px; }

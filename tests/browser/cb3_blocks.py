@@ -93,6 +93,7 @@ try:
         def bar_kind(kind, scope=PANE):
             """A kind's button on the bar, opening More first when it's folded behind it."""
             button = page.locator(f"{scope} .quick-add-bar [data-kind='{kind}']")
+            page.wait_for_timeout(250)  # the bar fits itself just after the card opens (a ResizeObserver)
             if button.is_hidden() and page.locator(f"{scope} .quick-add-more").is_visible():
                 page.locator(f"{scope} .quick-add-more").click()
             return button
