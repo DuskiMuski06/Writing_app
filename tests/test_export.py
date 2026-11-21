@@ -12,6 +12,7 @@ import zipfile
 import pytest
 from conftest import build_png
 
+from blocks import text_row
 from app import export
 from app.storage import docs as doc_store, maps as map_store, paths
 
@@ -61,7 +62,7 @@ def rich_world(client, world):
     leader = next(f["key"] for f in client.put(api(world, "/card-types/character"), json={
         "name": character["name"], "icon": character["icon"], "fields": fields}).json()["fields"] if f["label"] == "Leader")
     a = client.post(api(world, "/cards"), json={"type": "character", "title": "Card A",
-                                                "sections": [{"heading": "One", "body": "Placeholder *text*\nsecond line | pipe"}]}).json()
+                                                "body": [text_row("One", "Placeholder *text*\nsecond line | pipe")]}).json()
     b = client.post(api(world, "/cards"), json={"type": "character", "title": "Card B"}).json()
     client.patch(api(world, f"/cards/{b['id']}"), json={"folder_id": folder, "fields": {leader: a["id"]}})
     client.post(api(world, f"/cards/{a['id']}/links"), json={"target_card_id": b["id"], "relation": "ally-of"})
@@ -446,3 +447,18 @@ def test_a_parent_that_was_deleted_reads_as_no_parent_in_the_export(client, worl
     doc_store.delete_doc(world["id"], parent.id)
     archive, _ = download(client, [world])
     assert "Parent map" not in texts(archive)["Testworld/Maps/Map 02.md"] and broken_links(archive) == []
+
+
+def test_card_refs_are_written_as_links_and_linked_from(client, world):
+    holder = client.post(api(world, "/cards"), json={"type": "character", "title": "Holder"}).json()
+    zub = client.post(api(world, "/cards"), json={"type": "character", "title": "Zub"}).json()
+    plok = client.post(api(world, "/cards"), json={"type": "character", "title": "Plok"}).json()
+    answer = client.patch(api(world, f"/cards/{holder['id']}"), json={"custom_properties": [
+        {"id": "p1", "label": "Vend", "kind": "card_refs", "value": [zub["id"], plok["id"]]}]})
+    assert answer.status_code == 200, answer.text
+    archive, _ = download(client, [world])
+    pages = texts(archive)
+    mine = next(t for t in pages.values() if "# Holder" in t)
+    assert "| Vend |" in mine and "[Zub]" in mine and "[Plok]" in mine and ", " in mine
+    zub_page = next(t for t in pages.values() if "# Zub" in t)
+    assert "## Linked from" in zub_page and "[Holder](<Holder.md>): Vend" in zub_page

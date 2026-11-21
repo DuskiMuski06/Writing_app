@@ -7,6 +7,7 @@
 //   when it's gone from this world.
 // Every dialog has its own live region (a modal hides the page's).
 import { api } from "./api.js";
+import { blocks, blockParts } from "./cardtext.js";
 import { h, icon, uid } from "./dom.js";
 import { dialogShell } from "./dialogs.js";
 
@@ -342,7 +343,12 @@ function readOnly(kind, item) {
       Object.keys(item.fields || {}).length ? h("table", { class: "rs-fields" }, h("caption", { class: "visually-hidden" }, "Properties"),
         h("tbody", {}, Object.entries(item.fields).map(([key, value]) => h("tr", {}, h("th", { scope: "row" }, key),
           h("td", {}, typeof value === "string" ? value : JSON.stringify(value)))))) : null,
-      ...(item.sections || []).map((s) => h("section", { class: "rs-section" }, s.heading ? h("h4", {}, s.heading) : null, h("p", { class: "rs-body" }, s.body))),
+      ...blocks(item).map((block) => {
+        const parts = blockParts(block);
+        const title = parts.find((p) => p.heading);
+        return h("section", { class: "rs-section" }, title ? h("h4", {}, title.text) : null,
+          parts.filter((p) => !p.heading).map((p) => h("p", { class: "rs-body" }, p.text)));
+      }),
     ].filter(Boolean));
   } else if (kind === "word") {
     out.append(...[

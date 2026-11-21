@@ -18,7 +18,7 @@
 //
 // Only one open view of a map edits it (session.js); the others say so, offer
 // to take over, and load what the editor saves.
-import { ApiError, api, urls } from "../api.js";
+import { ApiError, api, readsWith, urls } from "../api.js";
 import { formatDate, position } from "../calendar.js";
 import { dialogShell } from "../dialogs.js";
 import { docUrl } from "../docactions.js";
@@ -55,8 +55,13 @@ const percent = (zoom) => `${zoom * 100}%`;
 const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
 
 export class MapView {
-  constructor(container, id, ctx) {
-    Object.assign(this, { id, ctx });
+  // `embed` (spec 13): { view: { x, y, k } | null, onView(view) }, a map shown in a
+  // card's block: only looked at (it never edits, see session.js watchOnly), and
+  // where it was left is the block's, not the map's.
+  constructor(container, id, ctx, { embed = null } = {}) {
+    Object.assign(this, { id, ctx, embed });
+    // An embed's own reads stop when it's taken down; the world's map library is shared, so it isn't.
+    this.api = embed?.signal ? readsWith(embed.signal) : api;
     this.uid = uid("map-");
     this.alive = true;
     this.doc = null;
@@ -184,7 +189,7 @@ export class MapView {
     this.editor = new MapEditor(this);
     this.timeline = new MapTimeline(this);
     this.timelineButton.addEventListener("click", () => this.showTimeline(this.timeline.root.hidden));
-    this.root = h("div", { class: "map-view" },
+    this.root = h("div", { class: `map-view${this.embed ? " is-embed" : ""}` },
       h("div", { class: "rel-toolbar" }, this.parentButton, this.gridButton, this.heightButton, this.reliefButton, this.politicalButton,
         this.timelineButton, this.sideButton, this.exportButton, h("span", { class: "rel-spacer" }), this.zoomTools),
       this.reliefBar.root, this.timeline.root, this.editor.root, this.summary, this.notice, this.message,
@@ -401,7 +406,7 @@ export class MapView {
     let payload;
     this.library = libraryFor(this.ctx.store.worldId);
     try {
-      [payload] = await Promise.all([api.get(this.url), this.library.load()]);
+      [payload] = await Promise.all([this.api.get(this.url), this.library.load()]);
     } catch (error) {
       this.message.hidden = false;
       this.message.textContent = `Couldn't open this map. ${error.message}`;
@@ -455,7 +460,8 @@ export class MapView {
     this.renderer.resize();
     this.renderer.grid = data.grid;
     this.showGrid();
-    if (data.view) this.renderer.centreOn(data.view.x, data.view.y, data.view.zoom);
+    const start = this.embed ? (this.embed.view && { x: this.embed.view.x, y: this.embed.view.y, zoom: this.embed.view.k }) : data.view;
+    if (start) this.renderer.centreOn(start.x, start.y, start.zoom);
     else this.renderer.fit();
     this.startSession();
 
@@ -473,7 +479,7 @@ export class MapView {
       ...[...ground].sort((a, b) => near(a) - near(b)).map(([rx, ry]) => this.loadRegion("ground", rx, ry, current)),
       ...[...political].sort((a, b) => near(a) - near(b)).map(([rx, ry]) => this.loadRegion("political", rx, ry, current)),
       ...keyframed.map(([id, rx, ry]) => this.loadRegion("political", rx, ry, current, id)),
-      api.get(`${this.url}/overlays`).then((overlays) => {
+      this.api.get(`${this.url}/overlays`).then((overlays) => {
         if (!current()) return;
         this.overlays = overlays;
         this.stamps.set(overlays.stamps);
@@ -505,7 +511,7 @@ export class MapView {
   async loadRegion(layer, rx, ry, current = () => this.alive, keyframe = BASE) {
     try {
       const query = keyframe !== BASE ? `?keyframe=${encodeURIComponent(keyframe)}` : "";
-      const response = await fetch(`${this.url}/regions/${layer}/${rx}/${ry}${query}`);
+      const response = await fetch(`${this.url}/regions/${layer}/${rx}/${ry}${query}`, { signal: this.embed?.signal });
       if (!response.ok) throw new ApiError(response.status, response.status === 404 ? "A part of the map is missing." : response.statusText);
       const buffer = await response.arrayBuffer();
       if (!current()) return;
@@ -621,6 +627,10 @@ export class MapView {
     if (!this.pendingView || !this.renderer || !this.doc) return;
     this.pendingView = false;
     const { x, y } = this.renderer.centre;
+    if (this.embed) {
+      this.embed.onView({ x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, k: this.renderer.zoom });
+      return;
+    }
     const data = { view: { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, zoom: this.renderer.zoom }, grid: this.renderer.grid };
     try {
       const doc = await api.patch(docUrl(this.ctx, this.id), { data });
@@ -803,7 +813,7 @@ export class MapView {
 
   startSession() {
     if (this.session) return;
-    this.session = new MapSession(this.ctx.store.worldId, this.id, { beforeRelease: () => this.save() });
+    this.session = new MapSession(this.ctx.store.worldId, this.id, { beforeRelease: () => this.save(), watchOnly: Boolean(this.embed) });
     this.session.addEventListener("state", () => this.showState());
     this.session.addEventListener("saved", (event) => this.reloadRegions(event.detail));
     this.session.start();
@@ -815,7 +825,7 @@ export class MapView {
     if (!this.alive) return;
     const waiting = this.session.asked;
     if (!this.editing && !waiting) this.editor.forget();   // another view edits: steps here would undo over its work
-    this.notice.hidden = this.editing || waiting;
+    this.notice.hidden = this.editing || waiting || Boolean(this.embed);
     this.root.classList.toggle("is-view-only", !this.editing && !waiting);
     if (this.relief) this.reliefBar.show(this.relief, this.editing);
     this.editor.placing.render();
@@ -838,7 +848,7 @@ export class MapView {
   async reloadRegions({ layer, regions, keyframe = BASE }) {
     if ((layer === "stamps" || layer === "rivers" || layer === "layers") && this.model) {
       const run = this.run;
-      const overlays = await api.get(`${this.url}/overlays`).catch(() => null);
+      const overlays = await this.api.get(`${this.url}/overlays`).catch(() => null);
       if (overlays && this.alive && this.run === run) {
         this.overlays = overlays;
         this.stamps.set(overlays.stamps);

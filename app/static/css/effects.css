@@ -82,7 +82,7 @@
 }
 
 /* Floating layers stay readable: an opaque raised surface (theme.css), blurred. */
-:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) :is(.menu, .dialog, .toast, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip, .colour-pop) {
+:where(:root:is([data-style="ember-tide"], [data-style="mirage-dusk"], [data-style="clearing"], [data-style="firefly-hollow"])) :is(.menu, .dialog, .toast, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip, .colour-pop, .popover) {
   backdrop-filter: blur(var(--blur));
   -webkit-backdrop-filter: blur(var(--blur));
 }
@@ -148,7 +148,7 @@
 :where(:root[data-style="weathered-folio"]) :is(.main, .colour-ground.is-main) {
   background: var(--work-sheen), linear-gradient(var(--paper-wash-main), var(--paper-wash-main)), var(--paper), var(--main);
 }
-:where(:root[data-style="weathered-folio"]) :is(.menu, .dialog, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip, .toast, .colour-pop) {
+:where(:root[data-style="weathered-folio"]) :is(.menu, .dialog, .tl-quick, .lx-link-options, .lx-glyph-picker, .lx-tip, .toast, .colour-pop, .popover) {
   background: linear-gradient(var(--paper-wash-raised), var(--paper-wash-raised)), var(--paper), var(--surface-raised);
   border-color: var(--hairline-strong);
 }

@@ -134,6 +134,7 @@ KIND_LABELS = {
     FieldKind.SELECT: "Dropdown",
     FieldKind.MULTISELECT: "Multiple choice",
     FieldKind.CARD_REF: "Link to card",
+    FieldKind.CARD_REFS: "Links to cards",
     FieldKind.WORLD_DATE: "World date",
 }
 

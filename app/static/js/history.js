@@ -9,6 +9,7 @@
 import { api, urls } from "./api.js";
 import { formatDate } from "./calendar.js";
 import { watch as markText } from "./detect.js";
+import { blocks, blockParts } from "./cardtext.js";
 import { announce, h, icon, iconButton, uid } from "./dom.js";
 import { confirmDialog, dialogShell } from "./dialogs.js";
 
@@ -97,6 +98,10 @@ function cardTitle(store, id) {
 function show(store, value, field) {
   if (value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length)) return "";
   if (field?.kind === "card_ref") return cardTitle(store, value) || "(a card no longer here)";
+  if (field?.kind === "card_refs") {
+    const ids = Array.isArray(value) ? value : [value];
+    return ids.filter((id) => id).map((id) => cardTitle(store, id) || "(a card no longer here)").join(", ");
+  }
   if (field?.kind === "world_date" && typeof value === "object") return formatDate(store.world?.calendar, value) || JSON.stringify(value);
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (Array.isArray(value)) return value.map((v) => show(store, v)).filter(Boolean).join(", ");
@@ -121,10 +126,24 @@ function entries(store, kind, item) {
       const field = type?.fields?.find((f) => f.key === key);
       put(`field:${key}`, field?.label || key, show(store, value, field), field?.kind === "longtext");
     }
-    for (const prop of item.custom_properties || []) put(`prop:${prop.id}`, prop.label || "Own property", prop.value);
+    for (const prop of item.custom_properties || []) {
+      const typed = prop.kind && prop.kind !== "text";
+      put(`prop:${prop.id}`, prop.label || "Own property", typed ? show(store, prop.value, prop) : prop.value, prop.kind === "longtext");
+    }
     (item.links || []).forEach((link) => put(`link:${link.relation}:${link.target_card_id}`, "Link",
       `${link.relation} ${cardTitle(store, link.target_card_id) || "(a card no longer here)"}`));
-    (item.sections || []).forEach((section, index) => put(`section:${section.id}`, section.heading || `Section ${index + 1}`, section.body, true));
+    // Text blocks keep the keys sections had, so a version from before blocks lines up by id.
+    let textN = 0;
+    for (const block of blocks(item)) {
+      const parts = blockParts(block);
+      if (block.kind === "text") {
+        textN += 1;
+        const body = parts.find((p) => p.slot === "body");
+        put(`section:${block.id}`, (typeof block.title === "string" && block.title) || `Section ${textN}`, body?.text ?? "", true);
+      } else {
+        for (const part of parts) put(`block:${block.id}:${part.slot}`, part.label, part.text, true);
+      }
+    }
     const images = item.images || [];
     const imageName = (image) => image.original_name || image.file;
     images.forEach((image) => put(`image:${image.id}`, `Image ${imageName(image)}`, image.caption || "(no caption)"));

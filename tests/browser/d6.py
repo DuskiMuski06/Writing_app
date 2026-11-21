@@ -8,6 +8,7 @@ from playwright.sync_api import sync_playwright
 
 scratch = Path(sys.argv[1])
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
+import fixture_world  # noqa: E402
 from probes import CONTRAST  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
@@ -35,7 +36,7 @@ word(A, "taln ar", senses=[{"definition": "two-word gloss"}])
 word(B, "zub", part_of_speech="verb", senses=[{"definition": "other language gloss"}])
 word(C, "plok", senses=[{"definition": "not detected"}])
 BODY = "The zub and taln ar, plok, zubs, Zub. zubé and é zub."
-card = api.post(f"{W}/cards", json={"type": "place", "title": "Card", "sections": [{"heading": "H", "body": BODY}],
+card = api.post(f"{W}/cards", json={"type": "place", "title": "Card", "body": [fixture_world.text_row("H", BODY)],
                                     "fields": {"features": "a zub here"}}).json()
 api.patch(f"{W}/cards/{card['id']}", json={"properties": ["features"]})
 results = []
@@ -58,7 +59,7 @@ def wait_marks(page, expected, timeout=8000):
 
 
 def body_text():
-    return api.get(f"{W}/cards/{card['id']}").json()["card"]["sections"][0]["body"]
+    return fixture_world.texts(api.get(f"{W}/cards/{card['id']}").json()["card"])[0][1]
 
 
 try:
@@ -194,7 +195,7 @@ try:
         api.post(f"{W}/languages/{A['id']}/words/import",
                  json={"text": "\n".join(f"zr{i:04d} = placeholder" for i in range(1000)), "dry_run": False})
         long_text = " ".join(f"word zq{i % 1000:04d} more text here" for i in range(2400))
-        long_card = api.post(f"{W}/cards", json={"type": "place", "title": "Long", "sections": [{"heading": "", "body": long_text}]}).json()
+        long_card = api.post(f"{W}/cards", json={"type": "place", "title": "Long", "body": [fixture_world.text_row("", long_text)]}).json()
         # The words were imported behind the page's back: a lexicon event rebuilds its index.
         page.evaluate("worldbuilder.store.lexiconChanged('x')")
         page.evaluate(f"worldbuilder.workspace.open('card', '{long_card['id']}')")

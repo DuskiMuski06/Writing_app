@@ -38,9 +38,9 @@ def check(name, ok, detail=""):
 
 FILLER = "\n".join(f"Filler line {i}." for i in range(300))
 one = api.post(f"{W}/cards", json={"type": types["Fixture type"], "title": "Pane card one",
-                                    "sections": [{"heading": "Filler", "body": FILLER}]}).json()["id"]
+                                    "body": [fixture_world.text_row("Filler", FILLER)]}).json()["id"]
 two = api.post(f"{W}/cards", json={"type": types["Fixture type"], "title": "Pane card two",
-                                    "sections": [{"heading": "Filler", "body": "short filler"}]}).json()["id"]
+                                    "body": [fixture_world.text_row("Filler", "short filler")]}).json()["id"]
 canvas = api.post(f"{W}/documents", json={"kind": "canvas", "title": "Placeholder board"}).json()["id"]
 CANVAS = f"{W}/documents/{canvas}"
 api.post(f"{CANVAS}/items", json={"cards": [{"card_id": two, "x": 0, "y": 0}]})
@@ -221,7 +221,7 @@ try:
         check("...says so in words", said("Moved Pane card two to position 1 of 2."))
         check("...the moved pane is active and focused", page.evaluate("worldbuilder.workspace.activePane.tabKey") == TWO and page.evaluate(FOCUS_IN, TWO))
         check("...nothing went into the text", page.evaluate(SECTION, ONE).endswith("Filler line 299.") and
-              api.get(f"{W}/cards/{one}").json()["card"]["sections"][0]["body"] == FILLER)
+              fixture_world.texts(api.get(f"{W}/cards/{one}").json()["card"])[0][1] == FILLER)
         check("...each pane keeps its width", widths() == before, f"{before} -> {widths()}")
         check("...the other pane keeps its scroll", page.evaluate(SCROLL, ONE) == top)
         check("...the tab bar's order is left alone", page.evaluate(TABS) == tabs)

@@ -113,6 +113,15 @@ def set_card_types(world_id: str, card_types: list[CardType]) -> World:
         return _save(world)
 
 
+def edit_templates(world_id: str, change) -> World:
+    """`change(templates)` edits the world's templates (spec 14) in place, under the world's lock."""
+    with world_lock(world_id):
+        world = get_world(world_id)
+        change(world.templates)
+        world.updated_at = utcnow()
+        return _save(world)
+
+
 def set_relation_types(world_id: str, relation_types: list[RelationType]) -> World:
     # Links name types by id and keep their text if a type is removed, so this
     # never touches cards: a removed type's links read as one-off relations.

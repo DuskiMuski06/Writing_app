@@ -28,10 +28,13 @@ import { registerKind } from "./index.js";
 import { showRelations } from "./relations.js";
 import { AppearsIn } from "../plan/appears.js";
 import { offerLinkUpdate } from "../manuscript/relink.js";
+import { BodyEditor } from "../blocks/body.js";
+import { saveTemplate } from "../blocks/templates.js";
+import { newBlock, newRow } from "../blocks/ops.js";
 import { WrittenIn } from "../manuscript/written.js";
 
-// Same shape the server generates: 10 lowercase hex characters.
-const newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+// A row holding one new, empty text block: what a new card starts with.
+export const newTextRow = () => newRow([newBlock("text")]);
 
 const RENAME_SETTLE = 1200;  // ms after a saved title or alias change before offering to update tags
 
@@ -591,7 +594,6 @@ class CardView {
     this.uid = uid("card-");
     this.session = null;
     this.alive = true;
-    this.sectionEls = new Map();  // section id -> { root, heading, body, up, down }
     this.pendingFocus = null;
 
     this.root = h("article", { class: "card-view", "aria-busy": "true" },
@@ -604,7 +606,7 @@ class CardView {
       if (this.namesEdited && this.session.status === "saved") this.checkRenamedTags();
     };
     // Other cards' titles show up in references and pickers.
-    this.onDocuments = () => { if (this.title) this.renderParts(false); };
+    this.onDocuments = () => { if (this.title) { this.renderParts(false); this.blocks.sync(null); } };
     ctx.store.addEventListener("documents", this.onDocuments);
     // Type and relation-type changes (from the type pages, or another window).
     this.onWorld = () => { if (this.title) this.renderParts(false); };
@@ -653,9 +655,10 @@ class CardView {
       placeholder: "Untitled",
       onChange: (text) => {
         this.noteNamesEdited();
+        this.showAliasOffer("");  // spec 15: the next title edit takes the offer away
         this.session.edit("title", text, this);
       },
-      onEnter: () => this.focusFirstSection(),
+      onEnter: () => this.blocks.focusFirst(),
     });
 
     this.typeButton = h("button", { type: "button", class: "type-badge", "aria-haspopup": "menu", "aria-expanded": "false" });
@@ -707,9 +710,7 @@ class CardView {
     this.links.timelines.before(this.appears.root);
     this.written = new WrittenIn(this);  // the manuscript: kept apart from the plan's "Appears in"
     this.appears.root.after(this.written.root);
-    this.sectionsEl = h("div", { class: "sections" });
-    this.addSection = h("button", { type: "button", class: "button ghost add-section" }, icon("plus", "icon small"), "Add section");
-    this.addSection.addEventListener("click", () => this.insertSection(this.card.sections.length));
+    this.blocks = new BodyEditor(this);
     this.stamp = h("p", { class: "card-stamp" });
 
     this.root.replaceChildren(
@@ -721,12 +722,15 @@ class CardView {
           this.tags.root,
           this.properties.root),
         this.image.root),
-      this.sectionsEl,
-      this.addSection,
+      this.blocks.el,
       this.gallery.root,
       this.links.root,
       this.stamp,
     );
+    this.aliasOffer = h("button", { type: "button", class: "alias-offer", hidden: true, title: "Add as alias" });
+    this.aliasOffer.addEventListener("click", () => this.useAliasOffer());
+    this.aliases.root.after(this.aliasOffer);
+    this.buildSticky();
     this.update("server");
     if (this.pendingFocus) this.focus(this.pendingFocus);
     this.settled = this.names();
@@ -761,6 +765,13 @@ class CardView {
     if (before.title === after.title && JSON.stringify(before.aliases) === JSON.stringify(after.aliases)) return;
     // Links in chapters that reached the card by an old name: offered, never done on its own.
     offerLinkUpdate(this.ctx, { kind: "card", id: this.id, before, after: after.title });
+    // Spec 15: the old title, offered as an alias (not an empty or default name,
+    // the new title, or an alias already, all ignoring case).
+    const old = (before.title || "").trim();
+    const fold = (text) => text.trim().toLocaleLowerCase();
+    const aliasable = before.title !== after.title && old && !/^untitled\b/i.test(old)
+      && fold(old) !== fold(after.title || "") && !after.aliases.some((a) => fold(a) === fold(old));
+    if (before.title !== after.title) this.showAliasOffer(aliasable ? old : "");
     const { store } = this.ctx;
     const cards = [...store.documents.values()].filter((doc) => doc.kind === "card");
     const was = new TagResolver(cards.map((doc) => (doc.id === this.id ? { ...doc, ...before } : doc)));
@@ -777,12 +788,69 @@ class CardView {
         lost.set(key, entry);
       }
     }
+    this.aliasResolves = [];  // the offers adding the old title as an alias makes unnecessary
     for (const entry of lost.values()) {
       const n = entry.cards.size;
-      this.ctx.notify(`${n === 1 ? "1 card is" : `${n} cards are`} tagged “${entry.shown}”. Update ${n === 1 ? "it" : "them"} to “${after.title}”?`, {
+      const toast = this.ctx.notify(`${n === 1 ? "1 card is" : `${n} cards are`} tagged “${entry.shown}”. Update ${n === 1 ? "it" : "them"} to “${after.title}”?`, {
         action: "Update", icon: "hash", run: () => this.retag([...entry.spellings], after.title, n),
       });
+      // A tag the old title names again once it's an alias: using the chip takes this offer away.
+      if (aliasable && [...entry.spellings].some((t) => tagKey(t) === tagKey(old))) this.aliasResolves.push(toast);
     }
+  }
+
+  showAliasOffer(old) {
+    if (!this.aliasOffer) return;
+    this.aliasOffer.hidden = !old;
+    this.aliasOffer.dataset.old = old;
+    if (!old) return;
+    this.aliasOffer.replaceChildren(icon("plus", "icon small"), h("span", {}, old));
+    this.aliasOffer.setAttribute("aria-label", `Add the old title, ${old}, as an alias`);
+  }
+
+  useAliasOffer() {
+    const old = this.aliasOffer.dataset.old;
+    if (!old) return;
+    const aliases = [...(this.card.aliases || [])];
+    if (!aliases.some((a) => a.toLocaleLowerCase() === old.toLocaleLowerCase())) aliases.push(old);
+    this.session.edit("aliases", aliases, this, { immediate: true });
+    this.settled = { ...this.names(), aliases };  // not a rename of its own: no tag offer for it
+    this.showAliasOffer("");
+    for (const toast of this.aliasResolves || []) toast?.remove?.();  // spec 15: those tags name the card again
+    this.aliasResolves = [];
+    this.update(this);
+    announce(`Added ${old} as an alias.`);
+    this.title.focus();
+  }
+
+  // Spec 16: once the title has scrolled out of the pane, the pane's bar shows the
+  // card's type icon and title; clicking it goes back to the top. The bar keeps
+  // its height.
+  buildSticky() {
+    const pane = this.ctx.pane;
+    if (!pane?.bar || !pane.scroll || !pane.title) return;
+    this.sticky = h("button", { type: "button", class: "pane-sticky", hidden: true, title: "Back to the top" });
+    this.sticky.addEventListener("click", () => {
+      pane.scroll.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      this.title.focus({ preventScroll: true });
+    });
+    pane.title.after(this.sticky);
+    const heading = this.root.querySelector(".card-title");
+    this.stickyObserver = new IntersectionObserver(([entry]) => {
+      // Above the pane's top (scrolled past), not merely out of a hidden pane.
+      const away = !entry.isIntersecting && entry.boundingClientRect.height > 0 && entry.boundingClientRect.bottom <= (entry.rootBounds?.top ?? 0) + 1;
+      this.sticky.hidden = !away;
+      pane.bar.classList.toggle("has-sticky", away);
+    }, { root: pane.scroll, threshold: 0 });
+    if (heading) this.stickyObserver.observe(heading);
+  }
+
+  drawSticky(card, type) {
+    if (!this.sticky) return;
+    const title = card.title || "Untitled";
+    for (const [k, v] of Object.entries(toneStyle(type))) this.sticky.style.setProperty(k, v);
+    this.sticky.replaceChildren(h("span", { class: "pane-sticky-icon" }, typeIcon(type, "icon small")), h("span", { class: "pane-sticky-title" }, title));
+    this.sticky.setAttribute("aria-label", `${title}: back to the top of the card`);
   }
 
   // The F1 tag manager's rename: card by card under each card's lock, failures
@@ -824,7 +892,7 @@ class CardView {
       setText(el, text);
     };
     if (origin !== this) apply(this.title, card.title);
-    this.syncSections(card.sections, origin !== this ? apply : null);
+    this.blocks.sync(origin !== this ? apply : null);
     this.renderParts(ownEcho);
   }
 
@@ -843,6 +911,7 @@ class CardView {
     this.eyeButton.replaceChildren(icon(visible ? "eye" : "eye-off", "icon small"));
 
     this.aliases.update(card.aliases);
+    this.drawSticky(card, type);
     this.tags.update(card.tags);
     this.properties.update(card, type, ownEcho);
     this.image.update(card, type);
@@ -890,140 +959,6 @@ class CardView {
     });
   }
 
-  // --- sections ---
-
-  sectionElement(section) {
-    const heading = makeEditable(h("span", { class: "section-heading-text" }), {
-      label: "Section heading",
-      placeholder: "Heading",
-      onChange: (text) => this.editSection(section.id, { heading: text }),
-      onEnter: () => focusStart(body),
-    });
-    const body = makeEditable(h("div", { class: "section-body" }), {
-      multiline: true,
-      label: "Section text",
-      placeholder: "Write here…",
-      onChange: (text) => this.editSection(section.id, { body: text }),
-    });
-    detectWords(body, { card: this.id });  // dictionary words, and other cards' names, are marked
-    const up = iconButton("arrow-up", "Move section up", { class: "icon-button section-tool" });
-    const down = iconButton("arrow-down", "Move section down", { class: "icon-button section-tool" });
-    const remove = iconButton("trash", "Delete section", { class: "icon-button section-tool" });
-    up.addEventListener("click", () => this.moveSection(section.id, -1, up));
-    down.addEventListener("click", () => this.moveSection(section.id, 1, down));
-    remove.addEventListener("click", () => this.deleteSection(section.id));
-
-    const root = h("section", { class: "card-section", dataset: { id: section.id } },
-      h("div", { class: "section-head" },
-        h("h2", { class: "section-heading" }, heading),
-        h("div", { class: "section-tools", role: "group", "aria-label": "Section" }, up, down, remove)),
-      body);
-    const parts = { root, heading, body, up, down };
-    setText(heading, section.heading);
-    setText(body, section.body);
-    return parts;
-  }
-
-  syncSections(sections, apply) {
-    const keep = new Set(sections.map((s) => s.id));
-    for (const [id, parts] of this.sectionEls) {
-      if (!keep.has(id)) {
-        parts.root.remove();
-        this.sectionEls.delete(id);
-      }
-    }
-    sections.forEach((section, index) => {
-      let parts = this.sectionEls.get(section.id);
-      if (!parts) {
-        parts = this.sectionElement(section);
-        this.sectionEls.set(section.id, parts);
-      } else if (apply) {
-        apply(parts.heading, section.heading);
-        apply(parts.body, section.body);
-      }
-      // Only move nodes that are out of place: moving a node drops its focus.
-      if (this.sectionsEl.children[index] !== parts.root) {
-        this.sectionsEl.insertBefore(parts.root, this.sectionsEl.children[index] || null);
-      }
-      // Once it's in the page: the engine forgets what isn't connected, and the
-      // section's body has just been watched, which would have forgotten this.
-      if (!parts.headingWatched) {
-        parts.headingWatched = true;
-        detectWords(parts.heading, { card: this.id, shortField: true });
-      }
-      parts.up.disabled = index === 0;
-      parts.down.disabled = index === sections.length - 1;
-    });
-    this.root.classList.toggle("has-no-sections", !sections.length);
-  }
-
-  sectionsCopy() {
-    return this.card.sections.map((section) => ({ ...section }));
-  }
-
-  editSection(id, change) {
-    const sections = this.sectionsCopy();
-    const section = sections.find((s) => s.id === id);
-    if (!section) return;
-    Object.assign(section, change);
-    this.session.edit("sections", sections, this);
-  }
-
-  insertSection(index) {
-    const sections = this.sectionsCopy();
-    const section = { id: newId(), heading: "", body: "" };
-    sections.splice(index, 0, section);
-    this.session.edit("sections", sections, this);
-    this.syncSections(this.card.sections, null);
-    this.sectionEls.get(section.id)?.heading.focus();
-  }
-
-  moveSection(id, delta, button) {
-    const sections = this.sectionsCopy();
-    const from = sections.findIndex((s) => s.id === id);
-    const to = from + delta;
-    if (from < 0 || to < 0 || to >= sections.length) return;
-    sections.splice(to, 0, ...sections.splice(from, 1));
-    this.session.edit("sections", sections, this, { immediate: true });
-    this.syncSections(this.card.sections, null);
-    // Keep focus on the control that moved, unless it's now disabled at an end.
-    const parts = this.sectionEls.get(id);
-    (button.disabled ? (delta < 0 ? parts.down : parts.up) : button).focus();
-    announce(`Section moved ${delta < 0 ? "up" : "down"}.`);
-  }
-
-  deleteSection(id) {
-    const sections = this.sectionsCopy();
-    const index = sections.findIndex((s) => s.id === id);
-    if (index < 0) return;
-    const [removed] = sections.splice(index, 1);
-    this.session.edit("sections", sections, this, { immediate: true });
-    this.syncSections(this.card.sections, null);
-    const next = this.card.sections[Math.min(index, this.card.sections.length - 1)];
-    if (next) this.sectionEls.get(next.id)?.heading.focus();
-    else this.addSection.focus();
-
-    const hasContent = removed.heading.trim() || removed.body.trim();
-    if (hasContent) {
-      this.ctx.notify(`Deleted section “${removed.heading || "Untitled"}”.`, {
-        action: "Undo",
-        run: () => {
-          const restored = this.sectionsCopy();
-          restored.splice(Math.min(index, restored.length), 0, removed);
-          this.session.edit("sections", restored, this, { immediate: true });
-          this.syncSections(this.card.sections, null);
-          this.sectionEls.get(removed.id)?.heading.focus();
-        },
-      });
-    }
-  }
-
-  focusFirstSection() {
-    const first = this.card.sections[0];
-    if (first) focusStart(this.sectionEls.get(first.id).body);
-    else this.insertSection(0);
-  }
-
   // --- view interface ---
 
   focus(mode = "title") {
@@ -1038,6 +973,9 @@ class CardView {
 
   destroy() {
     this.alive = false;
+    this.stickyObserver?.disconnect();
+    this.sticky?.remove();
+    this.ctx.pane?.bar?.classList.remove("has-sticky");
     this.ctx.store.removeEventListener("documents", this.onDocuments);
     this.ctx.store.removeEventListener("world", this.onWorld);
     this.ctx.store.removeEventListener("document", this.onDocument);
@@ -1046,6 +984,7 @@ class CardView {
     this.appears?.destroy();
     this.written?.destroy();
     this.gallery?.destroy();
+    this.blocks?.destroy();
     clearTimeout(this.renameTimer);
     if (this.session) {
       this.session.removeEventListener("change", this.onChange);
@@ -1068,7 +1007,7 @@ function create(ctx, anchor) {
     onSelect: async () => {
       try {
         const card = await api.post(urls.cards(ctx.store.worldId), {
-          type: type.id, title: `Untitled ${type.name}`, sections: [{ heading: "", body: "" }],
+          type: type.id, title: `Untitled ${type.name}`, body: [newTextRow()],
         });
         await ctx.store.refreshDocuments();
         ctx.open("card", card.id, { focus: "select-title" });
@@ -1089,6 +1028,7 @@ function menuItems(id, ctx) {
     { label: "Version history…", icon: "restore", onSelect: () => openHistory(ctx, { kind: "card", id, title: store.getDoc("card", id)?.title }) },
     { label: "Export as Markdown", icon: "download", onSelect: () => exportItem(ctx, "card", id, store.getDoc("card", id)?.title || "card") },
     { label: "Print…", icon: "file", onSelect: () => printItem(ctx, "card", id, store.getDoc("card", id)?.title || "card") },
+    { label: "Save as template…", icon: "file", onSelect: () => saveTemplate(ctx, id) },
     {
       label: "Duplicate card", icon: "copy",
       onSelect: async () => {

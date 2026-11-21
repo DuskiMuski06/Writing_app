@@ -41,7 +41,7 @@ const OPS = {
 const KIND_OPS = {
   text: ["contains", "equals"], longtext: ["contains", "equals"],
   select: ["is", "is_any", "is_not"], multiselect: ["is", "is_any", "is_not"],
-  boolean: ["is"], number: ["eq", "lt", "gt"], card_ref: ["is", "is_type"], date: [], world_date: [],
+  boolean: ["is"], number: ["eq", "lt", "gt"], card_ref: ["is", "is_type"], card_refs: ["is", "is_type"], date: [], world_date: [],
 };
 const ANY_KIND = ["empty", "not_empty"];
 const SORTS = { title: "Title", updated: "Recently updated", type: "Type", created: "Recently created" };
@@ -388,7 +388,7 @@ class FilterView {
       opSelect.addEventListener("change", () => {
         const wasList = cond.op === "is_any";
         cond.op = opSelect.value;
-        if (ANY_KIND.includes(cond.op) || wasList !== (cond.op === "is_any") || cond.op === "is_type" || field.kind === "card_ref") cond.value = null;
+        if (ANY_KIND.includes(cond.op) || wasList !== (cond.op === "is_any") || cond.op === "is_type" || (field.kind === "card_ref" || field.kind === "card_refs")) cond.value = null;
         this.changed({ rerender: true });
       });
       parts.push(opSelect);
@@ -437,10 +437,10 @@ class FilterView {
     if (field.kind === "select" || field.kind === "multiselect") {
       return choose((field.options || []).map((o) => [o, o]), cond.value);
     }
-    if (field.kind === "card_ref" && cond.op === "is_type") {
+    if ((field.kind === "card_ref" || field.kind === "card_refs") && cond.op === "is_type") {
       return choose((this.store.world?.card_types || []).map((t) => [t.id, t.name]), cond.value);
     }
-    if (field.kind === "card_ref") {
+    if ((field.kind === "card_ref" || field.kind === "card_refs")) {
       const refTypes = field.ref_types || [];
       const cards = [...this.store.documents.values()]
         .filter((d) => d.kind === "card" && (!refTypes.length || refTypes.includes(d.type)))

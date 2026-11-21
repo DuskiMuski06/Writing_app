@@ -93,7 +93,8 @@ def _prose(rng: random.Random, size: int, names: list[str], spellings: list[str]
 
 def build(data_dir: Path, seed: int = 7, cards: int = CARDS) -> str:
     """Write the world into data_dir and return its id."""
-    from app.models import Card, CustomProperty, Link, Section, new_id
+    from app.models import Card, CustomProperty, Link, new_id
+    from app.schema_upgrade import section_row
     from app.storage import cards as card_store
     from app.storage import docs as doc_store
     from app.storage import folders as folder_store
@@ -155,12 +156,12 @@ def build(data_dir: Path, seed: int = 7, cards: int = CARDS) -> str:
             if tag not in tags:
                 tags.append(tag)
         size = sizes[i]
-        sections = [Section(heading="Overview", body=_prose(rng, size // 2, mentionable, spellings))]
+        sections = [{"heading": "Overview", "body": _prose(rng, size // 2, mentionable, spellings)}]
         if size > 200:
-            sections.append(Section(heading=_word(rng).capitalize(), body=_prose(rng, size - size // 2, mentionable, spellings)))
+            sections.append({"heading": _word(rng).capitalize(), "body": _prose(rng, size - size // 2, mentionable, spellings)})
         card_type = rng.choice(types)
         card = Card(
-            id=ids[i], type=card_type, title=title, sections=sections,
+            id=ids[i], type=card_type, title=title, body=[section_row(s) for s in sections],
             aliases=aliases.get(i, []), tags=tags, folder_id=rng.choice(folders) if rng.random() < 0.3 else "",
             visible=rng.random() > 0.1,
             fields={"role": _word(rng)} if card_type == "character" else {},
@@ -244,7 +245,7 @@ def build(data_dir: Path, seed: int = 7, cards: int = CARDS) -> str:
         if rng.random() < 0.7:
             fields[died] = {"era": "year", "year": birth + rng.randint(20, 90)}
         card = Card(id=new_id("person"), type=person.id, title=_name(rng, taken), fields=fields,
-                    sections=[Section(heading="Overview", body=_sentence(rng, [], []))])
+                    body=[section_row({"heading": "Overview", "body": _sentence(rng, [], [])})])
         card_store.save_card(w, card)
         people.append(card.id)
     big = doc_store.create_doc(w, "timeline", "Timeline Large", {})

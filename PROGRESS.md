@@ -6166,6 +6166,15 @@ There was no single table before: each job's brief carried its own. This one cov
 | `static/js/map/political.js`, `map/positions.js` (new, Phase 6) | `test_map_keyframes_js` (new; `tests/js/map_political_test.mjs`, `map_positions_test.mjs`; the case table) | `map5_timeline` | `map_speed` (scrub) |
 | `static/js/map/timeline.js` (new, Phase 6); `map/view.js`, `map/editor.js` (Terrain / Territory, territory undo), `map/renderer.js` (the territory layer), `map/model.js`, `map/placing.js`, `map/session.js` (the keyframe in "saved"), `workspace.css` (the bar) | `test_map_js` (the session) | `map5_timeline`, `map0_styles` (the bar and Territory in all four styles), `s5_overlays` (the overlays it reads) | `map_speed` |
 | `static/js/map/export.js` (new, Phase 7: the PNG writer and the map's picture in strips); `map/view.js` (Export picture…), `workspace.css` (the dialog) | `test_map_export_js` (new; `tests/js/map_export_test.mjs`, which decodes the PNG itself) | `map6_export` (new), `map0_styles` (the dialog in all four styles) | |
+| `models.py` (`Row`, `Block`, typed `CustomProperty`, `property_columns`, `Template`), `schema_upgrade.py` (card schema 3), `migrations.py` (§22) | `test_card_blocks`, `test_migration`, `test_props`, `test_subtypes`; `tests/cb_parity.py` (a script, not pytest: `master` against the branch on a copy of the synthetic world) | `cards_regress`, `draft_echo` | `cb_speed` |
+| `validation.py` (`clean_body`, `media_refs_allowed`, typed properties), `convert.py` (new), `static/js/convert.js` (new) (§22) | `test_card_blocks`, `test_convert` (+ `tests/js/convert_test.mjs`), `test_media_images` | `cb2_properties` | |
+| `cardtext.py`, `static/js/cardtext.js` (new: every reader of a card's text), `search.py`, `mentions.py`, `filters.py`, `export.py`, `storage/history.py`, `restore.js`, `history.js` (§22) | `test_card_blocks_js` (+ `cardtext_test.mjs`), `test_search`, `test_mentions`, `test_filters`, `test_export`, `test_history`, `test_restore` | `f3_search`, `f4_mentions`, `f5_marks`, `b4_history`, `b5_export` | `perf_search`, `perf_mentions`, `perf_history` |
+| `cardrefs.py`, `static/js/cardrefs.js`, `routes/properties.py`, `storage/props.py`, `properties.js`, `proppopover.js`, `pickers.js`, `popover.js` (new; spec 1-6) | `test_props`, `test_subtypes`, `test_card_api` | `cb2_properties` (all six styles once) | |
+| `static/js/blocks/ops.js` (new) | `test_block_ops` (+ `tests/js/blockops_test.mjs`) | `cb3_blocks` | |
+| `static/js/blocks/body.js`, `kinds.js`, `popmenu.js`, `clipboard.js`, `kinds/block.js` (new; spec 7-11), `kinds/card.js` | none: they need a page | `cb3_blocks` (all six styles once), `cards_regress`, `draft_echo`, `b4_history`, `f5_marks` | `cb_speed` |
+| `static/js/blocks/media.js`, `blocks/assets.js` (new; spec 12), `gallery.js` (`openImageViewer`), `storage/images.py` (`copy_image`, `world_images`) | `test_media_images` | `cb4_media` (all six styles once), `p1_gallery` | |
+| `static/js/blocks/embed.js` (new; spec 13); the embed mode of `kinds/canvas.js`, `kinds/timeline.js`, `timeline_axis.js`, `kinds/relations.js`, `map/view.js`, `map/session.js` (`watchOnly`); `api.js` (`readsWith`) | `test_map_js` (the session) | `cb5_embeds` (all six styles once), `p2_notes`, `s4_timeline`, `f6_graph`, `map1_open` | `cb5_speed` (a card with 3 embeds and 20 blocks, against `master`) |
+| `card_templates.py`, `static/js/blocks/templates.js` (new; spec 14), `kinds/card.js` (the old title as an alias, spec 15; the sticky header, spec 16), `storage/worlds.py` (`edit_templates`), `documents.py` (`templates` in the workspace) | `test_card_templates` | `cb6_cards` (all six styles once) | |
 
 ### Phase 1: baseline (before any change, 2026-11-12)
 Measured on the code at `4674f56`, served from a git worktree, on scratch data: a copy of the worlds folder plus the synthetic world (2,012 cards; built once this job, 73 s with its manuscript, kept and copied). Headless Edge, mains power. Two gaps were filled first, as the plan said: nothing measured the sidebar (new script `tests/browser/pf1_speed.py`), and `f6_speed` reported a graph of 0 cards. **`f6_speed`'s fault:** a layout of more than 100 cards shows its progress in the message box, and the script took that box for a finished drawing. It now waits for the drawing, and also pans at 100% zoom.
@@ -7058,3 +7067,205 @@ Run once, in the background, on fresh scratch data (a copy of the worlds folder 
 - Coins reads close to a common "database" icon.
 - `b3_lastworld` may race on its third step.
 - The four speed scripts above name one kept world; a runner for the full tier isn't kept in the repo.
+
+## 22. The card editor: typed properties, blocks, media, embeds, templates (branch `card-blocks`)
+
+### Brief
+`docs/card-editor-spec.md`, features 1-16, in the order of its Part D:
+- typed properties (1-6);
+- a card body of rows of blocks replacing sections (7-11);
+- media blocks (12) and embedded documents (13);
+- templates (14), the old title offered as an alias (15) and a sticky card header (16).
+
+The branch starts from `master` with maps-performance and forest-styles merged (`13fa4df`).
+
+The non-negotiables:
+- every card migrates with identical text and nothing is dropped silently;
+- every reader of `sections` and `card_ref` moved to the new helpers before any new UI;
+- no writing content anywhere: no example text, prompts or suggested headings.
+
+### The user's decisions
+- **Untitled sections:** a section with an empty heading migrates with its title hidden (`show_title: false`). On the user's own worlds that is **11 of 17 cards** (hsad 5 of 5, kalud-416740 6 of 11, kalud-f42ae5 0 of 1), counted read-only.
+- **Dictionary words** keep `Word.sections`: only card bodies became blocks.
+- **Speed:** compared with `master`, alternately, on copies of the synthetic world only, once and outside the test budget. Phase 1 recorded `master`'s parity output before any change.
+- **Labels:** an untitled text block is labelled "Text" in Search and Mentioned in. The label changed; no data or ids did.
+- **Embed speed:** embeds cancel their own reads when taken down. Of the back-to-back speed case, only what's over 10% is accepted, with the 400 ms probe as the evidence (see Measured).
+- **Agreed choices:** the choices listed in each phase report were accepted as listed (below).
+
+| Phase | Commit | Status |
+|---|---|---|
+| 1. Data model and migrations; every reader moved | `9636380` | done |
+| 2. The property screens (1-6) | `9257c1e` | done |
+| 3. The block editor (7-11) | `cb714eb` | done |
+| (between) "Text" for untitled text blocks | `8ec452b` | done |
+| 4. Media blocks and the asset browser (12) | `0582cbd` | done |
+| 5. Embedded documents (13) | `63a1d9c`, `9aa8fe1`, `c72147a` | done |
+| 6. Templates, the old title as an alias, the sticky header (14-16) | `ff79a75` | done |
+| 7. Docs, this section, the full tier | this commit | done 2026-11-21 |
+
+### As built
+
+**Data (Phase 1)**
+- **Card schema 3.**
+  - `Card.body` holds rows: `{id, blocks (1-3), widths}`.
+  - Each block is `{id, kind, title, show_title, title_size, collapsed, data}`.
+  - A section became one row holding one text block, with the same id.
+  - A block of a kind this version doesn't know is kept exactly as it is and drawn as "Unknown block".
+  - `clean_body` checks rows of at most 3 blocks, each at least 0.2 wide, and keeps 4 decimals of width.
+- **Properties are typed** like a type's fields (`CustomProperty`), sit in two columns (`property_columns`), and reference properties hold several cards (`card_refs`). Card types have subtypes.
+- **One reader of a card's text:** `cardtext.py` / `cardtext.js` give text in reading order, with the block it came from. Search, mentions, filters, export, history, restore and the graph all read through it.
+
+**The property screens (Phase 2)**
+- Add any kind of property on a card.
+- Rename, retype (`convert.py`/`convert.js`, with warnings when values won't convert) or delete it from its label.
+- Reference chips with a searchable picker and "Create <type>".
+- Select options made, coloured, renamed and removed while filling in.
+- Two columns, moved by mouse and keyboard.
+
+**The block editor (Phase 3; `static/js/blocks/`)**
+- **Kinds:** text, note (a tone, or none), stats (rows; a numeric max draws a bar), conversation (each line's speaker a card or a name; Enter takes turns).
+- **Rows:**
+  - up to 3 blocks side by side;
+  - dividers snap at 1/3, 1/2 and 2/3, double-click evens them, and the arrow keys step 5%;
+  - rows stack under 640px.
+- **The handle:** drag a block onto another's edge, Alt+arrows to move, Ctrl+C / Ctrl+V.
+- **The block menu:** Open in panel (a `block` pane kind, edited live through the card's session), Add block ▸, Move, Hide/Show title bar, Title size ▸, Tone ▸, Copy, Paste, and Delete with Undo.
+- **The quick-add bar:** whatever doesn't fit goes behind More.
+
+**Media (Phase 4)**
+- **Display:** one picture, or a grid of at most 2 columns when narrow and 3 when wide, with captions edited in place.
+- **The asset browser:** This card, This world (by card, with a search), Upload, and a drop onto the block.
+- **No picture is shared between cards:**
+  - Another card's picture is copied into this card's folder under a new id.
+  - An identical file this card already holds (same content hash) is used instead.
+  - Tests check this through delete, the trash, a duplicated card, export and backups.
+- **A block's picture deleted from the gallery** stays named in the block, shows as "No longer on this card", and the card still saves. It shows again when restored from the trash, or after the gallery's Undo.
+
+**Embeds (Phase 5)**
+- **Reading only:** a canvas, timeline, relation tree or map in a block is drawn by its own view in an `embed` mode. A press pans; nothing is moved, added or edited.
+  - The view and height are saved in the block, not in the document.
+  - The map embed's session is `watchOnly`, so it never takes editing from a pane.
+- **When views are built:** only when the block is near the screen, after the card has painted (two frames, then 200 ms, then an idle moment).
+- **When views are taken down:** 30 s after scrolling away, at once when hidden. Their own reads still on their way are cancelled (`api.readsWith`).
+- **Inert until clicked:** Escape or a click outside makes the embed inert again.
+- **Opening the document:** "↗" opens it in its own tab, and "Open in full view" opens it beside the card.
+- **Adding one:** a picker with "New <kind>" (untitled, in the card's folder). A deleted document shows "Missing <kind>" with Remove block.
+
+**Templates, alias, header (Phase 6)**
+- **Templates** (`card_templates.py`, `blocks/templates.js`, stored in `world.templates`) hold structure only:
+  - Kept: which fields show and where, the custom properties' shapes, the blocks with their titles and settings, and stat labels.
+  - Emptied: text, values, lines, pictures and embedded document ids.
+  - Left out: blocks of unknown kinds, and the user is told how many.
+- **Using templates:**
+  - Saved from the card's ⋯ menu.
+  - Applied from the bar's Templates, adding only, with one-step Undo.
+  - Renamed, deleted and marked "Use for new cards" (one per type) in Manage templates.
+  - An empty card shows its type's templates and Freeform under "Get started with".
+- **The old title as an alias:** after a rename settles, "+ <old title>" is offered. Not for an empty or "Untitled…" name, the new title, or an existing alias, ignoring case. The existing offer to update tags still shows. Once the chip is used, the offers it made unnecessary (tags the old title names again) are taken away.
+- **The sticky header:** once the title has scrolled away, the pane's bar shows the type icon and title at the bar's own height. Clicking it goes back to the top.
+
+### Deviations from the spec, and why (all reported at their phase)
+- **"Hide captions"** where the spec says "Remove caption": nothing is deleted.
+- **Captions:** a picture added to a block starts with an empty caption; the gallery's caption isn't copied.
+- **The main image:** copies follow the upload rule, so the first picture on a card without a main image becomes it.
+- **An embed's title** is copied from the document when it's embedded, so a later rename of the document doesn't change it.
+- **Stats in a template** keep their labels as structure; their values are emptied.
+- **The sticky header with split panes** shows only the type icon (a way back to the top) beside the pane's title. The title is the handle a pane is dragged by, and it already shows the card's name. With one pane, the header shows the icon and the title.
+- **The block editor:** Undo after every delete, Move left/right for blocks sharing a row, a collapsed block keeps its title bar, and stats take a tone. Paste reads the system clipboard only where it is already allowed; otherwise it uses the app's own copy.
+
+### Measured
+- **Phase 5, opening a card with 3 embeds and 20 blocks (`cb5_speed.py`):** the branch's card is the same 17 text blocks as master's 17 sections, plus a canvas (on screen), a timeline and a map. 20 rounds, alternated, on fresh copies of the synthetic world, on the final code with cancelling:
+
+  | Pass | Master | Branch | Ratio |
+  |---|---|---|---|
+  | Master's page first | 104.1 ms | 137.8 ms | 1.32 |
+  | Branch's page first | 116.2 ms | 118.5 ms | 1.02 |
+  | Branch without embeds vs with | 34.6 ms | 43.4 ms | 1.25 |
+
+  - **Why it's over:** this script opens the next card as soon as the embed is built. The view built about 250 ms after the previous open is still in work when the next open runs.
+  - **With a 400 ms pause between opens** (`embed_probe`, final code): no difference, 37.2 ms without embeds against 36.4 ms with them to the second frame.
+  - **Accepted:** by the user's rule, back to back only.
+- **Earlier runs:**
+  - Before building after paint: 1.22 / 1.12 / 1.67.
+  - After it, before cancelling: 1.20 / 1.17 / 1.18.
+- **`map1_open`:** the 4,096-cell map's first frame comes at about 1,500 ms on this machine on master too (1,505 and 1,490 ms in two runs), against older notes of about 800 ms. The branch measured 1,419 to 1,587 ms. The limit is 1,500.
+
+### Hand checks
+Section 58 of `docs/manual-test-checklist.md`, 58.1 to 58.32: only the user can confirm these.
+
+### Left for later
+- **`.ref-chip-open`** isn't disabled for a card that's gone.
+- **`.picker-create`** uses `--accent`.
+- **The view isn't closed off:** a relation tree embedded in a block still recentres when a card in it is clicked. That only changes what the block shows; nothing is saved.
+- **Edge checks:**
+  - `p1_gallery` can open a tile's menu before a reorder is drawn (78 of 78 alone).
+  - `map1_open`'s 1,500 ms limit sits at this machine's speed today.
+
+### The full tier (2026-11-21)
+
+**Setup:**
+- Run once, in the background, on a copy of the kept synthetic world only (`synthetic-large-world-6e9b16`, with its manuscript and the 4,096 map). The previous runner also copied the real `data/worlds`; this one doesn't.
+- Drawings were compared with `master` (`13fa4df`).
+- `f6_limit` was included, because `kinds/relations.js` changed.
+- **4,048 s**, plus 186 s of reruns.
+
+| Part | Time | Result |
+|---|---|---|
+| Old drawings against `master`: `s4_oldtimeline`, `s5_toolbar`, `f6_oldtree` | ~3 min | Identical |
+| All of pytest, the slow ones included | 503 s | **1,374 passed** |
+| 71 Edge checks (every check in `tests/browser`, `cb2`–`cb6` and `f6_limit` included) | 2,158 s | 67 first time; 4 stopped (below), all passing on one rerun |
+| 21 speed scripts, and the card-blocks comparison with `master` (`cb_speed`, 4 passes) | 1,304 s | All met but `e_speed` (met on one rerun) and `cb_speed` (below) |
+
+**What stopped, and what it was:**
+- **`d4`:** the link-picker step, which is on the known-flaky list. 50 of 50 rerun once.
+- **`f4_mentions`:** a real mistake, fixed. Phase 6 hid the "Update tags" offer whenever the alias chip was offered. Now both show, and using the chip takes the offer away. 37 of 37 rerun, and `cb6_cards` checks it (28 of 28 in the tier).
+- **`pa1_move`, 50 of 60:** a real regression, fixed.
+  - The sticky header hid the pane's title, which is also the handle a split pane is dragged by.
+  - With split panes, the title now stays and the header shows only the type icon beside it.
+  - 60 of 60 rerun.
+- **`cb3_blocks`:** a race in the check. The bar folds its buttons just after the card opens, and the check clicked before that. 74 of 74 rerun.
+- **`e_speed`** (typing in a chapter, which this job doesn't touch): the no-markers p95 was 2.9 ms over the old code, against 2 allowed. Met on one rerun.
+
+**`cb_speed`, opening a card, `master` against the branch, 20 rounds a pass:**
+
+| Pass | Open | Card data in | Then drawn | Save |
+|---|---|---|---|---|
+| Master's page first | 94.3 → 111.2 ms (1.18) | 1.29 | 28.3 → 37.0 ms (1.31) | 1.20 |
+| Branch's page first | 69.1 → 72.6 ms (1.05) | 0.81 | 27.1 → 32.2 ms (1.19) | 1.10 |
+| Branch against itself | 75.0 → 81.9 ms (1.09) | 1.50 | 37.0 → 37.3 ms (1.01) | 0.94 |
+| Master's page first, again | 70.7 → 88.6 ms (1.25) | 1.34 | 30.1 → 36.7 ms (1.22) | 1.03 |
+
+- **The server part is noise:** the branch against itself swings to 1.50 on it.
+- **The drawing part is steady:** 1.19 to 1.31 against `master` and 1.01 against itself. After Phase 1 it was 0.96 and 0.92.
+- **The reason:** drawing a card grew by about 6 to 9 ms in Phases 2–6, with the property screens, the block frames and the bar of eleven buttons.
+- **A likely fix, not made:** the bar fits itself by hiding one button at a time and re-measuring after each. Measuring every button once would cut that to a single layout.
+- **Typing to saved and saving** are unchanged.
+
+### Tests in this job's phases (time against the budget)
+
+| Phase | Tests | Budget |
+|---|---|---|
+| 1 | about 10 min, approved | 8 min |
+| 2 | about 6 min, approved | 5 min |
+| 3 | 11.1 min, approved | 8 min |
+| 4 | 3.7 min (the fast tier moved to Phase 5, as the user chose) | 5 min |
+| 5 | 10.5 min, approved | 5 min, plus Phase 4's fast tier |
+| Follow-ups to 5 (cancelling, the gallery Undo check, the `map1_open` comparison) | about 3 min | — |
+| 6 | 3.7 min (its fast tier is covered by the full tier's whole pytest, with no code change between) | 5 min |
+| 7 | the full tier (4,048 s) and 186 s of reruns | — |
+
+Speed comparisons ran outside the budget, as agreed.
+
+### Final report
+
+**Done:** spec features 1–16 as built above, with the user's decisions. Every existing card migrates with identical text. Nothing in the app writes text into a card or a template.
+
+**Different from the spec, all reported at their phase:** listed under "Deviations from the spec". Two more came out of the full tier:
+- the tag offer now stays beside the alias chip, and using the chip takes it away;
+- with split panes, the sticky header is only the type icon.
+
+**Speed:**
+- **Embeds:** back to back only, over 10% and accepted. With a pause between opens, there is no difference.
+- **Card drawing:** about 6 to 9 ms slower than `master` (1.19 to 1.31), reported with its reason. The bar-fitting change above is the likely fix.
+
+**Left for later:** the list above, and the hand checks in section 58.

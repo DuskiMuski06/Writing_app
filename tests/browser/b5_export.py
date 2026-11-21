@@ -37,7 +37,7 @@ def check(name, ok, detail=""):
 
 
 card = api.post(f"{W}/cards", json={"type": types["Fixture type"], "title": "Exported",
-                                    "sections": [{"heading": "One", "body": "placeholder text"}]}).json()["id"]
+                                    "body": [fixture_world.text_row("One", "placeholder text")]}).json()["id"]
 hidden = api.post(f"{W}/cards", json={"type": types["Fixture type"], "title": "Kept back"}).json()["id"]
 api.patch(f"{W}/cards/{hidden}", json={"visible": False})
 plan = api.post(f"{W}/documents", json={"kind": "plan", "title": "A plan"}).json()["id"]

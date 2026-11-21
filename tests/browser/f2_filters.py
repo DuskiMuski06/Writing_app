@@ -14,6 +14,7 @@ from playwright.sync_api import sync_playwright
 shots = Path(sys.argv[1])
 big_world = sys.argv[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
+import fixture_world  # noqa: E402
 from probes import CONTRAST, FOCUS, UNNAMED  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
@@ -32,7 +33,7 @@ def card(title, type_="character", **extra):
     return api.post(f"{W}/cards", json={"type": type_, "title": title, **extra}).json()
 
 
-alpha = card("Alpha", tags=["Sea"], sections=[{"heading": "Notes", "body": "Once upon a quartz evening the tide turned."}])
+alpha = card("Alpha", tags=["Sea"], body=[fixture_world.text_row("Notes", "Once upon a quartz evening the tide turned.")])
 beta = card("Beta Quartz", tags=["Sea", "Lore"])
 gamma = card("Gamma", "place", tags=["Lore"])
 delta = card("Delta")

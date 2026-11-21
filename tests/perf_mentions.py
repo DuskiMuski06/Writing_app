@@ -38,7 +38,7 @@ def main(argv: list[str]) -> None:
     edits = []
     card = card_store.get_card(world, ids[0])
     for n in range(10):
-        card.sections[0].body += f" more {n}"
+        card.body[0].blocks[0].data["body"] += f" more {n}"
         card_store.save_card(world, card)
         start = time.perf_counter()
         mentions.index_for(world).for_card(ids[1])

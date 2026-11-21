@@ -676,8 +676,9 @@ def _readd(world_id: str, fragments: list[dict], item_id: str, word_ids: dict | 
 
 
 def _readd_one(world_id: str, f: dict, item_id: str, word_ids: dict) -> tuple[bool, str]:
+    from app import cardrefs
     from app.models import Link, WordRelation
-    from app.storage import cards, docs, lexicon
+    from app.storage import cards, docs, lexicon, worlds
     from app.storage.worlds import NotFound
     kind = f.get("type")
     if kind in ("card_link", "card_field"):
@@ -692,12 +693,10 @@ def _readd_one(world_id: str, f: dict, item_id: str, word_ids: dict) -> tuple[bo
                     return True, ""
                 holder.links.append(link)
             else:
-                current = holder.fields.get(f["field"], "")
-                if current == item_id:
-                    return True, ""
-                if current not in ("", None):
-                    return False, "it now holds another card, so it was left as it is"
-                holder.fields[f["field"]] = item_id
+                world = worlds.get_world(world_id)
+                done, why = cardrefs.put_back(holder, world.card_type(holder.type), f, item_id)
+                if not done:
+                    return False, why
             cards.save_card(world_id, holder)
             return True, ""
     if kind == "word_link":

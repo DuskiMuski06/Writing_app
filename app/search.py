@@ -36,7 +36,7 @@ import threading
 from dataclasses import dataclass, field as dc_field
 from typing import Any
 
-from app import canvases, manuscript_index, map_index, plans, textmatch
+from app import cardrefs, cardtext, canvases, manuscript_index, map_index, plans, textmatch
 from app.models import Card, Document, FieldKind, Word, World
 from app.storage import changes, docs as doc_store, lexicon as lexicon_store, paths, snapshot, worlds
 
@@ -84,21 +84,25 @@ def _entry(kind: str, id: str, title: str, fields: list[tuple[int, str, str]], u
 def _card_entry(card: Card, world: World) -> Entry:
     fields: list[tuple[int, str, str]] = [(ALIAS, "Alias", a) for a in card.aliases]
     fields += [(TAG, "Tag", t) for t in card.tags]
-    for section in card.sections:
-        if section.heading:
-            fields.append((HEADING, section.heading, section.heading))
-        fields.append((BODY, section.heading or "Section", section.body))
+    for part in cardtext.text_parts(card):
+        fields.append((HEADING if part.heading else BODY, part.label, part.text))
     card_type = world.card_type(card.type)
     for key, value in card.fields.items():
         definition = card_type.field(key) if card_type else None
-        if definition is not None and definition.kind in (FieldKind.CARD_REF, FieldKind.WORLD_DATE):
+        if definition is not None and definition.kind in (FieldKind.CARD_REF, FieldKind.CARD_REFS, FieldKind.WORLD_DATE):
             continue
         if isinstance(value, bool) or value is None or isinstance(value, dict):
             continue
         text = ", ".join(str(v) for v in value) if isinstance(value, list) else str(value)
         fields.append((BODY, definition.label if definition else key, text))
     for prop in card.custom_properties:
-        fields.append((BODY, prop.label or "Property", f"{prop.label} {prop.value}".strip()))
+        if prop.kind in (FieldKind.TEXT, FieldKind.LONGTEXT):
+            text = f"{prop.label} {prop.value}".strip()
+        elif cardrefs.is_ref(prop.kind) or prop.kind is FieldKind.WORLD_DATE:
+            continue
+        else:
+            text = f"{prop.label} {cardtext.value_text(prop.kind, prop.value)}".strip()
+        fields.append((BODY, prop.label or "Property", text))
     return _entry("card", card.id, card.title, fields, card.updated_at, source=card, type=card.type,
                   folder=card.folder_id, tags_f=frozenset(textmatch.fold(t) for t in card.tags))
 

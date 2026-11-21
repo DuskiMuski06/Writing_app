@@ -12,8 +12,15 @@ export class ApiError extends Error {
   }
 }
 
-async function request(method, url, body) {
-  const options = { method, headers: { Accept: "application/json" } };
+// A read taken back (`signal` aborted) rejects with this, never with half an answer.
+function cancelled() {
+  const error = new ApiError(0, "Cancelled.");
+  error.aborted = true;
+  return error;
+}
+
+async function request(method, url, body, signal = undefined) {
+  const options = { method, headers: { Accept: "application/json" }, signal };
   if (body instanceof FormData) {
     options.body = body;
   } else if (body !== undefined) {
@@ -24,10 +31,12 @@ async function request(method, url, body) {
   try {
     response = await fetch(url, options);
   } catch (error) {
+    if (signal?.aborted) throw cancelled();
     throw new ApiError(0, "Can't reach the server.");
   }
   if (response.status === 204) return null;
   const data = await response.json().catch(() => null);
+  if (signal?.aborted) throw cancelled();
   if (!response.ok) throw new ApiError(response.status, data?.detail ?? response.statusText);
   return data;
 }
@@ -39,6 +48,15 @@ export const api = {
   put: (url, body) => request("PUT", url, body),
   delete: (url, body) => request("DELETE", url, body),
 };
+
+/**
+ * `api` with its reads tied to `signal`: aborting it takes back the reads made
+ * through this object only (an embedded view's own, spec 13). Writes are never
+ * taken back, and nothing shared (the store, the map library) goes through it.
+ */
+export function readsWith(signal) {
+  return { ...api, get: (url) => request("GET", url, undefined, signal) };
+}
 
 export const urls = {
   world: (w) => `/api/worlds/${encodeURIComponent(w)}`,

@@ -35,7 +35,7 @@ lang = api.post(f"{W}/languages", data={"name": "Testlang", "script": "vellum"})
 api.patch(f"{W}/documents/{lang}", json={"data": {"detect": True}})
 word = api.post(f"{W}/languages/{lang}/words", json={"spelling": "zub"}).json()["word"]["id"]
 card = api.post(f"{W}/cards", json={"type": types["Fixture type"], "title": "Versioned",
-                                    "sections": [{"heading": "One", "body": ORIGINAL}]}).json()["id"]
+                                    "body": [fixture_world.text_row("One", ORIGINAL)]}).json()["id"]
 plan = api.post(f"{W}/documents", json={"kind": "plan", "title": "A plan"}).json()["id"]
 chapter = api.post(f"{W}/documents/{plan}/chapters", json={"title": "One"}).json()["chapter_id"]
 for title in ("Scene A", "Scene B"):
@@ -45,7 +45,7 @@ DIALOG = "dialog.hs-dialog"
 
 
 def body():
-    return api.get(f"{W}/cards/{card}").json()["card"]["sections"][0]["body"]
+    return fixture_world.texts(api.get(f"{W}/cards/{card}").json()["card"])[0][1]
 
 
 def history(kind, item_id):
@@ -100,7 +100,7 @@ try:
         dialog = page.locator(DIALOG)
         options = dialog.locator("[role=option]")
         check("Version history… opens the list: now and the 2 versions", options.count() == 3, dialog.inner_text()[:200])
-        check("...each with a one-line summary", "1 section changed" in options.nth(0).inner_text() and "oldest version kept" in options.nth(2).inner_text().lower(),
+        check("...each with a one-line summary", "1 block changed" in options.nth(0).inner_text() and "oldest version kept" in options.nth(2).inner_text().lower(),
               " | ".join(options.nth(i).inner_text() for i in range(3)))
         check("...the newest version chosen and focused", page.evaluate("document.activeElement.getAttribute('aria-selected')") == "true"
               and page.evaluate("document.activeElement.textContent").find("Now") != 0)
@@ -147,8 +147,8 @@ try:
         page.wait_for_function(f"document.querySelector('{PANE} .section-body')?.textContent.startsWith('Placeholder one met zub.')", timeout=10000)
         check("Restored: the open editor shows the old text in place", body() == ORIGINAL or body() == ORIGINAL.strip(), body()[:60])
         newest = api.get(f"{W}/history/card/{card}/{history('card', card)[0]['name']}").json()["version"]
-        check("...the unsaved typing was saved first and kept as a version", newest["sections"][0]["body"].endswith("unsaved-marker"),
-              newest["sections"][0]["body"][-40:])
+        check("...the unsaved typing was saved first and kept as a version", fixture_world.texts(newest)[0][1].endswith("unsaved-marker"),
+              fixture_world.texts(newest)[0][1][-40:])
         # In the dialog's own live region: outside a modal dialog the page is inert.
         page.wait_for_function(f"document.querySelector('{DIALOG} [role=status]')?.textContent.includes('Restored the version')", timeout=5000)
         check("...and it's announced (in the dialog's live region)", True)

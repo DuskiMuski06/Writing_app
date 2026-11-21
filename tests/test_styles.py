@@ -31,7 +31,7 @@ def test_style_accepts_the_listed_ids_only():
 
 
 def test_worlds_saved_before_styles_read_as_classic():
-    old = {"id": "w", "name": "W", "relation_types": [], "calendar": schema_upgrade.DEFAULT_CALENDAR}
+    old = {"id": "w", "name": "W", "relation_types": [], "calendar": schema_upgrade.DEFAULT_CALENDAR, "templates": []}
     assert schema_upgrade.world_needs_upgrade(old)
     assert World.model_validate(old).style == "classic"
     assert not schema_upgrade.world_needs_upgrade({**old, "style": "classic"})
@@ -86,7 +86,8 @@ def test_schema1_colours_still_become_tones_but_custom_colours_stay():
     assert custom.tone == 2 and custom.color == "#e06c75"
     assert CardType(id="t", name="T", color="#E06C75").color == "#e06c75"   # built in code, tone left default"
     assert not schema_upgrade.world_needs_upgrade(
-        {"relation_types": [], "calendar": {}, "style": "classic", "card_types": [{"id": "x", "tone": 1, "color": "#000000"}]})
+        {"relation_types": [], "calendar": {}, "style": "classic", "templates": [],
+         "card_types": [{"id": "x", "tone": 1, "color": "#000000", "parent": ""}]})
 
 
 def type_body(**extra):

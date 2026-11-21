@@ -10,6 +10,7 @@ from playwright.sync_api import sync_playwright
 
 shots = Path(sys.argv[1])
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
+import fixture_world  # noqa: E402
 from probes import CONTRAST, UNNAMED  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
@@ -36,7 +37,7 @@ api.patch(f"{W}/documents/{language['id']}", json={"data": {"detect": True}})
 for spelling, gloss in (("zub", "a river stone"), ("taln ar", "the long road"), ("varn hold", "a keep"), ("bay kip", "a cove")):
     api.post(f"{W}/languages/{language['id']}/words", json={"spelling": spelling, "senses": [{"definition": gloss}]})
 
-kalud = card("Kalud", "place", aliases=["The Reach"], sections=[{"heading": "Overview", "body": "A windy coast where Kalud stands."}])
+kalud = card("Kalud", "place", aliases=["The Reach"], body=[fixture_world.text_row("Overview", "A windy coast where Kalud stands.")])
 zub = card("Zub", "item")                       # same span as the word "zub"
 river = card("Zub River", "place")              # contains the word "zub"
 taln = card("Taln")                             # inside the word "taln ar"
@@ -45,14 +46,14 @@ bay = card("Red Bay", "place")                  # partly overlaps "bay kip" (equ
 keep_a = card("Keep", "place")
 keep_b = card("Keep", "item")
 quiet = card("Rose", track_mentions=False)
-secret = card("Hidden Vale", "place", visible=False, sections=[{"heading": "", "body": "Nobody goes there."}])
+secret = card("Hidden Vale", "place", visible=False, body=[fixture_world.text_row("", "Nobody goes there.")])
 short = card("Al")
 ctype = next(t for t in api.get(f"{W}/card-types").json() if t["id"] == "character")
 TEXT_KEY = next(f["key"] for f in ctype["fields"] if f["kind"] == "text")
 typed_in = card("Typed in", "character", properties=[TEXT_KEY], fields={TEXT_KEY: ""})
 BODY = ("Kalud and the reach. A zub, the Zub River, taln ar and Taln. Old Varn hold. Red Bay kip. "
         "Keep. A rose. Hidden Vale. Al went. Kaludian.")
-writer = card("Writer", sections=[{"heading": "", "body": BODY}])
+writer = card("Writer", body=[fixture_world.text_row("", BODY)])
 
 
 def names(page):
@@ -193,7 +194,7 @@ try:
         page.wait_for_timeout(200)
         check("Escape closes it and puts the caret back in the text",
               page.evaluate("document.activeElement.classList.contains('section-body') && getSelection().focusNode.data.indexOf('Keep') + 1 === getSelection().focusOffset"))
-        before_text = api.get(f"{W}/cards/{writer['id']}").json()["card"]["sections"][0]["body"]
+        before_text = fixture_world.texts(api.get(f"{W}/cards/{writer['id']}").json()["card"])[0][1]
         caret_in(page, "Kaludian", 3)  # not a name
         page.keyboard.press("Control+Enter")
         check("Ctrl+Enter outside a name is left alone", page.evaluate("window.__prevented.at(-1)") == ["Enter", True, False])
@@ -201,7 +202,7 @@ try:
         page.keyboard.press("Enter")
         page.wait_for_function(f"worldbuilder.store.sessions.get('{writer['id']}').status === 'saved'", timeout=6000)
         page.wait_for_timeout(800)
-        after_text = api.get(f"{W}/cards/{writer['id']}").json()["card"]["sections"][0]["body"]
+        after_text = fixture_world.texts(api.get(f"{W}/cards/{writer['id']}").json()["card"])[0][1]
         check("plain Enter inside a name still breaks the line", after_text == before_text.replace("Kalud", "Ka\nlud", 1), repr(after_text[:30]))
         page.keyboard.press("Backspace")
         page.wait_for_timeout(1200)

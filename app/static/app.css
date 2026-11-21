@@ -116,6 +116,8 @@ select:disabled { color: var(--text-muted); cursor: not-allowed; }
   border-radius: var(--radius);
   background: var(--surface-glass);
 }
+.subtype-list { margin: 8px 0 0 28px; padding-left: 14px; border-left: 2px solid var(--border, rgba(128,128,128,.3)); }
+.subtype-of { margin: 0 0 2px; color: var(--text-muted); font-size: var(--text-sm); }
 .type-row:hover { background: var(--surface); }
 .type-row:target { box-shadow: 0 0 0 2px var(--accent); }
 .type-icon {
@@ -240,7 +242,8 @@ select:disabled { color: var(--text-muted); cursor: not-allowed; }
 .field-row .for-choices, .field-row .for-refs { display: none; }
 .field-row:has(.kind-picker option[value="select"]:checked) .for-choices,
 .field-row:has(.kind-picker option[value="multiselect"]:checked) .for-choices,
-.field-row:has(.kind-picker option[value="card_ref"]:checked) .for-refs { display: flex; }
+.field-row:has(.kind-picker option[value="card_ref"]:checked) .for-refs,
+.field-row:has(.kind-picker option[value="card_refs"]:checked) .for-refs { display: flex; }
 
 /* ---------- relation types ---------- */
 

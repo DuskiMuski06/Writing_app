@@ -73,8 +73,10 @@ const NICE = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 500
 const pillWidth = (text, icon) => Math.min(280, 24 + (icon ? 20 : 0) + text.length * 7.2);
 
 export class TimelineAxis {
-  constructor({ onEdit, onOpenCard, onOpenScene, onAdd, onLineClick, onMove, onReorder, onViewChange, onCursor, onFlag }) {
-    Object.assign(this, { onEdit, onOpenCard, onOpenScene, onAdd, onLineClick, onMove, onReorder, onViewChange, onCursor, onFlag });
+  // readOnly (a timeline in a card's block): entries can't be dragged, added or
+  // edited; a press anywhere pans, and an entry's card still opens.
+  constructor({ onEdit, onOpenCard, onOpenScene, onAdd, onLineClick, onMove, onReorder, onViewChange, onCursor, onFlag, readOnly = false }) {
+    Object.assign(this, { onEdit, onOpenCard, onOpenScene, onAdd, onLineClick, onMove, onReorder, onViewChange, onCursor, onFlag, readOnly });
     // The hover marker on the line, and the dot of an entry being started there
     // (with its popover, filled in by the timeline view). Both outlive redraws.
     this.ghostLabel = h("span", { class: "tla-ghost-label" });
@@ -972,12 +974,12 @@ export class TimelineAxis {
 
     body.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || !this.view || inPopover(event)) return;
-      const el = event.target.closest(".tla-item");
+      const el = this.readOnly ? null : event.target.closest(".tla-item");
       const item = this.itemFor(el);
       const handle = event.target.closest("[data-handle]")?.dataset.handle || null;
       // A press on an empty stretch of the line. A click that just closed an open
       // entry popover (clicking away) doesn't start another.
-      const lineAt = !item && !this.ignoreLineClick && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey ? this.lineHit(event) : null;
+      const lineAt = !item && !this.readOnly && !this.ignoreLineClick && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey ? this.lineHit(event) : null;
       this.ignoreLineClick = false;
       this.suppressClick = false;
       const startX = event.clientX;
@@ -1035,7 +1037,7 @@ export class TimelineAxis {
       body.classList.remove("is-over-line");
     });
     body.addEventListener("dblclick", (event) => {
-      if (event.target.closest(".tla-item, .tla-edge, .tla-draft") || this.mode === "sequence") return;
+      if (this.readOnly || event.target.closest(".tla-item, .tla-edge, .tla-draft") || this.mode === "sequence") return;
       // On the line, a click already started an entry there.
       const y = event.clientY - this.canvas.getBoundingClientRect().top;
       if (this.axisY != null && Math.abs(y - this.axisY) <= LINE_HIT) return;
@@ -1072,7 +1074,8 @@ export class TimelineAxis {
     if (!item) return;
     if (item.card) this.onOpenCard(item.card.card_id);
     else if (item.sceneRef) this.onOpenScene?.(item.sceneRef, event);
-    else this.onEdit(item.entry);
+    else if (!this.readOnly) this.onEdit(item.entry);
+    else if (item.entry?.card_id) this.onOpenCard(item.entry.card_id);
   }
 
   // Keep a keyboard-focused entry on screen. The margin is inside fit's padding,

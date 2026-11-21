@@ -3,6 +3,7 @@ import json
 import os
 import time
 
+from blocks import text_row
 from app import search
 from app.storage import cards as card_store
 
@@ -31,8 +32,8 @@ def age(world, card, stamp):
 
 def test_ranking_tiers(client, world):
     # One card per tier, made so that recency would put them in the opposite order.
-    body = make(client, world, "Zeta", sections=[{"heading": "", "body": "the varn spoke"}])
-    heading = make(client, world, "Eta", sections=[{"heading": "Varn notes", "body": "x"}])
+    body = make(client, world, "Zeta", body=[text_row("", "the varn spoke")])
+    heading = make(client, world, "Eta", body=[text_row("Varn notes", "x")])
     tag = make(client, world, "Theta", tags=["Varn"])
     sub = make(client, world, "Kovarnis")
     alias = make(client, world, "Iota")
@@ -45,7 +46,7 @@ def test_ranking_tiers(client, world):
     result = find(client, world, "varn")
     assert titles(result) == ["Varn", "Varnish Gate", "Old Varnwall", "Iota", "Kovarnis", "Theta", "Eta", "Zeta"]
     assert [h["tier"] for h in result["hits"]] == search.TIER_NAMES
-    assert [h["field"] for h in result["hits"]][3:] == ["Alias", "Title", "Tag", "Varn notes", "Section"]
+    assert [h["field"] for h in result["hits"]][3:] == ["Alias", "Title", "Tag", "Varn notes", "Text"]
 
 
 def test_recency_breaks_ties_and_every_term_must_match(client, world):
@@ -60,7 +61,7 @@ def test_recency_breaks_ties_and_every_term_must_match(client, world):
 
 
 def test_case_accents_and_terms_across_fields(client, world):
-    make(client, world, "Mágic Ward", sections=[{"heading": "Lore", "body": "Spun from ÉTHER threads."}])
+    make(client, world, "Mágic Ward", body=[text_row("Lore", "Spun from ÉTHER threads.")])
     assert titles(find(client, world, "MAGIC")) == ["Mágic Ward"]
     hit = find(client, world, "ether magic")["hits"][0]  # one term in the title, one in a section
     assert hit["field"] == "Lore"
@@ -125,7 +126,7 @@ def test_every_write_route_is_visible_to_the_next_query(client, world, data_dir)
     client.patch(f"/api/worlds/{w}/cards/{card['id']}", json={"title": "Feather"})
     assert q("quill") == [] and q("feather") == ["Feather"]
     client.patch(f"/api/worlds/{w}/cards/{card['id']}", json={"aliases": ["Plume"], "tags": ["Ink"],
-                                                             "sections": [{"heading": "", "body": "inkwell"}]})
+                                                             "body": [text_row("", "inkwell")]})
     assert q("plume") == q("#ink") == q("inkwell") == ["Feather"]
     client.patch(f"/api/worlds/{w}/cards/{card['id']}", json={"fields": {"role": "scribe"}})
     assert q("scribe") == ["Feather"]

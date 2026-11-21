@@ -16,7 +16,8 @@ on B are the same edge, and only one of them is reported.
 
 from typing import Any
 
-from app.models import Card, FieldKind, RelationType, World, slugify
+from app import cardrefs
+from app.models import Card, RelationType, World, slugify
 
 MAX_LABEL = 60
 DEFAULT_RELATION = "related-to"
@@ -83,11 +84,9 @@ def canonical(world: World, source: str, target: str, relation: str) -> tuple[Re
 
 
 def _ref_fields(world: World, card: Card):
-    card_type = world.card_type(card.type)
-    for field in card_type.fields if card_type else []:
-        value = card.fields.get(field.key)
-        if field.kind is FieldKind.CARD_REF and isinstance(value, str) and value:
-            yield field, value
+    """(ref) for every card this card's properties name (card_ref and card_refs,
+    on type fields and typed custom properties)."""
+    yield from cardrefs.world_references(world, card)
 
 
 def graph(world: World, cards: list[Card]) -> dict[str, Any]:
@@ -124,8 +123,8 @@ def graph(world: World, cards: list[Card]) -> dict[str, Any]:
         for link in card.links:
             add(card, link.target_card_id, link.relation, origin="link", relation=link.relation)
     for card in cards:
-        for field, value in _ref_fields(world, card):
-            add(card, value, field.label, origin="field", field=field.key)
+        for ref in _ref_fields(world, card):
+            add(card, ref.target, ref.label, origin="field", field=ref.row if ref.custom else ref.key)
 
     registered = {rtype.id for rtype in world.relation_types}
     types = [

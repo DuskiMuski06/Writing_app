@@ -45,7 +45,7 @@ def png(colour, size=(240, 300)):
 
 
 card = api.post(f"{W}/cards", json={"type": types["Fixture type"], "title": "Pictured",
-                                    "sections": [{"heading": "One", "body": "placeholder"}]}).json()["id"]
+                                    "body": [fixture_world.text_row("One", "placeholder")]}).json()["id"]
 URL = f"{W}/cards/{card}"
 
 
@@ -151,8 +151,8 @@ try:
         page.keyboard.type(" typed beside")
         field(3).click()
         page.keyboard.type("third placeholder")
-        check("section text and captions all saved", wait_until(lambda: (lambda c: c["sections"][0]["body"] == "placeholder typed beside"
-              and c["images"][1]["caption"] == "second placeholder" and c["images"][2]["caption"] == "third placeholder")(now()), 6), now()["sections"][0]["body"])
+        check("section text and captions all saved", wait_until(lambda: (lambda c: fixture_world.texts(c)[0][1] == "placeholder typed beside"
+              and c["images"][1]["caption"] == "second placeholder" and c["images"][2]["caption"] == "third placeholder")(now()), 6), fixture_world.texts(now())[0][1])
         page.locator(f"{PANE} .card-title-text").click()
         check("...with no conflict shown", wait_until(lambda: page.evaluate(f"worldbuilder.store.sessions.get('{card}').status") in ("saved", "idle", "clean"))
               and page.evaluate(f"worldbuilder.store.sessions.get('{card}').status") != "conflict")

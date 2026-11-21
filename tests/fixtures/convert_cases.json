@@ -1,0 +1,1726 @@
+[
+ {
+  "name": "empty text -> longtext",
+  "value": "",
+  "from": "text",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty text -> select",
+  "value": "",
+  "from": "text",
+  "to": "select",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty text -> card_ref",
+  "value": "",
+  "from": "text",
+  "to": "card_ref",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty text -> date",
+  "value": "",
+  "from": "text",
+  "to": "date",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty text -> multiselect",
+  "value": "",
+  "from": "text",
+  "to": "multiselect",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty text -> card_refs",
+  "value": "",
+  "from": "text",
+  "to": "card_refs",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty text -> boolean",
+  "value": "",
+  "from": "text",
+  "to": "boolean",
+  "outcome": "kept",
+  "result": false
+ },
+ {
+  "name": "empty text -> number",
+  "value": "",
+  "from": "text",
+  "to": "number",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "empty text -> world_date",
+  "value": "",
+  "from": "text",
+  "to": "world_date",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "null-ish None text -> text",
+  "value": null,
+  "from": "text",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "null-ish {} text -> text",
+  "value": {},
+  "from": "text",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty longtext -> text",
+  "value": "",
+  "from": "longtext",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty longtext -> select",
+  "value": "",
+  "from": "longtext",
+  "to": "select",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty longtext -> card_ref",
+  "value": "",
+  "from": "longtext",
+  "to": "card_ref",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty longtext -> date",
+  "value": "",
+  "from": "longtext",
+  "to": "date",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty longtext -> multiselect",
+  "value": "",
+  "from": "longtext",
+  "to": "multiselect",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty longtext -> card_refs",
+  "value": "",
+  "from": "longtext",
+  "to": "card_refs",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty longtext -> boolean",
+  "value": "",
+  "from": "longtext",
+  "to": "boolean",
+  "outcome": "kept",
+  "result": false
+ },
+ {
+  "name": "empty longtext -> number",
+  "value": "",
+  "from": "longtext",
+  "to": "number",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "empty longtext -> world_date",
+  "value": "",
+  "from": "longtext",
+  "to": "world_date",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "null-ish None longtext -> text",
+  "value": null,
+  "from": "longtext",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "null-ish {} longtext -> text",
+  "value": {},
+  "from": "longtext",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty select -> text",
+  "value": "",
+  "from": "select",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty select -> longtext",
+  "value": "",
+  "from": "select",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty select -> card_ref",
+  "value": "",
+  "from": "select",
+  "to": "card_ref",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty select -> date",
+  "value": "",
+  "from": "select",
+  "to": "date",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty select -> multiselect",
+  "value": "",
+  "from": "select",
+  "to": "multiselect",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty select -> card_refs",
+  "value": "",
+  "from": "select",
+  "to": "card_refs",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty select -> boolean",
+  "value": "",
+  "from": "select",
+  "to": "boolean",
+  "outcome": "kept",
+  "result": false
+ },
+ {
+  "name": "empty select -> number",
+  "value": "",
+  "from": "select",
+  "to": "number",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "empty select -> world_date",
+  "value": "",
+  "from": "select",
+  "to": "world_date",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "null-ish None select -> text",
+  "value": null,
+  "from": "select",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "null-ish {} select -> text",
+  "value": {},
+  "from": "select",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty card_ref -> text",
+  "value": "",
+  "from": "card_ref",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty card_ref -> longtext",
+  "value": "",
+  "from": "card_ref",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty card_ref -> select",
+  "value": "",
+  "from": "card_ref",
+  "to": "select",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty card_ref -> date",
+  "value": "",
+  "from": "card_ref",
+  "to": "date",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty card_ref -> multiselect",
+  "value": "",
+  "from": "card_ref",
+  "to": "multiselect",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty card_ref -> card_refs",
+  "value": "",
+  "from": "card_ref",
+  "to": "card_refs",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty card_ref -> boolean",
+  "value": "",
+  "from": "card_ref",
+  "to": "boolean",
+  "outcome": "kept",
+  "result": false
+ },
+ {
+  "name": "empty card_ref -> number",
+  "value": "",
+  "from": "card_ref",
+  "to": "number",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "empty card_ref -> world_date",
+  "value": "",
+  "from": "card_ref",
+  "to": "world_date",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "null-ish None card_ref -> text",
+  "value": null,
+  "from": "card_ref",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "null-ish {} card_ref -> text",
+  "value": {},
+  "from": "card_ref",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty date -> text",
+  "value": "",
+  "from": "date",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty date -> longtext",
+  "value": "",
+  "from": "date",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty date -> select",
+  "value": "",
+  "from": "date",
+  "to": "select",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty date -> card_ref",
+  "value": "",
+  "from": "date",
+  "to": "card_ref",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty date -> multiselect",
+  "value": "",
+  "from": "date",
+  "to": "multiselect",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty date -> card_refs",
+  "value": "",
+  "from": "date",
+  "to": "card_refs",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty date -> boolean",
+  "value": "",
+  "from": "date",
+  "to": "boolean",
+  "outcome": "kept",
+  "result": false
+ },
+ {
+  "name": "empty date -> number",
+  "value": "",
+  "from": "date",
+  "to": "number",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "empty date -> world_date",
+  "value": "",
+  "from": "date",
+  "to": "world_date",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "null-ish None date -> text",
+  "value": null,
+  "from": "date",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "null-ish {} date -> text",
+  "value": {},
+  "from": "date",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty multiselect -> text",
+  "value": [],
+  "from": "multiselect",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty multiselect -> longtext",
+  "value": [],
+  "from": "multiselect",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty multiselect -> select",
+  "value": [],
+  "from": "multiselect",
+  "to": "select",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty multiselect -> card_ref",
+  "value": [],
+  "from": "multiselect",
+  "to": "card_ref",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty multiselect -> date",
+  "value": [],
+  "from": "multiselect",
+  "to": "date",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty multiselect -> card_refs",
+  "value": [],
+  "from": "multiselect",
+  "to": "card_refs",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty multiselect -> boolean",
+  "value": [],
+  "from": "multiselect",
+  "to": "boolean",
+  "outcome": "kept",
+  "result": false
+ },
+ {
+  "name": "empty multiselect -> number",
+  "value": [],
+  "from": "multiselect",
+  "to": "number",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "empty multiselect -> world_date",
+  "value": [],
+  "from": "multiselect",
+  "to": "world_date",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "null-ish None multiselect -> text",
+  "value": null,
+  "from": "multiselect",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty card_refs -> text",
+  "value": [],
+  "from": "card_refs",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty card_refs -> longtext",
+  "value": [],
+  "from": "card_refs",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty card_refs -> select",
+  "value": [],
+  "from": "card_refs",
+  "to": "select",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty card_refs -> card_ref",
+  "value": [],
+  "from": "card_refs",
+  "to": "card_ref",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty card_refs -> date",
+  "value": [],
+  "from": "card_refs",
+  "to": "date",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty card_refs -> multiselect",
+  "value": [],
+  "from": "card_refs",
+  "to": "multiselect",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty card_refs -> boolean",
+  "value": [],
+  "from": "card_refs",
+  "to": "boolean",
+  "outcome": "kept",
+  "result": false
+ },
+ {
+  "name": "empty card_refs -> number",
+  "value": [],
+  "from": "card_refs",
+  "to": "number",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "empty card_refs -> world_date",
+  "value": [],
+  "from": "card_refs",
+  "to": "world_date",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "null-ish None card_refs -> text",
+  "value": null,
+  "from": "card_refs",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty boolean -> text",
+  "value": false,
+  "from": "boolean",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty boolean -> longtext",
+  "value": false,
+  "from": "boolean",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty boolean -> select",
+  "value": false,
+  "from": "boolean",
+  "to": "select",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty boolean -> card_ref",
+  "value": false,
+  "from": "boolean",
+  "to": "card_ref",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty boolean -> date",
+  "value": false,
+  "from": "boolean",
+  "to": "date",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty boolean -> multiselect",
+  "value": false,
+  "from": "boolean",
+  "to": "multiselect",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty boolean -> card_refs",
+  "value": false,
+  "from": "boolean",
+  "to": "card_refs",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty boolean -> number",
+  "value": false,
+  "from": "boolean",
+  "to": "number",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "empty boolean -> world_date",
+  "value": false,
+  "from": "boolean",
+  "to": "world_date",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "null-ish None boolean -> text",
+  "value": null,
+  "from": "boolean",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty number -> text",
+  "value": null,
+  "from": "number",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty number -> longtext",
+  "value": null,
+  "from": "number",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty number -> select",
+  "value": null,
+  "from": "number",
+  "to": "select",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty number -> card_ref",
+  "value": null,
+  "from": "number",
+  "to": "card_ref",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty number -> date",
+  "value": null,
+  "from": "number",
+  "to": "date",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty number -> multiselect",
+  "value": null,
+  "from": "number",
+  "to": "multiselect",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty number -> card_refs",
+  "value": null,
+  "from": "number",
+  "to": "card_refs",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty number -> boolean",
+  "value": null,
+  "from": "number",
+  "to": "boolean",
+  "outcome": "kept",
+  "result": false
+ },
+ {
+  "name": "empty number -> world_date",
+  "value": null,
+  "from": "number",
+  "to": "world_date",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "null-ish None number -> text",
+  "value": null,
+  "from": "number",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty world_date -> text",
+  "value": null,
+  "from": "world_date",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty world_date -> longtext",
+  "value": null,
+  "from": "world_date",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty world_date -> select",
+  "value": null,
+  "from": "world_date",
+  "to": "select",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty world_date -> card_ref",
+  "value": null,
+  "from": "world_date",
+  "to": "card_ref",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty world_date -> date",
+  "value": null,
+  "from": "world_date",
+  "to": "date",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty world_date -> multiselect",
+  "value": null,
+  "from": "world_date",
+  "to": "multiselect",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty world_date -> card_refs",
+  "value": null,
+  "from": "world_date",
+  "to": "card_refs",
+  "outcome": "kept",
+  "result": []
+ },
+ {
+  "name": "empty world_date -> boolean",
+  "value": null,
+  "from": "world_date",
+  "to": "boolean",
+  "outcome": "kept",
+  "result": false
+ },
+ {
+  "name": "empty world_date -> number",
+  "value": null,
+  "from": "world_date",
+  "to": "number",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "null-ish None world_date -> text",
+  "value": null,
+  "from": "world_date",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "null-ish {} world_date -> text",
+  "value": {},
+  "from": "world_date",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "empty list as text -> number",
+  "value": [],
+  "from": "multiselect",
+  "to": "number",
+  "outcome": "kept",
+  "result": null
+ },
+ {
+  "name": "false as boolean -> text",
+  "value": false,
+  "from": "boolean",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "same kind text",
+  "value": "zub",
+  "from": "text",
+  "to": "text",
+  "outcome": "kept",
+  "result": "zub"
+ },
+ {
+  "name": "same kind longtext",
+  "value": "zub",
+  "from": "longtext",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": "zub"
+ },
+ {
+  "name": "same kind select",
+  "value": "zub",
+  "from": "select",
+  "to": "select",
+  "outcome": "kept",
+  "result": "zub"
+ },
+ {
+  "name": "same kind card_ref",
+  "value": "zub",
+  "from": "card_ref",
+  "to": "card_ref",
+  "outcome": "kept",
+  "result": "zub"
+ },
+ {
+  "name": "same kind date",
+  "value": "2024-03-05",
+  "from": "date",
+  "to": "date",
+  "outcome": "kept",
+  "result": "2024-03-05"
+ },
+ {
+  "name": "same kind multiselect",
+  "value": [
+   "zub"
+  ],
+  "from": "multiselect",
+  "to": "multiselect",
+  "outcome": "kept",
+  "result": [
+   "zub"
+  ]
+ },
+ {
+  "name": "same kind card_refs",
+  "value": [
+   "zub"
+  ],
+  "from": "card_refs",
+  "to": "card_refs",
+  "outcome": "kept",
+  "result": [
+   "zub"
+  ]
+ },
+ {
+  "name": "same kind boolean",
+  "value": true,
+  "from": "boolean",
+  "to": "boolean",
+  "outcome": "kept",
+  "result": true
+ },
+ {
+  "name": "same kind number",
+  "value": 3,
+  "from": "number",
+  "to": "number",
+  "outcome": "kept",
+  "result": 3
+ },
+ {
+  "name": "same kind world_date",
+  "value": {
+   "era": "ce",
+   "year": 2024,
+   "month": 3,
+   "day": 5
+  },
+  "from": "world_date",
+  "to": "world_date",
+  "outcome": "kept",
+  "result": {
+   "era": "ce",
+   "year": 2024,
+   "month": 3,
+   "day": 5
+  }
+ },
+ {
+  "name": "same kind keeps even empty text",
+  "value": "",
+  "from": "text",
+  "to": "text",
+  "outcome": "kept",
+  "result": ""
+ },
+ {
+  "name": "text -> longtext",
+  "value": "zub",
+  "from": "text",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": "zub"
+ },
+ {
+  "name": "longtext -> text",
+  "value": "zub\nplok",
+  "from": "longtext",
+  "to": "text",
+  "outcome": "kept",
+  "result": "zub\nplok"
+ },
+ {
+  "name": "number 3 -> text",
+  "value": 3,
+  "from": "number",
+  "to": "text",
+  "outcome": "kept",
+  "result": "3"
+ },
+ {
+  "name": "number 3.0 -> text",
+  "value": 3.0,
+  "from": "number",
+  "to": "text",
+  "outcome": "kept",
+  "result": "3"
+ },
+ {
+  "name": "number 2.5 -> longtext",
+  "value": 2.5,
+  "from": "number",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": "2.5"
+ },
+ {
+  "name": "number -4 -> text",
+  "value": -4,
+  "from": "number",
+  "to": "text",
+  "outcome": "kept",
+  "result": "-4"
+ },
+ {
+  "name": "text '12' -> number",
+  "value": "12",
+  "from": "text",
+  "to": "number",
+  "outcome": "kept",
+  "result": 12
+ },
+ {
+  "name": "text ' 7 ' -> number",
+  "value": " 7 ",
+  "from": "text",
+  "to": "number",
+  "outcome": "kept",
+  "result": 7
+ },
+ {
+  "name": "text '-1.5' -> number",
+  "value": "-1.5",
+  "from": "text",
+  "to": "number",
+  "outcome": "kept",
+  "result": -1.5
+ },
+ {
+  "name": "text '1e3' -> number",
+  "value": "1e3",
+  "from": "text",
+  "to": "number",
+  "outcome": "kept",
+  "result": 1000
+ },
+ {
+  "name": "text '+4' -> number",
+  "value": "+4",
+  "from": "text",
+  "to": "number",
+  "outcome": "kept",
+  "result": 4
+ },
+ {
+  "name": "text '.5' -> number",
+  "value": ".5",
+  "from": "text",
+  "to": "number",
+  "outcome": "kept",
+  "result": 0.5
+ },
+ {
+  "name": "text '3.' -> number",
+  "value": "3.",
+  "from": "text",
+  "to": "number",
+  "outcome": "kept",
+  "result": 3
+ },
+ {
+  "name": "text '0' -> number",
+  "value": "0",
+  "from": "text",
+  "to": "number",
+  "outcome": "kept",
+  "result": 0
+ },
+ {
+  "name": "longtext 12 -> number",
+  "value": "12",
+  "from": "longtext",
+  "to": "number",
+  "outcome": "kept",
+  "result": 12
+ },
+ {
+  "name": "text 'abc' -> number lost",
+  "value": "abc",
+  "from": "text",
+  "to": "number",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text '1,5' -> number lost",
+  "value": "1,5",
+  "from": "text",
+  "to": "number",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text '1 2' -> number lost",
+  "value": "1 2",
+  "from": "text",
+  "to": "number",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text '--1' -> number lost",
+  "value": "--1",
+  "from": "text",
+  "to": "number",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text '0x10' -> number lost",
+  "value": "0x10",
+  "from": "text",
+  "to": "number",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text '1e' -> number lost",
+  "value": "1e",
+  "from": "text",
+  "to": "number",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text 'NaN' -> number lost",
+  "value": "NaN",
+  "from": "text",
+  "to": "number",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text 'Infinity' -> number lost",
+  "value": "Infinity",
+  "from": "text",
+  "to": "number",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text '1e999' -> number lost",
+  "value": "1e999",
+  "from": "text",
+  "to": "number",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text '12 zub' -> number lost",
+  "value": "12 zub",
+  "from": "text",
+  "to": "number",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "select -> multiselect",
+  "value": "zub",
+  "from": "select",
+  "to": "multiselect",
+  "outcome": "kept",
+  "result": [
+   "zub"
+  ]
+ },
+ {
+  "name": "multiselect one -> select",
+  "value": [
+   "zub"
+  ],
+  "from": "multiselect",
+  "to": "select",
+  "outcome": "kept",
+  "result": "zub"
+ },
+ {
+  "name": "multiselect two -> select",
+  "value": [
+   "zub",
+   "plok"
+  ],
+  "from": "multiselect",
+  "to": "select",
+  "outcome": "confirm",
+  "result": "zub"
+ },
+ {
+  "name": "multiselect three -> select",
+  "value": [
+   "vend",
+   "zub",
+   "plok"
+  ],
+  "from": "multiselect",
+  "to": "select",
+  "outcome": "confirm",
+  "result": "vend"
+ },
+ {
+  "name": "card_ref -> card_refs",
+  "value": "c1",
+  "from": "card_ref",
+  "to": "card_refs",
+  "outcome": "kept",
+  "result": [
+   "c1"
+  ]
+ },
+ {
+  "name": "card_refs one -> card_ref",
+  "value": [
+   "c1"
+  ],
+  "from": "card_refs",
+  "to": "card_ref",
+  "outcome": "kept",
+  "result": "c1"
+ },
+ {
+  "name": "card_refs two -> card_ref",
+  "value": [
+   "c1",
+   "c2"
+  ],
+  "from": "card_refs",
+  "to": "card_ref",
+  "outcome": "confirm",
+  "result": "c1"
+ },
+ {
+  "name": "select -> text",
+  "value": "zub",
+  "from": "select",
+  "to": "text",
+  "outcome": "kept",
+  "result": "zub"
+ },
+ {
+  "name": "select -> longtext",
+  "value": "zub",
+  "from": "select",
+  "to": "longtext",
+  "outcome": "kept",
+  "result": "zub"
+ },
+ {
+  "name": "text in options -> select",
+  "value": "zub",
+  "from": "text",
+  "to": "select",
+  "options": [
+   "plok",
+   "zub"
+  ],
+  "outcome": "kept",
+  "result": "zub"
+ },
+ {
+  "name": "longtext in options -> select",
+  "value": "zub",
+  "from": "longtext",
+  "to": "select",
+  "options": [
+   "zub"
+  ],
+  "outcome": "kept",
+  "result": "zub"
+ },
+ {
+  "name": "text not in options -> select",
+  "value": "vend",
+  "from": "text",
+  "to": "select",
+  "options": [
+   "plok",
+   "zub"
+  ],
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text with no options -> select",
+  "value": "vend",
+  "from": "text",
+  "to": "select",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text differing in case -> select",
+  "value": "Zub",
+  "from": "text",
+  "to": "select",
+  "options": [
+   "zub"
+  ],
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text in options -> multiselect",
+  "value": "zub",
+  "from": "text",
+  "to": "multiselect",
+  "options": [
+   "zub",
+   "plok"
+  ],
+  "outcome": "kept",
+  "result": [
+   "zub"
+  ]
+ },
+ {
+  "name": "text not in options -> multiselect",
+  "value": "vend",
+  "from": "text",
+  "to": "multiselect",
+  "options": [
+   "zub"
+  ],
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "multiselect -> text",
+  "value": [
+   "zub"
+  ],
+  "from": "multiselect",
+  "to": "text",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "date -> world_date",
+  "value": "2024-03-05",
+  "from": "date",
+  "to": "world_date",
+  "calendar": "gregorian",
+  "outcome": "kept",
+  "result": {
+   "era": "ce",
+   "year": 2024,
+   "month": 3,
+   "day": 5
+  }
+ },
+ {
+  "name": "date year 1 -> world_date",
+  "value": "0001-01-31",
+  "from": "date",
+  "to": "world_date",
+  "calendar": "gregorian",
+  "outcome": "kept",
+  "result": {
+   "era": "ce",
+   "year": 1,
+   "month": 1,
+   "day": 31
+  }
+ },
+ {
+  "name": "date 28 Feb -> world_date",
+  "value": "2023-02-28",
+  "from": "date",
+  "to": "world_date",
+  "calendar": "gregorian",
+  "outcome": "kept",
+  "result": {
+   "era": "ce",
+   "year": 2023,
+   "month": 2,
+   "day": 28
+  }
+ },
+ {
+  "name": "date 29 Feb lost",
+  "value": "2024-02-29",
+  "from": "date",
+  "to": "world_date",
+  "calendar": "gregorian",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "date month 13 lost",
+  "value": "2024-13-01",
+  "from": "date",
+  "to": "world_date",
+  "calendar": "gregorian",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "date day 31 in April lost",
+  "value": "2024-04-31",
+  "from": "date",
+  "to": "world_date",
+  "calendar": "gregorian",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "date year 0 lost",
+  "value": "0000-01-01",
+  "from": "date",
+  "to": "world_date",
+  "calendar": "gregorian",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "date malformed lost",
+  "value": "2024-3-5",
+  "from": "date",
+  "to": "world_date",
+  "calendar": "gregorian",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "date text junk lost",
+  "value": "zub",
+  "from": "date",
+  "to": "world_date",
+  "calendar": "gregorian",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "world_date -> date",
+  "value": {
+   "era": "ce",
+   "year": 2024,
+   "month": 3,
+   "day": 5
+  },
+  "from": "world_date",
+  "to": "date",
+  "calendar": "gregorian",
+  "outcome": "kept",
+  "result": "2024-03-05"
+ },
+ {
+  "name": "world_date small year -> date",
+  "value": {
+   "era": "ce",
+   "year": 7,
+   "month": 12,
+   "day": 31
+  },
+  "from": "world_date",
+  "to": "date",
+  "calendar": "gregorian",
+  "outcome": "kept",
+  "result": "0007-12-31"
+ },
+ {
+  "name": "world_date no day lost",
+  "value": {
+   "era": "ce",
+   "year": 2024,
+   "month": 3
+  },
+  "from": "world_date",
+  "to": "date",
+  "calendar": "gregorian",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "world_date year only lost",
+  "value": {
+   "era": "ce",
+   "year": 2024
+  },
+  "from": "world_date",
+  "to": "date",
+  "calendar": "gregorian",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "world_date approx lost",
+  "value": {
+   "era": "ce",
+   "year": 2024,
+   "month": 3,
+   "day": 5,
+   "approx": true
+  },
+  "from": "world_date",
+  "to": "date",
+  "calendar": "gregorian",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "world_date bce lost",
+  "value": {
+   "era": "bce",
+   "year": 2024,
+   "month": 3,
+   "day": 5
+  },
+  "from": "world_date",
+  "to": "date",
+  "calendar": "gregorian",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "world_date year 10000 lost",
+  "value": {
+   "era": "ce",
+   "year": 10000,
+   "month": 3,
+   "day": 5
+  },
+  "from": "world_date",
+  "to": "date",
+  "calendar": "gregorian",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "date -> world_date default calendar",
+  "value": "2024-03-05",
+  "from": "date",
+  "to": "world_date",
+  "calendar": "default",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "world_date -> date default calendar",
+  "value": {
+   "era": "year",
+   "year": 2024,
+   "month": 3,
+   "day": 5
+  },
+  "from": "world_date",
+  "to": "date",
+  "calendar": "default",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "date -> world_date no calendar",
+  "value": "2024-03-05",
+  "from": "date",
+  "to": "world_date",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "world_date -> date no calendar",
+  "value": {
+   "era": "ce",
+   "year": 2024,
+   "month": 3,
+   "day": 5
+  },
+  "from": "world_date",
+  "to": "date",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "boolean -> text",
+  "value": true,
+  "from": "boolean",
+  "to": "text",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "boolean -> number",
+  "value": true,
+  "from": "boolean",
+  "to": "number",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "number -> select",
+  "value": 3,
+  "from": "number",
+  "to": "select",
+  "options": [
+   "3"
+  ],
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "number -> multiselect",
+  "value": 3,
+  "from": "number",
+  "to": "multiselect",
+  "options": [
+   "3"
+  ],
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "number -> boolean",
+  "value": 3,
+  "from": "number",
+  "to": "boolean",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "number -> date",
+  "value": 3,
+  "from": "number",
+  "to": "date",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text -> boolean",
+  "value": "zub",
+  "from": "text",
+  "to": "boolean",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text -> card_ref",
+  "value": "zub",
+  "from": "text",
+  "to": "card_ref",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "card_ref -> text",
+  "value": "c1",
+  "from": "card_ref",
+  "to": "text",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "card_refs -> multiselect",
+  "value": [
+   "c1"
+  ],
+  "from": "card_refs",
+  "to": "multiselect",
+  "options": [
+   "c1"
+  ],
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "multiselect -> card_refs",
+  "value": [
+   "zub"
+  ],
+  "from": "multiselect",
+  "to": "card_refs",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "select -> card_ref",
+  "value": "zub",
+  "from": "select",
+  "to": "card_ref",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "date -> text",
+  "value": "2024-03-05",
+  "from": "date",
+  "to": "text",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "text -> date",
+  "value": "2024-03-05",
+  "from": "text",
+  "to": "date",
+  "outcome": "lost",
+  "result": null
+ },
+ {
+  "name": "world_date -> text",
+  "value": {
+   "era": "ce",
+   "year": 1,
+   "month": 1,
+   "day": 1
+  },
+  "from": "world_date",
+  "to": "text",
+  "calendar": "gregorian",
+  "outcome": "lost",
+  "result": null
+ }
+]

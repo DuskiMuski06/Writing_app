@@ -1,3 +1,6 @@
+from blocks import block_ids, body_of, text_row
+
+
 def card_url(world, card):
     return f"/api/worlds/{world['id']}/cards/{card['id']}"
 
@@ -8,14 +11,15 @@ def new_card(client, world, **extra):
     return response.json()
 
 
-def test_patch_saves_sections_and_bumps_revision(client, world):
+def test_patch_saves_body_and_bumps_revision(client, world):
     card = new_card(client, world)
-    sections = [{"id": "s1", "heading": "Early life", "body": "Line one\r\nLine two  "}]
-    response = client.patch(card_url(world, card), json={"base_revision": card["revision"], "sections": sections})
+    body = [text_row("Early life", "Line one\r\nLine two  ", id="s1")]
+    response = client.patch(card_url(world, card), json={"base_revision": card["revision"], "body": body})
     assert response.status_code == 200, response.text
     saved = response.json()
     assert saved["revision"] == card["revision"] + 1
-    assert saved["sections"] == [{"id": "s1", "heading": "Early life", "body": "Line one\nLine two  "}]
+    assert body_of(saved) == [("Early life", "Line one\nLine two  ")]
+    assert block_ids(saved) == ["s1"]
     assert saved["title"] == "Ada"  # untouched keys stay as they were
 
 
@@ -54,16 +58,25 @@ def test_aliases_are_trimmed_and_deduplicated(client, world):
 def test_markup_is_stored_as_text(client, world):
     card = new_card(client, world)
     body = "<script>alert(1)</script> & <b>bold</b>"
-    saved = client.patch(card_url(world, card), json={"sections": [{"heading": "<i>h</i>", "body": body}]}).json()
-    assert saved["sections"][0]["body"] == body  # stored verbatim; the client renders it as text
+    saved = client.patch(card_url(world, card), json={"body": [text_row("<i>h</i>", body)]}).json()
+    assert body_of(saved)[0] == ("<i>h</i>", body)  # stored verbatim; the client renders it as text
 
 
-def test_duplicate_copies_sections_with_new_id(client, world):
+def test_duplicate_copies_body_with_new_id(client, world):
     card = new_card(client, world)
-    client.patch(card_url(world, card), json={"sections": [{"heading": "H", "body": "B"}]})
+    client.patch(card_url(world, card), json={"body": [text_row("H", "B")]})
     copy = client.post(card_url(world, card) + "/duplicate").json()
     assert copy["id"] != card["id"] and copy["title"] == "Copy of Ada"
-    assert copy["sections"][0]["body"] == "B"
+    assert body_of(copy) == [("H", "B")]
+
+
+def test_patch_with_sections_is_refused(client, world):
+    card = new_card(client, world)
+    response = client.patch(card_url(world, card), json={"sections": [{"heading": "H", "body": "B"}]})
+    assert response.status_code == 422
+    # POST too: refused, never a card made silently without the text it was sent.
+    created = client.post(f"/api/worlds/{world['id']}/cards", json={"type": "character", "title": "Zub", "sections": [{"heading": "H", "body": "B"}]})
+    assert created.status_code == 422
 
 
 def test_card_link_page_opens_workspace(client, world):
@@ -101,7 +114,8 @@ def test_visible_and_custom_properties(client, world):
         "custom_properties": [{"id": "p1", "label": " Motto ", "value": "Ever upward"}],
     }).json()
     assert saved["visible"] is False
-    assert saved["custom_properties"] == [{"id": "p1", "label": "Motto", "value": "Ever upward"}]
+    assert saved["custom_properties"] == [{"id": "p1", "label": "Motto", "kind": "text", "options": [], "option_colors": {}, "ref_types": [],
+                                        "value": "Ever upward"}]
     assert client.patch(card_url(world, card), json={"visible": "no"}).status_code == 422
 
 

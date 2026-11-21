@@ -12,6 +12,7 @@ from playwright.sync_api import sync_playwright
 shots = Path(sys.argv[1])
 big_world = sys.argv[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
+import fixture_world  # noqa: E402
 from probes import CONTRAST, FOCUS, UNNAMED  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
@@ -38,7 +39,7 @@ city = card("Varn City", "place")
 keep_a = card("Keep", "place")
 keep_b = card("Keep", "item")
 holder = card("Holder", tags=["Varn", "Keep", "plain"],
-              sections=[{"heading": "Travels", "body": "We left Varn for Varn City, then Varn again."}])
+              body=[fixture_world.text_row("Travels", "We left Varn for Varn City, then Varn again.")])
 other = card("Other", tags=["Varn"])
 fans = [card(f"Fan {n}", tags=["Varn"]) for n in range(11)]
 language = api.post(f"{W}/languages", data={"name": "Testlang", "script": "none"}).json()

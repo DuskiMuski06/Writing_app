@@ -18,6 +18,9 @@ from pathlib import Path
 import httpx
 from playwright.sync_api import sync_playwright
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fixture_world  # noqa: E402
+
 data_dir = Path(sys.argv[1])
 label = sys.argv[2] if len(sys.argv) > 2 else ""
 BASE = "http://127.0.0.1:8765"
@@ -43,7 +46,7 @@ for i in range(2000):
 
 def section(text):
     return api.post(f"{W}/cards", json={"type": "place", "title": f"Text {time.time_ns()}",
-                                        "sections": [{"heading": "", "body": text}]}).json()
+                                        "body": [fixture_world.text_row("", text)]}).json()
 
 
 both = section(" ".join(f"word zq{i % 1000:04d} and Kard{i % 2000:04d} here" for i in range(2400)))

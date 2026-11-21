@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from blocks import text_row
 from app import mentions
 from app.models import Card
 from app.storage import cards as card_store
@@ -125,12 +126,14 @@ def test_tags_follow_renames_and_deletes(client, world):
 
 def test_hand_edited_file_is_noticed(client, world, data_dir):
     target = make(client, world, "Varn")
-    holder = make(client, world, "Holder", sections=[{"heading": "", "body": "nothing here"}])
+    holder = make(client, world, "Holder", body=[text_row("", "nothing here")])
     assert refs(client, world, target)["counts"] == {"text": 0, "tag": 0, "text_sources": 0}
     path = data_dir / world["id"] / "cards" / f"{holder['id']}.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     data["tags"] = ["varn"]
-    data["sections"][0]["body"] = "We sailed to Varn."
+    data.pop("body")  # a schema-2 file, as an older version wrote it
+    data["schema_version"] = 2
+    data["sections"] = [{"id": "s1", "heading": "", "body": "We sailed to Varn."}]
     path.write_text(json.dumps(data), encoding="utf-8")
     later = time.time() + 5
     os.utime(path, (later, later))
@@ -140,7 +143,7 @@ def test_hand_edited_file_is_noticed(client, world, data_dir):
 # --- text mentions ---
 
 def body(client, world, title, text, **extra):
-    return make(client, world, title, sections=[{"heading": "", "body": text}], **extra)
+    return make(client, world, title, body=[text_row("", text)], **extra)
 
 
 def test_whole_words_case_and_longest_first(client, world):
@@ -149,7 +152,7 @@ def test_whole_words_case_and_longest_first(client, world):
     body(client, world, "Note", "VARN is old. Varnish peels. Varn City, and varn's walls; xVarn.")
     rows = refs(client, world, varn)["text"]
     assert rows[0]["count"] == 2  # "VARN" and "varn's"; not Varnish, not xVarn, not the Varn in Varn City
-    assert all(r["via"] == "text" and r["where"] == "Section" for r in rows[0]["rows"])
+    assert all(r["via"] == "text" and r["where"] == "Text" for r in rows[0]["rows"])
     assert refs(client, world, city)["counts"]["text"] == 1
     first = rows[0]["rows"][0]
     s, e = first["ranges"][0]
@@ -172,7 +175,7 @@ def test_aliases_shared_strings_short_strings_and_self(client, world):
     body(client, world, "Note", "The Twin and Al went out.")
     assert refs(client, world, a)["counts"]["text"] == 1  # "Twin" (shared); "Al" is too short
     assert refs(client, world, b)["counts"]["text"] == 1
-    patch(client, world, a, sections=[{"heading": "", "body": "Alpha talks of Alpha and Beta."}])
+    patch(client, world, a, body=[text_row("", "Alpha talks of Alpha and Beta.")])
     assert [g["source_title"] for g in refs(client, world, a)["text"]] == ["Note"]  # its own text doesn't count
     assert refs(client, world, b)["counts"]["text"] == 1 + 1
 
@@ -227,11 +230,11 @@ def test_stale_cache_after_text_and_title_edits(client, world):
     target = make(client, world, "Varn")
     source = body(client, world, "Holder", "nothing yet")
     assert refs(client, world, target)["counts"]["text"] == 0
-    patch(client, world, source, sections=[{"heading": "", "body": "now Varn"}])
+    patch(client, world, source, body=[text_row("", "now Varn")])
     assert refs(client, world, target)["counts"]["text"] == 1
     patch(client, world, target, title="Kalud")
     assert refs(client, world, target)["counts"]["text"] == 0
-    patch(client, world, source, sections=[{"heading": "", "body": "now Kalud"}])
+    patch(client, world, source, body=[text_row("", "now Kalud")])
     assert refs(client, world, target)["counts"]["text"] == 1
 
 

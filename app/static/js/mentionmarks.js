@@ -26,6 +26,7 @@
 // F7: a plain click on a name opens the card in place, as the sidebar does (the
 // engine decides what counts as a click, marks.js). A second switch in the world
 // menu turns that off; then a click just places the caret, as before.
+import { firstText } from "./cardtext.js";
 import { announce, h, icon, toneStyle, typeIcon } from "./dom.js";
 import { engine, keyOf, MarkSource, wordPattern } from "./marks.js";
 import { openMenu } from "./menu.js";
@@ -168,8 +169,8 @@ class CardNames extends MarkSource {
     if (!doc) return null;
     const type = this.store.cardType(doc.type);
     const card = this.cardText(id);
-    const first = card?.sections?.find((s) => s.body.trim()) || null;
-    let excerpt = first ? first.body.trim().replace(/\s+/g, " ") : "";
+    const first = card ? firstText(card) : null;
+    let excerpt = first ? first.text.trim().replace(/\s+/g, " ") : "";
     if (excerpt.length > PREVIEW_CHARS) excerpt = `${excerpt.slice(0, PREVIEW_CHARS).replace(/\s+\S*$/, "")}…`;
     return h("div", { class: "mp-card", style: toneStyle(type) },
       doc.thumb ? h("img", { class: "mp-thumb", src: doc.thumb, alt: "", width: 48, height: 60, decoding: "async" }) : null,
@@ -178,7 +179,7 @@ class CardNames extends MarkSource {
           doc.visible === false ? h("span", { class: "mp-hidden" }, icon("eye-off", "icon small"), "Hidden from readers") : null),
         h("strong", { class: "mp-title" }, doc.title),
         doc.aliases?.length ? h("p", { class: "mp-aliases" }, `Also called ${doc.aliases.join(", ")}`) : null,
-        card ? (excerpt ? h("p", { class: "mp-excerpt" }, first.heading ? h("span", { class: "mp-where" }, `${first.heading}: `) : null, excerpt) : null)
+        card ? (excerpt ? h("p", { class: "mp-excerpt" }, first.title ? h("span", { class: "mp-where" }, `${first.title}: `) : null, excerpt) : null)
           : h("p", { class: "mp-excerpt mp-loading" }, "Loading…")));
   }
 
@@ -194,8 +195,8 @@ class CardNames extends MarkSource {
       if (!doc) return "";
       const type = this.store.cardType(doc.type)?.name || "card";
       const card = this.cardText(id);
-      const first = card?.sections?.find((s) => s.body.trim());
-      const excerpt = first ? first.body.trim().replace(/\s+/g, " ").slice(0, PREVIEW_CHARS) : "";
+      const first = card ? firstText(card) : null;
+      const excerpt = first ? first.text.trim().replace(/\s+/g, " ").slice(0, PREVIEW_CHARS) : "";
       return [`${doc.title}, ${type}`, doc.aliases?.length ? `also called ${doc.aliases.join(", ")}` : "", excerpt]
         .filter(Boolean).join(": ");
     }).filter(Boolean);

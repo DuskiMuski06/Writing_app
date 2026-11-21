@@ -35,7 +35,7 @@
 // with the starting settings and a `save(snapshot)` to call when they change.
 // Dragging cards around only lasts until the layout is redrawn; keeping
 // positions is the canvas's job.
-import { api, urls } from "../api.js";
+import { api, readsWith, urls } from "../api.js";
 import { forceLayout, forceSteps } from "../graphlayout.js";
 import { SpatialGrid } from "../spatialgrid.js";
 import { WorkerPool } from "../workerpool.js";
@@ -326,6 +326,10 @@ export class RelationsView {
     this.onlyGroup = null;        // over the limit with a group chosen: only it is drawn
 
     this.source = source;
+    // A saved tree shown in a card's block (spec 13): only looked at; a press on a
+    // card pans instead of moving it, and `source.save` keeps only where it was left.
+    this.embed = Boolean(source.embed);
+    this.api = source.signal ? readsWith(source.signal) : api;  // an embed's reads stop when it's taken down
     this.state = settings(source.state);
     this.view = viewOf(source.state);
 
@@ -429,7 +433,7 @@ export class RelationsView {
     this.message = h("div", { class: "rel-message", hidden: true });
     this.outline = h("div", { class: "rel-outline", hidden: true });
 
-    this.root = h("div", { class: "rel-view" }, this.toolbar, this.summary, this.canvas, this.outline, this.message);
+    this.root = h("div", { class: `rel-view${this.embed ? " is-embed" : ""}` }, this.toolbar, this.summary, this.canvas, this.outline, this.message);
     container.append(this.root);
     this.bindCanvas();
   }
@@ -448,10 +452,10 @@ export class RelationsView {
     try {
       // The mentions layer and a saved filter's cards come with the relations.
       const [data, scope] = await Promise.all([
-        api.get(`${world}/relations${mentions ? "?mentions=1" : ""}`),
+        this.api.get(`${world}/relations${mentions ? "?mentions=1" : ""}`),
         // A saved filter the store no longer lists is gone: not asked for, flagged.
         scopeFilter && this.ctx.store.getDoc("filter", scopeFilter)
-          ? api.get(`${world}/documents/${encodeURIComponent(scopeFilter)}/results`).catch((error) => {
+          ? this.api.get(`${world}/documents/${encodeURIComponent(scopeFilter)}/results`).catch((error) => {
             if (error.status === 404) return null;  // the saved filter is gone: kept, flagged, ignored
             throw error;
           })
@@ -1731,7 +1735,7 @@ export class RelationsView {
 
     canvas.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
-      const node = event.target.closest(".rel-node");
+      const node = this.embed ? null : event.target.closest(".rel-node");
       const startX = event.clientX;
       const startY = event.clientY;
       const view = this.view || { x: 0, y: 0, k: 1 };

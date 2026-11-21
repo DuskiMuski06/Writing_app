@@ -6,12 +6,13 @@ Inline editing sends small partial updates, so each piece is validated on its ow
 (validate_card_patch) and one bad value never blocks saving the rest.
 """
 
+import json
 import re
 import unicodedata
 from typing import Any, Callable, Iterable
 
-from app import lexicon, tags as tag_rules, world_calendar
-from app.models import Calendar, CardType, FieldDef, FieldKind
+from app import cardrefs, lexicon, tags as tag_rules, world_calendar
+from app.models import Calendar, CardType, FieldDef, FieldKind, World
 from app.schema_upgrade import new_section_id, normalize_newlines
 
 _TRUTHY = {"on", "true", "yes", "1"}
@@ -20,17 +21,37 @@ _TRUTHY = {"on", "true", "yes", "1"}
 MAX_TITLE = 300
 MAX_HEADING = 300
 MAX_BODY = 200_000
-MAX_SECTIONS = 500
 MAX_ALIAS = 120
 MAX_ALIASES = 100
 MAX_PROPERTY_LABEL = 120
 MAX_PROPERTY_VALUE = 5_000
 MAX_CUSTOM_PROPERTIES = 100
+MAX_OPTIONS = 200
+MAX_OPTION = 120
+MAX_REFS = 500             # cards in one card_refs value
+MAX_ROWS = 500             # rows of a card's body (sections had the same limit)
+MAX_ROW_BLOCKS = 3
+MIN_WIDTH = 0.2
+MAX_STATS = 200
+MAX_LINES = 1_000
+MAX_MEDIA = 200
+MAX_CAPTION = 1_000
+MAX_UNKNOWN_BLOCK = 200_000  # characters of JSON kept for a block of a kind this version doesn't know
+BLOCK_KINDS = ("text", "note", "stats", "conversation", "media", "embed")
+EMBED_KINDS = ("canvas", "timeline", "tree", "map")
+TONE_KEYS = tuple(f"tone-{n}" for n in range(1, 7))
+EMBED_HEIGHT = (120, 2_000, 420)  # min, max, default
 
 _ITEM_ID = re.compile(r"^[a-z0-9]{1,32}$")
 
 
 def _coerce(field: FieldDef, value: Any) -> Any:
+    if field.kind is FieldKind.CARD_REFS:
+        if value is None or value == "":
+            return []
+        values = value if isinstance(value, list) else [value]
+        return list(dict.fromkeys(str(v).strip() for v in values if str(v).strip()))
+
     if field.kind is FieldKind.MULTISELECT:
         if value is None:
             return []
@@ -68,9 +89,11 @@ def is_empty(value: Any) -> bool:
 
 
 def validate_field(
-    field: FieldDef, raw: Any, card_index: dict[str, str] | None = None, calendar: Calendar | None = None
+    field: FieldDef, raw: Any, card_index: dict[str, str] | None = None, calendar: Calendar | None = None,
+    world: World | None = None,
 ) -> tuple[Any, str | None]:
-    """(cleaned value, error message or None) for one field."""
+    """(cleaned value, error message or None) for one field. `world` lets a
+    reference to a parent type accept its subtypes' cards."""
     value = _coerce(field, raw)
     error = None
     if field.required and is_empty(value):
@@ -92,8 +115,18 @@ def validate_field(
         target_type = card_index.get(value)
         if target_type is None:
             error = f"{field.label} points at a card that no longer exists."
-        elif field.ref_types and target_type not in field.ref_types:
+        elif not cardrefs.type_allowed(world, target_type, field.ref_types):
             error = f"{field.label} must link to: {', '.join(field.ref_types)}."
+    elif field.kind is FieldKind.CARD_REFS:
+        if len(value) > MAX_REFS:
+            error = f"{field.label} can hold at most {MAX_REFS} cards."
+        elif card_index is not None:
+            missing = [v for v in value if v not in card_index]
+            wrong = [v for v in value if v in card_index and not cardrefs.type_allowed(world, card_index[v], field.ref_types)]
+            if missing:
+                error = f"{field.label} points at a card that no longer exists."
+            elif wrong:
+                error = f"{field.label} must link to: {', '.join(field.ref_types)}."
     elif field.kind in (FieldKind.TEXT, FieldKind.LONGTEXT) and len(value) > MAX_BODY:
         error = f"{field.label} is too long."
     return value, error
@@ -106,6 +139,7 @@ def validate_fields(
     card_index: dict[str, str] | None = None,
     partial: bool = False,
     calendar: Calendar | None = None,
+    world: World | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Return (cleaned values, {field_key: error message}).
 
@@ -125,7 +159,7 @@ def validate_fields(
         fields = card_type.fields
 
     for field in fields:
-        value, error = validate_field(field, raw.get(field.key), card_index, calendar)
+        value, error = validate_field(field, raw.get(field.key), card_index, calendar, world)
         if error:
             errors[field.key] = error
         cleaned[field.key] = value
@@ -177,6 +211,8 @@ def validate_card_patch(
     calendar: Calendar | None = None,
     existing_tags: Iterable[str] = (),
     known_tags: Callable[[], dict[str, str]] | None = None,
+    world: World | None = None,
+    image_ids: Iterable[str] | None = None,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Clean a partial card update. Returns (changes, {key: error}).
 
@@ -198,23 +234,12 @@ def validate_card_patch(
         else:
             changes["title"] = title
 
-    if "sections" in patch:
-        raw = patch["sections"]
-        if not isinstance(raw, list) or len(raw) > MAX_SECTIONS:
-            errors["sections"] = f"Sections must be a list of at most {MAX_SECTIONS}."
+    if "body" in patch:
+        rows, error = clean_body(patch["body"], None if image_ids is None else set(image_ids))
+        if error:
+            errors["body"] = error
         else:
-            taken: set[str] = set()
-            sections = []
-            for item in raw:
-                item = item if isinstance(item, dict) else {}
-                heading = _single_line(item.get("heading"))
-                body = normalize_newlines(str(item.get("body") or ""))
-                if len(heading) > MAX_HEADING or len(body) > MAX_BODY:
-                    errors["sections"] = "A section is too long to save."
-                    break
-                sections.append({"id": _item_id(item.get("id"), taken), "heading": heading, "body": body})
-            else:
-                changes["sections"] = sections
+            changes["body"] = rows
 
     if "aliases" in patch:
         aliases, error = clean_aliases(patch["aliases"])
@@ -247,7 +272,8 @@ def validate_card_patch(
         if not isinstance(raw, dict):
             errors["fields"] = "Fields must be an object."
         else:
-            values, field_errors = validate_fields(card_type, raw, card_index=card_index, partial=True, calendar=calendar)
+            values, field_errors = validate_fields(card_type, raw, card_index=card_index, partial=True,
+                                                   calendar=calendar, world=world)
             errors.update({f"fields.{k}": v for k, v in field_errors.items()})
             if not field_errors:
                 changes["fields"] = values
@@ -276,22 +302,261 @@ def validate_card_patch(
             taken = set()
             props = []
             for item in raw:
-                item = item if isinstance(item, dict) else {}
-                label = _single_line(item.get("label"))
-                value = normalize_newlines(str(item.get("value") or "")).strip()
-                if len(label) > MAX_PROPERTY_LABEL or len(value) > MAX_PROPERTY_VALUE:
-                    errors["custom_properties"] = "A property is too long to save."
+                prop, error = _clean_custom(item if isinstance(item, dict) else {}, taken, card_index, calendar, world)
+                if error:
+                    errors["custom_properties"] = error
                     break
-                props.append({"id": _item_id(item.get("id"), taken), "label": label, "value": value})
+                props.append(prop)
             else:
                 changes["custom_properties"] = props
+
+    if "property_columns" in patch:
+        raw = patch["property_columns"]
+        if not isinstance(raw, dict) or len(raw) > 1_000:
+            errors["property_columns"] = "Property columns must be an object."
+        elif any(not isinstance(k, str) or not k.startswith(("f:", "c:")) or isinstance(v, bool) or v not in (0, 1)
+                 for k, v in raw.items()):
+            errors["property_columns"] = "Each property row goes in column 0 or 1."
+        else:
+            # Column 0 is the default, so only the rows in column 1 are kept.
+            changes["property_columns"] = {k: 1 for k, v in raw.items() if v == 1}
 
     return changes, errors
 
 
+def clean_options(raw_options: Any, raw_colors: Any) -> tuple[list[str], dict[str, str], str | None]:
+    """A select's options and their colours (tone keys or #rrggbb, lower case)."""
+    if not isinstance(raw_options, list) or len(raw_options) > MAX_OPTIONS:
+        return [], {}, f"A list can have at most {MAX_OPTIONS} options."
+    options: list[str] = []
+    for item in raw_options:
+        option = _single_line(item)
+        if len(option) > MAX_OPTION:
+            return [], {}, f"An option can be at most {MAX_OPTION} characters."
+        if option and option not in options:
+            options.append(option)
+    colors: dict[str, str] = {}
+    for key, value in (raw_colors if isinstance(raw_colors, dict) else {}).items():
+        if key not in options or not isinstance(value, str) or not value.strip():
+            continue
+        value = value.strip().lower()
+        if value in TONE_KEYS or re.fullmatch(r"#[0-9a-f]{6}", value):
+            colors[key] = value
+        else:
+            return [], {}, "An option's colour must be a tone or # followed by six hex digits."
+    return options, colors, None
+
+
+def _clean_custom(item: dict[str, Any], taken: set[str], card_index: dict[str, str] | None,
+                  calendar: Calendar | None, world: World | None) -> tuple[dict[str, Any], str | None]:
+    label = _single_line(item.get("label"))
+    if len(label) > MAX_PROPERTY_LABEL:
+        return {}, "A property is too long to save."
+    try:
+        kind = FieldKind(item.get("kind") or "text")
+    except ValueError:
+        return {}, f"{label or 'A property'} has a kind this app doesn't know."
+    options, colors, error = clean_options(item.get("options") or [], item.get("option_colors") or {})
+    if error:
+        return {}, error
+    ref_types = [t for t in item.get("ref_types") or [] if isinstance(t, str) and t][:100]
+    prop = {"id": _item_id(item.get("id"), taken), "label": label, "kind": kind.value, "options": options,
+            "option_colors": colors, "ref_types": ref_types}
+    raw = item.get("value")
+    if kind in (FieldKind.TEXT, FieldKind.LONGTEXT):
+        # As before properties were typed: line breaks kept, trimmed at the ends.
+        value = normalize_newlines(str(raw if raw is not None else "")).strip()
+        if len(value) > MAX_PROPERTY_VALUE:
+            return {}, "A property is too long to save."
+        prop["value"] = value
+        return prop, None
+    field = FieldDef(key=f"c:{prop['id']}", label=label or "Property", kind=kind, options=options, ref_types=ref_types)
+    value, error = validate_field(field, raw, card_index, calendar, world)
+    if error:
+        return {}, error
+    prop["value"] = value
+    return prop, None
+
+
+# --- the card's body: rows of blocks (models.Row, models.Block) ---
+
+def _tone(value: Any) -> str:
+    return value if value in TONE_KEYS else ""
+
+
+def _number_or_none(value: Any) -> float | int | None:
+    if isinstance(value, bool) or value is None or value == "":
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number != number or number in (float("inf"), float("-inf")):
+        return None
+    return int(number) if number.is_integer() else number
+
+
+def _clean_block_data(kind: str, data: dict[str, Any], image_ids: set[str] | None) -> tuple[dict[str, Any], str | None]:
+    if kind in ("text", "note"):
+        body = normalize_newlines(str(data.get("body") or ""))
+        if len(body) > MAX_BODY:
+            return {}, "A block is too long to save."
+        return ({"body": body} if kind == "text" else {"body": body, "tone": _tone(data.get("tone"))}), None
+    if kind == "stats":
+        rows, taken = [], set()
+        raw_rows = data.get("rows") or []
+        if not isinstance(raw_rows, list) or len(raw_rows) > MAX_STATS:
+            return {}, f"A stats block can have at most {MAX_STATS} rows."
+        for row in raw_rows:
+            row = row if isinstance(row, dict) else {}
+            label, value = _single_line(row.get("label")), _single_line(row.get("value"))
+            if len(label) > MAX_PROPERTY_LABEL or len(value) > MAX_PROPERTY_VALUE:
+                return {}, "A stats row is too long to save."
+            rows.append({"id": _item_id(row.get("id"), taken), "label": label, "value": value,
+                         "max": _number_or_none(row.get("max"))})
+        return {"rows": rows, "tone": _tone(data.get("tone"))}, None
+    if kind == "conversation":
+        lines, taken = [], set()
+        raw_lines = data.get("lines") or []
+        if not isinstance(raw_lines, list) or len(raw_lines) > MAX_LINES:
+            return {}, f"A conversation can have at most {MAX_LINES} lines."
+        for line in raw_lines:
+            line = line if isinstance(line, dict) else {}
+            name = _single_line(line.get("speaker_name"))
+            text = normalize_newlines(str(line.get("text") or ""))
+            speaker = line.get("speaker_card_id")
+            if len(name) > MAX_PROPERTY_LABEL or len(text) > MAX_BODY:
+                return {}, "A conversation line is too long to save."
+            lines.append({"id": _item_id(line.get("id"), taken), "speaker_card_id": speaker if isinstance(speaker, str) else "",
+                          "speaker_name": name, "text": text})
+        return {"lines": lines}, None
+    if kind == "media":
+        images = []
+        raw_images = data.get("images") or []
+        if not isinstance(raw_images, list) or len(raw_images) > MAX_MEDIA:
+            return {}, f"A media block can hold at most {MAX_MEDIA} pictures."
+        for image in raw_images:
+            image = image if isinstance(image, dict) else {}
+            image_id = str(image.get("image_id") or "")
+            caption = normalize_newlines(str(image.get("caption") or "")).strip()
+            if image_ids is not None and image_id not in image_ids:
+                return {}, "A media block names a picture this card doesn't hold."
+            if len(caption) > MAX_CAPTION:
+                return {}, "A caption is too long to save."
+            images.append({"image_id": image_id, "caption": caption})
+        return {"images": images, "show_captions": data.get("show_captions", True) is not False}, None
+    if kind == "embed":
+        doc_kind = data.get("doc_kind")
+        if doc_kind not in EMBED_KINDS:
+            return {}, "An embed must hold a canvas, timeline, relation tree or map."
+        view = data.get("view")
+        clean_view = None
+        if isinstance(view, dict):
+            x, y, k = (_number_or_none(view.get(n)) for n in ("x", "y", "k"))
+            if x is not None and y is not None and k is not None and k > 0:
+                clean_view = {"x": x, "y": y, "k": k}
+        low, high, default = EMBED_HEIGHT
+        height = _number_or_none(data.get("height"))
+        height = default if height is None else int(min(high, max(low, height)))
+        return {"doc_kind": doc_kind, "doc_id": str(data.get("doc_id") or ""), "view": clean_view, "height": height}, None
+    return data, None
+
+
+def media_image_ids(body: Iterable[Any]) -> set[str]:
+    """The picture ids a body's media blocks name."""
+    found: set[str] = set()
+    for row in body or []:
+        for block in (row.get("blocks") if isinstance(row, dict) else getattr(row, "blocks", None)) or []:
+            kind = block.get("kind") if isinstance(block, dict) else getattr(block, "kind", "")
+            data = block.get("data") if isinstance(block, dict) else getattr(block, "data", None)
+            if kind == "media" and isinstance(data, dict):
+                found.update(str(i.get("image_id") or "") for i in data.get("images") or [] if isinstance(i, dict))
+    return found
+
+
+def media_refs_allowed(card: Any) -> set[str]:
+    """What a card's media blocks may name: its pictures, and any its body names
+    already. A picture deleted from the gallery stays named (drawn as missing, and
+    back when the image comes back from the trash), so the card can still be
+    saved; a new name must be one of the card's own pictures."""
+    return {image.id for image in card.images} | media_image_ids(card.body)
+
+
+def clean_body(raw: Any, image_ids: set[str] | None = None) -> tuple[list[dict[str, Any]], str | None]:
+    """Check and clean a whole body (rows of blocks). Ids are kept when valid and
+    unique across the body, else replaced. A row holds 1-3 blocks; an empty row is
+    left out (it holds nothing). Widths are each at least MIN_WIDTH and are scaled to
+    sum to 1, or made equal when they don't match the blocks. A block of a kind this
+    version doesn't know is kept exactly as sent, never dropped."""
+    if not isinstance(raw, list) or len(raw) > MAX_ROWS:
+        return [], f"A card's body can have at most {MAX_ROWS} rows."
+    row_ids: set[str] = set()
+    block_ids: set[str] = set()
+    rows: list[dict[str, Any]] = []
+    for row in raw:
+        if not isinstance(row, dict) or not isinstance(row.get("blocks"), list):
+            return [], "A row must hold a list of blocks."
+        blocks_raw = row["blocks"]
+        if not blocks_raw:
+            continue
+        if len(blocks_raw) > MAX_ROW_BLOCKS:
+            return [], f"A row holds up to {MAX_ROW_BLOCKS} blocks."
+        blocks = []
+        for block in blocks_raw:
+            if not isinstance(block, dict):
+                return [], "A block must be an object."
+            kind = block.get("kind")
+            if not isinstance(kind, str) or not kind or len(kind) > 40:
+                return [], "A block needs a kind."
+            if kind not in BLOCK_KINDS:
+                if len(json.dumps(block, ensure_ascii=False, default=str)) > MAX_UNKNOWN_BLOCK:
+                    return [], "A block is too long to save."
+                blocks.append({**block, "id": _item_id(block.get("id"), block_ids)})
+                continue
+            title = _single_line(block.get("title"))
+            if len(title) > MAX_HEADING:
+                return [], "A block's title is too long to save."
+            data, error = _clean_block_data(kind, block.get("data") if isinstance(block.get("data"), dict) else {}, image_ids)
+            if error:
+                return [], error
+            size = block.get("title_size", 2)
+            blocks.append({
+                "id": _item_id(block.get("id"), block_ids),
+                "kind": kind,
+                "title": title,
+                "show_title": block.get("show_title", True) is not False,
+                "title_size": size if size in (1, 2, 3) and not isinstance(size, bool) else 2,
+                "collapsed": block.get("collapsed") is True,
+                "data": data,
+            })
+        widths = row.get("widths")
+        n = len(blocks)
+        if (not isinstance(widths, list) or len(widths) != n
+                or any(isinstance(w, bool) or not isinstance(w, (int, float)) or w != w or w <= 0 for w in widths)):
+            widths = [1.0 / n] * n
+        total = sum(widths)
+        widths = [w / total for w in widths]
+        if any(w < MIN_WIDTH - 1e-6 for w in widths):
+            return [], f"A block in a row must be at least {int(MIN_WIDTH * 100)}% wide."
+        rows.append({"id": _item_id(row.get("id"), row_ids), "blocks": blocks,
+                     "widths": [1.0] if n == 1 else [round(w, 4) for w in widths]})
+    return rows, None
+
+
 def validate_card_type(card_type: CardType, others: list[CardType]) -> dict[str, str]:
-    """Check a normalised type definition. Field errors are keyed "field-<index>"."""
+    """Check a normalised type definition. Field errors are keyed "field-<index>".
+    A subtype's parent must be another top-level type, and a type that has
+    subtypes can't become one itself (one level only). A select may start with no
+    options: they can be made while filling in a card (spec 5)."""
     errors: dict[str, str] = {}
+    if card_type.parent:
+        parent = next((t for t in others if t.id == card_type.parent), None)
+        if parent is None or parent.id == card_type.id:
+            errors["parent"] = "Choose another type of this world."
+        elif parent.parent:
+            errors["parent"] = f"{parent.name} is itself a subtype; a subtype can't have subtypes."
+        elif any(t.parent == card_type.id for t in others):
+            errors["parent"] = f"{card_type.name or 'This type'} has subtypes of its own, so it can't be a subtype."
 
     if not card_type.name:
         errors["name"] = "Name is required."
@@ -307,8 +572,6 @@ def validate_card_type(card_type: CardType, others: list[CardType]) -> dict[str,
             errors[name] = "Every field needs a label."
         elif field.label.lower() in labels:
             errors[name] = f"There is already a field called {field.label}."
-        elif field.kind in (FieldKind.SELECT, FieldKind.MULTISELECT) and not field.options:
-            errors[name] = f"{field.label} needs at least one option."
         labels.add(field.label.lower())
 
     return errors

@@ -12,6 +12,7 @@ from playwright.sync_api import sync_playwright
 shots = Path(sys.argv[1])
 big_world = sys.argv[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
+import fixture_world  # noqa: E402
 from probes import CONTRAST, FOCUS, UNNAMED  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
@@ -30,9 +31,9 @@ def card(title, type_="character", **extra):
     return api.post(f"{W}/cards", json={"type": type_, "title": title, **extra}).json()
 
 
-varn = card("Varn", "place", tags=["Coast"], sections=[{"heading": "Harbour", "body": "Boats come and go."}])
+varn = card("Varn", "place", tags=["Coast"], body=[fixture_world.text_row("Harbour", "Boats come and go.")])
 gate = card("Varnish Gate", tags=["Coast"])
-other = card("Ilan", sections=[{"heading": "", "body": "Ilan once sailed past varn at dawn."}])
+other = card("Ilan", body=[fixture_world.text_row("", "Ilan once sailed past varn at dawn.")])
 language = api.post(f"{W}/languages", data={"name": "Testlang", "script": "none"}).json()
 word = api.post(f"{W}/languages/{language['id']}/words", json={"spelling": "varnek", "senses": [{"definition": "a harbour light"}]}).json()["word"]
 timeline = api.post(f"{W}/documents", json={"kind": "timeline", "title": "Coast history"}).json()
@@ -82,7 +83,7 @@ try:
         check("...and says so through the dialog's live region", "3 recently opened documents" in live(), live())
         page.keyboard.press("Escape")
         check("Escape closes it and focus goes back into the section", page.evaluate("document.activeElement.classList.contains('section-body')"))
-        body_text = api.get(f"{W}/cards/{varn['id']}").json()["card"]["sections"][0]["body"]
+        body_text = fixture_world.texts(api.get(f"{W}/cards/{varn['id']}").json()["card"])[0][1]
         check("the shortcut didn't type into the text", body_text == "Boats come and go.")
 
         page.locator("#open-search").click()
@@ -99,7 +100,7 @@ try:
         marks = page.evaluate("[...document.querySelectorAll('.sp-option mark.sp-hit')].map((m) => m.textContent)")
         check("matches are emphasised (built from ranges)", "Varn" in marks and "varn" in marks, str(marks))
         ilan = page.locator(".sp-option", has_text="Ilan")
-        check("a body match shows its snippet and where it was found", "Section: " in ilan.inner_text() and "sailed past varn" in ilan.inner_text(), ilan.inner_text())
+        check("a body match shows its snippet and where it was found", "Text: " in ilan.inner_text() and "sailed past varn" in ilan.inner_text(), ilan.inner_text())
         check("subtitles: type, language, timeline, document kind",
               "Place" in page.locator(".sp-option", has_text="Varn").first.inner_text()
               and "Testlang" in page.locator(".sp-option", has_text="varnek").inner_text()

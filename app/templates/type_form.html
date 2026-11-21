@@ -44,6 +44,25 @@
     <input id="description" name="description" value="{{ card_type.description }}" placeholder="What kind of thing is this?">
   </div>
 
+  {# A subtype names another top-level type as its parent. Built-in types and types
+     that already have subtypes can't have one; a disabled select posts nothing, so
+     the stored value is kept. #}
+  {% if not is_builtin %}
+    <div class="field{% if errors.get('parent') %} is-invalid{% endif %}">
+      <label for="parent">Subtype of</label>
+      <select id="parent" name="parent" {% if has_subtypes %}disabled aria-describedby="parent-hint"{% endif %}>
+        <option value="">None (a top-level type)</option>
+        {% for t in parent_choices %}
+          <option value="{{ t.id }}" {% if card_type.parent == t.id %}selected{% endif %}>{{ t.name }}</option>
+        {% endfor %}
+      </select>
+      {% if has_subtypes %}<p class="hint" id="parent-hint">This type has subtypes, so it can't be one.</p>{% endif %}
+      {% if errors.get('parent') %}<p class="error">{{ errors['parent'] }}</p>{% endif %}
+    </div>
+  {% elif errors.get('parent') %}
+    <div class="field is-invalid"><p class="error">{{ errors['parent'] }}</p></div>
+  {% endif %}
+
   {# One radio per icon, saved as the same `icon` string the old text box sent. None
      keeps the type's initial; an icon from before the picker that isn't in the list
      stays, as a chosen "custom" entry, so saving never loses it. #}
