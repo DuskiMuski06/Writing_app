@@ -28,7 +28,7 @@ const card = (body, extra = {}) => ({ id: "x", body: body.map((blks, i) => ({ id
 {
   const c = card([[text("a", "plok", "zub"), text("b", "", "vend")], [text("c", "", "")]]);
   assert.deepEqual(blocks(c).map((b) => b.id), ["a", "b", "c"]);
-  assert.deepEqual(places(c), [["plok", "plok"], ["plok", "zub"], ["Section", "vend"], ["Section", ""]]);
+  assert.deepEqual(places(c), [["plok", "plok"], ["plok", "zub"], ["Text", "vend"], ["Text", ""]]);
   assert.equal(textParts(c)[0].heading, true);
   assert.equal(cardText(c), "plok\n\nzub\n\nvend");
   assert.deepEqual(blocks(null), []);
@@ -53,7 +53,7 @@ const card = (body, extra = {}) => ({ id: "x", body: body.map((blks, i) => ({ id
 {
   const raw = { sections: [{ id: "a", heading: "plok", body: "zub" }, { id: "b", heading: "", body: "vend" }] };
   assert.deepEqual(blocks(raw).map((b) => [b.id, b.kind]), [["a", "text"], ["b", "text"]]);
-  assert.deepEqual(places(raw), [["plok", "plok"], ["plok", "zub"], ["Section", "vend"]]);
+  assert.deepEqual(places(raw), [["plok", "plok"], ["plok", "zub"], ["Text", "vend"]]);
   assert.deepEqual(firstText(raw), { blockId: "a", title: "plok", text: "zub" });
 }
 // firstText

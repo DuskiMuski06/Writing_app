@@ -15,14 +15,14 @@ Per block:
 Each part says which block it came from (`block_id`) and which part of it (`slot`),
 so a search hit or a mention can point at a block as it pointed at a section. The
 label is what readers show as "where": the block's title, else the kind's name
-("Section" for a text block, as sections were labelled).
+("Text" for an untitled text block).
 """
 
 from typing import Any, Iterator, Mapping, NamedTuple
 
 from app.models import Block, Card, FieldKind
 
-KIND_LABELS = {"text": "Section", "note": "Note", "conversation": "Conversation", "stats": "Stats",
+KIND_LABELS = {"text": "Text", "note": "Note", "conversation": "Conversation", "stats": "Stats",
                "media": "Media", "embed": "Embed"}
 
 

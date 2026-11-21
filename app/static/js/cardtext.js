@@ -7,7 +7,7 @@
 // ("speaker: text"), stats rows ("label: value"), media captions. An embed or a
 // block of an unknown kind gives only its title.
 
-export const KIND_LABELS = { text: "Section", note: "Note", conversation: "Conversation", stats: "Stats", media: "Media", embed: "Embed" };
+export const KIND_LABELS = { text: "Text", note: "Note", conversation: "Conversation", stats: "Stats", media: "Media", embed: "Embed" };
 
 const str = (value) => (typeof value === "string" ? value : "");
 

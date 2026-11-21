@@ -152,7 +152,7 @@ def test_whole_words_case_and_longest_first(client, world):
     body(client, world, "Note", "VARN is old. Varnish peels. Varn City, and varn's walls; xVarn.")
     rows = refs(client, world, varn)["text"]
     assert rows[0]["count"] == 2  # "VARN" and "varn's"; not Varnish, not xVarn, not the Varn in Varn City
-    assert all(r["via"] == "text" and r["where"] == "Section" for r in rows[0]["rows"])
+    assert all(r["via"] == "text" and r["where"] == "Text" for r in rows[0]["rows"])
     assert refs(client, world, city)["counts"]["text"] == 1
     first = rows[0]["rows"][0]
     s, e = first["ranges"][0]

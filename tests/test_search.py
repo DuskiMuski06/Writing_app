@@ -46,7 +46,7 @@ def test_ranking_tiers(client, world):
     result = find(client, world, "varn")
     assert titles(result) == ["Varn", "Varnish Gate", "Old Varnwall", "Iota", "Kovarnis", "Theta", "Eta", "Zeta"]
     assert [h["tier"] for h in result["hits"]] == search.TIER_NAMES
-    assert [h["field"] for h in result["hits"]][3:] == ["Alias", "Title", "Tag", "Varn notes", "Section"]
+    assert [h["field"] for h in result["hits"]][3:] == ["Alias", "Title", "Tag", "Varn notes", "Text"]
 
 
 def test_recency_breaks_ties_and_every_term_must_match(client, world):

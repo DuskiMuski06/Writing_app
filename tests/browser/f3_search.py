@@ -100,7 +100,7 @@ try:
         marks = page.evaluate("[...document.querySelectorAll('.sp-option mark.sp-hit')].map((m) => m.textContent)")
         check("matches are emphasised (built from ranges)", "Varn" in marks and "varn" in marks, str(marks))
         ilan = page.locator(".sp-option", has_text="Ilan")
-        check("a body match shows its snippet and where it was found", "Section: " in ilan.inner_text() and "sailed past varn" in ilan.inner_text(), ilan.inner_text())
+        check("a body match shows its snippet and where it was found", "Text: " in ilan.inner_text() and "sailed past varn" in ilan.inner_text(), ilan.inner_text())
         check("subtitles: type, language, timeline, document kind",
               "Place" in page.locator(".sp-option", has_text="Varn").first.inner_text()
               and "Testlang" in page.locator(".sp-option", has_text="varnek").inner_text()
