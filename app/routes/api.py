@@ -22,7 +22,7 @@ from app.storage import snapshot
 from app.storage import types as type_store
 from app.storage import worlds as world_store
 from app.storage.worlds import NotFound
-from app.validation import clean_body, validate_card_patch, validate_fields
+from app.validation import clean_body, media_refs_allowed, validate_card_patch, validate_fields
 
 router = APIRouter(prefix="/api", tags=["api"])
 
@@ -684,7 +684,7 @@ async def update_card(world_id: str, card_id: str, payload: dict[str, Any] = Bod
     changes, errors = validate_card_patch(
         payload, card_type, card.fields, index, world.calendar,
         existing_tags=card.tags, known_tags=lambda: card_store.known_tags(world_id),
-        world=world, image_ids=[image.id for image in card.images],
+        world=world, image_ids=media_refs_allowed(card),
     )
     if errors:
         raise HTTPException(422, {"errors": errors})
@@ -824,6 +824,28 @@ async def upload_image(
         )
     except image_store.InvalidImage as exc:
         raise HTTPException(422, str(exc))
+
+
+class ImageCopy(BaseModel):
+    from_card_id: str
+    image_id: str
+    from_world_id: str = ""  # "" = this world
+
+
+@router.post("/worlds/{world_id}/cards/{card_id}/images/copy")
+async def copy_image(world_id: str, card_id: str, payload: ImageCopy):
+    """Another card's picture onto this one, as a file of its own (or the identical
+    one this card already holds). {image, copied}."""
+    image, copied = image_store.copy_image(world_id, card_id, payload.from_world_id or world_id,
+                                           payload.from_card_id, payload.image_id)
+    return {"image": image.model_dump(mode="json"), "copied": copied}
+
+
+@router.get("/worlds/{world_id}/images")
+async def world_images(world_id: str):
+    """Every card's pictures, for the asset browser."""
+    world_store.get_world(world_id)
+    return {"cards": image_store.world_images(world_id)}
 
 
 @router.patch("/worlds/{world_id}/cards/{card_id}/images/{image_id}", response_model=Card)

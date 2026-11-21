@@ -25,6 +25,7 @@ const EMPTY = {
   note: () => ({ body: "", tone: "" }),
   stats: () => ({ rows: [{ id: newId(), label: "", value: "", max: null }], tone: "" }),
   conversation: () => ({ lines: [{ id: newId(), speaker_card_id: "", speaker_name: "", text: "" }] }),
+  media: () => ({ images: [], show_captions: true }),
 };
 
 export function newBlock(kind) {

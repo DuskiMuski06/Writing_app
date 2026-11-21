@@ -98,8 +98,8 @@ try:
               page.locator(f"{blk('t2aaaaaaaa')} .block-title").is_hidden() and page.locator(f"{blk('t1aaaaaaaa')} .block-title").is_visible())
         bar = f"{PANE} .quick-add-bar"
         names = page.locator(f"{bar} .quick-add-button:visible").all_inner_texts()
-        check("the quick-add bar: Paste block, then Text, Stats, Note, Conversation",
-              [n.strip() for n in names][:5] == ["Paste block", "Text", "Stats", "Note", "Conversation"], str(names))
+        check("the quick-add bar: Paste block, then Text, Media, Stats, Note, Conversation",
+              [n.strip() for n in names][:6] == ["Paste block", "Text", "Media", "Stats", "Note", "Conversation"], str(names))
         check("...Paste block is disabled with nothing copied", page.locator(f"{bar} .quick-add-button", has_text="Paste block").is_disabled())
         check("...no 'Get started with' on a card with blocks", page.locator(f"{PANE} .quick-add-start").is_hidden())
 
@@ -400,7 +400,7 @@ try:
         check("buttons that don't fit go behind More", more.is_visible() and page.locator(f"{PANE} .quick-add-button[data-overflow]").count() >= 1)
         more.click()
         page.wait_for_timeout(100)
-        check("...More shows them all on two lines", page.locator(f"{PANE} .quick-add-button[data-kind]:visible").count() == 4
+        check("...More shows them all on two lines", page.locator(f"{PANE} .quick-add-button[data-kind]:visible").count() == 5
               and more.get_attribute("aria-expanded") == "true")
         page.screenshot(path=str(SHOTS / "cb3-narrow.png"))
         more.click()

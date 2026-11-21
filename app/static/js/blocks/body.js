@@ -22,6 +22,7 @@ import { watch as detectWords } from "../detect.js";
 import { offerUndo } from "../undo.js";
 import { optionToneStyle, TONE_KEYS } from "../pickers.js";
 import { copyBlock, pasteBlock, hasBlock, clipboardEvents } from "./clipboard.js";
+import { adoptMediaBlock } from "./media.js";
 import { openPopMenu } from "./popmenu.js";
 import { kindLabel, kindOf, KINDS, OFFERED } from "./kinds.js";
 import * as ops from "./ops.js";
@@ -150,7 +151,7 @@ export class BodyEditor {
     const head = h("div", { class: "section-head block-head" }, handle, heading, tools);
     const kind = kindOf(block.kind);
     const content = kind.mount({
-      block, cardId: this.view.id, store: this.ctx.store, open: this.ctx.open, notify: this.ctx.notify, ctx: this.ctx,
+      block, cardId: this.view.id, card: () => this.view.card, store: this.ctx.store, open: this.ctx.open, notify: this.ctx.notify, ctx: this.ctx,
       change: (edit, options) => this.changeBlock(block.id, (b) => { b.data = { ...(b.data || {}) }; edit(b.data); }, options),
     });
     const box = h("div", { class: "block-content" }, content.root);
@@ -305,9 +306,18 @@ export class BodyEditor {
       this.ctx.notify?.("There's no copied block to paste.");
       return;
     }
-    const body = ops.insertBlock(this.body, found.block, id, id ? "below" : "end");
-    this.commit(body, { focus: found.block.id, where: "handle" });
-    announce(`Pasted ${blockName(found.block)}.`);
+    let block = found.block;
+    if (block.kind === "media") {
+      // Its pictures become this card's own: copied in from the card it came from.
+      const adopted = await adoptMediaBlock({ store: this.ctx.store, cardId: this.view.id, card: () => this.view.card }, found);
+      block = adopted.block;
+      if (adopted.left) {
+        this.ctx.notify?.(`${adopted.left === 1 ? "1 image wasn't" : `${adopted.left} images weren't`} pasted: no longer on the card ${adopted.left === 1 ? "it was" : "they were"} copied from.`, { icon: "alert" });
+      }
+    }
+    const body = ops.insertBlock(this.body, block, id, id ? "below" : "end");
+    this.commit(body, { focus: block.id, where: "handle" });
+    announce(`Pasted ${blockName(block)}.`);
   }
 
   refreshPaste() {
@@ -355,6 +365,11 @@ export class BodyEditor {
     items.push({ label: "Title size", icon: "heading", submenu: () => TITLE_SIZES.map((n) => ({
       label: `Heading ${n}`, checked: n === size, onSelect: () => set((b) => { b.title_size = n; }),
     })) });
+    if (block.kind === "media") {
+      const shown = block.data?.show_captions !== false;
+      items.push({ label: shown ? "Hide captions" : "Show captions", icon: shown ? "eye-off" : "eye",
+        onSelect: () => set((b) => { b.data = { ...b.data, show_captions: !shown }; }) });
+    }
     if (block.kind === "note" || block.kind === "stats") {
       const current = TONE_KEYS.includes(block.data?.tone) ? block.data.tone : "";
       items.push({ label: "Tone", icon: "sparkle", submenu: () => [

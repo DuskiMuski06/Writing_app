@@ -18,7 +18,7 @@ const start = () => [
 ];
 
 // --- new blocks: empty content, nothing written by the app ---
-for (const kind of ["text", "note", "stats", "conversation"]) {
+for (const kind of ["text", "note", "stats", "conversation", "media"]) {
   const b = ops.newBlock(kind);
   assert.equal(b.kind, kind);
   assert.equal(b.title, "");

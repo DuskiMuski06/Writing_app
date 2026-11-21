@@ -2,7 +2,8 @@
 // tools, menu, moving, resizing) is the BodyEditor's (body.js); a kind draws only
 // its content:
 //   mount(ctx) -> { root, update(block, apply), focus(at = "start" | "end") }
-// ctx: { block, cardId, store, open, change(edit(data), { immediate }), notify }.
+// ctx: { block, cardId, card() (the card as the session has it), store, open,
+//        change(edit(data), { immediate }), notify }.
 //   change() edits a copy of the block's data and saves it (debounced unless
 //   immediate). update() brings the content up to date with a new copy of the
 //   block; `apply(el, text)` sets text unless the user is typing in el (null: own
@@ -14,6 +15,7 @@ import { watch as detectWords } from "../detect.js";
 import { openCardPicker } from "../pickers.js";
 import { api, urls } from "../api.js";
 import { newId } from "./ops.js";
+import { media } from "./media.js";
 
 // Keep a list of items (stats rows, conversation lines) drawn in order, by id:
 // existing elements are updated in place, never rebuilt, so focus stays put.
@@ -396,9 +398,9 @@ const unknown = {
   },
 };
 
-export const KINDS = { text, note, stats, conversation };
+export const KINDS = { text, media, note, stats, conversation };
 // The kinds offered in "Add block" and the quick-add bar, in their order there.
-export const OFFERED = ["text", "stats", "note", "conversation"];
+export const OFFERED = ["text", "media", "stats", "note", "conversation"];
 
 export const kindOf = (kind) => KINDS[kind] || unknown;
 export const kindLabel = (kind) => kindOf(kind).label;

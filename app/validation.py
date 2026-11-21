@@ -462,6 +462,26 @@ def _clean_block_data(kind: str, data: dict[str, Any], image_ids: set[str] | Non
     return data, None
 
 
+def media_image_ids(body: Iterable[Any]) -> set[str]:
+    """The picture ids a body's media blocks name."""
+    found: set[str] = set()
+    for row in body or []:
+        for block in (row.get("blocks") if isinstance(row, dict) else getattr(row, "blocks", None)) or []:
+            kind = block.get("kind") if isinstance(block, dict) else getattr(block, "kind", "")
+            data = block.get("data") if isinstance(block, dict) else getattr(block, "data", None)
+            if kind == "media" and isinstance(data, dict):
+                found.update(str(i.get("image_id") or "") for i in data.get("images") or [] if isinstance(i, dict))
+    return found
+
+
+def media_refs_allowed(card: Any) -> set[str]:
+    """What a card's media blocks may name: its pictures, and any its body names
+    already. A picture deleted from the gallery stays named (drawn as missing, and
+    back when the image comes back from the trash), so the card can still be
+    saved; a new name must be one of the card's own pictures."""
+    return {image.id for image in card.images} | media_image_ids(card.body)
+
+
 def clean_body(raw: Any, image_ids: set[str] | None = None) -> tuple[list[dict[str, Any]], str | None]:
     """Check and clean a whole body (rows of blocks). Ids are kept when valid and
     unique across the body, else replaced. A row holds 1-3 blocks; an empty row is

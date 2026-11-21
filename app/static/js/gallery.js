@@ -490,66 +490,77 @@ export class Gallery {
   // --- the larger view ---
 
   openViewer(id) {
-    let current = id;
-    const dialog = dialogShell("Image");
-    dialog.classList.add("gallery-viewer");
-    const title = dialog.querySelector("h2");
-    const missing = h("p", { class: "dialog-message", hidden: true }, "This image's file is missing.");
-    const picture = h("img", { class: "gallery-viewer-image", alt: "" });
-    const caption = h("p", { class: "gallery-viewer-caption" });
-    const previous = h("button", { type: "button", class: "button ghost" }, icon("arrow-left", "icon small"), "Previous");
-    const next = h("button", { type: "button", class: "button ghost" }, "Next", icon("chevron-right", "icon small"));
-    picture.addEventListener("error", () => {
-      picture.hidden = true;
-      missing.hidden = false;
-    });
-    const show = (speak) => {
-      const index = this.ids.indexOf(current);
-      if (index < 0) {
-        dialog.close("");
-        return;
-      }
-      const image = this.images[index];
-      const place = `Image ${index + 1} of ${this.images.length}`;
-      title.textContent = place;
-      picture.hidden = false;
-      missing.hidden = true;
-      picture.alt = image.caption || image.original_name || `${place} of ${this.card.title}`;
-      if (image.width && image.height) {
-        picture.width = image.width;
-        picture.height = image.height;
-      }
-      picture.src = urls.image(this.ctx.store.worldId, this.view.id, image.id);
-      caption.textContent = image.caption;
-      caption.hidden = !image.caption;
-      previous.disabled = index === 0;
-      next.disabled = index === this.images.length - 1;
-      if (speak) announce(`${place}. ${image.caption || "No caption."}`);
-    };
-    const step = (by) => {
-      const to = this.images[this.ids.indexOf(current) + by];
-      if (!to) return;
-      current = to.id;
-      show(true);
-      // A button that has just been disabled would drop focus out of the dialog.
-      if ((by < 0 ? previous : next).disabled) (by < 0 ? next : previous).focus();
-    };
-    previous.addEventListener("click", () => step(-1));
-    next.addEventListener("click", () => step(1));
-    dialog.addEventListener("keydown", (event) => {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
-      if (event.key === "ArrowRight") { event.preventDefault(); step(1); }
-    });
-    dialog.append(h("div", { class: "dialog-body gallery-viewer-body" }, picture, missing, caption,
-      h("div", { class: "dialog-foot gallery-viewer-foot" }, previous, next)));
-    dialog.addEventListener("close", () => {
-      // Back to the tile of the image last shown, not the one it opened from.
-      setTimeout(() => this.items.get(current)?.button.focus(), 0);
-    });
-    document.body.append(dialog);
-    dialog.showModal();
-    show(false);
-    (next.disabled ? (previous.disabled ? dialog.querySelector(".dialog-close") : previous) : next).focus();
+    openImageViewer({ worldId: this.ctx.store.worldId, cardId: this.view.id, cardTitle: () => this.card.title,
+      images: () => this.images, start: id, onClose: (current) => this.items.get(current)?.button.focus() });
   }
+}
+
+/**
+ * The larger view of a card's pictures: one at a time, Previous / Next (and the
+ * arrow keys) through `images()`, live. `onClose(id)` gets the last one shown.
+ * Shared by the gallery and media blocks (spec 12).
+ */
+export function openImageViewer({ worldId, cardId, cardTitle, images, start, onClose }) {
+  const ids = () => images().map((image) => image.id);
+  let current = start;
+  const dialog = dialogShell("Image");
+  dialog.classList.add("gallery-viewer");
+  const title = dialog.querySelector("h2");
+  const missing = h("p", { class: "dialog-message", hidden: true }, "This image's file is missing.");
+  const picture = h("img", { class: "gallery-viewer-image", alt: "" });
+  const caption = h("p", { class: "gallery-viewer-caption" });
+  const previous = h("button", { type: "button", class: "button ghost" }, icon("arrow-left", "icon small"), "Previous");
+  const next = h("button", { type: "button", class: "button ghost" }, "Next", icon("chevron-right", "icon small"));
+  picture.addEventListener("error", () => {
+    picture.hidden = true;
+    missing.hidden = false;
+  });
+  const show = (speak) => {
+    const index = ids().indexOf(current);
+    if (index < 0) {
+      dialog.close("");
+      return;
+    }
+    const image = images()[index];
+    const place = `Image ${index + 1} of ${images().length}`;
+    title.textContent = place;
+    picture.hidden = false;
+    missing.hidden = true;
+    picture.alt = image.caption || image.original_name || `${place} of ${cardTitle()}`;
+    if (image.width && image.height) {
+      picture.width = image.width;
+      picture.height = image.height;
+    }
+    picture.src = urls.image(worldId, cardId, image.id);
+    caption.textContent = image.caption;
+    caption.hidden = !image.caption;
+    previous.disabled = index === 0;
+    next.disabled = index === images().length - 1;
+    if (speak) announce(`${place}. ${image.caption || "No caption."}`);
+  };
+  const step = (by) => {
+    const to = images()[ids().indexOf(current) + by];
+    if (!to) return;
+    current = to.id;
+    show(true);
+    // A button that has just been disabled would drop focus out of the dialog.
+    if ((by < 0 ? previous : next).disabled) (by < 0 ? next : previous).focus();
+  };
+  previous.addEventListener("click", () => step(-1));
+  next.addEventListener("click", () => step(1));
+  dialog.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
+    if (event.key === "ArrowRight") { event.preventDefault(); step(1); }
+  });
+  dialog.append(h("div", { class: "dialog-body gallery-viewer-body" }, picture, missing, caption,
+    h("div", { class: "dialog-foot gallery-viewer-foot" }, previous, next)));
+  dialog.addEventListener("close", () => {
+    // Back to the tile of the image last shown, not the one it opened from.
+    setTimeout(() => onClose?.(current), 0);
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  show(false);
+  (next.disabled ? (previous.disabled ? dialog.querySelector(".dialog-close") : previous) : next).focus();
 }

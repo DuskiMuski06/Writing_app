@@ -382,6 +382,18 @@ def card_markdown(ex: WorldExport, card: Card, here: str) -> str:
             lines += [f"## {_inline(block.title)}", ""]
         elif index:
             lines += ["---", ""]
+        if block.kind == "media" and not ex.single:
+            # A media block's pictures where it is, each with its caption under it.
+            for image in (block.data or {}).get("images") or []:
+                target = ex.image_paths.get((card.id, image.get("image_id", "")))
+                caption = image.get("caption") or ""
+                if target:
+                    lines += [f"![{_inline(caption or card.title)}](<{posixpath.relpath(target, posixpath.dirname(here))}>)", ""]
+                    if caption:
+                        lines += ["*" + _inline(caption).replace("*", "\\*") + "*", ""]
+                elif caption:
+                    lines += [caption, ""]
+            continue
         for part in cardtext.block_parts(block):
             if part.text and not part.heading:
                 lines += [part.text, ""]
