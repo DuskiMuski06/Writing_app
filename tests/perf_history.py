@@ -79,7 +79,7 @@ def compare(name, save, runs=15):
 # A card, and one with a very long text (65,000 characters).
 card = cards.all_cards(W)[0]
 long_card = cards.all_cards(W)[1]
-long_card.sections[0].body = ("placeholder text " * 4000)[:65000]
+long_card.body[0].blocks[0].data["body"] = ("placeholder text " * 4000)[:65000]
 cards.save_card(W, long_card)
 
 

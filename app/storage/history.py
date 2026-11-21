@@ -40,6 +40,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from app import cardrefs, schema_upgrade
 from app.manuscript_format import count_words
 from app.storage import atomic, paths
 
@@ -571,7 +572,7 @@ def _summary_between(kind: str, older_path: Path | None, older: dict | None, new
 # --- summaries: what changed between two versions, in a line ---
 
 _NOUNS = {
-    "card": [("title", "title"), ("type", "type"), ("sections", "section"), ("fields", "property"),
+    "card": [("title", "title"), ("type", "type"), ("body", "section"), ("fields", "property"),
              ("custom_properties", "own property"), ("properties", "property rows"), ("aliases", "aliases"),
              ("tags", "tags"), ("links", "link"), ("images", "picture"), ("hero_image", "main picture"),
              ("visible", "visibility"), ("track_mentions", "mention finding"), ("folder_id", "folder")],
@@ -637,6 +638,24 @@ def _compare(old: Any, new: Any, noun: str, out: list[str]) -> None:
     out.append(f"{noun} changed")
 
 
+def _blocks_of(body: Any) -> list[dict]:
+    return [b for row in body or [] if isinstance(row, dict) for b in row.get("blocks") or [] if isinstance(b, dict)]
+
+
+def _layout_of(body: Any) -> list:
+    return [[row.get("widths"), [b.get("id") for b in row.get("blocks") or [] if isinstance(b, dict)]]
+            for row in body or [] if isinstance(row, dict)]
+
+
+def _compare_body(old: Any, new: Any, noun: str, out: list[str]) -> None:
+    """A card's body: its blocks in reading order, compared as sections were; then,
+    when no block changed, a change in how the rows are laid out."""
+    before = len(out)
+    _compare(_blocks_of(old), _blocks_of(new), noun, out)
+    if len(out) == before and _layout_of(old) != _layout_of(new):
+        out.append("layout changed")
+
+
 def _word_count(text: Any) -> int:
     return count_words(text)
 
@@ -666,7 +685,13 @@ def summarise(kind: str, old: dict | None, new: dict | None) -> str:
         text = ", ".join(out)
         return f"{text[0].upper()}{text[1:]} ({after:,} words)."
     out: list[str] = []
+    if kind == "card":
+        # Older versions on disk are schema-2 (sections); read both the same way.
+        old, new = schema_upgrade.upgrade_card(old), schema_upgrade.upgrade_card(new)
     for key, noun in _NOUNS.get(kind, []):
+        if kind == "card" and key == "body":
+            _compare_body(old.get("body"), new.get("body"), noun, out)
+            continue
         _compare(old.get(key), new.get(key), noun, out)
     if kind == "document":
         a, b = old.get("data") or {}, new.get("data") or {}
@@ -764,11 +789,29 @@ def _restore_card(world_id: str, card_id: str, old: dict, base_revision: int | N
             notes.append(f"{_plural(len(links) - len(kept), 'link')} to cards no longer here left out.")
             data["links"] = kept
         card_type = world.card_type(data["type"])
-        refs = {f.key for f in card_type.fields if f.kind.value == "card_ref"} if card_type else set()
-        for key in refs:
-            if data.get("fields", {}).get(key) and data["fields"][key] not in live:
-                data["fields"] = {**data["fields"], key: ""}
-                notes.append("A property naming a card no longer here was left empty.")
+        note = "A property naming a card no longer here was left empty."
+
+        def clean(kind: str, value: Any) -> Any:
+            """The value with cards no longer here taken out, noting each."""
+            named = cardrefs.ids(kind, value)
+            if kind == "card_ref":
+                if named and named[0] not in live:
+                    notes.append(note)
+                    return ""
+                return value
+            gone = [t for t in named if t not in live]
+            if not gone:
+                return value
+            notes.extend(note for _ in gone)
+            return [v for v in value if v not in gone] if isinstance(value, list) else []
+
+        for field in card_type.fields if card_type else []:
+            if field.kind.value in ("card_ref", "card_refs") and data.get("fields", {}).get(field.key):
+                data["fields"] = {**data["fields"], field.key: clean(field.kind.value, data["fields"][field.key])}
+        if any(isinstance(p, dict) and p.get("kind") in ("card_ref", "card_refs") for p in data.get("custom_properties") or []):
+            data["custom_properties"] = [
+                {**p, "value": clean(p["kind"], p.get("value"))} if isinstance(p, dict) and p.get("kind") in ("card_ref", "card_refs") else p
+                for p in data["custom_properties"]]
         restored = Card.model_validate(data)
         with forced("restore"):
             saved = cards.save_card(world_id, restored)

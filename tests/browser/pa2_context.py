@@ -58,7 +58,7 @@ def png(colour):
 
 
 FT = types["Fixture type"]
-one = api.post(f"{W}/cards", json={"type": FT, "title": "Context card one", "sections": [{"heading": "Filler", "body": "filler words here"}]}).json()["id"]
+one = api.post(f"{W}/cards", json={"type": FT, "title": "Context card one", "body": [fixture_world.text_row("Filler", "filler words here")]}).json()["id"]
 two = api.post(f"{W}/cards", json={"type": FT, "title": "Context card two"}).json()["id"]
 filed = api.post(f"{W}/cards", json={"type": FT, "title": "Context card filed"}).json()["id"]
 api.post(f"{W}/cards/{one}/links", json={"target_card_id": two, "relation": "ally-of"})
@@ -77,7 +77,7 @@ language = api.post(f"{W}/languages", data={"name": "Contextlang", "script": "no
 # P3: what the item menus need.
 FA = api.put(f"{W}/calendar", json={"eras": [{"name": "First Age", "short": "FA", "length": 1200}]}).json()["eras"][0]["id"]
 api.patch(f"{W}/cards/{one}", json={"tags": ["fillertag", "Context card two"], "aliases": ["Filler alias"]})
-api.patch(f"{W}/cards/{filed}", json={"sections": [{"heading": "", "body": "Context card two was here."}]})
+api.patch(f"{W}/cards/{filed}", json={"body": [fixture_world.text_row("", "Context card two was here.")]})
 api.post(f"{W}/documents/{plan}/scenes", json={"chapter_id": chapter, "title": "Dated scene", "cards": [two], "start": {"era": FA, "year": 20}})
 api.post(f"{W}/documents/{canvas}/notes", json={"notes": [{"text": "filler note", "x": 400, "y": 40}]})
 api.post(f"{W}/documents/{timeline}/entries", json={"title": "Dated filler", "card_id": two, "start": {"era": FA, "year": 10}})

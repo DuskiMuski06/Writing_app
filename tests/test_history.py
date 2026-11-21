@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from test_restore import run
 
+from blocks import body_of, text_row
 from app.storage import atomic, backups, history, paths
 
 
@@ -38,7 +39,7 @@ def versions(world, kind, item_id):
 
 def card(client, world, title="Card", body="placeholder"):
     return client.post(api(world, "/cards"), json={"type": "character", "title": title,
-                                                   "sections": [{"heading": "One", "body": body}]}).json()
+                                                   "body": [text_row("One", body)]}).json()
 
 
 def patch(client, world, card_id, **changes):
@@ -96,19 +97,19 @@ def test_a_save_that_changes_nothing_but_times_keeps_nothing_and_world_touches_n
 def test_a_save_removing_content_keeps_the_version_at_once(client, world, clock, change):
     key = text_field(client, world)
     c = card(client, world, body="placeholder " * 100)
-    patch(client, world, c["id"], fields={key: "value"}, sections=[{"heading": "One", "body": "placeholder " * 100},
-                                                                    {"heading": "Two", "body": "short"}])
+    patch(client, world, c["id"], fields={key: "value"}, body=[text_row("One", "placeholder " * 100),
+                                                                    text_row("Two", "short")])
     assert len(versions(world, "card", c["id"])) == 1  # the first save
     clock(5)
     if change == "section deleted":
-        patch(client, world, c["id"], sections=[{"heading": "One", "body": "placeholder " * 100}])
+        patch(client, world, c["id"], body=[text_row("One", "placeholder " * 100)])
     elif change == "field cleared":
         patch(client, world, c["id"], fields={key: ""})
     elif change == "200 characters":
-        patch(client, world, c["id"], sections=[{"heading": "One", "body": "placeholder " * 82}, {"heading": "Two", "body": "short"}])
+        patch(client, world, c["id"], body=[text_row("One", "placeholder " * 82), text_row("Two", "short")])
     else:
         patch(client, world, c["id"], title="C")  # small card text: "Card" → "C" isn't 30%, so cut the body instead
-        patch(client, world, c["id"], sections=[{"heading": "One", "body": "placeholder " * 60}, {"heading": "Two", "body": "short"}])
+        patch(client, world, c["id"], body=[text_row("One", "placeholder " * 60), text_row("Two", "short")])
     assert len(versions(world, "card", c["id"])) == 2
 
 
@@ -117,7 +118,7 @@ def test_small_edits_and_additions_within_five_minutes_keep_nothing(client, worl
     patch(client, world, c["id"], title="Second")
     for body in ("placeholder " * 100 + "more", "placeholder " * 99 + "placehold", "placeholder " * 120):
         clock(20)
-        patch(client, world, c["id"], sections=[{"heading": "One", "body": body}])
+        patch(client, world, c["id"], body=[text_row("One", body)])
     assert len(versions(world, "card", c["id"])) == 1
 
 
@@ -214,7 +215,7 @@ def test_restoring_a_card_brings_its_text_back_and_can_itself_be_undone(client, 
     c = card(client, world, title="First", body="placeholder one")
     patch(client, world, c["id"], fields={key: "value"})
     clock(400)
-    now = patch(client, world, c["id"], title="Second", sections=[{"heading": "Two", "body": "placeholder two"}])
+    now = patch(client, world, c["id"], title="Second", body=[text_row("Two", "placeholder two")])
     listed = client.get(api(world, f"/history/card/{c['id']}")).json()
     assert [v["revision"] for v in listed["versions"]] == [2, 1]
     oldest = listed["versions"][-1]
@@ -223,7 +224,7 @@ def test_restoring_a_card_brings_its_text_back_and_can_itself_be_undone(client, 
     answer = _restore(client, world, "card", c["id"], oldest["name"], now["revision"])
     assert answer.status_code == 200, answer.text
     back = client.get(api(world, f"/cards/{c['id']}")).json()["card"]
-    assert back["title"] == "First" and back["sections"][0]["body"] == "placeholder one" and back["fields"].get(key, "") == ""
+    assert back["title"] == "First" and body_of(back)[0][1] == "placeholder one" and back["fields"].get(key, "") == ""
     assert back["revision"] == now["revision"] + 1
     kept = client.get(api(world, f"/history/card/{c['id']}")).json()["versions"]
     assert kept[0]["revision"] == now["revision"], [(k["name"], k["revision"]) for k in kept]  # the restore is undoable
@@ -327,7 +328,7 @@ def test_concurrent_saves_keep_whole_versions_and_never_fail(client, world, cloc
 
     def save(n):
         for k in range(5):
-            answer = client.patch(api(world, f"/cards/{c['id']}"), json={"sections": [{"heading": "One", "body": f"p{n}{k}" * (50 - k * 10)}]})
+            answer = client.patch(api(world, f"/cards/{c['id']}"), json={"body": [text_row("One", f"p{n}{k}" * (50 - k * 10))]})
             if answer.status_code != 200:
                 errors.append(answer.text)
     threads = [threading.Thread(target=save, args=(n,)) for n in range(6)]
@@ -491,3 +492,21 @@ def test_a_version_of_a_canvas_brings_its_notes_back(client, world, clock):
     answer = client.post(api(world, f"/history/document/{canvas['id']}/{with_note['name']}/restore"), json={"base_revision": now["revision"]})
     assert answer.status_code == 200, answer.text
     assert [(i["text"], i["x"]) for i in answer.json()["item"]["data"]["items"]] == [("first words", 1)]
+
+
+def test_summaries_read_schema_two_and_three_cards_alike():
+    from app.schema_upgrade import upgrade_card
+    old2 = {"id": "c1", "type": "character", "title": "T", "sections": [
+        {"id": "s1", "heading": "One", "body": "zub"}, {"id": "s2", "heading": "", "body": "plok"}]}
+    new2 = {**old2, "sections": [{"id": "s1", "heading": "One", "body": "vend"}, {"id": "s2", "heading": "", "body": "plok"}]}
+    three = upgrade_card(old2)
+    changed3 = upgrade_card(new2)
+    same = history.summarise("card", old2, new2)
+    assert same == "1 section changed."
+    assert history.summarise("card", three, changed3) == same
+    assert history.summarise("card", old2, changed3) == same
+    assert history.summarise("card", old2, three) == "No visible change."
+    widths = {**three, "body": [{**three["body"][0], "widths": [0.5]}, three["body"][1]]}
+    assert history.summarise("card", three, widths) == "Layout changed."
+    swapped = {**three, "body": [three["body"][1], three["body"][0]]}
+    assert history.summarise("card", three, swapped) == "Sections reordered."

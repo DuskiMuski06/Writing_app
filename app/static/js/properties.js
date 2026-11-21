@@ -3,6 +3,7 @@
 // in place with a control that suits its field kind. Rows are keyed and updated in
 // place, so a row being edited is never rebuilt under the caret.
 import { worldDateInput } from "./dateinput.js";
+import { refIds } from "./cardrefs.js";
 import { h, icon, iconButton, setTone } from "./dom.js";
 import { watch as detectWords } from "./detect.js";
 import { makeEditable, setText } from "./editable.js";
@@ -147,6 +148,26 @@ function cardRefEditor(field, onValue, ctx, selfId) {
   };
 }
 
+// A value that can't be edited here yet, shown as plain text: card refs as titles,
+// lists joined with ", ", booleans Yes/No. Never writes.
+function readOnlyText(value, kind, ctx) {
+  const title = (id) => ctx.store.getDoc("card", id)?.title || "(a card no longer here)";
+  const one = (v) => {
+    if (v == null || v === "") return "";
+    if (typeof v === "boolean") return v ? "Yes" : "No";
+    if (Array.isArray(v)) return v.map(one).filter(Boolean).join(", ");
+    if (typeof v === "object") return JSON.stringify(v);
+    return String(v);
+  };
+  if (kind === "card_ref" || kind === "card_refs") return refIds(kind, value).map(title).join(", ");
+  return one(value);
+}
+
+function readOnlyEditor(field, ctx) {
+  const el = h("span", { class: "prop-text prop-readonly", role: "group", "aria-label": field.label, tabindex: "0" });
+  return { el, set: (value) => { el.textContent = readOnlyText(value, field.kind, ctx); }, focus: () => el.focus() };
+}
+
 function editorFor(field, handlers, ctx, selfId) {
   switch (field.kind) {
     case "longtext": return textEditor(field, handlers.onValue, true, selfId);
@@ -156,6 +177,7 @@ function editorFor(field, handlers, ctx, selfId) {
     case "select": return selectEditor(field, handlers.onValue);
     case "multiselect": return multiselectEditor(field, handlers.onValue);
     case "card_ref": return cardRefEditor(field, handlers.onValue, ctx, selfId);
+    case "card_refs": return readOnlyEditor(field, ctx);
     case "world_date": return worldDateEditor(field, handlers.onValue, handlers.onInvalid, ctx);
     default: return textEditor(field, handlers.onValue, false, selfId);
   }
@@ -218,19 +240,23 @@ export class PropertiesEditor {
       label: "Property name", placeholder: "Name",
       onChange: (text) => this.editCustom(prop.id, { label: text }),
     });
-    const value = makeEditable(h("span", { class: "prop-text" }), {
-      label: "Property value", placeholder: "Empty",
-      onChange: (text) => this.editCustom(prop.id, { value: text }),
-    });
-    detectWords(value, { card: view.id, shortField: true });
+    const typed = prop.kind && prop.kind !== "text" && prop.kind !== "longtext";
+    const value = typed
+      ? h("span", { class: "prop-text prop-readonly", role: "group", "aria-label": "Property value", tabindex: "0" })
+      : makeEditable(h("span", { class: "prop-text" }), {
+        label: "Property value", placeholder: "Empty",
+        onChange: (text) => this.editCustom(prop.id, { value: text }),
+      });
+    if (!typed) detectWords(value, { card: view.id, shortField: true });
     const remove = iconButton("x", "Remove custom property", { class: "icon-button prop-remove" });
     remove.addEventListener("click", () => this.removeCustom(prop.id));
     const row = h("div", { class: "prop is-custom" }, h("dt", {}, label), h("dd", {}, value, remove));
     return {
-      row, signature: "custom", label, editor: { focus: () => label.focus() },
+      row, signature: `custom|${prop.kind || "text"}`, label, editor: { focus: () => label.focus() },
       update: (current, ownEcho) => {
         if (!(ownEcho && focusedWithin(label))) setText(label, current.label);
-        if (!(ownEcho && focusedWithin(value))) setText(value, current.value);
+        if (typed) value.textContent = readOnlyText(current.value, current.kind, view.ctx);
+        else if (!(ownEcho && focusedWithin(value))) setText(value, current.value);
         remove.setAttribute("aria-label", `Remove property ${current.label || "Untitled"}`);
       },
     };
@@ -250,7 +276,7 @@ export class PropertiesEditor {
     }
     wanted.forEach((want, index) => {
       let entry = this.rows.get(want.id);
-      const signature = signatureOf(want.field, this.view.ctx.store.world?.calendar);
+      const signature = want.field ? signatureOf(want.field, this.view.ctx.store.world?.calendar) : `custom|${want.prop.kind || "text"}`;
       if (entry && entry.signature !== signature) {  // the type changed under this row
         entry.row.remove();
         entry = null;

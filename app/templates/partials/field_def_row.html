@@ -21,7 +21,10 @@
       <label for="{{ p }}kind">Kind</label>
       <select id="{{ p }}kind" name="{{ p }}kind" {% if locked %}disabled title="A saved field's kind can't change. Remove it and add a new field instead."{% endif %}>
         {% for kind, label in KIND_LABELS.items() %}
+          {# card_refs: offered here once its editor exists on cards (card-blocks Phase 2) #}
+          {% if kind.value != "card_refs" or field.kind == kind %}
           <option value="{{ kind.value }}" {% if field.kind == kind %}selected{% endif %}>{{ label }}</option>
+          {% endif %}
         {% endfor %}
       </select>
     </div>

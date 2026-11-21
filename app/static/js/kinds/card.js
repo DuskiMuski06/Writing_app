@@ -28,10 +28,17 @@ import { registerKind } from "./index.js";
 import { showRelations } from "./relations.js";
 import { AppearsIn } from "../plan/appears.js";
 import { offerLinkUpdate } from "../manuscript/relink.js";
+import { blocks as bodyBlocks } from "../cardtext.js";
 import { WrittenIn } from "../manuscript/written.js";
 
 // Same shape the server generates: 10 lowercase hex characters.
 const newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 10);
+
+// A row holding one new, empty text block (the body's unit until the block
+// editor: card schema 3, PROGRESS.md section 22).
+export function newTextRow() {
+  return { id: newId(), widths: [1], blocks: [{ id: newId(), kind: "text", title: "", show_title: true, title_size: 2, collapsed: false, data: { body: "" } }] };
+}
 
 const RENAME_SETTLE = 1200;  // ms after a saved title or alias change before offering to update tags
 
@@ -591,7 +598,7 @@ class CardView {
     this.uid = uid("card-");
     this.session = null;
     this.alive = true;
-    this.sectionEls = new Map();  // section id -> { root, heading, body, up, down }
+    this.sectionEls = new Map();  // text block id -> { root, heading, body, up, down }
     this.pendingFocus = null;
 
     this.root = h("article", { class: "card-view", "aria-busy": "true" },
@@ -709,7 +716,7 @@ class CardView {
     this.appears.root.after(this.written.root);
     this.sectionsEl = h("div", { class: "sections" });
     this.addSection = h("button", { type: "button", class: "button ghost add-section" }, icon("plus", "icon small"), "Add section");
-    this.addSection.addEventListener("click", () => this.insertSection(this.card.sections.length));
+    this.addSection.addEventListener("click", () => this.insertSection(this.textBlocks().length));
     this.stamp = h("p", { class: "card-stamp" });
 
     this.root.replaceChildren(
@@ -824,7 +831,7 @@ class CardView {
       setText(el, text);
     };
     if (origin !== this) apply(this.title, card.title);
-    this.syncSections(card.sections, origin !== this ? apply : null);
+    this.syncSections(this.textBlocks(), origin !== this ? apply : null);
     this.renderParts(ownEcho);
   }
 
@@ -890,7 +897,28 @@ class CardView {
     });
   }
 
-  // --- sections ---
+  // --- the body: text blocks, drawn as sections were ---
+  // Until the block editor (Phase 3) only text blocks are drawn, one per row, in
+  // reading order. Edits change the block in place in a copy of the whole body, so
+  // rows and blocks of other kinds are always carried through untouched.
+
+  textBlocks() {
+    return bodyBlocks(this.card).filter((block) => block.kind === "text")
+      .map((block) => ({ id: block.id, heading: block.title || "", body: block.data?.body || "" }));
+  }
+
+  bodyCopy() {
+    return structuredClone(this.card.body || []);
+  }
+
+  // [row index, block index] of a block in `body`, or null.
+  locate(body, id) {
+    for (let r = 0; r < body.length; r += 1) {
+      const b = (body[r].blocks || []).findIndex((block) => block.id === id);
+      if (b >= 0) return [r, b];
+    }
+    return null;
+  }
 
   sectionElement(section) {
     const heading = makeEditable(h("span", { class: "section-heading-text" }), {
@@ -957,35 +985,52 @@ class CardView {
     this.root.classList.toggle("has-no-sections", !sections.length);
   }
 
-  sectionsCopy() {
-    return this.card.sections.map((section) => ({ ...section }));
-  }
-
   editSection(id, change) {
-    const sections = this.sectionsCopy();
-    const section = sections.find((s) => s.id === id);
-    if (!section) return;
-    Object.assign(section, change);
-    this.session.edit("sections", sections, this);
+    const body = this.bodyCopy();
+    const at = this.locate(body, id);
+    if (!at) return;
+    const block = body[at[0]].blocks[at[1]];
+    if ("heading" in change) {
+      block.title = change.heading;
+      if (change.heading) block.show_title = true;  // a title typed in is a title to show
+    }
+    if ("body" in change) block.data = { ...block.data, body: change.body };
+    this.session.edit("body", body, this);
   }
 
+  // A new text block in its own row, before the index-th text block (or at the end).
   insertSection(index) {
-    const sections = this.sectionsCopy();
-    const section = { id: newId(), heading: "", body: "" };
-    sections.splice(index, 0, section);
-    this.session.edit("sections", sections, this);
-    this.syncSections(this.card.sections, null);
-    this.sectionEls.get(section.id)?.heading.focus();
+    const body = this.bodyCopy();
+    const before = this.textBlocks()[index];
+    const at = before ? this.locate(body, before.id)[0] : body.length;
+    const row = newTextRow();
+    body.splice(at, 0, row);
+    this.session.edit("body", body, this);
+    this.syncSections(this.textBlocks(), null);
+    this.sectionEls.get(row.blocks[0].id)?.heading.focus();
   }
 
+  // Move a text block past its neighbour: rows swap places. (A block sharing its
+  // row, which only the block editor can make, leaves it for a row of its own.)
   moveSection(id, delta, button) {
-    const sections = this.sectionsCopy();
-    const from = sections.findIndex((s) => s.id === id);
-    const to = from + delta;
-    if (from < 0 || to < 0 || to >= sections.length) return;
-    sections.splice(to, 0, ...sections.splice(from, 1));
-    this.session.edit("sections", sections, this, { immediate: true });
-    this.syncSections(this.card.sections, null);
+    const shown = this.textBlocks();
+    const index = shown.findIndex((s) => s.id === id);
+    const other = shown[index + delta];
+    if (index < 0 || !other) return;
+    const body = this.bodyCopy();
+    const [r, b] = this.locate(body, id);
+    let row;
+    if (body[r].blocks.length === 1) {
+      [row] = body.splice(r, 1);
+    } else {
+      const [block] = body[r].blocks.splice(b, 1);
+      body[r].widths = body[r].blocks.map(() => 1 / body[r].blocks.length);
+      row = { id: newId(), widths: [1], blocks: [block] };
+    }
+    const target = this.locate(body, other.id)[0];
+    body.splice(delta < 0 ? target : target + 1, 0, row);
+    this.session.edit("body", body, this, { immediate: true });
+    this.syncSections(this.textBlocks(), null);
     // Keep focus on the control that moved, unless it's now disabled at an end.
     const parts = this.sectionEls.get(id);
     (button.disabled ? (delta < 0 ? parts.down : parts.up) : button).focus();
@@ -993,25 +1038,32 @@ class CardView {
   }
 
   deleteSection(id) {
-    const sections = this.sectionsCopy();
-    const index = sections.findIndex((s) => s.id === id);
-    if (index < 0) return;
-    const [removed] = sections.splice(index, 1);
-    this.session.edit("sections", sections, this, { immediate: true });
-    this.syncSections(this.card.sections, null);
-    const next = this.card.sections[Math.min(index, this.card.sections.length - 1)];
+    const index = this.textBlocks().findIndex((s) => s.id === id);
+    const body = this.bodyCopy();
+    const at = this.locate(body, id);
+    if (index < 0 || !at) return;
+    const [r, b] = at;
+    const removedRow = body[r].blocks.length === 1 ? body.splice(r, 1)[0] : null;
+    const removed = removedRow ? removedRow.blocks[0] : body[r].blocks.splice(b, 1)[0];
+    if (!removedRow) body[r].widths = body[r].blocks.map(() => 1 / body[r].blocks.length);
+    this.session.edit("body", body, this, { immediate: true });
+    const shown = this.textBlocks();
+    this.syncSections(shown, null);
+    const next = shown[Math.min(index, shown.length - 1)];
     if (next) this.sectionEls.get(next.id)?.heading.focus();
     else this.addSection.focus();
 
-    const hasContent = removed.heading.trim() || removed.body.trim();
+    const heading = removed.title || "";
+    const hasContent = heading.trim() || (removed.data?.body || "").trim();
     if (hasContent) {
-      this.ctx.notify(`Deleted section “${removed.heading || "Untitled"}”.`, {
+      this.ctx.notify(`Deleted section “${heading || "Untitled"}”.`, {
         action: "Undo",
         run: () => {
-          const restored = this.sectionsCopy();
-          restored.splice(Math.min(index, restored.length), 0, removed);
-          this.session.edit("sections", restored, this, { immediate: true });
-          this.syncSections(this.card.sections, null);
+          const restored = this.bodyCopy();
+          if (removedRow) restored.splice(Math.min(r, restored.length), 0, removedRow);
+          else restored.splice(Math.min(r, restored.length), 0, { id: newId(), widths: [1], blocks: [removed] });
+          this.session.edit("body", restored, this, { immediate: true });
+          this.syncSections(this.textBlocks(), null);
           this.sectionEls.get(removed.id)?.heading.focus();
         },
       });
@@ -1019,7 +1071,7 @@ class CardView {
   }
 
   focusFirstSection() {
-    const first = this.card.sections[0];
+    const first = this.textBlocks()[0];
     if (first) focusStart(this.sectionEls.get(first.id).body);
     else this.insertSection(0);
   }
@@ -1068,7 +1120,7 @@ function create(ctx, anchor) {
     onSelect: async () => {
       try {
         const card = await api.post(urls.cards(ctx.store.worldId), {
-          type: type.id, title: `Untitled ${type.name}`, sections: [{ heading: "", body: "" }],
+          type: type.id, title: `Untitled ${type.name}`, body: [newTextRow()],
         });
         await ctx.store.refreshDocuments();
         ctx.open("card", card.id, { focus: "select-title" });

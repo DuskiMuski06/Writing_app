@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app import schema_upgrade
 
@@ -34,6 +34,7 @@ class FieldKind(str, Enum):
     BOOLEAN = "boolean"
     CARD_REF = "card_ref"
     WORLD_DATE = "world_date"  # a date in the world's own calendar (app/world_calendar.py)
+    CARD_REFS = "card_refs"    # several cards, a list of ids (app/cardrefs.py reads both kinds)
 
 
 class FieldDef(BaseModel):
@@ -43,6 +44,11 @@ class FieldDef(BaseModel):
     required: bool = False
     help: str = ""
     options: list[str] = Field(default_factory=list)
+    # An option's colour: a tone key "tone-1"…"tone-6" (follows the style) or
+    # "#rrggbb". Options without one show a neutral chip.
+    option_colors: dict[str, str] = Field(default_factory=dict)
+    # For card_ref and card_refs: the types it may point at ([] = any). A parent
+    # type includes its subtypes (cardrefs.expand_types).
     ref_types: list[str] = Field(default_factory=list)
 
 
@@ -71,6 +77,8 @@ class CardType(BaseModel):
     color: str | None = None
     description: str = ""
     fields: list[FieldDef] = Field(default_factory=list)
+    # The id of another top-level type when this is a subtype (one level only).
+    parent: str = ""
 
     # Schema-1 types (a hex colour, no tone) are upgraded with their world
     # (schema_upgrade.upgrade_world), never here: a new type built with a custom
@@ -123,23 +131,63 @@ class CardImage(BaseModel):
 
 
 class Section(BaseModel):
+    """A card section before schema 3 (now a text block), and the shape the
+    dictionary's words still use. Kept for reading old data."""
     id: str = Field(default_factory=schema_upgrade.new_section_id)
     heading: str = ""
     body: str = ""  # plain text; newlines are kept, markup is never interpreted
 
 
+BLOCK_KINDS = ("text", "media", "stats", "note", "conversation", "embed")
+
+
+class Block(BaseModel):
+    """One block of a card's body. `data` depends on `kind` (validation.clean_body
+    checks it on every write). A kind this version doesn't know is kept as it is,
+    extra keys included, and drawn as "Unknown block"."""
+    model_config = ConfigDict(extra="allow")
+
+    id: str = Field(default_factory=schema_upgrade.new_section_id)
+    kind: str = "text"
+    title: str = ""
+    show_title: bool = True
+    title_size: int = 2  # 1-3, heading levels 1-3 of the body
+    collapsed: bool = False
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class Row(BaseModel):
+    """1-3 blocks side by side; `widths` are their shares of the row (sum 1)."""
+    model_config = ConfigDict(extra="allow")
+
+    id: str = Field(default_factory=schema_upgrade.new_section_id)
+    blocks: list[Block] = Field(default_factory=list)
+    widths: list[float] = Field(default_factory=list)
+
+
 class CustomProperty(BaseModel):
-    """A one-off labelled value on a single card, outside its type's fields."""
+    """A labelled value on a single card, outside its type's fields. Typed like a
+    type's field (schema 3); older ones load as text with their string value."""
     id: str = Field(default_factory=schema_upgrade.new_section_id)
     label: str = ""
-    value: str = ""
+    kind: FieldKind = FieldKind.TEXT
+    options: list[str] = Field(default_factory=list)
+    option_colors: dict[str, str] = Field(default_factory=dict)
+    ref_types: list[str] = Field(default_factory=list)
+    value: Any = ""
+
+    def as_field(self) -> FieldDef:
+        """The FieldDef this property is validated and read as (key c:<id>)."""
+        return FieldDef(key=f"c:{self.id}", label=self.label or "Property", kind=self.kind,
+                        options=self.options, option_colors=self.option_colors, ref_types=self.ref_types)
 
 
 class Card(BaseModel):
     id: str
     type: str
     title: str
-    sections: list[Section] = Field(default_factory=list)
+    # Rows of blocks (schema 3; was `sections`, each now a row with one text block).
+    body: list[Row] = Field(default_factory=list)
     aliases: list[str] = Field(default_factory=list)
     visible: bool = True
     # Find mentions of this card (its title and aliases in other text, tags naming
@@ -151,6 +199,9 @@ class Card(BaseModel):
     # Which field keys are shown as property rows, in order.
     properties: list[str] = Field(default_factory=list)
     custom_properties: list[CustomProperty] = Field(default_factory=list)
+    # Which of the two property columns a row sits in, by row key ("f:<field key>"
+    # or "c:<custom id>"): 0 or 1, missing = 0.
+    property_columns: dict[str, int] = Field(default_factory=dict)
     tags: list[str] = Field(default_factory=list)
     links: list[Link] = Field(default_factory=list)
     images: list[CardImage] = Field(default_factory=list)
@@ -175,6 +226,10 @@ class Card(BaseModel):
     @property
     def hero(self) -> CardImage | None:
         return self.image(self.hero_image) if self.hero_image else None
+
+    def blocks(self) -> list[Block]:
+        """Every block in reading order: row by row, left to right."""
+        return [block for row in self.body for block in row.blocks]
 
 
 class Document(BaseModel):
@@ -300,6 +355,7 @@ class World(BaseModel):
     # The language chapters are written in unless one says otherwise (spellcheck);
     # "" = the browser's own. Optional: older world files load unchanged.
     manuscript_language: str = ""
+    templates: list[Template] = Field(default_factory=list)
     created_at: str = Field(default_factory=utcnow)
     updated_at: str = Field(default_factory=utcnow)
 
@@ -315,6 +371,30 @@ class World(BaseModel):
 
     def card_type(self, type_id: str) -> CardType | None:
         return next((t for t in self.card_types if t.id == type_id), None)
+
+
+class TemplateProperty(BaseModel):
+    """A custom property's shape in a template: never its value."""
+    label: str = ""
+    kind: FieldKind = FieldKind.TEXT
+    options: list[str] = Field(default_factory=list)
+    option_colors: dict[str, str] = Field(default_factory=dict)
+    ref_types: list[str] = Field(default_factory=list)
+    column: int = 0
+
+
+class Template(BaseModel):
+    """Structure the user saved from a card (spec 14): which fields show and where,
+    custom properties' shapes, and rows of blocks with their content emptied. The
+    app ships none, and never writes text into one."""
+    id: str = Field(default_factory=schema_upgrade.new_section_id)
+    name: str = ""
+    type_id: str = ""  # "" = any type
+    # [{"key": "f:<field key>", "column": 0 or 1}]
+    properties: list[dict[str, Any]] = Field(default_factory=list)
+    custom_properties: list[TemplateProperty] = Field(default_factory=list)
+    body: list[Row] = Field(default_factory=list)
+    use_for_new: bool = False
 
 
 class WorldSummary(BaseModel):

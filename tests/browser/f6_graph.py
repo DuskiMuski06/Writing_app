@@ -11,6 +11,7 @@ from playwright.sync_api import sync_playwright
 
 shots = Path(sys.argv[1])
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
+import fixture_world  # noqa: E402
 from probes import CONTRAST, FOCUS, UNNAMED  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
@@ -48,7 +49,7 @@ hub = card("Hubert", "faction", tags=["Coast"])
 b1, b2, b3 = card("Bree", tags=["Coast"]), card("Cato"), card("Dora")
 d1, d2 = card("Eld", "place"), card("Fen", "place")
 lone1, lone2 = card("Lonely One"), card("Lonely Two", "item")
-writer = card("Writer", sections=[{"heading": "", "body": "Hubert and Hubert again."}], tags=["hubert"])
+writer = card("Writer", body=[fixture_world.text_row("", "Hubert and Hubert again.")], tags=["hubert"])
 for other in (b1, b2, b3):
     link(hub, other)
 link(d1, d2, "located-in")

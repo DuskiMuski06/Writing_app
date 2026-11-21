@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Iterable
 
-from app import canvases, compile as compile_text
+from app import canvases, cardrefs, cardtext, compile as compile_text
 from app import maps as map_rules
 from app import plans as plan_rules
 from app import relations as relation_rules
@@ -167,11 +167,8 @@ class WorldExport:
             for source in self.cards.values():
                 for link in source.links:
                     found[link.target_card_id].append((source, link.relation, "link"))
-                source_type = self.world.card_type(source.type)
-                for f in source_type.fields if source_type else []:
-                    target = source.fields.get(f.key)
-                    if f.kind is FieldKind.CARD_REF and isinstance(target, str) and target:
-                        found[target].append((source, f.label, "field"))
+                for ref in cardrefs.world_references(self.world, source):
+                    found[ref.target].append((source, ref.label, "field"))
             self._incoming = found
         return self._incoming
 
@@ -279,6 +276,13 @@ def _field_text(ex: WorldExport, here: str, kind: FieldKind | None, value: Any, 
         if title is None:
             return None
         return ex.link(here, "card", value, title).replace("|", "\\|") if md else title
+    if kind is FieldKind.CARD_REFS:
+        shown = []
+        for target in cardrefs.ids(kind, value):
+            title = ex.card_title(target)
+            if title is not None:
+                shown.append(ex.link(here, "card", target, title).replace("|", "\\|") if md else title)
+        return ", ".join(shown)
     if kind is FieldKind.WORLD_DATE and isinstance(value, dict):
         text = world_calendar.format_date(ex.world.calendar, value)
     elif isinstance(value, bool):
@@ -319,8 +323,9 @@ def card_parts(ex: WorldExport, card: Card, here: str, *, md: bool) -> dict[str,
         if value:
             fields.append((definition.label if definition else key, value))
     for prop in card.custom_properties:
-        if prop.value:
-            fields.append((prop.label or "Property", _cell(prop.value) if md else prop.value))
+        value = _field_text(ex, here, prop.kind, prop.value, md=md)
+        if value:
+            fields.append((prop.label or "Property", value))
     links = []
     for link in card.links:
         title = ex.card_title(link.target_card_id)
@@ -372,13 +377,14 @@ def card_markdown(ex: WorldExport, card: Card, here: str) -> str:
         lines += [f"![{_inline(image.caption or card.title)}](<{rel}>)", ""] + _caption_line(image)
     if parts["fields"]:
         lines += _table(["Property", "Value"], [[_cell(label), value] for label, value in parts["fields"]]) + [""]
-    for index, section in enumerate(card.sections):
-        if section.heading:
-            lines += [f"## {_inline(section.heading)}", ""]
+    for index, block in enumerate(card.blocks()):
+        if block.title:
+            lines += [f"## {_inline(block.title)}", ""]
         elif index:
             lines += ["---", ""]
-        if section.body:
-            lines += [section.body, ""]
+        for part in cardtext.block_parts(block):
+            if part.text and not part.heading:
+                lines += [part.text, ""]
     if parts["links"]:
         lines += ["## Links", ""] + [f"- {reading} {target}" for reading, target in parts["links"]] + [""]
     if parts["linked_from"]:
@@ -818,9 +824,9 @@ def print_page(world_id: str, kind: str, item_id: str) -> tuple[World, str, str]
         if parts["fields"]:
             out.append('<table class="pr-table"><tbody>' + "".join(
                 f'<tr><th scope="row">{_e(label)}</th><td>{_e(value)}</td></tr>' for label, value in parts["fields"]) + "</tbody></table>")
-        for section in card.sections:
-            out.append('<section class="pr-section">' + (f"<h2>{_e(section.heading)}</h2>" if section.heading else "")
-                       + _para(section.body) + "</section>")
+        for block in card.blocks():
+            out.append('<section class="pr-section">' + (f"<h2>{_e(block.title)}</h2>" if block.title else "")
+                       + "".join(_para(p.text) for p in cardtext.block_parts(block) if not p.heading) + "</section>")
         for heading, rows in (("Links", [f"{_e(r)} {_e(t)}" for r, t in parts["links"]]),
                               ("Linked from", [f"{_e(s)}: {_e(r)}" for s, r in parts["linked_from"]]),
                               ("Appears in", [f"{_e(t)}: {_e(w)}" for t, w in parts["appears"]])):

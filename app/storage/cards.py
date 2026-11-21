@@ -4,9 +4,9 @@ from collections import defaultdict
 from contextlib import contextmanager
 from typing import Any, Iterable
 
-from app import relations
+from app import cardrefs, cardtext, relations
 from app import tags as tag_rules
-from app.models import Card, FieldKind, Link, Section, World, new_id, utcnow
+from app.models import Card, Link, Row, World, new_id, utcnow
 from app.storage import docs, history, paths, snapshot, worlds
 from app.storage.atomic import read_json, write_json
 from app.storage.worlds import NotFound
@@ -76,9 +76,9 @@ def card_index(world_id: str) -> dict[str, str]:
 
 def _matches(card: Card, query: str) -> bool:
     haystack = [card.title, " ".join(card.aliases), " ".join(card.tags)]
-    haystack.extend(f"{s.heading} {s.body}" for s in card.sections)
+    haystack.append(cardtext.card_text(card))
     haystack.extend(str(value) for value in card.fields.values())
-    haystack.extend(f"{p.label} {p.value}" for p in card.custom_properties)
+    haystack.extend(f"{p.label} {cardtext.value_text(p.kind, p.value)}" for p in card.custom_properties)
     return query in " ".join(haystack).lower()
 
 
@@ -189,7 +189,7 @@ def create_card(
     title: str,
     fields: dict[str, Any] | None = None,
     tags: Iterable[str] | None = None,
-    sections: list[Section] | None = None,
+    body: list[Row] | None = None,
 ) -> Card:
     title = title.strip() or "Untitled"
     card = Card(
@@ -198,7 +198,7 @@ def create_card(
         title=title,
         fields=fields or {},
         tags=list(tags or []),
-        sections=sections or [],
+        body=body or [],
     )
     save_card(world_id, card)
     worlds.touch(world_id)
@@ -282,22 +282,61 @@ def backlinks(world_id: str, card_id: str, cards: list[Card] | None = None) -> l
     card-reference field the relation is the field's label ("Located in").
     """
     world = worlds.get_world(world_id)
+    if cards is not None:
+        return [entry for entry in _incoming(world, world_id, cards).get(card_id, []) if entry[0].id != card_id]
     found: list[tuple[Card, str, str]] = []
-
-    for card in all_cards(world_id) if cards is None else cards:
+    for card in all_cards(world_id):
         if card.id == card_id:
             continue
         for link in card.links:
             if link.target_card_id == card_id:
                 found.append((card, link.relation, "link"))
-        card_type = world.card_type(card.type)
-        if card_type is None:
-            continue
-        for field in card_type.fields:
-            if field.kind is FieldKind.CARD_REF and card.fields.get(field.key) == card_id:
-                found.append((card, field.label, "field"))
-
+        for ref in cardrefs.world_references(world, card):
+            if ref.target == card_id:
+                found.append((card, ref.label, "field"))
     return found
+
+
+# The reverse of every link and reference property, for the read path (a snapshot's
+# cards). Kept while the snapshot hands out the very same card objects and the
+# types' fields are unchanged; the cards are held, so their ids can't be reused.
+_incoming_cache: dict[str, tuple[tuple, list[Card], dict[str, list[tuple[Card, str, str]]]]] = {}
+# Per card: what it points at, kept while the snapshot hands out the same object
+# (a save replaces only the saved card's), so after a save only that card is read
+# again and the index is just put back together.
+_outgoing_cache: dict[str, tuple[Any, dict[str, tuple[Card, list[tuple[str, str, str]]]]]] = {}
+_incoming_lock = threading.Lock()
+
+
+def _outgoing(world: World, card: Card) -> list[tuple[str, str, str]]:
+    """(target, relation or label, origin) for every link and reference, in order."""
+    out = [(link.target_card_id, link.relation, "link") for link in card.links]
+    out += [(ref.target, ref.label, "field") for ref in cardrefs.world_references(world, card)]
+    return out
+
+
+def _incoming(world: World, world_id: str, cards: list[Card]) -> dict[str, list[tuple[Card, str, str]]]:
+    types_key = tuple((t.id, t.parent, tuple((f.key, f.label, f.kind) for f in t.fields)) for t in world.card_types)
+    key = (tuple(map(id, cards)), types_key)
+    with _incoming_lock:
+        cached = _incoming_cache.get(world_id)
+        known = _outgoing_cache.get(world_id)
+    if cached is not None and cached[0] == key:
+        return cached[2]
+    per_card = known[1] if known is not None and known[0] == types_key else {}
+    fresh: dict[str, tuple[Card, list[tuple[str, str, str]]]] = {}
+    index: dict[str, list[tuple[Card, str, str]]] = defaultdict(list)
+    for card in cards:  # in the same order, per card links then properties, as a scan gives
+        entry = per_card.get(card.id)
+        if entry is None or entry[0] is not card:
+            entry = (card, _outgoing(world, card))
+        fresh[card.id] = entry
+        for target, relation, origin in entry[1]:
+            index[target].append((card, relation, origin))
+    with _incoming_lock:
+        _incoming_cache[world_id] = (key, list(cards), index)
+        _outgoing_cache[world_id] = (types_key, fresh)
+    return index
 
 
 def delete_card(world_id: str, card_id: str) -> str:
@@ -318,19 +357,16 @@ def delete_card(world_id: str, card_id: str) -> str:
     return name
 
 
-def _strip_reference(world: World, card: Card, card_id: str) -> bool:
-    changed = False
+def _strip_reference(world: World, card: Card, card_id: str) -> list[dict]:
+    """Take the card out of this card's links and reference properties, in place.
+    Returns the properties changed (cardrefs.strip's records); a link taken out
+    adds {"link": True}, so the result is empty only when nothing changed."""
+    taken: list[dict] = []
     kept = [link for link in card.links if link.target_card_id != card_id]
     if len(kept) != len(card.links):
         card.links = kept
-        changed = True
-    card_type = world.card_type(card.type)
-    if card_type is not None:
-        for field in card_type.fields:
-            if field.kind is FieldKind.CARD_REF and card.fields.get(field.key) == card_id:
-                card.fields[field.key] = ""
-                changed = True
-    return changed
+        taken.append({"link": True})
+    return taken + cardrefs.strip(card, world.card_type(card.type), card_id)
 
 
 def _sweep_references(world_id: str, card_id: str) -> list[dict]:
@@ -345,16 +381,18 @@ def _sweep_references(world_id: str, card_id: str) -> list[dict]:
         with card_lock(world_id, card.id):
             fresh = get_card(world_id, card.id)
             before = fresh.model_copy(deep=True)
-            if _strip_reference(world, fresh, card_id):
+            taken = _strip_reference(world, fresh, card_id)
+            if taken:
                 save_card(world_id, fresh)
                 for link in before.links:
                     if link.target_card_id == card_id:
                         removed.append({"type": "card_link", "holder": fresh.id, "link": link.model_dump(mode="json"),
                                         "where": f"A link on “{fresh.title}”"})
-                card_type = world.card_type(fresh.type)
-                labels = {f.key: f.label for f in card_type.fields} if card_type else {}
-                for key, value in before.fields.items():
-                    if value == card_id and fresh.fields.get(key) == "":
-                        removed.append({"type": "card_field", "holder": fresh.id, "field": key,
-                                        "where": f"“{fresh.title}”'s {labels.get(key, key)}"})
+                labels = {r.row: r.label for r in cardrefs.world_references(world, before)}
+                for place in taken:
+                    if "link" in place:
+                        continue
+                    row = f"c:{place['custom']}" if "custom" in place else f"f:{place['field']}"
+                    removed.append({"type": "card_field", "holder": fresh.id, **place,
+                                    "where": f"“{fresh.title}”'s {labels.get(row, row[2:])}"})
     return removed

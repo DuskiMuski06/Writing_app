@@ -32,7 +32,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app import relations, textmatch
+from app import cardrefs, cardtext, relations, textmatch
 from app.models import Card, CardType, FieldKind, World
 from app.tags import fold
 from app.validation import is_empty
@@ -63,6 +63,7 @@ KIND_OPS: dict[FieldKind, tuple[str, ...]] = {
     FieldKind.BOOLEAN: ("is",),
     FieldKind.NUMBER: ("eq", "lt", "gt"),
     FieldKind.CARD_REF: ("is", "is_type"),
+    FieldKind.CARD_REFS: ("is", "is_type"),
     FieldKind.DATE: (),
     FieldKind.WORLD_DATE: (),
 }
@@ -123,21 +124,22 @@ def text_places(world: World, card: Card) -> list[tuple[str, str]]:
     places: list[tuple[str, str]] = [("Title", card.title)]
     places += [("Alias", alias) for alias in card.aliases]
     places += [("Tag", tag) for tag in card.tags]
-    for section in card.sections:
-        label = section.heading or "Section"
-        if section.heading:
-            places.append((label, section.heading))
-        places.append((label, section.body))
+    places += cardtext.places(card)
     card_type = world.card_type(card.type)
     for key, value in card.fields.items():
         field = card_type.field(key) if card_type else None
-        if field is not None and field.kind in (FieldKind.CARD_REF, FieldKind.WORLD_DATE):
+        if field is not None and field.kind in (FieldKind.CARD_REF, FieldKind.CARD_REFS, FieldKind.WORLD_DATE):
             continue
         text = _text_value(value)
         if text:
             places.append((field.label if field else key, text))
     for prop in card.custom_properties:
-        places.append((prop.label or "Property", f"{prop.label} {prop.value}".strip()))
+        if prop.kind in (FieldKind.TEXT, FieldKind.LONGTEXT):
+            places.append((prop.label or "Property", f"{prop.label} {prop.value}".strip()))
+        elif cardrefs.is_ref(prop.kind) or prop.kind is FieldKind.WORLD_DATE:
+            continue
+        else:
+            places.append((prop.label or "Property", f"{prop.label} {cardtext.value_text(prop.kind, prop.value)}".strip()))
     return places
 
 
@@ -209,7 +211,7 @@ def _condition_ready(cond: Condition) -> bool:
     return True
 
 
-def _test(cond: Condition, kind: FieldKind, value: Any, cards_by_id: dict[str, Card]) -> bool:
+def _test(cond: Condition, kind: FieldKind, value: Any, cards_by_id: dict[str, Card], world: World | None = None) -> bool:
     op, want = cond.op, cond.value
     if op == "empty":
         return is_empty(value)
@@ -234,11 +236,15 @@ def _test(cond: Condition, kind: FieldKind, value: Any, cards_by_id: dict[str, C
         if have is None or target is None:
             return False
         return {"eq": have == target, "lt": have < target, "gt": have > target}[op]
-    if kind is FieldKind.CARD_REF:
+    if cardrefs.is_ref(kind):
+        held = cardrefs.ids(kind, value)
         if op == "is":
-            return bool(value) and value == want
-        other = cards_by_id.get(value) if isinstance(value, str) else None
-        return other is not None and other.type == want
+            return bool(want) and want in held
+        for target in held:
+            other = cards_by_id.get(target)
+            if other is not None and cardrefs.is_of_type(world, other.type, want):
+                return True
+        return False
     return False
 
 
@@ -356,7 +362,7 @@ def run(world: World, cards: list[Card], spec: FilterSpec, now: datetime | None 
             stamp = _updated_at(card)
             if stamp is None or stamp < since:
                 continue
-        if any(not _test(cond, field.kind, card.fields.get(field.key), cards_by_id) for cond, field in rules["conditions"]):
+        if any(not _test(cond, field.kind, card.fields.get(field.key), cards_by_id, world) for cond, field in rules["conditions"]):
             continue
         found = None
         if needle:

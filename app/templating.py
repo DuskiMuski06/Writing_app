@@ -10,7 +10,7 @@ from app.validation import is_empty
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 
 # Short, scannable values worth surfacing on a card tile; prose stays on the detail page.
-_SUMMARY_KINDS = {FieldKind.SELECT, FieldKind.CARD_REF, FieldKind.NUMBER, FieldKind.DATE, FieldKind.TEXT}
+_SUMMARY_KINDS = {FieldKind.SELECT, FieldKind.CARD_REF, FieldKind.CARD_REFS, FieldKind.NUMBER, FieldKind.DATE, FieldKind.TEXT}
 
 
 def type_tone(card_type: CardType | str | None) -> int:

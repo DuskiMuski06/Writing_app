@@ -3,7 +3,8 @@ import zipfile
 
 from app import migrations
 from app.models import Card
-from app.schema_upgrade import split_sections
+from app.schema_upgrade import split_sections, upgrade_card
+from blocks import body_of
 
 HEADED = (
     "Founding\r\nThe city was built on a river delta.\r\n\r\n"
@@ -41,12 +42,17 @@ def test_empty_description_gives_no_sections():
     assert split_sections("  \n ") == []
 
 
-def test_old_card_loads_with_sections_and_properties():
+def rebuild_body(card):
+    return rebuild([{"heading": t, "body": b} for t, b in body_of(card)])
+
+
+def test_old_card_loads_with_body_and_properties():
     card = Card.model_validate({
         "id": "x-1", "type": "faction", "title": "X", "description": HEADED,
         "fields": {"faction_kind": "Guild", "leader": "", "history": ""},
     })
-    assert [s.heading for s in card.sections][0] == "Founding"
+    assert [t for t, _ in body_of(card)][0] == "Founding"
+    assert card.schema_version == 3
     assert card.properties == ["faction_kind"]
     assert card.aliases == [] and card.visible is True and card.revision == 0
 
@@ -78,8 +84,8 @@ def test_migrate_backs_up_then_rewrites_once(data_dir):
     assert original["description"] == HEADED
 
     card = json.loads((world_dir / "cards" / "c-1.json").read_text(encoding="utf-8"))
-    assert "description" not in card and card["schema_version"] == 2
-    assert rebuild(card["sections"]) == HEADED.replace("\r\n", "\n")
+    assert "description" not in card and card["schema_version"] == 3 and "sections" not in card
+    assert rebuild_body(card) == HEADED.replace("\r\n", "\n")
     world = json.loads((world_dir / "world.json").read_text(encoding="utf-8"))
     # The schema-1 hex became a tone; it isn't kept as a custom colour.
     assert world["card_types"][0]["tone"] == 6 and world["card_types"][0].get("color") is None

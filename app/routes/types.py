@@ -1,5 +1,7 @@
 """Pages for managing a world's card types, relation types and calendar."""
 
+import json
+
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.datastructures import FormData
@@ -44,10 +46,12 @@ def _color_error(form: FormData) -> str:
     return ""
 
 
-def _draft_from_form(form: FormData) -> CardType:
+def _draft_from_form(form: FormData, stored: CardType | None = None) -> CardType:
     # Each field row posts under its own prefix, with "rows" giving the order. Parallel
     # getlist() calls can't be used: unchecked checkboxes send nothing and would shift
     # every later row's values.
+    # What the form doesn't post (a type's parent, an option's colour) is kept from
+    # the stored type, so saving the form never clears what it doesn't show.
     fields: list[FieldDef] = []
     for row in form.getlist("rows"):
         prefix = f"field-{row}-"
@@ -63,6 +67,7 @@ def _draft_from_form(form: FormData) -> CardType:
                 required=bool(form.get(prefix + "required")),
                 help=str(form.get(prefix + "help", "")),
                 options=str(form.get(prefix + "options", "")).splitlines(),
+                option_colors=_option_colors(form, prefix, stored.field(key) if stored and key else None),
                 ref_types=[str(r) for r in form.getlist(prefix + "ref_types")],
             )
         )
@@ -75,7 +80,19 @@ def _draft_from_form(form: FormData) -> CardType:
         color=_typed_color(form) if not _color_error(form) else None,
         description=str(form.get("description", "")),
         fields=fields,
+        parent=str(form.get("parent", "")) if "parent" in form else (stored.parent if stored else ""),
     )
+
+
+def _option_colors(form: FormData, prefix: str, stored: FieldDef | None) -> dict[str, str]:
+    raw = form.get(prefix + "option_colors")
+    if raw is None:
+        return dict(stored.option_colors) if stored else {}
+    try:
+        value = json.loads(str(raw) or "{}")
+    except ValueError:
+        return {}
+    return {str(k): str(v) for k, v in value.items()} if isinstance(value, dict) else {}
 
 
 def _form_response(
@@ -291,9 +308,9 @@ async def save_type(request: Request, world_id: str, type_id: str):
         raise NotFound(f"card type {type_id!r} not found")
     form = await request.form()
     if error := _color_error(form):
-        return _form_response(request, world, _draft_from_form(form), stored, {"color": error}, 422, _typed_color(form))
+        return _form_response(request, world, _draft_from_form(form, stored), stored, {"color": error}, 422, _typed_color(form))
     try:
-        type_store.save_card_type(world_id, _draft_from_form(form), type_id)
+        type_store.save_card_type(world_id, _draft_from_form(form, stored), type_id)
     except type_store.InvalidCardType as exc:
         return _form_response(request, world, exc.card_type, stored, exc.errors, status_code=422)
     return RedirectResponse(f"/worlds/{world_id}/types?saved=type#type-{type_id}", status_code=303)

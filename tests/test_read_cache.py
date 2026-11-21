@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from app import documents, search
 from app.storage import cards as card_store
 from app.storage import changes, docsnapshot, paths, snapshot
+from tests.blocks import text_row
 from tests.conftest import build_png
 
 pytestmark = pytest.mark.slow
@@ -68,7 +69,7 @@ def test_cached_reads_equal_uncached_through_every_kind_of_write(big):
     same(client, w, watch)
 
     # Card edit.
-    client.patch(f"{base}/cards/{holder.id}", json={"title": "Renamed holder", "sections": [{"heading": "", "body": "x"}]})
+    client.patch(f"{base}/cards/{holder.id}", json={"title": "Renamed holder", "body": [text_row("", "x")]})
     same(client, w, watch)
     # Create, then link to it, unlink, delete.
     new = client.post(f"{base}/cards", json={"type": "character", "title": "Newcomer"}).json()

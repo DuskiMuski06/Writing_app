@@ -9,6 +9,7 @@ import httpx
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fixture_world  # noqa: E402
 from probes import CONTRAST  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
@@ -43,7 +44,7 @@ def open_world(page, world):
 body = "zub plok " * 60
 card = api.post(f"/api/worlds/{first}/cards", json={
     "type": api.get(f"/api/worlds/{first}/card-types").json()[0]["id"], "title": "Stylecheck",
-    "sections": [{"heading": "Plok", "body": body + "\n\n" + body}]}).json()
+    "body": [fixture_world.text_row("Plok", body + "\n\n" + body)]}).json()
 
 try:
     with sync_playwright() as p:

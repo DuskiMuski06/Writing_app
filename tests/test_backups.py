@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from blocks import text_row
 from conftest import build_font, build_png
 
 from app import __version__, map_format, migrations
@@ -31,7 +32,7 @@ def seed(client, world):
     ids = []
     for n in range(3):
         card = client.post(api(world, "/cards"), json={"type": "character", "title": f"Card {n}",
-                                                      "sections": [{"heading": "One", "body": f"placeholder {n}"}]}).json()
+                                                      "body": [text_row("One", f"placeholder {n}")]}).json()
         ids.append(card["id"])
     up = client.post(api(world, f"/cards/{ids[0]}/images"), files={"file": ("p.png", build_png(), "image/png")}, data={"as_hero": "true"})
     assert up.status_code == 201, up.text
@@ -265,7 +266,7 @@ def test_writes_during_a_backup_never_give_a_torn_copy(client, world):
         n = 0
         while not stop.is_set():
             n += 1
-            atomic.write_json(path, {**base, "title": f"placeholder {n}", "sections": [{"id": "s", "heading": "h", "body": "x" * (n % 5000)}]})
+            atomic.write_json(path, {**base, "title": f"placeholder {n}", "schema_version": 3, "body": [text_row("h", "x" * (n % 5000), id="s")]})
 
     writer = threading.Thread(target=write)
     writer.start()

@@ -7,6 +7,7 @@ import json
 import zipfile
 from datetime import datetime, timedelta
 
+from blocks import text_row
 from conftest import build_font, build_png
 from test_backups import seed
 
@@ -234,7 +235,7 @@ def test_a_whole_world_and_one_whose_id_was_taken(client, world, data_dir):
 def test_nothing_in_the_trash_shows_anywhere(client, world, data_dir):
     card_ids = seed(client, world)
     plan = client.post(api(world, "/documents"), json={"kind": "plan", "title": "Plan"}).json()
-    client.patch(api(world, f"/cards/{card_ids[2]}"), json={"sections": [{"heading": "", "body": "Card 0 placeholder"}]})
+    client.patch(api(world, f"/cards/{card_ids[2]}"), json={"body": [text_row("", "Card 0 placeholder")]})
     client.delete(api(world, f"/cards/{card_ids[0]}"))
     client.delete(api(world, f"/documents/{plan['id']}"))
     lang = next(d for d in client.get(api(world, "/documents")).json() if d["kind"] == "language")

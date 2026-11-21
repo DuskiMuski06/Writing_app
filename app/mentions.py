@@ -35,7 +35,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
-from app import canvases, plans, relations, textmatch
+from app import canvases, cardtext, plans, relations, textmatch
 from app.models import Card, FieldKind, Word, World
 from app.storage import changes, docs as doc_store, lexicon as lexicon_store, paths, snapshot, worlds
 from app.tags import fold
@@ -164,12 +164,7 @@ class Source:
 
 
 def card_places(world: World, card: Card) -> list[tuple[str, str]]:
-    places: list[tuple[str, str]] = []
-    for section in card.sections:
-        label = section.heading or "Section"
-        if section.heading:
-            places.append((label, section.heading))
-        places.append((label, section.body))
+    places: list[tuple[str, str]] = list(cardtext.places(card))
     card_type = world.card_type(card.type)
     for key, value in card.fields.items():
         definition = card_type.field(key) if card_type else None
@@ -177,7 +172,10 @@ def card_places(world: World, card: Card) -> list[tuple[str, str]]:
             continue
         places.append((definition.label, value))
     for prop in card.custom_properties:
-        places.append((prop.label or "Property", prop.value))
+        if prop.kind in (FieldKind.TEXT, FieldKind.LONGTEXT):
+            places.append((prop.label or "Property", prop.value))
+        else:
+            places.append((prop.label or "Property", cardtext.value_text(prop.kind, prop.value)))
     return [(where, text) for where, text in places if text]
 
 

@@ -8,10 +8,10 @@ from typing import Any
 
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app import appearances, canvases, doc_kinds, documents, filters, mentions, relations, search, tags as tag_rules, timelines, world_calendar
-from app.models import (Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Section, World,
+from app.models import (Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Row, World,
                         WorldSummary, check_color, check_style)
 from app.routes.images import read_upload
 from app.storage import cards as card_store
@@ -22,7 +22,7 @@ from app.storage import snapshot
 from app.storage import types as type_store
 from app.storage import worlds as world_store
 from app.storage.worlds import NotFound
-from app.validation import validate_card_patch, validate_fields
+from app.validation import clean_body, validate_card_patch, validate_fields
 
 router = APIRouter(prefix="/api", tags=["api"])
 
@@ -57,6 +57,7 @@ class CardTypeIn(BaseModel):
     color: str | None = None   # "#rrggbb"; wins over tone when set
     description: str = ""
     fields: list[FieldIn] = Field(default_factory=list)
+    parent: str = ""   # another top-level type's id, for a subtype
 
     @field_validator("color")
     @classmethod
@@ -76,11 +77,23 @@ class CardCreate(BaseModel):
     title: str
     fields: dict[str, Any] = Field(default_factory=dict)
     tags: list[str] = Field(default_factory=list)
-    sections: list[Section] = Field(default_factory=list)
+    body: list[dict[str, Any]] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_sections(cls, data: Any) -> Any:
+        # Card schema 3: `sections` became `body`. Refused rather than ignored, so a
+        # client still sending it never makes a card silently without its text.
+        if isinstance(data, dict) and "sections" in data:
+            raise ValueError("`sections` became `body` (rows of blocks); send `body`.")
+        return data
 
 
 # Keys a PATCH may change; anything else is rejected rather than silently ignored.
-PATCHABLE = {"folder_id", "title", "type", "sections", "aliases", "tags", "visible", "track_mentions", "fields", "properties", "custom_properties"}
+# (`sections` became `body` in card schema 3: a client still sending it is refused,
+# so it can't overwrite a body of blocks it doesn't know about.)
+PATCHABLE = {"folder_id", "title", "type", "body", "aliases", "tags", "visible", "track_mentions", "fields",
+             "properties", "custom_properties", "property_columns"}
 
 MAX_RELATION = 60
 
@@ -116,7 +129,7 @@ def _validate_or_422(world: World, card_type: CardType, raw: dict[str, Any]) -> 
     # Partial: a new card may leave required fields for later; they're enforced
     # when that field itself is edited.
     values, errors = validate_fields(
-        card_type, raw, card_index=card_store.card_index(world.id), partial=True, calendar=world.calendar
+        card_type, raw, card_index=card_store.card_index(world.id), partial=True, calendar=world.calendar, world=world
     )
     if errors:
         raise HTTPException(422, {"errors": {f"fields.{k}": v for k, v in errors.items()}})
@@ -606,8 +619,11 @@ async def create_card(world_id: str, payload: CardCreate):
     tags, error = tag_rules.clean_tags(payload.tags, (), lambda: card_store.known_tags(world_id))
     if error:
         raise HTTPException(422, {"errors": {"tags": error}})
+    body, error = clean_body(payload.body, set())  # a new card holds no pictures yet
+    if error:
+        raise HTTPException(422, {"errors": {"body": error}})
     return card_store.create_card(
-        world_id, card_type.id, payload.title, values, tags, payload.sections
+        world_id, card_type.id, payload.title, values, tags, [Row.model_validate(r) for r in body]
     )
 
 
@@ -664,10 +680,11 @@ async def update_card(world_id: str, card_id: str, payload: dict[str, Any] = Bod
         if new_type is None:
             raise HTTPException(422, {"errors": {"type": "That card type doesn't exist in this world."}})
         card_type = new_type  # the rest of the patch is checked against the new type
-    index = card_store.card_index(world_id) if "fields" in payload else None
+    index = card_store.card_index(world_id) if "fields" in payload or "custom_properties" in payload else None
     changes, errors = validate_card_patch(
         payload, card_type, card.fields, index, world.calendar,
         existing_tags=card.tags, known_tags=lambda: card_store.known_tags(world_id),
+        world=world, image_ids=[image.id for image in card.images],
     )
     if errors:
         raise HTTPException(422, {"errors": errors})

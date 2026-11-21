@@ -240,7 +240,8 @@ select:disabled { color: var(--text-muted); cursor: not-allowed; }
 .field-row .for-choices, .field-row .for-refs { display: none; }
 .field-row:has(.kind-picker option[value="select"]:checked) .for-choices,
 .field-row:has(.kind-picker option[value="multiselect"]:checked) .for-choices,
-.field-row:has(.kind-picker option[value="card_ref"]:checked) .for-refs { display: flex; }
+.field-row:has(.kind-picker option[value="card_ref"]:checked) .for-refs,
+.field-row:has(.kind-picker option[value="card_refs"]:checked) .for-refs { display: flex; }
 
 /* ---------- relation types ---------- */
 

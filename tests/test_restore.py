@@ -12,6 +12,7 @@ import time
 import zipfile
 
 import pytest
+from blocks import block_ids, body_of
 from conftest import build_png
 from test_backups import live_files, paint_map, seed
 
@@ -429,13 +430,13 @@ def test_recover_a_card_as_a_copy_and_with_its_original_id(client, world):
     cards = [i for i in listing if i["kind"] == "card"]
     assert {c["title"] for c in cards} == {"Card 0", "Card 1", "Card 2"} and all(c["exists"] for c in cards)
     detail = client.get(f"/api/backups/{record['name']}/worlds/{world['id']}/items/card/{ids[0]}").json()
-    assert detail["item"]["title"] == "Card 0" and detail["item"]["sections"][0]["body"] == "placeholder 0"
+    assert detail["item"]["title"] == "Card 0" and body_of(detail["item"])[0][1] == "placeholder 0"
 
     copy = client.post(api(world, "/recover"), json={"source": record["name"], "world": world["id"], "kind": "card", "id": ids[0], "mode": "copy"}).json()
     assert copy["title"] == "Restored: Card 0" and copy["id"] != ids[0]
     restored = client.get(api(world, f"/cards/{copy['id']}")).json()["card"]
     original = client.get(api(world, f"/cards/{ids[0]}")).json()["card"]
-    assert restored["sections"] == original["sections"] and restored["hero_image"] == original["hero_image"]
+    assert body_of(restored) == body_of(original) and block_ids(restored) == block_ids(original) and restored["hero_image"] == original["hero_image"]
     assert restored["links"] == original["links"] and restored["folder_id"] == folder["id"]
     picture = restored["images"][0]["file"]  # hero_image is the picture's id; its file has its own name
     assert restored["images"] == original["images"]

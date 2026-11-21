@@ -86,9 +86,10 @@ def describe(kind: str, path: Path) -> None:
     upgraded = _upgraded(kind, path)
     print(f"{kind}: {path}")
     if kind == "card":
-        for section in upgraded["sections"]:
-            preview = section["body"][:60].replace("\n", " / ")
-            print(f"    section {section['heading'] or '(no heading)'!r}: {preview}…")
+        for row in upgraded["body"]:
+            for block in row["blocks"]:
+                preview = str(block.get("data", {}).get("body", ""))[:60].replace("\n", " / ")
+                print(f"    {block['kind']} block {block.get('title') or '(no title)'!r}: {preview}…")
         print(f"    properties: {upgraded['properties']}")
     else:
         for card_type in upgraded["card_types"]:

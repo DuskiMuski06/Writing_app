@@ -4,6 +4,7 @@ import json
 import os
 import time
 
+from blocks import text_row
 from app import textmatch
 from app.storage import cards as card_store
 from app.storage import snapshot
@@ -84,7 +85,7 @@ def test_updated_within(client, world):
 
 def test_text_query_reads_every_text_place_and_returns_a_snippet(client, world):
     make(client, world, "Mágic Tower")
-    make(client, world, "Plain", sections=[{"heading": "History", "body": "Long ago the magic faded."}])
+    make(client, world, "Plain", body=[text_row("History", "Long ago the magic faded.")])
     make(client, world, "Other", aliases=[])
     card = make(client, world, "Fielded")
     patch(client, world, card, fields={"role": "magic user"}, properties=["role"])
@@ -237,3 +238,31 @@ def test_snapshot_reuses_parsed_cards(client, world):
     again = {c.id: c for c in snapshot.cards(w)}
     assert all(first[k] is again[k] for k in first)
     assert snapshot.version(w) == snapshot.version(w)
+
+
+def test_card_refs_conditions_and_subtypes(client, world):
+    w = world["id"]
+    from app.models import CardType, FieldDef, FieldKind
+    from app.storage import types as type_store
+    sub = type_store.save_card_type(w, CardType(id="", name="Plok Keep", parent="place"))
+    kind = type_store.save_card_type(w, CardType(id="", name="Gadget", fields=[
+        FieldDef(key="kin", label="Kin", kind=FieldKind.CARD_REFS)]))
+    zub = make(client, world, "Zub", "place")
+    vend = make(client, world, "Vend", sub.id)
+    one = make(client, world, "One", kind.id)
+    two = make(client, world, "Two", kind.id)
+    make(client, world, "Three", kind.id)
+    patch(client, world, one, fields={"kin": [zub["id"]]})
+    patch(client, world, two, fields={"kin": [vend["id"]]})
+
+    def cond(op, value=None):
+        return titles(run(client, world, types=[kind.id], conditions=[{"field": "kin", "op": op, "value": value}]))
+
+    assert cond("is", zub["id"]) == ["One"] and cond("is", vend["id"]) == ["Two"]
+    assert cond("is_type", "place") == ["One", "Two"]  # a subtype counts as its parent
+    assert cond("is_type", sub.id) == ["Two"]
+    assert cond("empty") == ["Three"] and cond("not_empty") == ["One", "Two"]
+    # The same rule on a single card reference.
+    holder = make(client, world, "Holder")
+    patch(client, world, holder, fields={"home": vend["id"]}, properties=["home"])
+    assert titles(run(client, world, types=["character"], conditions=[{"field": "home", "op": "is_type", "value": "place"}])) == ["Holder"]

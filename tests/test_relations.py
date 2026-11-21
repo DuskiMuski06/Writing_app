@@ -171,3 +171,17 @@ def test_relation_types_page_saves_and_rerenders_errors(client, world):
 
     clash = client.post(page, data={"rows": ["a", "b"], "rel-a-label": "Rules", "rel-b-label": "rules"})
     assert clash.status_code == 422 and "already used" in clash.text and 'value="rules"' in clash.text
+
+
+def test_a_card_in_a_card_refs_list_is_linked_like_a_card_ref_target(client, world):
+    holder = new_card(client, world, "Holder")
+    a = new_card(client, world, "Zub")
+    b = new_card(client, world, "Plok")
+    response = client.patch(api(world, f"/cards/{holder}"), json={"custom_properties": [
+        {"id": "p1", "label": "Vend", "kind": "card_refs", "value": [a, b]}]})
+    assert response.status_code == 200, response.text
+    graph = client.get(api(world, "/relations")).json()
+    fields = {(e["owner"], e["source"], e["target"], e["origin"]) for e in graph["edges"]}
+    assert fields == {(holder, holder, a, "field"), (holder, holder, b, "field")}
+    back = client.get(api(world, f"/cards/{a}")).json()["backlinks"]
+    assert {(x["card_id"], x["relation"], x["origin"]) for x in back} == {(holder, "Vend", "field")}

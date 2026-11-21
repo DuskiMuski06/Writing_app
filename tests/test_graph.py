@@ -2,6 +2,7 @@
 an optional mentions layer) and saved trees' settings. Placeholder strings only."""
 import json
 
+from blocks import text_row
 from app import relations
 from app.storage import cards as card_store
 from app.storage import paths, worlds
@@ -29,11 +30,11 @@ def test_relations_payload_is_unchanged_without_the_mentions_layer(client, world
 def test_mentions_layer_counts_text_and_tags_apart(client, world):
     w = world["id"]
     varn = make(client, world, "Varn", "place")
-    holder = make(client, world, "Holder", sections=[{"heading": "", "body": "Varn, Varn and Varn."}])
+    holder = make(client, world, "Holder", body=[text_row("", "Varn, Varn and Varn.")])
     stored = card_store.get_card(w, holder["id"])
     stored.tags = ["varn"]
     card_store.save_card(w, stored)
-    other = make(client, world, "Other", sections=[{"heading": "", "body": "Holder knows Varn."}])
+    other = make(client, world, "Other", body=[text_row("", "Holder knows Varn.")])
     got = client.get(f"/api/worlds/{w}/relations", params={"mentions": 1}).json()
     pairs = {(m["source"], m["target"]): (m["text"], m["tag"]) for m in got["mentions"]}
     assert pairs[(holder["id"], varn["id"])] == (3, 1)

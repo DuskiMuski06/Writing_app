@@ -10,6 +10,7 @@ from playwright.sync_api import sync_playwright
 
 shots = Path(sys.argv[1])
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
+import fixture_world  # noqa: E402
 from probes import CONTRAST, UNNAMED  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
@@ -37,18 +38,18 @@ api.patch(f"{W}/documents/{language['id']}", json={"data": {"detect": True}})
 zub = api.post(f"{W}/languages/{language['id']}/words", json={
     "spelling": "zub", "senses": [{"definition": "a river stone", "example": "They met at Kalud today."}]}).json()["word"]
 
-kalud = card("Kalud", "place", aliases=["The Reach"], sections=[{"heading": "Overview", "body": "A windy coast."}])
+kalud = card("Kalud", "place", aliases=["The Reach"], body=[fixture_world.text_row("Overview", "A windy coast.")])
 keep_a = card("Keep", "place")
 keep_b = card("Keep", "item")
 BODY = "Kalud stands by the sea.\nKeep the light here.\nPlain words follow and a zub too.\nThe last word is Kalud"
-writer = card("Writer", "place", sections=[{"heading": "", "body": BODY}], fields={"features": "Seen from Kalud at dawn."})
+writer = card("Writer", "place", body=[fixture_world.text_row("", BODY)], fields={"features": "Seen from Kalud at dawn."})
 api.patch(f"{W}/cards/{writer['id']}", json={"properties": ["features"]})
 
 # P3: an alias in section text, and names and aliases in the three short fields.
 ctype = next(t for t in api.get(f"{W}/card-types").json() if t["id"] == "character")
 TEXT_KEY = next(f["key"] for f in ctype["fields"] if f["kind"] == "text")
 fielded = card("Fielded", "character",
-               sections=[{"heading": "Kalud and Fielded and a zub", "body": "We sailed past the reach today."}],
+               body=[fixture_world.text_row("Kalud and Fielded and a zub", "We sailed past the reach today.")],
                properties=[TEXT_KEY], fields={TEXT_KEY: "Guard of the reach and a zub"},
                custom_properties=[{"id": "p1", "label": "Own", "value": "Kalud"}])
 
@@ -249,7 +250,7 @@ try:
         page.mouse.click(x, y)
         page.wait_for_function(f"worldbuilder.workspace.activePane.tabKey === '{kalud_key}'", timeout=3000)
         page.wait_for_timeout(1500)
-        body = api.get(f"{W}/cards/{writer['id']}").json()["card"]["sections"][0]["body"]
+        body = fixture_world.texts(api.get(f"{W}/cards/{writer['id']}").json()["card"])[0][1]
         check("text typed in the section just before the click is saved", body == "Typed now. " + BODY, repr(body[:40]))
 
         # --- an alias: marked, and a click opens its card (P3) ---
@@ -329,7 +330,7 @@ try:
             page.evaluate("worldbuilder.workspace.closePane(worldbuilder.workspace.activePane)")
             page.wait_for_timeout(300)
         saved = api.get(f"{W}/cards/{fielded['id']}").json()["card"]
-        check("none of that changed the text", saved["sections"][0]["heading"] == "Kalud and Fielded and a zub"
+        check("none of that changed the text", fixture_world.texts(saved)[0][0] == "Kalud and Fielded and a zub"
               and saved["fields"][TEXT_KEY] == "Guard of the reach and a zub" and saved["custom_properties"][0]["value"] == "Kalud")
         open_writer(page)
 

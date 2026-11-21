@@ -5,10 +5,13 @@ in the app tells them apart. The rules here exist because cards store their fiel
 values by key and their type by id, so both have to stay stable once cards use them.
 """
 
+import re
+
+from app import cardrefs
 from app.models import CardType, FieldDef, FieldKind, slugify
 from app.storage import cards, worlds
 from app.storage.worlds import NotFound
-from app.validation import validate_card_type
+from app.validation import TONE_KEYS, validate_card_type
 
 # "new" would shadow the /types/new route.
 RESERVED_TYPE_IDS = {"new"}
@@ -87,9 +90,13 @@ def _normalise(
                 required=field.required,
                 help=field.help.strip(),
                 options=_clean_list(field.options) if kind in _CHOICE_KINDS else [],
+                option_colors=(
+                    {o: c for o, c in field.option_colors.items() if o in field.options and _color_ok(c)}
+                    if kind in _CHOICE_KINDS else {}
+                ),
                 ref_types=(
                     [r for r in _clean_list(ref_types) if r in valid_refs]
-                    if kind is FieldKind.CARD_REF
+                    if cardrefs.is_ref(kind)
                     else []
                 ),
             )
@@ -103,7 +110,12 @@ def _normalise(
         color=draft.color,
         description=draft.description.strip(),
         fields=fields,
+        parent=draft.parent.strip() if draft.parent and draft.parent != type_id else "",
     )
+
+
+def _color_ok(value: str) -> bool:
+    return isinstance(value, str) and (value in TONE_KEYS or bool(re.fullmatch(r"#[0-9a-fA-F]{6}", value)))
 
 
 def save_card_type(world_id: str, draft: CardType, type_id: str | None = None) -> CardType:

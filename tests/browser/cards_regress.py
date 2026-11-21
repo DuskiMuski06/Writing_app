@@ -15,7 +15,7 @@ BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE)
 world, types = fixture_world.create(api)
 card = api.post(f"/api/worlds/{world}/cards", json={"type": types["Fixture type"], "title": "Regress card",
-                                                   "sections": [{"heading": "One", "body": "first body"}]}).json()
+                                                   "body": [fixture_world.text_row("One", "first body")]}).json()
 cid = card["id"]
 url = f"/api/worlds/{world}/cards/{cid}"
 results = []
@@ -58,7 +58,7 @@ try:
         # 2. Newlines in a section body.
         body.click(); page.keyboard.press("Control+End"); page.keyboard.press("Enter"); page.keyboard.type("second line")
         page.wait_for_function(f"worldbuilder.store.sessions.get('{cid}').status === 'saved'")
-        check("body newline saved", server()["sections"][0]["body"] == "first body\nsecond line")
+        check("body newline saved", fixture_world.texts(server())[0][1] == "first body\nsecond line")
 
         # 3. Split panes follow each other.
         page.evaluate("worldbuilder.workspace.split(worldbuilder.workspace.activePane)")
@@ -76,8 +76,8 @@ try:
         api.patch(url, json={"base_revision": rev, "title": "Outside title"})
         page.wait_for_function(f"worldbuilder.store.sessions.get('{cid}').status === 'saved'", timeout=10000)
         saved = server()
-        check("different-key change merges", saved["title"] == "Outside title" and saved["sections"][0]["body"].endswith(" mine"),
-              f"{saved['title']!r} / {saved['sections'][0]['body']!r}")
+        check("different-key change merges", saved["title"] == "Outside title" and fixture_world.texts(saved)[0][1].endswith(" mine"),
+              f"{saved['title']!r} / {fixture_world.texts(saved)[0][1]!r}")
         page.wait_for_function("document.querySelector('.pane.is-active .card-title-text').textContent === 'Outside title'")
         check("the outside title appears on screen", title.inner_text() == "Outside title")
 
@@ -117,10 +117,10 @@ try:
         page.reload()
         page.wait_for_selector(".card-title-text")
         page.wait_for_function("document.querySelector('.pane.is-active .section-body')?.textContent.endsWith(' kept')", timeout=10000)
-        check("the draft is back on screen after reload", not server()["sections"][0]["body"].endswith(" kept"))
+        check("the draft is back on screen after reload", not fixture_world.texts(server())[0][1].endswith(" kept"))
         page.unroute("**/api/worlds/*/cards/*")
         page.wait_for_function(f"worldbuilder.store.sessions.get('{cid}')?.status === 'saved'", timeout=15000)
-        check("and saves once the server is reachable", server()["sections"][0]["body"].endswith(" kept"))
+        check("and saves once the server is reachable", fixture_world.texts(server())[0][1].endswith(" kept"))
 
         # 8. Another window follows.
         other = context.new_page()

@@ -9,8 +9,14 @@ fails on the code before that fix and passes after it.
 
 A throwaway world on the scratch server (port 8765); placeholder strings only.
 Usage: d6_layout.py"""
+import sys
+from pathlib import Path
+
 import httpx
 from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fixture_world  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE, timeout=60)
@@ -29,7 +35,7 @@ try:
     api.patch(f"{W}/documents/{lang['id']}", json={"data": {"detect": True}})
     api.post(f"{W}/languages/{lang['id']}/words", json={"spelling": "zub"})
     api.post(f"{W}/languages/{lang['id']}/words", json={"spelling": "taln ar"})
-    a = api.post(f"{W}/cards", json={"type": "place", "title": "A", "sections": [{"heading": "", "body": "a zub and the taln ar here"}]}).json()
+    a = api.post(f"{W}/cards", json={"type": "place", "title": "A", "body": [fixture_world.text_row("", "a zub and the taln ar here")]}).json()
     b = api.post(f"{W}/cards", json={"type": "place", "title": "B"}).json()
     MARKS = "[...CSS.highlights.get('lexicon')].map((r) => r.toString()).sort()"
     with sync_playwright() as p:

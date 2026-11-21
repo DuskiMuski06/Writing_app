@@ -8,6 +8,10 @@ Card schema history:
   1  free-text `description`, no sections
   2  `description` becomes ordered `sections`; adds aliases, visible, properties,
      custom_properties, folder_id and revision
+  3  `sections` become `body`: each section one row holding one text block with
+     the section's id, its heading as the title (hidden when empty) and its body
+     as the text, unchanged. Custom properties gain `kind` ("text"), options,
+     option colours and ref types; `property_columns` is added (all in column 0)
 
 World additions (no version number; detected by the missing key):
   relation_types  seeded with DEFAULT_RELATION_TYPES when a world has none yet.
@@ -15,6 +19,8 @@ World additions (no version number; detected by the missing key):
   calendar        DEFAULT_CALENDAR (one open-ended era, no months) when missing.
   style           "classic" when missing, so a world made before styles existed keeps
                   its look until the user picks another; new worlds get NEW_WORLD_STYLE.
+  templates       [] when missing (card templates, card-blocks job).
+  card types      `parent` ("") and each field's `option_colors` ({}) when missing.
 """
 
 import copy
@@ -23,7 +29,7 @@ import uuid
 import zlib
 from typing import Any
 
-CARD_SCHEMA = 2
+CARD_SCHEMA = 3
 
 TONE_COUNT = 6
 
@@ -139,11 +145,51 @@ def _filled(value: Any) -> bool:
     return not (value is None or value == "" or value == [] or value is False)
 
 
+def section_row(section: dict[str, Any]) -> dict[str, Any]:
+    """A schema-2 section as a schema-3 row: one text block with the section's id
+    (so search hits, marks and history that named the section name the block)."""
+    heading = section.get("heading") or ""
+    return {
+        "id": f"r{section.get('id') or new_section_id()}"[:32],
+        "widths": [1.0],
+        "blocks": [{
+            "id": section.get("id") or new_section_id(),
+            "kind": "text",
+            "title": heading,
+            "show_title": bool(heading),
+            "title_size": 2,
+            "collapsed": False,
+            "data": {"body": section.get("body") or ""},
+        }],
+    }
+
+
 def upgrade_card(data: Any) -> Any:
-    if not isinstance(data, dict) or data.get("schema_version", 1) >= CARD_SCHEMA:
+    if not isinstance(data, dict):
+        return data
+    version = data.get("schema_version", 1)
+    if version >= CARD_SCHEMA:
         return data
     data = dict(data)
+    if version < 2:
+        _upgrade_card_to_2(data)
+    _upgrade_card_to_3(data)
+    data["schema_version"] = CARD_SCHEMA
+    return data
 
+
+def _upgrade_card_to_3(data: dict[str, Any]) -> None:
+    sections = data.pop("sections", None) or []
+    if "body" not in data:
+        data["body"] = [section_row(s) for s in sections if isinstance(s, dict)]
+    data["custom_properties"] = [
+        {**p, "kind": p.get("kind", "text"), "value": p.get("value", "")} if isinstance(p, dict) else p
+        for p in data.get("custom_properties") or []
+    ]
+    data.setdefault("property_columns", {})
+
+
+def _upgrade_card_to_2(data: dict[str, Any]) -> None:
     description = data.pop("description", "") or ""
     sections = list(data.get("sections") or [])
     if description.strip():
@@ -157,8 +203,6 @@ def upgrade_card(data: Any) -> Any:
     data.setdefault("custom_properties", [])
     data.setdefault("folder_id", "")
     data.setdefault("revision", 0)
-    data["schema_version"] = CARD_SCHEMA
-    return data
 
 
 # Schema 1 types used a punctuation glyph as their icon.
@@ -198,7 +242,28 @@ def upgrade_world(data: Any) -> Any:
     if "style" not in data:
         data = dict(data)
         data["style"] = "classic"
+    if "templates" not in data:
+        data = dict(data)
+        data["templates"] = []
+    types = data.get("card_types")
+    if isinstance(types, list) and any(_type_lacks_keys(t) for t in types):
+        data = dict(data)
+        data["card_types"] = [_type_with_keys(t) for t in types]
     return data
+
+
+def _type_lacks_keys(t: Any) -> bool:
+    return isinstance(t, dict) and ("parent" not in t or any(
+        isinstance(f, dict) and "option_colors" not in f for f in t.get("fields") or []))
+
+
+def _type_with_keys(t: Any) -> Any:
+    if not _type_lacks_keys(t):
+        return t
+    t = {**t, "parent": t.get("parent", "")}
+    t["fields"] = [{**f, "option_colors": f.get("option_colors", {})} if isinstance(f, dict) else f
+                   for f in t.get("fields") or []]
+    return t
 
 
 def card_needs_upgrade(data: Any) -> bool:
@@ -210,6 +275,7 @@ def world_needs_upgrade(data: Any) -> bool:
         "relation_types" not in data
         or "calendar" not in data
         or "style" not in data
-        or any(is_schema1_type(t) for t in data.get("card_types") or [])
+        or "templates" not in data
+        or any(is_schema1_type(t) or _type_lacks_keys(t) for t in data.get("card_types") or [])
     )
 
