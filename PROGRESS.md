@@ -7101,7 +7101,8 @@ The non-negotiables:
 | 4. Media blocks and the asset browser (12) | `0582cbd` | done |
 | 5. Embedded documents (13) | `63a1d9c`, `9aa8fe1`, `c72147a` | done |
 | 6. Templates, the old title as an alias, the sticky header (14-16) | `ff79a75` | done |
-| 7. Docs, this section, the full tier | this commit | done 2026-11-21 |
+| 7. Docs, this section, the full tier | `7dbf09e` | done 2026-11-21 |
+| Merged into `master` | `ddf754d` | 2026-11-21: `master` hadn't moved, so the merged code is `7dbf09e`'s, on which the full tier ran |
 
 ### As built
 
