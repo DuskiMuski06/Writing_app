@@ -2,8 +2,9 @@
 // card's block, drawn by the document's own view in its read-only `embed` mode.
 //
 // - Lazy: a view is built only once its block is near the screen (an
-//   IntersectionObserver, then an idle moment, so opening the card never waits
-//   for it), and taken down after it has been off-screen for a while.
+//   IntersectionObserver, then two frames and an idle moment, so opening the
+//   card never waits for it), and taken down after it has been off-screen for a
+//   while, or at once when its tab is hidden.
 // - Inert until clicked: a shield over it says "Click to interact" on hover. A
 //   click lets panning, zooming and hovering through (never editing); Escape or
 //   a press outside makes it inert again.
@@ -24,6 +25,7 @@ export const EMBED_KINDS = {
 export const HEIGHT = { min: 120, max: 2000, initial: 420 };   // app/validation.py EMBED_HEIGHT
 const UNMOUNT_AFTER = 30_000;   // ms off-screen before a view is taken down (checks shorten it: worldbuilderEmbedUnmountMs)
 const VIEW_SAVE = 600;          // ms after panning or zooming stops before the view is saved
+const SETTLE_BEFORE_BUILD = 200;  // ms after the card has painted before a view is built
 const KEY_STEP = 20;            // px an arrow key resizes (Shift: five times)
 
 const noun = (kind) => (EMBED_KINDS[kind]?.label || "Document").toLowerCase();
@@ -34,14 +36,35 @@ let observer = null;
 const watched = new Map();
 function watch(el, onChange) {
   observer ??= new IntersectionObserver((entries) => {
-    for (const entry of entries) watched.get(entry.target)?.(entry.isIntersecting);
+    for (const entry of entries) {
+      // Not drawn at all (its tab is hidden): no size.
+      const hidden = !entry.isIntersecting && !entry.boundingClientRect.width && !entry.boundingClientRect.height;
+      watched.get(entry.target)?.(entry.isIntersecting, hidden);
+    }
   }, { rootMargin: "300px 0px" });
   watched.set(el, onChange);
   observer.observe(el);
   return () => { observer.unobserve(el); watched.delete(el); };
 }
-const whenIdle = (run) => (window.requestIdleCallback ? requestIdleCallback(run, { timeout: 300 }) : setTimeout(run, 50));
-const cancelIdle = (handle) => (window.cancelIdleCallback ? cancelIdleCallback(handle) : clearTimeout(handle));
+// After the page has painted what it has (two frames: the card's text is on
+// screen first), then at an idle moment: building a view never delays opening a card.
+function whenIdle(run) {
+  const job = { cancelled: false, handle: null };
+  // An idle moment can come between two frames, and a view's build would then run
+  // into the next one: so a short wait first, once the card has painted.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    job.timer = setTimeout(() => {
+      if (job.cancelled) return;
+      job.handle = window.requestIdleCallback ? requestIdleCallback(run, { timeout: 500 }) : setTimeout(run, 50);
+    }, SETTLE_BEFORE_BUILD);
+  }));
+  return job;
+}
+function cancelIdle(job) {
+  job.cancelled = true;
+  clearTimeout(job.timer);
+  if (job.handle !== null) (window.cancelIdleCallback ? cancelIdleCallback(job.handle) : clearTimeout(job.handle));
+}
 
 // The document's own view, read-only, in `host`. Returns { destroy(), focus() }.
 async function mountView(kind, host, id, ctx, embed) {
@@ -201,13 +224,16 @@ export const embed = {
       placeholder.hidden = false;
       root.classList.remove("is-mounted");
     };
-    const unwatch = watch(frame, (near) => {
+    // Scrolled away: taken down after a while. In a hidden tab: at once, since a
+    // live view there still redraws on every change in the world.
+    const unwatch = watch(frame, (near, hidden) => {
       clearTimeout(offTimer);
       if (near) {
         if (!view && !idle) idle = whenIdle(() => { idle = null; build(); });
       } else {
         if (idle) { cancelIdle(idle); idle = null; }
-        offTimer = setTimeout(takeDown, globalThis.worldbuilderEmbedUnmountMs ?? UNMOUNT_AFTER);
+        if (hidden) takeDown();
+        else offTimer = setTimeout(takeDown, globalThis.worldbuilderEmbedUnmountMs ?? UNMOUNT_AFTER);
       }
     });
 
