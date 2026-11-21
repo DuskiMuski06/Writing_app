@@ -1,0 +1,74 @@
+{
+  "_about": "How painted terrain looks by day and by night (map/terrain.js reads this). Day colours are the terrains' own ramps (terrains.json); night gives each built-in terrain its own ramp, and anything else (a world's own terrains, patterns, stamps) is darkened by `derive_night`. Sprite letters: a lightest, b second lightest, c second darkest, d darkest colour of the terrain's ramp; k ink; w highlight; s shadow; any other letter a colour from the terrain's `extra`; . clear.",
+  "sprites": {
+    "tree": [".kkk.", "kaabk", "kabck", "kbccd", ".kddk", "..k.."],
+    "tree-small": [".kk.", "kabk", "kbcd", ".kk.", "..k."],
+    "pine": ["..k..", ".kak.", ".kbk.", "kabck", "kkcdk", "..k.."],
+    "palm": [".kk.kk.", "kaabbck", ".kabck.", "kabbcdk", ".kcddk.", "...k..."],
+    "bush": [".aa.", "abcd"],
+    "tuft": ["a.a", ".c."],
+    "tuft-2": [".a.", "c.c"],
+    "dry-tuft": ["c.c", ".d."],
+    "dune": ["..aaa..", ".a...dd", "a......"],
+    "dune-small": [".aaa.", "a...d"],
+    "speck": ["d"],
+    "speck-2": ["c.", ".d"],
+    "sparkle": ["w"],
+    "drift": [".aaa.", "a...s"],
+    "shrub": ["cd", "dd"],
+    "lichen": ["a.", ".a"],
+    "reeds": ["k.k", "k.k", "kck"],
+    "puddle": [".ee.", "eeee"],
+    "boulder": [".kk.", "kabk", "kbcd"],
+    "crack": ["d..", ".d.", ".dd"],
+    "peak": ["....k....", "...kwk...", "...kwwk..", "..kawdk..", "..kabdk..", ".kaabddk.", ".kabbddk.", "kaabbdddk"],
+    "peak-small": ["...k...", "..kwk..", "..kadk.", ".kabdk.", "kaabddk"],
+    "wave": ["aa."],
+    "wave-2": [".a.", "a.a"]
+  },
+  "derive_night": {"keep": 0.4, "tint": [0.6, 0.7, 1.0], "scale": 0.45, "add": [12, 16, 36]},
+  "times": {
+    "day": {
+      "name": "Day",
+      "ink": "#1d2a22", "highlight": "#ffffff", "shadow": "#9cb2cf", "coast_ring": "#62b9d4",
+      "terrains": {
+        "grassland": {"base": [2, 3], "scale": 6, "rim": "#2f6b3a", "motifs": [{"sprites": ["tuft", "tuft-2"], "grid": 5, "density": 0.45}]},
+        "forest": {"base": [1, 2], "scale": 6, "ink": "#0e2a1f", "rim": "#0e2a1f", "motifs": [{"sprites": ["tree", "tree-small"], "grid": 4, "density": 0.95, "jitter": 3}]},
+        "jungle": {"base": [1, 2], "scale": 6, "ink": "#09251f", "rim": "#09251f", "motifs": [{"sprites": ["palm", "tree"], "grid": 5, "density": 0.95, "jitter": 3}]},
+        "desert": {"base": [2, 3], "scale": 10, "rim": "#b5734a", "motifs": [{"sprites": ["dune", "dune-small"], "grid": 7, "density": 0.6}]},
+        "steppe": {"base": [2, 3], "scale": 6, "rim": "#7d7036", "motifs": [{"sprites": ["dry-tuft", "speck-2"], "grid": 5, "density": 0.4}]},
+        "tundra": {"base": [2, 3], "scale": 6, "ink": "#28332f", "rim": "#4c5c57", "motifs": [{"sprites": ["shrub", "lichen"], "grid": 5, "density": 0.45}, {"sprites": ["pine"], "grid": 9, "density": 0.25, "jitter": 6}]},
+        "snow": {"base": [2, 4], "scale": 9, "rim": "#8ea4c3", "motifs": [{"sprites": ["drift", "sparkle"], "grid": 6, "density": 0.5}]},
+        "swamp": {"base": [2, 3], "scale": 6, "ink": "#1a2620", "rim": "#1a2620", "extra": {"e": "#3f7372"}, "motifs": [{"sprites": ["puddle"], "grid": 6, "density": 0.5}, {"sprites": ["reeds", "bush"], "grid": 5, "density": 0.5}]},
+        "rock": {"base": [2, 3], "scale": 6, "ink": "#2a262e", "rim": "#2a262e", "motifs": [{"sprites": ["boulder", "crack"], "grid": 6, "density": 0.55}]},
+        "mountains": {"base": [1, 2], "scale": 6, "ink": "#221e26", "rim": "#221e26", "motifs": [{"sprites": ["peak", "peak-small"], "grid": 6, "density": 0.95, "jitter": 3}]},
+        "sand": {"base": [2, 3], "scale": 6, "rim": "#c9a26a", "motifs": [{"sprites": ["speck"], "grid": 4, "density": 0.35}]},
+        "farmland": {"fill": "fields", "fields": ["#7f7a30", "#a39a3e", "#c4b552", "#7fae4c", "#93a63e"], "hedge": "#3f6a2e", "rim": "#3f6a2e"},
+        "shallow-water": {"base": [2, 2], "scale": 7, "motifs": [{"sprites": ["wave", "wave-2"], "grid": 7, "density": 0.35}]},
+        "lake": {"base": [1, 2], "scale": 12, "motifs": [{"sprites": ["wave"], "grid": 8, "density": 0.3}]}
+      }
+    },
+    "night": {
+      "name": "Night",
+      "ink": "#0d0f1c", "highlight": "#e8ecff", "shadow": "#3a4060", "coast_ring": "#2c4a72",
+      "shore": "#8f8a9e", "foam": "#5a7c9c", "river": "#244a78",
+      "sea": ["#203f66", "#1a3458", "#152a4a", "#12233f", "#0e1c34"],
+      "terrains": {
+        "grassland": {"ramp": ["#1b2d38", "#22404a", "#2b5150", "#3a6458", "#5a8270"], "rim": "#16242e"},
+        "forest": {"ramp": ["#101c26", "#15282f", "#1c3536", "#27463f", "#3b5e50"], "ink": "#080d14", "rim": "#080d14"},
+        "jungle": {"ramp": ["#0c1a22", "#11262c", "#163432", "#20453a", "#335f4a"], "ink": "#060b10", "rim": "#060b10"},
+        "desert": {"ramp": ["#3c3550", "#4f4560", "#65586e", "#7d6e7e", "#9a8b93"], "rim": "#342e46"},
+        "steppe": {"ramp": ["#2e3240", "#3b4148", "#4a5150", "#5c6458", "#77806a"], "rim": "#272b38"},
+        "tundra": {"ramp": ["#252c3e", "#313a4c", "#3f4a5a", "#525e6c", "#6d7a86"], "ink": "#11141f", "rim": "#1f2534"},
+        "snow": {"ramp": ["#4a557a", "#5d6a90", "#7483a8", "#93a1c2", "#c3cde6"], "rim": "#3f4868"},
+        "swamp": {"ramp": ["#141e24", "#1c2a2c", "#253634", "#31443e", "#46594f"], "ink": "#080c10", "rim": "#080c10", "extra": {"e": "#2c4a5c"}},
+        "rock": {"ramp": ["#22202e", "#2f2c3c", "#3e3a4c", "#514c5e", "#6b6576"], "ink": "#100e18", "rim": "#100e18"},
+        "mountains": {"ramp": ["#1c1a28", "#2a2738", "#3b374a", "#514c60", "#7a7590"], "ink": "#0c0b14", "rim": "#0c0b14"},
+        "sand": {"ramp": ["#4a4458", "#5b5468", "#6e6678", "#837b8a", "#a097a2"], "rim": "#423c50"},
+        "farmland": {"ramp": ["#1a2428", "#232f32", "#2e3c3c", "#3a4a46", "#485a52"], "fields": ["#2a383a", "#364644", "#43544c", "#2f4a44", "#3a4e40"], "hedge": "#141e26", "rim": "#141e26"},
+        "shallow-water": {"ramp": ["#152a4a", "#1a3458", "#203f66", "#2c5078", "#45699a"]},
+        "lake": {"ramp": ["#0c1830", "#10203c", "#152948", "#1d3558", "#2e4a72"]}
+      }
+    }
+  }
+}

@@ -10,7 +10,7 @@
 //
 // In:  { op: "tiles", level, style, tiles: [{ key, tx, ty, cells, elevation, river }] }
 //        style: the map's terrains and relief as map/terrain.js compiles them
-//        cells: the terrain under each tile and one pixel more all round it
+//        cells: the terrain under each tile and the style's margin more all round it
 //          (map/terrain.js renderRect); elevation and river: the same cells'
 //          planes, or null
 // Out: [{ key, bitmap }], each an ImageBitmap of TILE x TILE pixels

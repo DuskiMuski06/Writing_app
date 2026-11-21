@@ -45,6 +45,7 @@ export class MapLibrary extends EventTarget {
     this.sea = ["#4b95b3"];
     this.river = "#3f88b4";
     this.depthStep = 12;
+    this.look = null;           // how terrain looks by day and by night (app/map_data/looks.json), or null: the plain rules
     this.sprites = new Map();   // stamp id -> a canvas or bitmap
     this.pinIcons = [];         // the world's own: [{ id, name, file, width, height }]
     this.pinSprites = new Map();   // pin icon id -> a bitmap
@@ -72,6 +73,7 @@ export class MapLibrary extends EventTarget {
     this.sea = data.sea;
     this.river = data.river;
     this.depthStep = data.depth_step;
+    this.look = data.look || null;
   }
 
   async loadStamps() {

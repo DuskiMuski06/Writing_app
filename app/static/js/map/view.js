@@ -36,7 +36,7 @@ import { rasterizeRivers, riverBox } from "./rivers.js";
 import { BASE, PoliticalStore, TerritoryLayer, territoryColour } from "./political.js";
 import { MapSession } from "./session.js";
 import { StampLayer } from "./stamps.js";
-import { compileStyle } from "./terrain.js";
+import { compileStyle, nightColour, nightPixels } from "./terrain.js";
 import { ZOOMS } from "./tiles.js";
 import { MapTimeline } from "./timeline.js";
 
@@ -80,6 +80,8 @@ export class MapView {
     this.political = null;             // the keyframes' store (map/political.js)
     this.rivers = [];
     this.styleVersion = 0;
+    this.styleTime = "day";            // the time of day the stamps' pictures were last drawn for
+    this.nightSprites = new WeakMap(); // a stamp's picture -> the same by night
     this.lastMoved = 0;
     this.timing = { start: performance.now(), firstFrame: 0, loaded: 0 };
     this.build(container);
@@ -114,6 +116,7 @@ export class MapView {
         if (RELIEF_FIELDS.some((key) => relief[key] !== this.relief[key])) {
           this.relief = relief;
           this.reliefBar.show(relief, this.editing);
+          this.showTime();
           this.restyle();
         }
       }
@@ -137,6 +140,9 @@ export class MapView {
       title: "Show each cell's height as a grey, dark low and light high. Only in this pane." }, "Height map");
     this.heightButton.addEventListener("click", () => this.setHeightView(!this.heightView));
     this.reliefButton = h("button", { type: "button", class: "button ghost small", "aria-expanded": "false" }, "Relief");
+    this.timeButton = h("button", { type: "button", class: "button ghost small cv-toggle map-time", "aria-pressed": "false",
+      title: "Day or night: the same map by moonlight. Saved with the map." }, icon("sun", "icon small"), h("span", {}, "Day"));
+    this.timeButton.addEventListener("click", () => this.setTime(this.relief?.time_of_day === "night" ? "day" : "night"));
     this.politicalButton = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "false",
       title: "Show the territories painted on the political layer, as they are at the timeline's date. Only in this pane." }, "Territories");
     this.politicalButton.addEventListener("click", () => this.setPolitical(!this.politicalOn, { say: true }));
@@ -190,7 +196,7 @@ export class MapView {
     this.timeline = new MapTimeline(this);
     this.timelineButton.addEventListener("click", () => this.showTimeline(this.timeline.root.hidden));
     this.root = h("div", { class: `map-view${this.embed ? " is-embed" : ""}` },
-      h("div", { class: "rel-toolbar" }, this.parentButton, this.gridButton, this.heightButton, this.reliefButton, this.politicalButton,
+      h("div", { class: "rel-toolbar" }, this.parentButton, this.gridButton, this.heightButton, this.timeButton, this.reliefButton, this.politicalButton,
         this.timelineButton, this.sideButton, this.exportButton, h("span", { class: "rel-spacer" }), this.zoomTools),
       this.reliefBar.root, this.timeline.root, this.editor.root, this.summary, this.notice, this.message,
       h("div", { class: "map-body" }, this.surface, this.editor.placing.panel));
@@ -247,7 +253,59 @@ export class MapView {
       sea: library.sea, river: library.river, depthStep: library.depthStep,
       seaLevel: relief.sea_level, light: relief.light, bands: relief.shade_bands, contour: relief.contour_every,
       heightView, width: data.width, height: data.height,
+      look: library.look, time: relief.time_of_day,
     });
+  }
+
+  // Night: the map has it and the library has a look to draw it with.
+  get night() {
+    return Boolean(this.library?.look) && this.relief?.time_of_day === "night";
+  }
+
+  // Day or night (the map's own setting, like the relief). A view that only
+  // looks at the map may switch it for itself; only the editing view saves it.
+  setTime(time) {
+    if (!this.relief || this.relief.time_of_day === time) return;
+    if (this.editing) this.setRelief({ time_of_day: time });
+    else {
+      this.relief = { ...this.relief, time_of_day: time };
+      this.restyle();
+    }
+    this.showTime();
+    announce(time === "night" ? "Night." : "Day.");
+  }
+
+  showTime() {
+    const night = this.relief?.time_of_day === "night";
+    this.timeButton.setAttribute("aria-pressed", String(night));
+    this.timeButton.classList.toggle("is-on", night);
+    this.timeButton.querySelector("use")?.setAttribute("href", night ? "#i-moon" : "#i-sun");
+    this.timeButton.lastChild.textContent = night ? "Night" : "Day";
+    this.timeButton.hidden = !this.library?.look;
+  }
+
+  // A stamp's picture as it shows now: by night, darkened like the ground.
+  stampPicture(id) {
+    const picture = this.library.sprite(id);
+    if (!picture || !this.night) return picture;
+    let dark = this.nightSprites.get(picture);
+    if (!dark) {
+      dark = new OffscreenCanvas(picture.width, picture.height);
+      const ctx = dark.getContext("2d");
+      ctx.drawImage(picture, 0, 0);
+      const image = ctx.getImageData(0, 0, dark.width, dark.height);
+      nightPixels(image.data, this.library.look?.derive_night);
+      ctx.putImageData(image, 0, 0);
+      this.nightSprites.set(picture, dark);
+    }
+    return dark;
+  }
+
+  // The water's sparkle (map/relief.js), in the foam's colour of the time of day.
+  get foamColour() {
+    const library = this.library;
+    if (!this.night) return library.foam;
+    return library.look.times?.night?.foam || nightColour(library.foam, library.look.derive_night);
   }
 
   // Everything drawn again with the style as it is now.
@@ -255,6 +313,11 @@ export class MapView {
     if (!this.renderer) return;
     this.styleVersion += 1;
     this.renderer.setStyle(this.compileStyle());
+    const time = this.night ? "night" : "day";
+    if (time !== this.styleTime) {
+      this.styleTime = time;
+      this.stamps?.refresh();   // their pictures change with the time of day
+    }
   }
 
   // --- a picture of the map (map/export.js) ---
@@ -422,6 +485,8 @@ export class MapView {
     this.pendingRelief = null;
     this.rivers = [];
     this.reliefBar.show(this.relief, this.editing);
+    this.showTime();
+    this.styleTime = this.night ? "night" : "day";
     this.renderer?.destroy();
     this.model = new MapModel(data);
     const calendar = this.ctx.store.world?.calendar || { eras: [], months: [] };
@@ -440,7 +505,7 @@ export class MapView {
     }
     this.stamps = new StampLayer({
       sizes: (id) => this.library.stamp(id),
-      picture: (id) => this.library.sprite(id),
+      picture: (id) => this.stampPicture(id),
       colour: this.tokens.frame,
     });
     this.renderer = new MapRenderer(this.canvas, this.model, chunkWorkers(), {

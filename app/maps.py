@@ -151,6 +151,8 @@ class MapData(BaseModel):
     # Hillshade: how many steps of light and shadow slopes are drawn in (0: none).
     shade_bands: int = Field(default=3, ge=0, le=5)
     contour_every: int = Field(default=0, ge=0, le=MAX_CONTOUR)   # a line every n levels; 0: none
+    # Drawn by day or by night (the look in map_data/looks.json).
+    time_of_day: Literal["day", "night"] = "day"
     seed: int = Field(default=0, ge=0, le=0xFFFFFFFF)   # varies the texture from map to map
     # A cell's terrain byte n (1 to 255) is terrains[n - 1], an id in the world's
     # terrain library. Entries are only ever added, so painted cells keep their meaning.

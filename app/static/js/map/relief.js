@@ -1,5 +1,6 @@
 // A map's relief in its pane: the row of settings that change how the ground
-// is drawn (sea level, the light's direction, hillshade bands, contour lines),
+// is drawn (sea level, the light's direction, hillshade bands, contour lines;
+// the time of day is one of the map's settings too, switched from the toolbar),
 // and the water's sparkle animation. The settings are the map's own (its
 // manifest, saved by map/view.js); the animation is each person's choice,
 // kept in this browser.
@@ -7,7 +8,7 @@ import { announce, h } from "../dom.js";
 import { cellHash } from "./terrain.js";
 import { LIGHT_NAMES } from "./shading.js";
 
-export const RELIEF_FIELDS = ["sea_level", "light", "shade_bands", "contour_every"];
+export const RELIEF_FIELDS = ["sea_level", "light", "shade_bands", "contour_every", "time_of_day"];
 const CONTOURS = [0, 4, 8, 12, 16, 24, 32, 48, 64];
 const PREFERENCES = "worldbuilder:map-view";
 const TICK = 250;          // ms between the water's steps
@@ -21,6 +22,7 @@ export function reliefOf(data) {
     light: data.light || "nw",
     shade_bands: data.shade_bands ?? 3,
     contour_every: data.contour_every ?? 0,
+    time_of_day: data.time_of_day === "night" ? "night" : "day",
   };
 }
 
@@ -181,7 +183,7 @@ export class WaterAnimation {
     const r = this.view.renderer, z = r.zoom;
     const size = Math.max(1, z);
     ctx.save();
-    ctx.fillStyle = this.view.library.foam;
+    ctx.fillStyle = this.view.foamColour;
     ctx.globalAlpha = 0.85;
     for (let i = 0; i < this.spots.length; i += 3) {
       if (this.spots[i + 2] !== this.phase) continue;

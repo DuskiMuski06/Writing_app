@@ -122,16 +122,21 @@ export class MapRenderer {
 
   // --- tiles ---
 
-  // The tiles of a level that a rectangle of cells reaches, counting one pixel
-  // more all round: a pixel's colour depends on its neighbours (terrain.js).
+  // The tiles of a level that a rectangle of cells reaches, counting the
+  // style's margin more all round: a pixel's colour depends on its neighbours,
+  // and with a look on the motifs standing within reach (terrain.js).
   tilesOf(level, x, y, width, height) {
-    const size = tileCells(level), step = 1 << level;
+    const size = tileCells(level), reach = (1 << level) * this.margin;
     return {
-      x0: Math.max(0, Math.floor((x - step) / size)),
-      y0: Math.max(0, Math.floor((y - step) / size)),
-      x1: Math.min(tileCount(this.model.width, level), Math.floor((x + width - 1 + step) / size) + 1),
-      y1: Math.min(tileCount(this.model.height, level), Math.floor((y + height - 1 + step) / size) + 1),
+      x0: Math.max(0, Math.floor((x - reach) / size)),
+      y0: Math.max(0, Math.floor((y - reach) / size)),
+      x1: Math.min(tileCount(this.model.width, level), Math.floor((x + width - 1 + reach) / size) + 1),
+      y1: Math.min(tileCount(this.model.height, level), Math.floor((y + height - 1 + reach) / size) + 1),
     };
+  }
+
+  get margin() {
+    return this.style.margin || 1;
   }
 
   markStale(level, x, y, width, height) {
@@ -175,11 +180,12 @@ export class MapRenderer {
   }
 
   // The cells a tile (or part of one) is drawn from: the terrain under a
-  // rectangle of pixels of a level and one pixel more all round it, with the
-  // elevation (when the style draws from it) and the rivers (when there are any).
+  // rectangle of pixels of a level and the style's margin more all round it,
+  // with the elevation (when the style draws from it) and the rivers (when
+  // there are any).
   cellsFor(level, px, py, width, height) {
-    const step = 1 << level;
-    const x = (px - 1) * step, y = (py - 1) * step, w = (width + 2) * step, h = (height + 2) * step;
+    const step = 1 << level, m = this.margin;
+    const x = (px - m) * step, y = (py - m) * step, w = (width + 2 * m) * step, h = (height + 2 * m) * step;
     return {
       cells: this.model.window("terrain", x, y, w, h),
       elevation: this.style.needsElevation ? this.model.window("elevation", x, y, w, h, 0, true) : null,
@@ -215,10 +221,10 @@ export class MapRenderer {
         continue;
       }
       // What each tile has to redraw: one box around everything touched in it.
-      const step = 1 << level, boxes = new Map();
+      const step = 1 << level, m = this.margin, boxes = new Map();
       for (const r of rects) {
-        const px0 = Math.floor(r.x / step) - 1, py0 = Math.floor(r.y / step) - 1;
-        const px1 = Math.floor((r.x + r.width - 1) / step) + 1, py1 = Math.floor((r.y + r.height - 1) / step) + 1;
+        const px0 = Math.floor(r.x / step) - m, py0 = Math.floor(r.y / step) - m;
+        const px1 = Math.floor((r.x + r.width - 1) / step) + m, py1 = Math.floor((r.y + r.height - 1) / step) + m;
         const { x0, y0, x1, y1 } = this.tilesOf(level, r.x, r.y, r.width, r.height);
         for (let ty = y0; ty < y1; ty += 1) {
           for (let tx = x0; tx < x1; tx += 1) {

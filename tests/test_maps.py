@@ -1137,7 +1137,8 @@ def test_a_world_without_terrains_of_its_own_has_only_the_built_in_ones(client, 
     got = client.get(api(world, "/map-library/terrains"))
     assert got.status_code == 200
     library = got.json()
-    assert set(library) == {"shore", "foam", "sea", "river", "depth_step", "terrains"}
+    assert set(library) == {"shore", "foam", "sea", "river", "depth_step", "terrains", "look"}
+    assert set(library["look"]["times"]) == {"day", "night"} and library["look"]["sprites"]
     assert len(library["terrains"]) == 14 and all(t["builtin"] is True for t in library["terrains"])
     doc = make_map(client, world)
     opened = client.get(api(world, f"/maps/{doc['id']}")).json()
@@ -1294,12 +1295,14 @@ def test_a_river_partly_inside_is_kept_with_its_points_moved(client, world):
 def test_a_new_map_has_the_default_shading_and_contours(client, world):
     data = make_map(client, world)["data"]
     assert data["shade_bands"] == 3 and data["contour_every"] == 0 and data["sea_level"] == 0 and data["light"] == "nw"
+    assert data["time_of_day"] == "day"
 
 
 @pytest.mark.parametrize("key, good, bad", [
     ("shade_bands", [0, 2, 3, 4, 5], [1, 6, -1, "x"]),
     ("contour_every", [0, 2, 10, 64], [1, 65, -1, "x"]),
     ("sea_level", [0, 40, 255], [256, -1]),
+    ("time_of_day", ["day", "night"], ["dusk", "", 1]),
 ])
 def test_shading_contour_and_sea_values_are_checked(client, world, key, good, bad):
     doc = make_map(client, world)

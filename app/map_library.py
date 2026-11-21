@@ -73,6 +73,61 @@ def builtin_stamps() -> list[dict[str, Any]]:
     return stamps
 
 
+MAX_SPRITE_SIDE = 16   # a look's motif, in pixels: the renderer reads this far round a tile
+LOOK_COLOURS = ("ink", "highlight", "shadow", "coast_ring", "shore", "foam", "river", "rim", "hedge")
+
+
+@lru_cache(maxsize=1)
+def builtin_look() -> dict[str, Any]:
+    """How painted terrain looks by day and by night (map_data/looks.json, read
+    by map/terrain.js): the motif sprites, the rule that darkens colours it
+    doesn't name for the night, and for each time its colours and, per built-in
+    terrain, how it is filled and which motifs it scatters (night: its ramp)."""
+    raw = json.loads((DATA / "looks.json").read_text(encoding="utf-8"))
+    raw.pop("_about", None)
+    sprites = raw.get("sprites") or {}
+    for name, rows in sprites.items():
+        if not rows or not all(isinstance(row, str) for row in rows):
+            raise ValueError(f"look sprite {name}: rows of letters wanted")
+        if not (1 <= len(rows[0]) <= MAX_SPRITE_SIDE and len(rows) <= MAX_SPRITE_SIDE) or any(len(row) != len(rows[0]) for row in rows):
+            raise ValueError(f"look sprite {name}: its size is out of range or its rows differ in length")
+    times = raw.get("times") or {}
+    if set(times) != {"day", "night"}:
+        raise ValueError("a look needs a day and a night")
+    ids = builtin_terrain_ids()
+
+    def colour(value: Any, where: str) -> str:
+        checked = check_color(value)
+        if not checked:
+            raise ValueError(f"look {where}: {value!r} isn't a colour")
+        return checked
+
+    for time, part in times.items():
+        for key in LOOK_COLOURS:
+            if key in part:
+                part[key] = colour(part[key], f"{time}.{key}")
+        if "sea" in part:
+            part["sea"] = [colour(c, f"{time}.sea") for c in part["sea"]][:8]
+        for terrain_id, shape in (part.get("terrains") or {}).items():
+            where = f"{time}.terrains.{terrain_id}"
+            if terrain_id not in ids:
+                raise ValueError(f"look {where}: not a built-in terrain")
+            for key in LOOK_COLOURS:
+                if key in shape:
+                    shape[key] = colour(shape[key], f"{where}.{key}")
+            for key in ("ramp", "fields"):
+                if key in shape:
+                    shape[key] = [colour(c, f"{where}.{key}") for c in shape[key]]
+            if "ramp" in shape and not 3 <= len(shape["ramp"]) <= 6:
+                raise ValueError(f"look {where}: a ramp has 3 to 6 colours")
+            shape["extra"] = {k: colour(v, f"{where}.extra") for k, v in (shape.get("extra") or {}).items()}
+            for motif in shape.get("motifs") or []:
+                missing = [name for name in motif.get("sprites", []) if name not in sprites]
+                if missing or not motif.get("sprites"):
+                    raise ValueError(f"look {where}: no sprite called {', '.join(missing) or '(none)'}")
+    return raw
+
+
 def builtin_terrain_ids() -> frozenset[str]:
     return frozenset(t["id"] for t in builtin_terrains()["terrains"])
 

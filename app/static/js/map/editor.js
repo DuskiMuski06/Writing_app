@@ -1005,14 +1005,15 @@ export class MapEditor {
   // A picture of floating cells, drawn by the map's own rules, for the preview.
   preview(floating) {
     const { w, h: height } = floating;
-    const cells = new Uint8Array((w + 2) * (height + 2));
-    const elevation = new Uint8Array((w + 2) * (height + 2));
-    for (let row = -1; row <= height; row += 1) {
-      const from = Math.max(0, Math.min(height - 1, row)) * w, to = (row + 1) * (w + 2);
-      if (row >= 0 && row < height) cells.set(floating.terrain.subarray(from, from + w), to + 1);
-      elevation.set(floating.elevation.subarray(from, from + w), to + 1);   // the edge goes on level outside
-      elevation[to] = floating.elevation[from];
-      elevation[to + w + 1] = floating.elevation[from + w - 1];
+    const m = this.renderer.style.margin || 1, stride = w + 2 * m;   // the cells round it read as unpainted
+    const cells = new Uint8Array(stride * (height + 2 * m));
+    const elevation = new Uint8Array(stride * (height + 2 * m));
+    for (let row = -m; row < height + m; row += 1) {
+      const from = Math.max(0, Math.min(height - 1, row)) * w, to = (row + m) * stride;
+      if (row >= 0 && row < height) cells.set(floating.terrain.subarray(from, from + w), to + m);
+      elevation.set(floating.elevation.subarray(from, from + w), to + m);   // the edge goes on level outside
+      elevation.fill(floating.elevation[from], to, to + m);
+      elevation.fill(floating.elevation[from + w - 1], to + m + w, to + stride);
     }
     const pixels = renderRect(cells, w, height, floating.x, floating.y, 0, this.renderer.style, { elevation });
     const canvas = new OffscreenCanvas(w, height);
