@@ -7270,3 +7270,97 @@ Speed comparisons ran outside the budget, as agreed.
 - **Card drawing:** about 6 to 9 ms slower than `master` (1.19 to 1.31), reported with its reason. The bar-fitting change above is the likely fix.
 
 **Left for later:** the list above, and the hand checks in section 58.
+
+## 23. Workspace: a tab onto a pane, stacked splits, panes in other windows (branch `workspace-drag`)
+
+Requested 2026-11-22 with a written brief (`Claude outputs/workspace_drag_prompt.md`), one phase at a time. Branch `workspace-drag` from `master` at `05ed2fe`; one commit per phase; merging is the user's call. Front end only.
+
+### Steps
+| Step | Commit | Status |
+|---|---|---|
+| P0. Probes, inventory, proposal | (no code; recorded here with P1) | done, answered 2026-11-22 |
+| P1. A tab onto a pane, in the single row | this commit | done |
+| P2. Stacked splits (columns of rows), `v: 2` layout | | |
+| P3. Panes in other windows | | |
+| P4. Full tier and report | | |
+
+### Module → tests and Edge checks (added to §20's map)
+| Module | pytest | Edge checks | Speed scripts |
+|---|---|---|---|
+| `static/js/workspace.js` (tabs, panes, the drop layer, layout, saving) | none: it needs a page | `pa1_move`, `pa3_tabdrop` (new), `pa2_context` (pane and tab menus), `d6_layout`, `d6`, `f5_marks`, `f7_click`, `m4_backlinks` (open beside), `f3_search` (focus after open beside) | resize cost (P0 probe; measured again in P2) |
+| `static/css/workspace.css` (the drop region) | | `pa1_move`, `pa3_tabdrop` (all six styles once) | |
+
+### P0: what was measured (Edge 158.0.4370.33)
+Throwaway probes on a filler page, and the app on a scratch server (an empty data folder, or a copy of the kept synthetic world).
+
+**1. Moving a pane to another parent** (`contenteditable`, `plaintext-only` and `textarea` alike):
+
+| How the pane moves | Its scroll | Its focus | Ctrl+Z in its text |
+|---|---|---|---|
+| `moveBefore` into another column | kept | kept | **lost** |
+| `insertBefore`, scroll put back | kept | lost | lost |
+| `moveBefore` of its own column (a parent moves) | kept | kept | **lost** |
+| `moveBefore` within its column (today's row) | kept | kept | **lost** |
+| Not moved: a neighbour moves into its column, or the other column empties and goes | kept | kept | kept |
+| Flat grid: placed in another column, or resized, by CSS only | kept | kept | **kept** |
+
+Any move of the pane or of a parent loses Ctrl+Z; CSS placement keeps everything. `reading-flow: grid-order` with CSS `order` makes Tab and Shift+Tab follow the visual order without moving anything (screen-reader order not measured).
+
+**2. A real mouse drag between two Edge windows** (same origin, `SendInput` through `ctypes`): side by side, and onto the visible part of a window behind, the target sees the custom type in `types` during `dragover` (its data reads `""`) and reads the data on `drop`; no `text/plain`. Onto a covered part, the window on top takes it. The source's `dragend` says `move` in every case, so it can't tell which window took the drop.
+
+**3. `window.open`:** with no features, a new tab in the same window; with `popup` or a width and height, its own window. `sessionStorage` is copied into it unless `noopener` (then `null` is returned). Popup blocking can't be measured under Playwright (an open with no click went through even without Playwright's flag).
+
+**4. Two windows, one saved layout:** the last writer wins. Window 1 reloaded came back with window 2's panes.
+
+**5. Height-only resizes** (survey by a Sonnet agent, checked): no view breaks. To fix in P2: the chapter page's `30vh` and typewriter `50vh` bottom padding and `.ms-text`'s `min-height: 50vh` (they follow the window, not the pane); check `.mx-scroll` (120 px) and `.rs-split` (320 px) at the minimum height. Cost of one resize step, 30 steps, kept world, median to the next frame:
+
+| View | Height step | Width step (today's gutters) |
+|---|---|---|
+| Card (control) | 8.5 ms | 28.7 ms |
+| Map | 6.9 ms | 27.9 ms |
+| Timeline, 2,000 entries | 19.3 ms | 27.9 ms |
+| Graph, 2,000 cards | 7.3 ms | 28.1 ms |
+
+**The tab drag's `text/plain` (the brief's suspected fault): not confirmed in Edge 158.** Dropped on a card's text or title, by Playwright's drag and by a real mouse drag, nothing is inserted: Edge refuses the drop (the editor would take it as a copy; the tab allowed only a move). P1 gives tabs their own type anyway.
+
+### P0: the user's answers (2026-11-22), all as recommended
+1. **Flat grid:** panes stay direct children of the pane row, placed by CSS grid, and never move in the page.
+2. **A shown document dropped on another pane's centre** takes that pane's place and size; that pane closes and its tab stays open.
+3. **A fresh window while another of the world is open** starts with the new-tab page. Reloads, and the first window after a restart, restore their own layout.
+4. **Move to new window** opens a separate window (`window.open` with a width and height).
+
+The rest of the proposal stands as sent: minimum pane height 160 px (panes shrink in proportion below it, no vertical scrolling of a column); maximize hides the others with `visibility: hidden`; Alt+Shift+Home/End move up and down within a column, Alt+Shift+Page Up/Down step through every place left and right; Ctrl+Enter on a tab opens it beside; per-window layout keys, preferences on their own key; windows named by their active document ("and *n* more") and numbered.
+
+### P1: as built
+- **Tabs carry their own type,** `application/x-worldbuilder-tab`, and nothing else (`clearData()` first). A tick after the drag starts, the pane row's drop layer covers the panes, as for a pane drag; the tab bar stays uncovered, so reordering works exactly as before.
+- **Zones over a pane:** its left and right edges (a quarter of its width, at most 160 px) and its centre. Between panes, the nearer pane counts.
+- **What a drop does** (`dropPlan()`, `runDrop()`):
+  - a tab in no pane, on the centre: shown there; the pane's old tab stays open ("Showing *name*."). A blank new tab there is used up, as when opening.
+  - on an edge: a new pane on that side, taking **half that pane's width** (the region showed that half); the others keep theirs ("Opened *name* beside *other*.").
+  - a tab already in a pane, or a pane dragged by its title: an edge puts that pane before or after ("Moved *name* to position *n* of *m*."); **the centre puts it in the target's place and size**, the target closes and its tab stays open ("Moved *name* in place of *other*.").
+  - over its own pane, or the edge right beside where it already is: no region, the "can't drop" cursor, nothing changes.
+- **The region:** the marker is now a region (the whole pane, or the half beside it), a 2 px outline in `--accent-2` over `--accent-2-soft`; the dragged tab or pane dims as before.
+- **Focus:** pressing a tab remembers what had focus. Esc, a drop outside the panes, or one that changes nothing gives it back, caret included. A drop that moves the pane that had the caret gives the caret back (that pane stays put, so its Ctrl+Z survives); otherwise the pane where the document landed gets the keyboard. A tab-bar reorder leaves the keyboard on the tab, as before.
+- **While a pane is maximized:** only a tab in no pane, on the maximized pane's centre (shown there).
+- **The tab's menu:** Close tab · **Show in active pane** · **Open beside** (hint Ctrl+Enter) · ─ · the document's menu. A tab already in another pane brings that pane (into the active pane's place, or just right of it). Disabled where nothing would change. "Open beside" from the menu shares widths equally, as "Open in split" does.
+- **Keys:** Ctrl+Enter on a focused tab, and Ctrl+click, open it beside. Where it's already the active pane's: "*name* is already open."; just right of it: "*name* is already open beside."
+- **A latent fault fixed:** the tab bar's `dragend` was listened for on the bar, and a drop redraws the bar, so the removed tab's `dragend` never arrived and the dragged key stayed set. It's now listened for on the tab itself.
+
+**Changed in older checks:** `pa1_move`'s drop points moved from 25%/75% of a pane's width to 10%/90% (25% is now the edge of the centre zone), its contrast probe reads the region's outline, and its marker position allows the region's 4 px inset. `pa2_context`'s tab-menu case expects the two new items.
+
+### P1: tests
+New Edge check **`pa3_tabdrop`** (68 cases; `--only zones,shown,nothing,pane,bar,menu,max,styles` runs sections alone): the zones and their region, the layer over text, only the tab's type carried, nothing inserted (page and server), half the width for a drop beside; a shown tab moving its pane, its own pane and the edge beside it changing nothing, the caret, scroll and Ctrl+Z of the pane that moved; the centre taking the place and size, for a tab and for a pane's title; a drop outside the panes, on itself in the tab bar, and Esc, each giving the caret back; tab-bar reordering unchanged; the tab menu, Ctrl+Enter and Ctrl+click; maximized; the region at 3:1 and the tab menu in all six styles.
+
+| Run | Time | Result |
+|---|---|---|
+| P0 probes (filler pages, two real windows, the app on scratch data) | about 270 s | the tables above |
+| `pa3_tabdrop` while building: `--only zones` twice (the first stopped on the check's own `localStorage` at `about:blank`), then the other sections but `styles` | 35 s | 18 of 18, then 50 of 50 |
+| Fast tier (ran while the Edge checks below ran too) | 297 s | **1,371 passed** |
+| `pa3_tabdrop` (all sections, six styles once) | 46 s | 68 of 68 |
+| `pa1_move` | 19 s | 60 of 60 |
+| `pa2_context` | 56 s | 114 of 114 |
+| **P1 total** | **about 450 s** | **over the 5 minutes** |
+
+**Why it went over:** the fast tier took 297 s against the 182–194 s reference, because the three Edge checks ran beside it. Next phase it runs alone.
+
+**Deliberately not run:** pytest while editing (no server code changed); the open-beside checks (`d6`, `d6_layout`, `f5_marks`, `f7_click`, `m4_backlinks`, `f3_search`): `open()` and `split()` are unchanged, and `addPane()` only gained an option those callers don't pass; the full tier, by the policy. No speed measurement: nothing on a speed path changed.

@@ -19,9 +19,19 @@ const tabDomId = (key) => `tab-${key.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
 const KEY_STEP = 32;  // px a focused gutter moves per arrow press
 const RECENT = 12;    // documents remembered for search's empty state (it shows 8)
 const EDGE = 48;      // px from either end of the pane row where a pane drag scrolls it
-// A pane being dragged by its title. Its own type, never text/plain, so nothing
-// that takes text (or the sidebar's DRAG_TYPE, as the canvas does) can take it.
+const BAND = 0.25;    // a pane's left and right drop zones: this share of its width…
+const BAND_MAX = 160; // …at most this many px; the rest is its centre
+// A pane being dragged by its title, or a tab from the tab bar. Their own types,
+// never text/plain, so nothing that takes text (or the sidebar's DRAG_TYPE, as the
+// canvas does) can take them.
 export const PANE_DRAG_TYPE = "application/x-worldbuilder-pane";
+export const TAB_DRAG_TYPE = "application/x-worldbuilder-tab";
+
+// The left or right half of a pane's rectangle (where a pane dropped on that edge lands).
+const half = (rect, zone) => ({
+  left: zone === "right" ? rect.left + rect.width / 2 : rect.left,
+  top: rect.top, width: rect.width / 2, height: rect.height,
+});
 
 export class Workspace extends EventTarget {
   constructor({ store, tabsEl, panesEl, newTabButton, notify }) {
@@ -215,6 +225,10 @@ export class Workspace extends EventTarget {
   closeTab(key, { restoreFocus = false } = {}) {
     const index = this.tabs.findIndex((tab) => tab.key === key);
     if (index < 0) return;
+    if (this.tabDrag?.key === key) {   // closed while dragged (a deletion in another window)
+      this.tabDrag = null;
+      this.endPaneDrag();
+    }
     this.tabs.splice(index, 1);
 
     for (const pane of this.panes.filter((p) => p.tabKey === key)) {
@@ -284,7 +298,9 @@ export class Workspace extends EventTarget {
 
   // --- panes ---
 
-  addPane(index = this.panes.length) {
+  // `share`: a pane whose width the new one splits in half (a drop beside it);
+  // otherwise every pane gets an equal share. `keep`: see layout().
+  addPane(index = this.panes.length, { share = null, keep = null } = {}) {
     if (this.maximized) this.setMaximized(null);
     const id = uid("pane-");
     const pane = { id, tabKey: null, view: null, weight: 1 };
@@ -316,13 +332,18 @@ export class Workspace extends EventTarget {
     this.bindPaneHandle(pane);
 
     this.panes.splice(index, 0, pane);
-    // New panes share the width equally with the others.
-    for (const other of this.panes) other.weight = 1;
-    this.layout();
+    if (share && this.panes.includes(share)) {
+      share.weight /= 2;
+      pane.weight = share.weight;
+    } else {
+      // New panes share the width equally with the others.
+      for (const other of this.panes) other.weight = 1;
+    }
+    this.layout({ keep });
     return pane;
   }
 
-  removePane(pane) {
+  removePane(pane, { keep = null } = {}) {
     if (this.paneDrag?.pane === pane) this.endPaneDrag();
     if (this.maximized === pane) this.setMaximized(null);
     pane.view?.destroy();
@@ -333,7 +354,7 @@ export class Workspace extends EventTarget {
       this.activePane = null;
       this.setActive(this.panes[Math.max(0, index - 1)] || null, { force: true });
     }
-    this.layout();
+    this.layout({ keep });
   }
 
   // What a right-click in the pane row is about (see contextmenu.js): an item
@@ -375,12 +396,48 @@ export class Workspace extends EventTarget {
       focus: button,
       open: (options) => {
         const doc = !this.isTransient(tab) && getKind(tab.kind)?.menuItems?.(tab.id, { ...this.ctx, anchor: button }) || [];
+        const here = this.tabPlan(tab.key, "here");
+        const beside = this.tabPlan(tab.key, "beside");
         openMenu(button, [
           { label: "Close tab", icon: "x", hint: "Delete", onSelect: () => this.closeTab(tab.key) },
+          { label: "Show in active pane", icon: "file", disabled: !here, onSelect: () => this.runDrop(here) },
+          { label: "Open beside", icon: "columns", hint: "Ctrl+Enter", disabled: !beside, onSelect: () => this.runDrop(beside) },
           ...(doc.length ? [{ separator: true }, ...doc] : []),
         ], { label: `Tab ${this.tabTitle(tab)}`, ...options });
       },
     };
+  }
+
+  // Ctrl+click or Ctrl+Enter on a tab. Where that changes nothing (it's the
+  // active pane's, or already just right of it), it says so.
+  openTabBeside(key) {
+    const plan = this.tabPlan(key, "beside");
+    if (plan || !this.tab(key)) {
+      if (plan) this.runDrop(plan);
+      return;
+    }
+    const shown = this.paneShowing(key);
+    const name = this.tabTitle(this.tab(key));
+    if (shown && this.maximized) announce("Restore the pane to move it.");
+    else if (shown === this.activePane) announce(`${name} is already open.`);
+    else announce(`${name} is already open beside.`);
+  }
+
+  // A tab's "Show in active pane" ("here") or "Open beside" ("beside", to the
+  // right of the active pane), as a drop on the active pane would do it; null
+  // when it would change nothing. A tab shown in another pane brings that pane.
+  tabPlan(key, where) {
+    const target = this.activePane;
+    if (!target || !this.tab(key)) return null;
+    const shown = this.paneShowing(key);
+    if (shown === target) return null;
+    if (shown && this.maximized) return null;   // the panes it would move are hidden
+    if (where === "here") return shown ? { action: "replace", pane: shown, target } : { action: "show", key, target };
+    if (!shown) return { action: "beside", key, target, zone: "right", equal: true };
+    const from = this.panes.indexOf(shown);
+    const slot = this.panes.indexOf(target) + 1;
+    if (slot === from || slot === from + 1) return null;
+    return { action: "move", pane: shown, to: slot > from ? slot - 1 : slot, target, zone: "right" };
   }
 
   paneMenu(pane) {
@@ -497,50 +554,157 @@ export class Workspace extends EventTarget {
     });
   }
 
-  // While a pane is dragged, one invisible layer covers the whole pane row, so
-  // no editor, caption, gallery or canvas underneath ever sees the drag. Anywhere
-  // over a pane counts: its left half is "before it", its right half "after it".
+  // While a pane or a tab is dragged, one invisible layer covers the whole pane
+  // row, so no editor, caption, gallery or canvas underneath ever sees the drag.
+  // Over a pane, its left and right edges mean "beside it, on that side" and the
+  // rest "here, in this pane" (dropPlan()). One region shows where it will land.
   enablePaneDragging() {
-    this.paneDrag = null;
+    this.paneDrag = null;   // { pane, focus }: a pane dragged by its title
+    this.tabDrag = null;    // { key, focus }: a tab dragged from the tab bar
     this.pressFocus = null;
     this.dropMarker = h("div", { class: "pane-drop-marker" });
     this.dropLayer = h("div", { class: "pane-drop-layer", "aria-hidden": "true" }, this.dropMarker);
     const layer = this.dropLayer;
-    const ours = (event) => this.paneDrag && event.dataTransfer?.types.includes(PANE_DRAG_TYPE);
+    const ours = (event) => {
+      const drag = this.currentDrag();
+      return drag && event.dataTransfer?.types.includes(drag.type) ? drag : null;
+    };
 
     layer.addEventListener("dragover", (event) => {
-      if (!ours(event)) return;
+      const drag = ours(event);
+      if (!drag) return;
       event.preventDefault();
       this.edgeScroll(event.clientX);
-      const slot = this.dropSlot(event.clientX);
-      const from = this.panes.indexOf(this.paneDrag.pane);
-      const still = slot === from || slot === from + 1;
-      // Where it already is: no marker, and the browser's "can't drop here" cursor.
-      event.dataTransfer.dropEffect = still ? "none" : "move";
-      this.showDropMarker(still ? null : slot);
+      const plan = this.dropPlan(drag, event.clientX);
+      // A drop that would change nothing: no region, and the browser's "can't drop here" cursor.
+      event.dataTransfer.dropEffect = plan ? "move" : "none";
+      this.showDropRegion(plan?.region || null);
     });
     layer.addEventListener("dragleave", (event) => {
-      if (!layer.contains(event.relatedTarget)) this.showDropMarker(null);
+      if (!layer.contains(event.relatedTarget)) this.showDropRegion(null);
     });
     layer.addEventListener("drop", (event) => {
-      if (!ours(event)) return;
+      const drag = ours(event);
+      if (!drag) return;
       event.preventDefault();
-      const { pane, focus } = this.paneDrag;
-      const from = this.panes.indexOf(pane);
-      const slot = this.dropSlot(event.clientX);
+      const plan = this.dropPlan(drag, event.clientX);
+      if (this.tabDrag) this.tabDrag.done = Boolean(plan);   // the tab's dragend gives focus back otherwise
       this.endPaneDrag();
-      if (from < 0) return;
-      if (slot === from || slot === from + 1) {
-        this.giveBackFocus(focus, pane);
+      if (!plan) {
+        if (drag.pane) this.giveBackFocus(drag.focus, drag.pane);
+        else drag.focus?.restore();
         return;
       }
-      // The pane whose text had the caret stays put, so its undo history survives.
-      const keep = (focus && this.panes.find((p) => p.el.contains(focus.el))) || null;
-      this.movePane(pane, slot > from ? slot - 1 : slot, { keep });
-      if (!this.giveBackFocus(focus, pane)) pane.scroll.focus({ preventScroll: true });
+      this.runDrop({ ...plan, split: true }, { focus: drag.focus, dropped: true });
     });
     // Pointer events never arrive during a drag: one here means the drag ended unseen.
-    layer.addEventListener("pointermove", () => this.endPaneDrag());
+    layer.addEventListener("pointermove", () => {
+      this.tabDrag = null;
+      this.endPaneDrag();
+    });
+  }
+
+  // The drag under way over the pane row: a pane's (it shows `key`) or a tab's.
+  currentDrag() {
+    if (this.paneDrag) return { type: PANE_DRAG_TYPE, pane: this.paneDrag.pane, key: this.paneDrag.pane.tabKey, focus: this.paneDrag.focus };
+    if (this.tabDrag) return { type: TAB_DRAG_TYPE, pane: null, key: this.tabDrag.key, focus: this.tabDrag.focus };
+    return null;
+  }
+
+  // The pane a drag at x is over (between panes, the nearer one) and the zone:
+  // its left or right edge, or its centre.
+  dropTarget(x) {
+    let best = null;
+    for (const pane of this.panes) {
+      if (this.maximized && pane !== this.maximized) continue;
+      const rect = pane.el.getBoundingClientRect();
+      const distance = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
+      if (!best || distance < best.distance) best = { pane, rect, distance };
+    }
+    if (!best) return null;
+    const { pane, rect } = best;
+    const band = Math.min(rect.width * BAND, BAND_MAX);
+    const zone = x < rect.left + band ? "left" : x > rect.right - band ? "right" : "centre";
+    return { pane, rect, zone };
+  }
+
+  // What a drop at x would do, or null when it would change nothing.
+  //   show     a tab not in any pane, shown in this pane (its tab stays open)
+  //   beside   a tab not in any pane, opened in a new pane on that side
+  //   move     the pane showing it, put before or after this pane
+  //   replace  the pane showing it, in this pane's place and size; this pane
+  //            closes and its tab stays open (the centre)
+  // A document is shown once: a tab already in a pane brings that pane.
+  dropPlan(drag, x) {
+    const spot = this.dropTarget(x);
+    if (!spot) return null;
+    const { pane: target, zone, rect } = spot;
+    const shown = drag.pane || this.paneShowing(drag.key);
+    if (shown === target) return null;
+    if (this.maximized) {
+      // Only the maximized pane is on screen: a tab can be shown in it, nothing moves.
+      return !shown && zone === "centre" ? { action: "show", key: drag.key, target, region: rect } : null;
+    }
+    if (zone === "centre") {
+      return shown ? { action: "replace", pane: shown, target, region: rect } : { action: "show", key: drag.key, target, region: rect };
+    }
+    if (!shown) return { action: "beside", key: drag.key, target, zone, region: half(rect, zone) };
+    const from = this.panes.indexOf(shown);
+    const slot = this.panes.indexOf(target) + (zone === "right" ? 1 : 0);
+    if (slot === from || slot === from + 1) return null;
+    return { action: "move", pane: shown, to: slot > from ? slot - 1 : slot, target, zone, region: half(rect, zone) };
+  }
+
+  // Carry out a drop (or the tab menu's equivalent, see tabPlan()). `focus` was
+  // remembered when the title or tab was pressed: it comes back with its caret
+  // if it was in the pane that moved. The pane whose text had it stays put, so
+  // its undo history survives. `split`: a new pane takes half the target's width
+  // (a drop, where the region showed that half); otherwise all share equally.
+  runDrop(plan, { focus = null, dropped = false } = {}) {
+    const keep = (focus && this.panes.find((p) => p.el.contains(focus.el))) || null;
+    const title = (key) => this.tabTitle(this.tab(key));
+    const landed = (pane) => {
+      if (!this.giveBackFocus(focus, pane) && dropped) pane.scroll.focus({ preventScroll: true });
+    };
+    switch (plan.action) {
+      case "show": {
+        const current = plan.target.tabKey ? this.tab(plan.target.tabKey) : null;
+        // A blank "new tab" (or another transient tab) is used up, as when opening.
+        if (current && this.isTransient(current) && current.key !== plan.key) this.tabs.splice(this.tabs.indexOf(current), 1);
+        if (this.maximized && this.maximized !== plan.target) this.setMaximized(null);
+        this.show(plan.target, plan.key);
+        if (dropped) plan.target.scroll.focus({ preventScroll: true });
+        announce(`Showing ${title(plan.key)}.`);
+        break;
+      }
+      case "beside": {
+        const other = this.paneLabel(plan.target);
+        const at = this.panes.indexOf(plan.target) + (plan.zone === "right" ? 1 : 0);
+        const pane = this.addPane(at, { share: plan.split ? plan.target : null, keep });
+        this.show(pane, plan.key);
+        if (dropped) pane.scroll.focus({ preventScroll: true });
+        else this.focusFollows(pane);
+        announce(`Opened ${title(plan.key)} beside ${other}.`);
+        break;
+      }
+      case "move":
+        if (this.movePane(plan.pane, plan.to, { keep })) landed(plan.pane);
+        break;
+      case "replace": {
+        const { pane, target } = plan;
+        const other = this.paneLabel(target);
+        this.panes.splice(this.panes.indexOf(pane), 1);
+        this.panes.splice(this.panes.indexOf(target), 0, pane);
+        pane.weight = target.weight;
+        this.removePane(target, { keep: keep || pane });
+        this.setActive(pane, { force: true });  // its "change" saves the layout
+        this.renderTabs();
+        landed(pane);
+        announce(`Moved ${this.paneLabel(pane)} in place of ${other}.`);
+        break;
+      }
+      default:
+    }
   }
 
   showDropLayer() {
@@ -548,40 +712,35 @@ export class Workspace extends EventTarget {
     Object.assign(this.dropLayer.style, {
       left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
     });
-    this.showDropMarker(null);
+    this.showDropRegion(null);
     document.body.append(this.dropLayer);
   }
 
+  // Ends a pane's or a tab's drag over the row (the tab bar's own state is
+  // cleared by its dragend).
   endPaneDrag() {
     this.paneDrag = null;
     this.pressFocus = null;
-    this.showDropMarker(null);
+    this.showDropRegion(null);
     this.dropLayer.remove();
     for (const pane of this.panes) pane.el.classList.remove("is-moving");
   }
 
-  // Where a drop at x would put the pane, as a gap in the current order: 0 is
-  // before the first pane, panes.length after the last.
-  dropSlot(x) {
-    return this.panes.filter((pane) => {
-      const rect = pane.el.getBoundingClientRect();
-      return (rect.left + rect.right) / 2 < x;
-    }).length;
-  }
-
-  // One line in the gap where the pane would land (or at an outer edge).
-  showDropMarker(slot) {
+  // The region where the pane or tab would land: a whole pane, or half of one.
+  showDropRegion(rect) {
     const marker = this.dropMarker;
-    if (slot === null) {
+    if (!rect) {
       marker.classList.remove("is-shown");
       return;
     }
-    const rects = this.panes.map((pane) => pane.el.getBoundingClientRect());
-    const x = slot === 0 ? rects[0].left
-      : slot === rects.length ? rects.at(-1).right
-        : (rects[slot - 1].right + rects[slot].left) / 2;
     const layer = this.panesEl.getBoundingClientRect();
-    marker.style.left = `${Math.min(Math.max(x - layer.left, 1), layer.width - 1)}px`;
+    const inset = 4;
+    Object.assign(marker.style, {
+      left: `${Math.max(rect.left - layer.left, 0) + inset}px`,
+      top: `${Math.max(rect.top - layer.top, 0) + inset}px`,
+      width: `${Math.max(Math.min(rect.width, layer.right - rect.left) - inset * 2, 0)}px`,
+      height: `${Math.max(rect.height - inset * 2, 0)}px`,
+    });
     marker.classList.add("is-shown");
   }
 
@@ -816,7 +975,11 @@ export class Workspace extends EventTarget {
         tabindex: selected ? "0" : "-1",
         title,
       }, this.tabIcon(tab), h("span", { class: "tab-title" }, title));
-      button.addEventListener("click", () => this.activateTab(tab.key));
+      // Ctrl+click (and Ctrl+Enter, onTabKey) opens it beside the active pane.
+      button.addEventListener("click", (event) => {
+        if (event.ctrlKey || event.metaKey) this.openTabBeside(tab.key);
+        else this.activateTab(tab.key);
+      });
 
       const close = h("button", { type: "button", class: "tab-close", tabindex: "-1", "aria-label": `Close ${title}`, title: "Close (Delete)" },
         icon("x", "icon small"));
@@ -850,6 +1013,11 @@ export class Workspace extends EventTarget {
         event.preventDefault();
         this.closeTab(buttons[index].closest(".tab").dataset.key, { restoreFocus: true });
         return;
+      case "Enter":
+        if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+        event.preventDefault();  // not the button's click
+        this.openTabBeside(buttons[index].closest(".tab").dataset.key);
+        return;
       default: return;
     }
     event.preventDefault();
@@ -857,9 +1025,14 @@ export class Workspace extends EventTarget {
     target.focus();
   }
 
-  // Drag a tab along the bar to reorder it.
+  // Drag a tab along the bar to reorder it, or onto a pane (enablePaneDragging()).
   enableTabDragging() {
     let dragged = null;
+    // Pressing a tab takes focus from whatever had it (often text being written):
+    // a drag that changes nothing gives it back.
+    this.tabsEl.addEventListener("pointerdown", (event) => {
+      if (event.button === 0 && event.target.closest(".tab")) this.tabPressFocus = rememberFocus();
+    });
     const clearMarks = () => {
       for (const el of this.tabsEl.querySelectorAll(".drop-before, .drop-after")) {
         el.classList.remove("drop-before", "drop-after");
@@ -875,10 +1048,31 @@ export class Workspace extends EventTarget {
     this.tabsEl.addEventListener("dragstart", (event) => {
       const tab = event.target.closest(".tab");
       if (!tab) return;
-      dragged = tab.dataset.key;
+      const key = tab.dataset.key;
+      dragged = key;
+      closeMenu();
+      event.dataTransfer.clearData();
+      event.dataTransfer.setData(TAB_DRAG_TYPE, key);
       event.dataTransfer.effectAllowed = "move";
-      event.dataTransfer.setData("text/plain", this.tabTitle(this.tab(dragged)));
       tab.classList.add("is-dragging");
+      this.tabDrag = { key, focus: this.tabPressFocus || null, done: false };
+      // On the tab itself: a drop redraws the tab bar, and a removed tab's
+      // dragend no longer reaches the bar.
+      tab.addEventListener("dragend", () => {
+        const drag = this.tabDrag;
+        dragged = null;
+        clearMarks();
+        tab.classList.remove("is-dragging");
+        this.tabsEl.querySelector(".is-dragging")?.classList.remove("is-dragging");
+        if (drag?.key !== key) return;
+        this.tabDrag = null;
+        this.tabPressFocus = null;
+        this.endPaneDrag();
+        // Esc, a drop outside the panes, or one that changed nothing: as it was.
+        if (!drag.done) drag.focus?.restore();
+      }, { once: true });
+      // As for a pane: changing the page inside dragstart can end the drag at once.
+      setTimeout(() => { if (this.tabDrag?.key === key && !this.paneDrag) this.showDropLayer(); }, 0);
     });
     this.tabsEl.addEventListener("dragover", (event) => {
       if (!dragged) return;
@@ -895,18 +1089,15 @@ export class Workspace extends EventTarget {
       event.preventDefault();
       const spot = placement(event);
       clearMarks();
-      if (!spot) return;
       const moving = this.tab(dragged);
+      if (!spot || !moving) return;
+      const order = this.tabs.map((tab) => tab.key).join();
       this.tabs.splice(this.tabs.indexOf(moving), 1);
       const at = this.tabs.findIndex((tab) => tab.key === spot.target.dataset.key) + (spot.after ? 1 : 0);
       this.tabs.splice(at, 0, moving);
+      if (this.tabDrag) this.tabDrag.done = this.tabs.map((tab) => tab.key).join() !== order;
       this.renderTabs();
       this.changed();
-    });
-    this.tabsEl.addEventListener("dragend", () => {
-      dragged = null;
-      clearMarks();
-      this.tabsEl.querySelector(".is-dragging")?.classList.remove("is-dragging");
     });
   }
 }

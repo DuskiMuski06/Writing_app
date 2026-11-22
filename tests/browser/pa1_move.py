@@ -87,7 +87,7 @@ MARKER_CONTRAST = """() => {
   for (let n = under; n && n.nodeType === 1; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor); if (c[3] > 0) layers.push(c); }
   let bg = rgba(getComputedStyle(document.body).backgroundColor);
   for (const l of layers.reverse()) bg = over(l, bg);
-  const fg = over(rgba(getComputedStyle(marker).backgroundColor), bg);
+  const fg = over(rgba(getComputedStyle(marker).borderTopColor), bg);  // the region's outline (workspace-drag P1)
   const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
   const [x, y] = [lum(fg), lum(bg)].sort((p, q) => q - p);
   return (x + .05) / (y + .05);
@@ -142,9 +142,10 @@ try:
             page.wait_for_timeout(200)
 
         def spot(key, side, part="pane"):
-            """A point over a pane (or one of its parts): left or right half."""
+            """A point over a pane (or one of its parts): its left or right edge zone
+            (workspace-drag P1 made the middle a zone of its own)."""
             r, pr = rect(key, part), rect(key)
-            x = pr["x"] + pr["w"] * (0.25 if side == "left" else 0.75)
+            x = pr["x"] + pr["w"] * (0.1 if side == "left" else 0.9)
             top, bottom = max(r["y"], pr["y"] + 50), min(r["y"] + r["h"], pr["y"] + pr["h"] - 10)  # the part in view
             return x, (top + bottom) / 2
 
@@ -211,7 +212,7 @@ try:
         x, y = spot(ONE, "left", "text")
         hold(TWO, x, y)
         marker = page.evaluate("(() => { const m = document.querySelector('.pane-drop-marker.is-shown'); return m && m.getBoundingClientRect().left; })()")
-        check("dragging: a marker shows where it lands, at the left edge", marker is not None and abs(marker - rect(ONE)["x"]) < 4, f"{marker} vs {rect(ONE)['x']}")
+        check("dragging: a marker shows where it lands, at the left edge", marker is not None and abs(marker - rect(ONE)["x"]) < 6, f"{marker} vs {rect(ONE)['x']}")
         check("...the layer is over the text, not the text", page.evaluate(f"document.elementFromPoint({x}, {y})?.className") == "pane-drop-layer"
               and page.evaluate(f"document.elementsFromPoint({x}, {y})[1]?.closest('.section-body') !== null"))
         check("...and the dragged pane is dimmed", page.locator(".pane.is-moving").count() == 1)

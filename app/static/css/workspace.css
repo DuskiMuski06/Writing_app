@@ -297,11 +297,12 @@ body.sidebar-collapsed .sidebar { border-right: 0; }
 .pane-status:not(:empty), .pane-status:empty + .pane-controls { margin-left: auto; }
 .pane-title.is-handle { cursor: grab; user-select: none; }
 .pane.is-moving { opacity: .45; }
-/* Laid over the pane row while a pane is dragged (workspace.js enablePaneDragging). */
+/* Laid over the pane row while a pane or a tab is dragged (workspace.js enablePaneDragging). */
 .pane-drop-layer { position: fixed; z-index: 45; }
+/* Where the dragged pane or tab would land: a whole pane, or the half beside it. */
 .pane-drop-marker {
-  display: none; position: absolute; top: 6px; bottom: 6px; width: 2px; margin-left: -1px;
-  border-radius: 1px; background: var(--accent-2); pointer-events: none;
+  display: none; position: absolute; box-sizing: border-box; pointer-events: none;
+  border: 2px solid var(--accent-2); border-radius: var(--radius); background: var(--accent-2-soft);
 }
 .pane-drop-marker.is-shown { display: block; }
 /* What a right-click menu is about, while it's open (menu.js `target`). */

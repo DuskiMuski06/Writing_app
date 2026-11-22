@@ -380,7 +380,8 @@ try:
         # --- a tab ---
         right(page.locator(f".tab[data-key='card:{one}']"))
         ours("Tab Context card one", "a tab: Close tab, then the card's menu")
-        check("...Close tab first, a separator, then the card's own items", labels()[0] == "Close tab" and card_menu_follows(1), str(labels()))
+        check("...Close tab, Show in active pane, Open beside, a separator, then the card's own items",
+              labels()[:3] == ["Close tab", "Show in active pane", "Open beside"] and card_menu_follows(3), str(labels()))
         esc()
         page.locator(f".tab[data-key='card:{one}'] [role=tab]").focus()
         page.evaluate("window.__ctx.length = 0")
