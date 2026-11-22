@@ -7279,16 +7279,19 @@ Requested 2026-11-22 with a written brief (`Claude outputs/workspace_drag_prompt
 | Step | Commit | Status |
 |---|---|---|
 | P0. Probes, inventory, proposal | (no code; recorded here with P1) | done, answered 2026-11-22 |
-| P1. A tab onto a pane, in the single row | this commit | done |
-| P2. Stacked splits (columns of rows), `v: 2` layout | | |
+| P1. A tab onto a pane, in the single row | `19b4bf7` | done, accepted with one change |
+| The centre drop swaps (the change) | `5ec9162` | done |
+| P2. Stacked splits (columns of rows), `v: 2` layout | this commit | done |
 | P3. Panes in other windows | | |
 | P4. Full tier and report | | |
 
 ### Module → tests and Edge checks (added to §20's map)
 | Module | pytest | Edge checks | Speed scripts |
 |---|---|---|---|
-| `static/js/workspace.js` (tabs, panes, the drop layer, layout, saving) | none: it needs a page | `pa1_move`, `pa3_tabdrop` (new), `pa2_context` (pane and tab menus), `d6_layout`, `d6`, `f5_marks`, `f7_click`, `m4_backlinks` (open beside), `f3_search` (focus after open beside) | resize cost (P0 probe; measured again in P2) |
-| `static/css/workspace.css` (the drop region) | | `pa1_move`, `pa3_tabdrop` (all six styles once) | |
+| `static/js/workspace.js` (tabs, panes, the drop layer, layout, saving) | none: it needs a page | `pa1_move`, `pa3_tabdrop` (new), `pa4_stack` (new, P2), `pa2_context` (pane and tab menus), `d6_layout`, `d6`, `f5_marks`, `f7_click`, `m4_backlinks` (open beside), `f3_search` (focus after open beside) | resize cost (P0 probe; measured again in P2) |
+| `static/css/workspace.css` (the drop region; P2: the grid, row gutters, maximize, the chapter page's `cqb`) | | `pa1_move`, `pa3_tabdrop`, `pa4_stack` (all six styles once), `e5_format` | |
+| `static/js/panelayout.js` (new, P2: the layout model) | `test_panelayout_js` (new; `tests/js/panelayout_test.mjs`) | `pa4_stack`, `pa1_move`, `pa3_tabdrop` | |
+| `static/js/persist.js` (P2: `v: 2`, reading `v: 1`) | `test_panelayout_js` (`migrateV1`) | `pa4_stack` (migrate), `pa1_move` (the old layout) | |
 
 ### P0: what was measured (Edge 158.0.4370.33)
 Throwaway probes on a filler page, and the app on a scratch server (an empty data folder, or a copy of the kept synthetic world).
@@ -7364,3 +7367,66 @@ New Edge check **`pa3_tabdrop`** (68 cases; `--only zones,shown,nothing,pane,bar
 **Why it went over:** the fast tier took 297 s against the 182–194 s reference, because the three Edge checks ran beside it. Next phase it runs alone.
 
 **Deliberately not run:** pytest while editing (no server code changed); the open-beside checks (`d6`, `d6_layout`, `f5_marks`, `f7_click`, `m4_backlinks`, `f3_search`): `open()` and `split()` are unchanged, and `addPane()` only gained an option those callers don't pass; the full tier, by the policy. No speed measurement: nothing on a speed path changed.
+
+### P1 accepted (2026-11-22), with one change and two notes
+1. **The centre drop swaps.** A pane dropped on another pane's centre (by its title, or as a tab already shown) swaps the two panes' places and sizes; both stay on screen. Built in its own commit, `5ec9162`, before P2.
+2. **Alt+Shift+Home/End checked before building Move up/down** (below).
+3. **The fast tier runs alone; a phase heading over 5 minutes stops and asks first.** P2 asked before its phase-end runs (below).
+
+### P2: Alt+Shift+Home / End, checked
+- **Edge's list** (Microsoft's page, fetched 2026-11-22): Alt+Shift only with B, I and T; Alt+Home is "Open your home page"; Home and End alone scroll. Alt+Shift+Home and Alt+Shift+End aren't listed; no Ctrl+Alt (AltGr) anywhere.
+- **Text fields,** measured in Edge 158 (`textarea`, `input`, `contenteditable` and `plaintext-only`): Shift+Home selects to the line's start, as it should; Alt+Shift+Home, Alt+Shift+End and Alt+Home change nothing (nor does Alt+Shift+Page Up). The app's shortcut needs Alt, so Shift+Home and Shift+End keep selecting.
+- **The app:** no handler uses Alt+Shift+Home or End. The planner board and outline, the matrix, the sidebar, filter rows, menus and a timeline's cursor read Home and End whatever is held, as Page Up was in §19; the shortcut is caught first, in the capture phase, and waits while a menu or dialog is open, so menus keep Home and End.
+- **Not measurable here:** whether Edge itself or Windows takes Alt+Shift+Home (synthetic keys don't reach browser shortcuts). Checklist item.
+- **No conflict found,** so the keys are used as proposed. The user also chose, when asked, **the walk** for left and right: one press stacks a pane alone in its column into the next column.
+
+### P2: as built
+- **`panelayout.js` (new): the model,** pure functions over `{ columns: [{ weight, panes: [item] }] }` (a column's weight is its width share, a pane's its height share in its column): `find`, `flat`, `take`, `placeColumn`, `placeStack`, `swap`, `walk`, `canWalk`, `signature`, `cloneModel`, `stackPlacement`, `fits`, `migrateV1`. A drop works out its effect on a copy first and compares signatures, so "would this change anything?" is one rule for every case. Node tests: `tests/js/panelayout_test.mjs` (written by a Sonnet agent from a brief, reviewed; it found that `placeColumn` and `placeStack` took the item out before checking the target, now fixed and tested).
+- **The flat grid (the user's answer 1):** `#panes` is a CSS grid; the columns are tracks (`minmax(var(--pane-min), w fr)`, with `var(--gutter)` tracks between); each pane is placed in its column by `grid-column`, `top` and `height` (percentages less the gutters), and never moves in the page. New panes are appended. `order` (even for panes, odd for gutters) with `reading-flow: grid-order` keeps Tab in reading order. `layout()` no longer has a `keep`: nothing moves, so nothing needs keeping; `placePane()` is gone.
+- **Gutters:** between columns (vertical, widths) and between the panes of a column (`.gutter.is-row`, horizontal, heights), rebuilt on each layout, same name ("Resize panes"), title, mouse, arrow keys (Up/Down for rows), Shift for bigger steps, Enter and double-click to make equal. Heights never go below **160 px** (`MIN_HEIGHT`).
+- **Zones:** top and bottom bands (a quarter of the pane's height, at most 120 px) beside the left and right ones; a corner goes to the nearer edge, measured in each band. Regions: the centre is the pane; top and bottom, that half of the pane; left and right, that half of the target's whole column (a new column goes there).
+- **Drops:** a tab in no pane on a top or bottom edge opens above or below, taking half that pane's height ("Opened *name* above / below *other*."). A pane (or a shown tab) on a top or bottom edge moves into that column there; on a left or right edge, into a column of its own beside the target's column (a pane alone in its column takes its column and width along, so a single row behaves as before). The centre swaps, across columns too. A column with no room gets no top or bottom region.
+- **Menus:** Open in split · **Split down** (new `rows` icon; disabled where the column has no room) · Move pane left / right / **up** / **down** (Alt+Shift+Home / End shown and named). Disabled where the walk can't go.
+- **Moves in words:** "Moved *name* to column *c* of *n*." plus ", row *r* of *k*" in a shared column. At an end: "… is already in the first column.", "… in the last column.", "… at the top of its column.", "… at the bottom of its column.", "… is the only pane in its column."
+- **Closing:** the last pane of a column takes its column with it, and the others share out its width; in a column, the others share out the height.
+- **Maximize:** the pane covers the whole row (`position: absolute` over the row, which stops scrolling sideways); the others stay where they are with `visibility: hidden`, so nothing in them is rebuilt and none can be tabbed to.
+- **Saved layout, `v: 2`:** `columns: [{ weight, panes: [{ key, weight }] }]`, `active` and `maximized` as `[column, row]`. `persist.js` reads a `v: 1` layout through `migrateV1()`: one column per pane, same order and widths, its active and maximized pane; it's written back as `v: 2` at the next save.
+- **The height-only fixes:** `.pane` is a size container, and the chapter page's room below the text (`30vh`, `50vh` in typewriter mode) and `.ms-text`'s least height (`50vh`) are now `cqb`, the pane's height.
+- **§22's sticky header** keys on `.panes.is-split`, unchanged: with several panes, stacked or not, the title stays as the handle.
+
+- **Tab in reading order: built by the app, not `reading-flow` (the user's choice, asked during P2).** Edge 158's `reading-flow: grid-order` lost its order now and then: after a real drag, Tab from the gutter left the page entirely in 4 of 6 trials, though every `order` was right; rebuilding the grid's layout cleared it, and a click on the tab bar could bring it back (2 of 4). So `reading-flow` is gone, and `onPaneTab()` moves focus itself on Tab and Shift+Tab inside the row: through the panes and gutters by their `order`, each pane's stops in page order. At the row's ends it focuses the row's last (or first) stop in the page and lets the browser's own Tab go on from there; that pane doesn't become active meanwhile. **Known limit:** a screen reader's browse mode reads panes in the order they were opened, not their place (`reading-flow` would have changed that too, had it held).
+
+**Changed in older checks:** `pa1_move`'s menu position for Move pane left (after Split down), the column wording, the walk's results for Move pane right and Alt+Shift+Page Up/Down (two of the old expected orders change, the rest happen to match), and the v: 1 check reads the columns' widths. `pa3_tabdrop` reads the columns' widths and the column wording.
+
+### P2: the resize cost, stacked (kept synthetic world, 1900×1000)
+A card beside a column of a map, the 2,000-entry timeline and the 2,000-card graph. Each step is one arrow key on a gutter (32 px), 30 steps, timed to the next frame and the one after:
+
+| Gutter | To the first frame (median / p90) | Two frames (median / p90 / max) |
+|---|---|---|
+| Map \| timeline (two heights change) | 35.5 / 45.3 ms | 49.9 / 58.8 / 66.1 ms |
+| Timeline \| graph (two heights) | 51.2 / 58.7 ms | 70.9 / 80.2 / 91.9 ms |
+| The column's (three stacked widths, and the card's) | 62.5 / 69.1 ms | 78.3 / 88.7 / 91.1 ms |
+
+Each step redraws every view whose size changed, so these add up the views' own redraws (P0, one view at a time: timeline 19 ms, map 7, graph 7, plus a card's 8). No control run against `master`: a stacked layout doesn't exist there. Dragging the timeline–graph gutter runs at about 14 frames a second; making the views redraw less often during a drag would be a separate change.
+
+### P2: tests
+New Edge check **`pa4_stack`** (80 cases; `--only migrate,stack,move,keys,gutters,close,max,room,height,tab,styles`): a v: 1 layout restoring as columns (order, widths, active, maximized) and saved back as v: 2; Split down; tabs on top and bottom edges with their regions and words; a reload keeping columns and heights; a pane into another column and out, keeping its place in the page, its caret, scroll and Ctrl+Z; the edge beside where it is changing nothing; the centre swapping across columns; Move pane up/down and the four keys, every end's words, the walk, maximized; both gutters by keys, mouse and double-click, the 160 px floor, sizes after a reload; closing in a column and the last of a column; maximize over columns with the others hidden and keeping scroll and Ctrl+Z; a full column (Split down disabled, no top or bottom region); the chapter page's room and least height following the pane; Tab and Shift+Tab after a drag, four times, and leaving the row at both ends; the bottom region and both gutters (keyboard focus) at 3:1, bars and menu, in all six styles. New pytest `test_panelayout_js` (Node: `tests/js/panelayout_test.mjs`).
+
+| Run | Time | Result |
+|---|---|---|
+| The swap change (its own commit): `pa3_tabdrop --only shown,pane,menu`, then `shown,pane` after fixing my expectation | 21 s | 31 of 33, then 22 of 22 |
+| Smoke runs while building (one timed out on a page that didn't load: my splice had removed the pane menu, moving code and title binding; restored from the last commit) | about 60 s | three faults found: the splice, the maximized pane's height, a stray `h2.py` in the system temp folder shadowing a library (scripts now live in the scratchpad only) |
+| `pa4_stack` while building (`--only`): all but styles; `tab`; `height,tab` twice; `close,tab` | about 90 s | 75 of 77 (one expectation of mine, one real fault: Tab) |
+| Fast tier, alone | 280 s | **1,372 passed** |
+| `pa4_stack` (all, six styles) | 47 s | 76 of 78: Tab (real) and the gutters' focus contrast (the check) |
+| `pa1_move` | 18 s | 60 of 60 |
+| `pa3_tabdrop` (without its six styles, as the user chose) | 22 s | 67 of 67 |
+| `d6_layout` | 7 s | 5 of 5 |
+| `e5_format` (the chapter page, typewriter mode) | 18 s | 47 of 47 |
+| Loops on the Tab fault (six trials each: catch it, try a `reading-flow` toggle, log focus, test what clears it) | about 100 s | the finding above |
+| `pa4_stack` (all) after building Tab | 50 s | 79 of 80: the gutters' focus colour measured mid-fade (check fixed: it waits 200 ms) |
+| `pa4_stack --only styles` | 24 s | 2 of 2 |
+| The stacked resize measurement (one false start: my script showed documents not yet in the tab list) | 29 s | the table above |
+| **P2 total** | **about 765 s (12.8 min)** | **over the 5 minutes; asked before each step past it, approved up to about 14.4 min** |
+
+**Deliberately not run (the user's choice):** `pa3_tabdrop`'s six-style section (the region's look didn't change; `pa4_stack` checks the new zones in all six) and `m2_writing` (P2 changes only the chapter page's CSS, covered by `e5_format` and `pa4_stack`'s height section). Also not run: the full tier, by the policy; `f6_limit` (no graph code changed).

@@ -1,17 +1,22 @@
 // Remembers each world's workspace in localStorage: open tabs and their order, the
-// panes with their widths, which pane is active or maximized, and the sidebar
+// columns of panes with their widths and heights, which pane is active or maximized, and the sidebar
 // (collapsed, sort, filters, closed folders). Restored on the next visit;
 // documents that no longer exist are dropped quietly.
 //
 // Storage can be missing or full (private windows, quotas): every access is
 // wrapped, and the app works the same without it.
+//
+// v: 2 (workspace-drag P2) holds columns of panes; a v: 1 layout (one row of
+// panes) is read as one column per pane, with the same order and widths.
+import { migrateV1 } from "./panelayout.js";
 
-const VERSION = 1;
+const VERSION = 2;
 const keyFor = (worldId) => `worldbuilder:workspace:${worldId}`;
 
 export function loadWorkspace(worldId) {
   try {
     const state = JSON.parse(localStorage.getItem(keyFor(worldId)) || "null");
+    if (state?.v === 1) return migrateV1(state);
     return state?.v === VERSION ? state : null;
   } catch {
     return null;

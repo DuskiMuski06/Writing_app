@@ -71,7 +71,8 @@ D = card("Card 0004")
 
 ORDER = "worldbuilder.workspace.panes.map((p) => p.tabKey)"
 TABS = "worldbuilder.workspace.tabs.map((t) => t.key)"
-WEIGHTS = "worldbuilder.workspace.panes.map((p) => Math.round(p.weight * 1000) / 1000)"
+# The columns' widths (workspace-drag P2: a pane's own weight is its height in its column).
+WEIGHTS = "worldbuilder.workspace.model.columns.map((c) => Math.round(c.weight * 1000) / 1000)"
 PANE = "(key) => worldbuilder.workspace.panes.find((p) => p.tabKey === key)"
 RECT = f"""([key, part]) => {{
   const pane = ({PANE})(key);
@@ -252,7 +253,7 @@ try:
             start([A, (B, True), (C, True)])
             check("shown: three panes", order() == [A, B, C], order())
             drag_tab(C, A, "left")
-            check("a shown tab onto another pane's left edge moves its pane there", order() == [C, A, B] and said("Moved Card 0003 to position 1 of 3."), order())
+            check("a shown tab onto another pane's left edge moves its pane there", order() == [C, A, B] and said("Moved Card 0003 to column 1 of 3."), order())
             check("...the tab bar keeps its order", tabs() == [A, B, C], tabs())
             press_tab(C)
             over(*spot(C, "centre"))
