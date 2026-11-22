@@ -343,15 +343,20 @@ try:
         check("the order and widths come back after a reload", after == before, f"{before} -> {after}")
 
         # --- a layout saved before this job restores as before ---
+        # Before per-window layouts (workspace-drag P3) the layout had one key per world;
+        # it's read only by a window with no layout of its own while no other is open.
+        # Every window saves when its page goes, so that's all cleared from a neutral
+        # page of the same site, and the tab forgets its window id.
         key = f"worldbuilder:workspace:{world}"
-        saved = json.loads(page.evaluate("k => localStorage.getItem(k)", key))
+        saved = {"sidebar": {}}
         old = {"v": 1, "tabs": [{"kind": "card", "id": one}, {"kind": "card", "id": two}],
                "recent": [{"kind": "card", "id": two}, {"kind": "card", "id": one}],
                "panes": [{"key": TWO, "weight": 0.7}, {"key": ONE, "weight": 1.3}],
                "active": 1, "maximized": -1, "sidebar": saved["sidebar"]}
-        page.evaluate("([k, v]) => { localStorage.setItem(k, v); }", [key, json.dumps(old)])
-        page.evaluate("window.addEventListener('pagehide', (e) => e.stopImmediatePropagation(), true)")
-        page.reload()
+        page.goto(f"{BASE}/static/css/theme.css")
+        page.evaluate("w => Object.keys(localStorage).filter((k) => k === `worldbuilder:workspace:${w}` || k.startsWith(`worldbuilder:workspace:${w}:`) || k.startsWith(`worldbuilder:window-alive:${w}:`)).forEach((k) => localStorage.removeItem(k))", world)
+        page.evaluate("([k, v]) => { localStorage.setItem(k, v); sessionStorage.removeItem('worldbuilder:window'); }", [key, json.dumps(old)])
+        page.goto(f"{BASE}/worlds/{world}")
         page.wait_for_selector(".pane .section-body")
         # v: 1 becomes one column per pane (workspace-drag P2): the widths are the columns' now.
         got = page.evaluate("(() => { const w = worldbuilder.workspace; return { order: w.panes.map((p) => p.tabKey), weights: w.model.columns.map((c) => c.weight), active: w.panes.indexOf(w.activePane), max: w.maximized }; })()")

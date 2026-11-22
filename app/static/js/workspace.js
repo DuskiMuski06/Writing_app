@@ -54,6 +54,7 @@ export class Workspace extends EventTarget {
     this.activePane = null;
     this.maximized = null;
     this.recent = [];    // keys of documents most recently shown, newest first (search's empty state)
+    this.windows = null; // the other windows of this world (windows.js), set by app.js
     this.ctx = {
       store,
       workspace: this,
@@ -446,6 +447,7 @@ export class Workspace extends EventTarget {
           { label: "Close tab", icon: "x", hint: "Delete", onSelect: () => this.closeTab(tab.key) },
           { label: "Show in active pane", icon: "file", disabled: !here, onSelect: () => this.runDrop(here) },
           { label: "Open beside", icon: "columns", hint: "Ctrl+Enter", disabled: !beside, onSelect: () => this.runDrop(beside) },
+          ...this.windowItems({ key: tab.key }, tab, button),
           ...(doc.length ? [{ separator: true }, ...doc] : []),
         ], { label: `Tab ${this.tabTitle(tab)}`, ...options });
       },
@@ -513,8 +515,30 @@ export class Workspace extends EventTarget {
       move("Move pane right", "arrow-right", "right", "Alt+Shift+PgDn", "Alt+Shift+Page Down"),
       move("Move pane up", "arrow-up", "up", "Alt+Shift+Home", "Alt+Shift+Home"),
       move("Move pane down", "arrow-down", "down", "Alt+Shift+End", "Alt+Shift+End"),
+      ...this.windowItems({ pane }, tab, pane.moreButton),
       ...kindItems,
     ];
+  }
+
+  // "Move to new window" and "Move to window…" (the other open windows of the
+  // world, by what they show and their number) for a pane or a tab (P3).
+  windowItems(subject, tab, anchor) {
+    if (!this.windows) return [];
+    const movable = Boolean(tab) && !this.isTransient(tab);
+    const others = this.windows.others();
+    return [
+      { label: "Move to new window", icon: "external", disabled: !movable, onSelect: () => this.windows.moveToNew(subject) },
+      { label: "Move to window…", icon: "panel-right", disabled: !movable || !others.length, onSelect: () => this.openWindowPicker(subject, anchor) },
+    ];
+  }
+
+  openWindowPicker(subject, anchor) {
+    openMenu(anchor, [
+      { heading: "Move to window" },
+      ...this.windows.others().map((other) => ({
+        label: other.name, hint: `Window ${other.number}`, onSelect: () => this.windows.moveTo(other.id, subject),
+      })),
+    ], { label: "Move to window", align: "end" });
   }
 
   renderPaneBar(pane) {
@@ -623,7 +647,8 @@ export class Workspace extends EventTarget {
       }
       closeMenu();
       event.dataTransfer.clearData();
-      event.dataTransfer.setData(PANE_DRAG_TYPE, pane.id);
+      // Its window and document go with it, for a drop in another window (P3).
+      event.dataTransfer.setData(PANE_DRAG_TYPE, JSON.stringify({ window: this.windows?.id || null, pane: pane.id, key: pane.tabKey }));
       event.dataTransfer.effectAllowed = "move";
       this.paneDrag = { pane, focus: this.pressFocus || null };
       pane.el.classList.add("is-moving");
@@ -647,6 +672,7 @@ export class Workspace extends EventTarget {
   enablePaneDragging() {
     this.paneDrag = null;   // { pane, focus }: a pane dragged by its title
     this.tabDrag = null;    // { key, focus }: a tab dragged from the tab bar
+    this.foreignDrag = null; // { type }: a pane or tab dragged here from another window
     this.pressFocus = null;
     this.dropMarker = h("div", { class: "pane-drop-marker" });
     this.dropLayer = h("div", { class: "pane-drop-layer", "aria-hidden": "true" }, this.dropMarker);
@@ -673,6 +699,10 @@ export class Workspace extends EventTarget {
       const drag = ours(event);
       if (!drag) return;
       event.preventDefault();
+      if (drag.foreign) {
+        this.dropForeign(drag, event);
+        return;
+      }
       const plan = this.dropPlan(drag, event.clientX, event.clientY);
       if (this.tabDrag) this.tabDrag.done = Boolean(plan);   // the tab's dragend gives focus back otherwise
       this.endPaneDrag();
@@ -688,12 +718,42 @@ export class Workspace extends EventTarget {
       this.tabDrag = null;
       this.endPaneDrag();
     });
+
+    // A pane or a tab dragged here from another window of the world (P3): the
+    // same layer and zones. Only the types can be read until the drop.
+    document.addEventListener("dragenter", (event) => {
+      if (this.paneDrag || this.tabDrag || this.foreignDrag || !this.windows) return;
+      const types = [...(event.dataTransfer?.types || [])];
+      const type = types.includes(PANE_DRAG_TYPE) ? PANE_DRAG_TYPE : types.includes(TAB_DRAG_TYPE) ? TAB_DRAG_TYPE : null;
+      if (!type) return;
+      this.foreignDrag = { type };
+      this.showDropLayer();
+    });
+    // Out of the window, or dropped anywhere else: gone.
+    document.addEventListener("dragleave", (event) => { if (this.foreignDrag && !event.relatedTarget) this.endPaneDrag(); });
+    document.addEventListener("drop", () => { if (this.foreignDrag) this.endPaneDrag(); });
+  }
+
+  // Dropped here from another window: that window is asked for it (windows.js
+  // pull()). A document already open here gets its pane focused instead.
+  dropForeign(drag, event) {
+    let data = null;
+    try {
+      data = JSON.parse(event.dataTransfer.getData(drag.type));
+    } catch {
+      data = null;
+    }
+    this.endPaneDrag();
+    if (!data?.window || !data.key || data.window === this.windows?.id) return;
+    const plan = this.paneShowing(data.key) ? null : this.dropPlan({ ...drag, key: data.key }, event.clientX, event.clientY);
+    this.windows.pull(data, plan);
   }
 
   // The drag under way over the pane row: a pane's (it shows `key`) or a tab's.
   currentDrag() {
     if (this.paneDrag) return { type: PANE_DRAG_TYPE, pane: this.paneDrag.pane, key: this.paneDrag.pane.tabKey, focus: this.paneDrag.focus };
     if (this.tabDrag) return { type: TAB_DRAG_TYPE, pane: null, key: this.tabDrag.key, focus: this.tabDrag.focus };
+    if (this.foreignDrag) return { type: this.foreignDrag.type, pane: null, key: null, focus: null, foreign: true };
     return null;
   }
 
@@ -834,6 +894,7 @@ export class Workspace extends EventTarget {
   // cleared by its dragend).
   endPaneDrag() {
     this.paneDrag = null;
+    this.foreignDrag = null;
     this.pressFocus = null;
     this.showDropRegion(null);
     this.dropLayer.remove();
@@ -1049,6 +1110,63 @@ export class Workspace extends EventTarget {
       this.emitLayout();
     });
     return { el, place };
+  }
+
+  // --- a document moved here from another window (windows.js) ---
+
+  // Show a document another window is handing over: where it was dropped
+  // (`plan`, from dropPlan()), else in a blank pane, else beside the active one.
+  // Already open here: its pane is focused. `scroll`: where its pane was.
+  async receiveDocument({ kind, id, state = null }, plan = null, scroll = null) {
+    const has = () => getKind(kind)?.exists?.(id, this.store) ?? Boolean(this.store.getDoc(kind, id));
+    if (!getKind(kind)?.mount) return { ok: false, reason: "it can't be shown here" };
+    if (!has()) await this.store.refreshDocuments?.({ remote: true }).catch(() => {});
+    if (!has()) return { ok: false, reason: "it isn't in this window's list yet" };
+    const key = docKey(kind, id);
+    const shown = this.paneShowing(key);
+    if (shown) {
+      if (this.maximized && this.maximized !== shown) this.setMaximized(null);
+      this.setActive(shown);
+      return { ok: true, existing: true };
+    }
+    const from = this.activePane || this.panes[0] || null;
+    const current = from?.tabKey ? this.tab(from.tabKey) : null;
+    if (!this.tab(key)) {
+      const at = current ? this.tabs.indexOf(current) + 1 : this.tabs.length;
+      this.tabs.splice(at, 0, { key, kind, id, ...(state && typeof state === "object" ? { state } : {}) });
+    }
+    const usedUp = (pane) => {
+      const was = pane.tabKey ? this.tab(pane.tabKey) : null;
+      if (was && this.isTransient(was) && was.key !== key) this.tabs.splice(this.tabs.indexOf(was), 1);
+    };
+    let pane;
+    if (plan && this.panes.includes(plan.target) && (plan.action === "beside" || plan.action === "stack")) {
+      pane = this.addPane(plan.action === "stack" ? { stack: plan.target, side: plan.zone } : { beside: plan.target, side: plan.zone, share: true });
+    } else if (plan && this.panes.includes(plan.target) && plan.action === "show") {
+      pane = plan.target;
+      usedUp(pane);
+    } else if (from && (!current || this.isTransient(current))) {
+      pane = from;
+      usedUp(pane);
+    } else {
+      pane = this.addPane(from ? { beside: from } : {});
+    }
+    this.show(pane, key);
+    if (scroll) this.restoreScroll(pane, key, scroll);
+    return { ok: true, existing: false };
+  }
+
+  // A moved pane's scroll, put back once its view has drawn enough to reach it
+  // (views draw after loading; tried each frame for up to 3 s).
+  restoreScroll(pane, key, [top, left]) {
+    const until = performance.now() + 3000;
+    const step = () => {
+      if (pane.tabKey !== key || !this.panes.includes(pane)) return;
+      pane.scroll.scrollTop = top;
+      pane.scroll.scrollLeft = left;
+      if (Math.abs(pane.scroll.scrollTop - top) > 1 && performance.now() < until) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   // --- Tab in reading order ---
@@ -1271,7 +1389,7 @@ export class Workspace extends EventTarget {
       dragged = key;
       closeMenu();
       event.dataTransfer.clearData();
-      event.dataTransfer.setData(TAB_DRAG_TYPE, key);
+      event.dataTransfer.setData(TAB_DRAG_TYPE, JSON.stringify({ window: this.windows?.id || null, key }));
       event.dataTransfer.effectAllowed = "move";
       tab.classList.add("is-dragging");
       this.tabDrag = { key, focus: this.tabPressFocus || null, done: false };

@@ -44,7 +44,8 @@ api = httpx.Client(base_url=BASE, timeout=120)
 world, types = fixture_world.create(api)
 W = f"/api/worlds/{world}"
 api.patch(W, json={"style": "ember-tide"})
-KEY = f"worldbuilder:workspace:{world}"
+KEY = f"worldbuilder:workspace:{world}"   # the key before per-window layouts (P3), read while no window has its own
+CLEAR = "w => Object.keys(localStorage).filter((k) => k === `worldbuilder:workspace:${w}` || k.startsWith(`worldbuilder:workspace:${w}:`) || k.startsWith(`worldbuilder:window-alive:${w}:`)).forEach((k) => localStorage.removeItem(k))"
 results = []
 
 
@@ -140,13 +141,10 @@ try:
         def start(steps=(), saved=None):
             """A fresh page. `saved`: a layout put in localStorage first. `steps`:
             JS run after load (workspace calls)."""
-            if page.url.startswith(BASE):
-                page.wait_for_timeout(300)
-                page.evaluate("k => localStorage.removeItem(k)", KEY)
-            else:
-                page.goto(f"{BASE}/worlds/{world}")
-                page.wait_for_selector(".doc-group")
-                page.evaluate("k => localStorage.removeItem(k)", KEY)
+            # Every window saves its layout when its page goes (P3), so the saved
+            # layouts are cleared from a neutral page of the same site, after that.
+            page.goto(f"{BASE}/static/css/theme.css")
+            page.evaluate(CLEAR, world)
             if saved is not None:
                 page.evaluate("([k, v]) => localStorage.setItem(k, v)", [KEY, json.dumps(saved)])
             page.goto(f"{BASE}/worlds/{world}")
@@ -228,7 +226,7 @@ try:
             page.wait_for_timeout(500)
             page.evaluate(f"worldbuilder.workspace.setActive(({PANE})('{C}'))")
             page.wait_for_timeout(500)
-            saved = json.loads(page.evaluate("k => localStorage.getItem(k)", KEY))
+            saved = json.loads(page.evaluate("w => localStorage.getItem(`worldbuilder:workspace:${w}:${worldbuilder.windows.id}`)", world))
             check("...and it's saved again as v: 2", saved.get("v") == 2 and "panes" not in saved and len(saved["columns"]) == 3
                   and saved["columns"][0] == {"weight": 0.7, "panes": [{"key": B, "weight": 1}]}, str(saved)[:160])
             start(saved={**old, "maximized": 2, "active": 2})

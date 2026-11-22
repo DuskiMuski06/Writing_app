@@ -7281,17 +7281,20 @@ Requested 2026-11-22 with a written brief (`Claude outputs/workspace_drag_prompt
 | P0. Probes, inventory, proposal | (no code; recorded here with P1) | done, answered 2026-11-22 |
 | P1. A tab onto a pane, in the single row | `19b4bf7` | done, accepted with one change |
 | The centre drop swaps (the change) | `5ec9162` | done |
-| P2. Stacked splits (columns of rows), `v: 2` layout | this commit | done |
-| P3. Panes in other windows | | |
+| P2. Stacked splits (columns of rows), `v: 2` layout | `d425b67` | done |
+| A lone pane fills the row again (found by the user) | `c650b2c` | done |
+| P3. Panes in other windows | this commit | done |
 | P4. Full tier and report | | |
 
 ### Module → tests and Edge checks (added to §20's map)
 | Module | pytest | Edge checks | Speed scripts |
 |---|---|---|---|
-| `static/js/workspace.js` (tabs, panes, the drop layer, layout, saving) | none: it needs a page | `pa1_move`, `pa3_tabdrop` (new), `pa4_stack` (new, P2), `pa2_context` (pane and tab menus), `d6_layout`, `d6`, `f5_marks`, `f7_click`, `m4_backlinks` (open beside), `f3_search` (focus after open beside) | resize cost (P0 probe; measured again in P2) |
+| `static/js/workspace.js` (tabs, panes, the drop layer, layout, saving) | none: it needs a page | `pa1_move`, `pa3_tabdrop` (new), `pa4_stack` (new, P2), `pa5_windows` (new, P3), `pa2_context` (pane and tab menus), `d6_layout`, `d6`, `f5_marks`, `f7_click`, `m4_backlinks` (open beside), `f3_search` (focus after open beside) | resize cost (P0 probe; measured again in P2) |
 | `static/css/workspace.css` (the drop region; P2: the grid, row gutters, maximize, the chapter page's `cqb`) | | `pa1_move`, `pa3_tabdrop`, `pa4_stack` (all six styles once), `e5_format` | |
 | `static/js/panelayout.js` (new, P2: the layout model) | `test_panelayout_js` (new; `tests/js/panelayout_test.mjs`) | `pa4_stack`, `pa1_move`, `pa3_tabdrop` | |
-| `static/js/persist.js` (P2: `v: 2`, reading `v: 1`) | `test_panelayout_js` (`migrateV1`) | `pa4_stack` (migrate), `pa1_move` (the old layout) | |
+| `static/js/persist.js` (P2: `v: 2`, reading `v: 1`; P3: per-window layouts, the prefs key) | `test_panelayout_js` (`migrateV1`), `test_windowlayouts_js` | `pa5_windows` (layouts), `pa4_stack` (migrate), `pa1_move` (the old layout) | |
+| `static/js/windows.js` (new, P3: windows, numbers, the move between windows), `app.js` (which layout a window starts with) | none: it needs pages | `pa5_windows` (the picker in all six styles), `map1_open`, `m2_writing` | |
+| `static/js/windowlayouts.js` (new, P3) | `test_windowlayouts_js` (new; `tests/js/windowlayouts_test.mjs`) | `pa5_windows` | |
 
 ### P0: what was measured (Edge 158.0.4370.33)
 Throwaway probes on a filler page, and the app on a scratch server (an empty data folder, or a copy of the kept synthetic world).
@@ -7435,3 +7438,43 @@ New Edge check **`pa4_stack`** (80 cases; `--only migrate,stack,move,keys,gutter
 - **What happened:** after several drops beside and then closing panes, the pane left filled only part of the row. Each drop beside halves a column's weight, and closing panes left weights adding up to less than 1; CSS grid gives `fr` tracks that add up to less than 1 only that share of the row.
 - **The fix:** `normalize()` in `panelayout.js` scales the weights to average 1 (the columns', and each column's panes') at every `layout()`. Ratios don't change, so a layout saved with small weights draws correctly at its next load.
 - **Tests:** a Node case for `normalize()`; `pa4_stack`'s close section gained the user's steps (three tab drops beside, three closes: the last pane fills the row). It failed without the fix (340 px of 1,128) and passes with it. `pa3_tabdrop`'s and `pa4_stack`'s checks of a split's weights now compare ratios. Runs: `pa4_stack --only close` without and with the fix, `--only close,stack`, `pa3_tabdrop --only zones`: about 45 s.
+
+### P3: as built (panes in other windows)
+- **`windows.js` (new): the other open windows of the world, and moving between them.**
+  - **Identity:** each window has an id in sessionStorage (a reload keeps it) and a number for people, the lowest nobody holds ("Window 2"), shown in its title while another window of the world is open. A window opened by "Move to new window" takes a fresh id (window.open copies sessionStorage, measured in P0); a copy that finds its id open (Edge's "Duplicate tab") takes another.
+  - **Who's open, at once:** every open window keeps a timestamp in localStorage (`worldbuilder:window-alive:<world>:<id>`, every 20 s and on becoming visible, removed on pagehide). A window loading reads these, so it decides its layout without waiting. **Deviation from the proposal:** it was to ask the others over BroadcastChannel first; that wait (200 ms) let a document opened meanwhile be replaced by the new-tab page (found by `pa5_windows`'s first run). The channel still carries numbers, names and moves. Edge fires `visibilitychange` after `pagehide`, so the timestamp stops once the page is going, and comes back if the page returns from the back/forward cache. **Known limit:** a window that crashed counts as open for 90 s.
+  - **Messages** (BroadcastChannel `worldbuilder:windows:<world>`): hello / here / state / bye / taken for the roster; ready, request, offer, shown, refused, failed, cancel for a move.
+- **The move** (`moveTo()`): everything unsaved is saved first (`store.flushAll()`), and the move is refused if anything is still unsaved after (a failed save, a conflict). Then the document is offered with its tab state and its pane's scroll; the other window shows it (where it was dropped, else in a blank pane, else beside its active pane) and answers; only then does the mover close its pane (or tab). No answer within 3 s: nothing moves, and the mover says so. Already open there: that pane is focused, the mover's pane closes. A map's editing passes with its pane: the other window's view looks on until the mover's view closes and lets go (map/session.js), then takes over. What doesn't go: Ctrl+Z history, the one-step Undo toast; the scroll is put back once the view has drawn (tried each frame for 3 s).
+- **"Move to new window"** opens a separate window at once, inside the click (`window.open` with a width and height, the user's answer 4), with only a random move id in its address (removed once loaded). The new window starts empty, says it's ready, and the move follows. If it doesn't load within 20 s, or the move fails, the window is closed (the app opened it, so it can).
+- **Dragging between windows:** a pane's or tab's drag now carries its window, pane and document as JSON (still only its own type). Another window of the world shows the same drop layer and zones when such a drag enters (only the types can be read until the drop); the drop asks the source window for it (`request`), which runs the same move. A document already open in the receiving window gets its pane focused, whatever zone it was dropped on (its name can't be read before the drop). The source's `dragend` isn't trusted (P0: it says `move` whatever took it).
+- **Menus:** the pane's menu and the tab's menu gain **Move to new window** and **Move to window…** (disabled for a blank new tab; the second also with no other window). "Move to window…" opens a second menu ("Move to window"): each other window by what it shows, its active document's title and "and *n* more", with "Window *n*" as the hint (`windowlayouts.js windowName()`).
+- **Words:** "Moved *name* to window *n*." / "*name* moved here from window *m*."; "*name* is already open in window *n*." / "*name* is already open."; refusals as a toast and announced: "Couldn't move *name*: its changes aren't saved yet. Nothing moved.", "…: window *n* didn't answer. …", "…: a new window couldn't be opened. …", "…: the new window didn't open in time. …".
+- **Per-window saved layouts** (`persist.js`): `worldbuilder:workspace:<world>:<window id>`, with `saved` and, after pagehide, `closed` (a reload clears it at its next save). A window starts with its own (a reload, or the browser bringing it back); else the new-tab page if another window is open (the user's answer 3); else the newest layout no open window holds (`windowlayouts.js chooseLayout()`), whose entry is removed once this window has saved. Entries older than 30 days, or beyond the newest 8, go when a window picks its layout (`staleEntries()`). The single key from before (`worldbuilder:workspace:<world>`) is read as a closed window's while no window has its own, and removed after. The world's display settings moved to `worldbuilder:prefs:<world>`.
+- **`windowlayouts.js` (new):** the pure parts (choosing, clean-up, numbers, names), Node-tested (`tests/js/windowlayouts_test.mjs`, written by a Sonnet agent from a brief and reviewed).
+
+**What the browser keeps** (§19's table) — a pane moved to another window is a new pane there:
+
+| Operation | Panes left in either window | The moved pane |
+|---|---|---|
+| Move to window, Move to new window, a drop from another window | scroll, focus and Ctrl+Z kept (nothing moves in the page) | scroll put back; focus stays with the window you're in; Ctrl+Z history doesn't go (as proposed) |
+
+**Changed in older checks:** `pa1_move`, `pa3_tabdrop` and `pa4_stack` reset the saved layout by stopping the page's pagehide and clearing storage before navigating. Every window now saves when its page goes, and that stop doesn't hold, so they now clear from a neutral page of the same site (`/static/css/theme.css`) after the old page has gone; `pa1_move`'s old-layout case also makes the tab forget its window id. `pa2_context`: the tab menu's two new items; and a stale expectation from P2 (Split down second in the pane menu), found now because `pa2_context` didn't run in P2.
+
+**`map1_open`, 4 of 43 failing, the same on `master`:** at 400% and 50% a cell's pixels, and the two-pane painting and saving cases, sample the wrong cells. Run once against `master` (`05ed2fe`, served from a worktree, fresh data): the same four fail. Not this job's; left for later (it may be the Edge version; §22 already noted the check sits close to this machine's limits).
+
+### P3: tests
+New Edge check **`pa5_windows`** (48 cases; `--only layouts,menu,move,unsaved,existing,fail,new,map,drop,styles`; each section in a new browser context, pages of one context as the windows): each window's own layout through reloads and closes, a fresh window while another is open, the newest closed layout when all are closed, numbers in titles; the menu items, their disabled states and the picker's names; a pane and a tab moved, the last pane leaving, both windows' words, the scroll going along; a card and a chapter typed in just before a move saved exactly once (requests counted in both windows) and shown there; a document already open there focused, not opened twice; a failing save and a deaf window moving nothing, with the reason on screen; "Move to new window" (the new page, no blank tab, no move id left, its number); a map with exactly one editor after a move and after reopening it in the first window; a synthetic drop from another window onto a pane's right edge; the picker in all six styles. Playwright can't drag between pages, block a popup or show a title bar: checklist 59. New pytest `test_windowlayouts_js`.
+
+| Run | Time | Result |
+|---|---|---|
+| `windowlayouts` Node test (the agent's runs) | ~1 s | ok |
+| `pa5_windows` while building (`--only`, all but styles), seven runs, and four small debug scripts | about 450 s | found one app fault (the startup wait, above) and the app's timestamp coming back on `visibilitychange`; the rest were the check's own: Playwright's `close()` skipping pagehide, menus in a window not in front, state left between sections (now a new context per section) |
+| Fast tier, alone | 292 s | **1,373 passed** |
+| `pa5_windows` (all, six styles) | 73 s | 48 of 48 |
+| `m2_writing` | 25 s | 47 of 47 |
+| `pa1_move`, `pa3_tabdrop` and `pa4_stack` (no styles), `pa2_context`, `map1_open` | 105 s | failures in the four checks' resets and one stale expectation (above); `map1_open` not run (my call left out its data folder) |
+| The same five after the fixes | 158 s | 60/60, 67/67, 80/80, 114/114; `map1_open` 39 of 43 |
+| `map1_open` against `master` (worktree, fresh data) | ~25 s | the same 39 of 43 |
+| **P3 total** | **about 1,130 s (18.8 min)** | **over the 5 minutes: asked before the phase-end runs (~13 min approved), again when building ran long (~17), before the reruns (~19.5) and before the `map1_open` investigation** |
+
+**Not run:** the full tier (P4), `f6_limit` (no graph code changed), `pa3_tabdrop`'s and `pa4_stack`'s style sections (their looks didn't change in P3).

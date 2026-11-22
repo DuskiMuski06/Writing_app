@@ -141,9 +141,10 @@ try:
         def start(open_keys, active_key=None):
             """A fresh page with these documents open: the first in the pane, the
             rest as tabs (`open_keys` may hold tuples (key, 'beside') for panes)."""
-            if page.url.startswith(BASE):
-                page.wait_for_timeout(300)   # the last page's layout save has gone out (its pagehide is stopped)
-                page.evaluate("k => localStorage.removeItem(k)", f"worldbuilder:workspace:{world}")
+            # Every window saves its layout when its page goes (P3), so the saved
+            # layouts are cleared from a neutral page of the same site, after that.
+            page.goto(f"{BASE}/static/css/theme.css")
+            page.evaluate("w => Object.keys(localStorage).filter((k) => k === `worldbuilder:workspace:${w}` || k.startsWith(`worldbuilder:workspace:${w}:`) || k.startsWith(`worldbuilder:window-alive:${w}:`)).forEach((k) => localStorage.removeItem(k))", world)
             page.goto(f"{BASE}/worlds/{world}")
             page.wait_for_selector(".doc-group")
             page.evaluate("window.addEventListener('pagehide', (e) => e.stopImmediatePropagation(), true)")
