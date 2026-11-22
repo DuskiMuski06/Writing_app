@@ -7275,7 +7275,7 @@ Speed comparisons ran outside the budget, as agreed.
 
 Requested 2026-11-22 with a written brief (`Claude outputs/workspace_drag_prompt.md`), one phase at a time. Branch `workspace-drag` from `master` at `05ed2fe`; one commit per phase; merging is the user's call. Front end only.
 
-> **Status (2026-11-22):** P0–P4 done; the full tier ran once (3,113 s); the final report is at the end of this section. Not merged: the merge waits for the user's word.
+> **Status (2026-11-22):** P0–P4 done; the full tier ran once (3,113 s); the final report is at the end of this section. **Merged into `master` at the user's word on 2026-11-22 (`04fcb31`, no fast-forward).** Still open: `d6`'s typing case (see the full tier).
 
 ### Steps
 | Step | Commit | Status |
@@ -7526,7 +7526,7 @@ Section 59 of `docs/manual-test-checklist.md`, 59.1 to 59.25: real drags between
 - §19's and §22's own "left for later" items, as the brief says.
 
 ### Final report
-Written for Jose, 2026-11-22. Branch `workspace-drag`, from `master` at `05ed2fe`, not merged.
+Written for Jose, 2026-11-22. Branch `workspace-drag`, from `master` at `05ed2fe`; merged into `master` as `04fcb31` the same day.
 
 **1. What was built**
 
