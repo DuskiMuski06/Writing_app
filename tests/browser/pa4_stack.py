@@ -244,7 +244,7 @@ try:
             menu_item("Split down").click()
             page.wait_for_timeout(200)
             check("Split down: the same document below, in that column", layout() == [[A], [B, B]], layout())
-            check("...each with half the height", heights()[1] == [0.5, 0.5])
+            check("...each with half the height", heights()[1][0] == heights()[1][1])
             r1, r2 = page.evaluate("worldbuilder.workspace.model.columns[1].panes.map((p) => { const r = p.el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })")
             check("...one under the other, the same width", r1[0] == r2[0] and r1[2] == r2[2] and abs(r2[1] - (r1[1] + r1[3] + 7)) < 2 and abs(r1[3] - r2[3]) < 2, f"{r1} {r2}")
             check("...a gutter between them", page.locator(".gutter.is-row").count() == 1 and page.locator(".gutter:not(.is-row)").count() == 1)
@@ -382,6 +382,16 @@ try:
             check("closing the last pane of a column: the column goes", layout() == [[A], [C]] and len(cols()) == 2, layout())
             w = page.evaluate("[...document.querySelectorAll('#panes > .pane')].map((e) => Math.round(e.getBoundingClientRect().width))")
             check("...its width is shared out", abs(w[0] - w[1]) < 3 and page.locator(".gutter").count() == 1, w)
+            # Drops beside halve a column's width each time; after closing the rest,
+            # the last pane must still fill the row (weights adding up to less than
+            # 1 left it a third as wide, found by the user after P2).
+            start([opener(A), as_tab(B), as_tab(C), as_tab(D)])
+            for key in (B, C, D):
+                drop(press_tab, key, A, "right")
+            for key in (B, C, D):
+                page.evaluate(f"worldbuilder.workspace.closePane(({PANE})('{key}'))")
+            row = page.evaluate("document.getElementById('panes').clientWidth")
+            check("after three drops beside and three closes, the last pane fills the row", layout() == [[A]] and abs(rect(A)["w"] - row) < 2, f"{rect(A)['w']} of {row}")
 
         # --- max: maximize over columns ---
         if wanted("max"):

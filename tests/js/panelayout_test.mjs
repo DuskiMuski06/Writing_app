@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   MIN_HEIGHT, find, flat, signature, cloneModel, take, placeColumn, placeStack,
   swap, walk, canWalk, stackPlacement, fits, migrateV1,
+  normalize,
 } from "../../app/static/js/panelayout.js";
 
 // Build a model from [[columnWeight, [[id, weight], ...]], ...].
@@ -332,6 +333,18 @@ const shape = (model) => model.columns.map((c) => [c.weight, c.panes.map((p) => 
   assert.deepEqual(migrateV1({ v: 1, panes: [], maximized: 0 }).maximized, [0, 0]);
   assert.deepEqual(migrateV1({ v: 1, panes: [], active: 0 }).active, [0, 0]);
   assert.equal(migrateV1({ v: 1 }).active, null);
+}
+
+// --- normalize: weights average 1 (a lone column with a small weight wouldn't fill the row) ---
+{
+  const m = { columns: [{ weight: 0.25, panes: [{ id: "a", weight: 0.125 }, { id: "b", weight: 0.375 }] }] };
+  normalize(m);
+  assert.equal(m.columns[0].weight, 1);
+  assert.deepEqual(m.columns[0].panes.map((p) => p.weight), [0.5, 1.5]);
+  const n = { columns: [{ weight: 0.5, panes: [{ id: "a", weight: 1 }] }, { weight: 0.25, panes: [{ id: "b", weight: 0 }] }] };
+  normalize(n);
+  assert.deepEqual(n.columns.map((c) => +c.weight.toFixed(6)), [1.333333, 0.666667]);
+  assert.equal(n.columns[1].panes[0].weight, 1);   // a total of 0 starts again at 1
 }
 
 console.log("ok");

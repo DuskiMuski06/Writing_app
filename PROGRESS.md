@@ -7430,3 +7430,8 @@ New Edge check **`pa4_stack`** (80 cases; `--only migrate,stack,move,keys,gutter
 | **P2 total** | **about 765 s (12.8 min)** | **over the 5 minutes; asked before each step past it, approved up to about 14.4 min** |
 
 **Deliberately not run (the user's choice):** `pa3_tabdrop`'s six-style section (the region's look didn't change; `pa4_stack` checks the new zones in all six) and `m2_writing` (P2 changes only the chapter page's CSS, covered by `e5_format` and `pa4_stack`'s height section). Also not run: the full tier, by the policy; `f6_limit` (no graph code changed).
+
+### After P2: a lone pane a third as wide (found by the user, fixed 2026-11-22)
+- **What happened:** after several drops beside and then closing panes, the pane left filled only part of the row. Each drop beside halves a column's weight, and closing panes left weights adding up to less than 1; CSS grid gives `fr` tracks that add up to less than 1 only that share of the row.
+- **The fix:** `normalize()` in `panelayout.js` scales the weights to average 1 (the columns', and each column's panes') at every `layout()`. Ratios don't change, so a layout saved with small weights draws correctly at its next load.
+- **Tests:** a Node case for `normalize()`; `pa4_stack`'s close section gained the user's steps (three tab drops beside, three closes: the last pane fills the row). It failed without the fix (340 px of 1,128) and passes with it. `pa3_tabdrop`'s and `pa4_stack`'s checks of a split's weights now compare ratios. Runs: `pa4_stack --only close` without and with the fix, `--only close,stack`, `pa3_tabdrop --only zones`: about 45 s.

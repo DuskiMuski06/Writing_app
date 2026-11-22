@@ -15,7 +15,7 @@ import { itemMenuFor } from "./itemmenus.js";
 import { getKind } from "./kinds/index.js";
 import { closeMenu, isMenuOpenFor, openMenu } from "./menu.js";
 import {
-  MIN_HEIGHT, canWalk, cloneModel, find, fits, flat, placeColumn, placeStack, signature, stackPlacement, swap, take, walk,
+  MIN_HEIGHT, canWalk, cloneModel, find, fits, flat, normalize, placeColumn, placeStack, signature, stackPlacement, swap, take, walk,
 } from "./panelayout.js";
 import { docKey } from "./store.js";
 
@@ -912,6 +912,7 @@ export class Workspace extends EventTarget {
   // which Tab follows through onPaneTab().
   layout() {
     const row = this.panesEl;
+    normalize(this.model);   // weights average 1, or a lone column wouldn't fill the row
     this.panes = flat(this.model);
     const els = new Set(this.panes.map((pane) => pane.el));
     for (const child of [...row.children]) {

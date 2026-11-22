@@ -135,6 +135,24 @@ export function walk(model, id, dir) {
   return true;
 }
 
+// Scale the weights so they average 1: the columns', and each column's panes'.
+// The ratios stay; what matters is that a single column never has a weight
+// below 1 (CSS grid gives fr tracks adding up to less than 1 only that share of
+// the row) and that halving after halving never drifts towards 0.
+export function normalize(model) {
+  const even = (items) => {
+    const total = items.reduce((sum, item) => sum + item.weight, 0);
+    if (!(total > 0)) {
+      for (const item of items) item.weight = 1;
+      return;
+    }
+    for (const item of items) item.weight = (item.weight * items.length) / total;
+  };
+  even(model.columns);
+  for (const column of model.columns) even(column.panes);
+  return model;
+}
+
 export function canWalk(model, id, dir) {
   return walk(cloneModel(model), id, dir);
 }

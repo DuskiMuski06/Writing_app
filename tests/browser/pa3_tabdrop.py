@@ -237,7 +237,8 @@ try:
             pb_after = rect(B)
             check("a drop on the right edge opens it in a new pane on that side", order() == [C, B, A], order())
             check("...the region was the right half of that pane", region is not None and region["x"] > pb_after["x"], str(region))
-            check("...it takes half of that pane's width; the others keep theirs", weights() == [w_before[0], w_before[1] / 2, w_before[1] / 2], f"{w_before} -> {weights()}")
+            w = weights()   # relative: the layout keeps them averaging 1
+            check("...it takes half of that pane's width; the others keep theirs", abs(w[1] - w[2]) < 0.002 and abs(w[0] - 2 * w[1]) < 0.002, f"{w_before} -> {w}")
             check("...says so", said("Opened Card 0001 beside Card 0002."))
             check("...the new pane is active", active() == A)
             page.evaluate(f"worldbuilder.workspace.closePane(({PANE})('{A}'))")
