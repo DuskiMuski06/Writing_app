@@ -4,8 +4,7 @@ A tab carries its own drag type (no text/plain) and goes through the pane row's 
 layer, so no editor ever sees it. Over a pane: the centre shows the tab there (the
 pane's old tab stays open), the left and right edges open it beside, in half that
 pane's width. A tab already shown in a pane brings that pane: before or after
-(the edges), or into the target's place and size (the centre; the target closes and
-its tab stays open). The same centre for a pane dragged by its title. Drops that
+(the edges), or swapped with the target, places and sizes (the centre). The same centre for a pane dragged by its title. Drops that
 change nothing, a drop outside the panes and Esc leave everything and give focus
 back, caret included. The tab bar still reorders. The tab's menu gains "Show in
 active pane" and "Open beside" (also Ctrl+Enter and Ctrl+click). While a pane is
@@ -278,12 +277,15 @@ try:
             check("...its scroll is kept", page.evaluate(SCROLL, A) == top and top > 1000, f"{top} -> {page.evaluate(SCROLL, A)}")
             page.keyboard.press("Control+z")
             check("...and Ctrl+Z still undoes", page.evaluate(SECTION, A).endswith("Filler line 299."), page.evaluate(SECTION, A)[-12:])
+            page.locator(".gutter").first.focus()
+            for _ in range(3):
+                page.keyboard.press("ArrowRight")   # unequal widths, so a swap of sizes shows
             w = weights()
             drag_tab(A, C, "centre")
-            check("a shown tab onto another pane's centre: its pane takes that place", order() == [A, B], order())
-            check("...and that size", weights() == [w[0], w[1]], f"{w} -> {weights()}")
-            check("...the pane it took the place of is closed; its tab stays open", C in tabs() and len(tabs()) == 3, tabs())
-            check("...says so", said("Moved Card 0001 in place of Card 0003."))
+            check("a shown tab onto another pane's centre: the two panes swap places", order() == [A, B, C], order())
+            check("...and sizes: each takes the other's width, so the widths by place stay", weights() == w and w[0] != w[2], f"{w} -> {weights()}")
+            check("...nothing closes", len(tabs()) == 3, tabs())
+            check("...says so", said("Swapped Card 0001 with Card 0003."))
             check("...it's the active pane", active() == A)
 
         # --- nothing: Esc, outside the panes, the tab bar itself ---
@@ -324,15 +326,18 @@ try:
         # --- pane: a pane's title onto another pane's centre ---
         if wanted("pane"):
             start([A, (B, True), (C, True)])
+            page.locator(".gutter").first.focus()
+            for _ in range(3):
+                page.keyboard.press("ArrowRight")
             w = weights()
             press_title(C)
             over(*spot(A, "centre", "text"))
             region = page.evaluate(REGION)
             check("a pane over another pane's centre: the region is that pane", region is not None and abs(region["x"] - rect(A)["x"]) < 6)
             release()
-            check("...dropped: it takes that pane's place and size", order() == [C, B] and weights() == [w[0], w[1]], f"{order()} {weights()}")
-            check("...that pane closes; its tab stays open", A in tabs() and len(tabs()) == 3)
-            check("...says so", said("Moved Card 0003 in place of Card 0001."))
+            check("...dropped: the two panes swap places and sizes", order() == [C, B, A] and weights() == w and w[0] != w[2], f"{order()} {weights()} {w}")
+            check("...both stay on screen", len(order()) == 3 and len(tabs()) == 3)
+            check("...says so", said("Swapped Card 0003 with Card 0001."))
             check("...and nothing went into the text", server_text(A) == FILLER)
 
         # --- bar: reordering the tab bar still works as before ---

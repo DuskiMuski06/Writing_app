@@ -7325,7 +7325,7 @@ Any move of the pane or of a parent loses Ctrl+Z; CSS placement keeps everything
 
 ### P0: the user's answers (2026-11-22), all as recommended
 1. **Flat grid:** panes stay direct children of the pane row, placed by CSS grid, and never move in the page.
-2. **A shown document dropped on another pane's centre** takes that pane's place and size; that pane closes and its tab stays open.
+2. **A shown document dropped on another pane's centre** takes that pane's place and size; that pane closes and its tab stays open. **Changed by the user on accepting P1 (2026-11-22): the two panes swap places and sizes, and both stay on screen.** A tab in no pane dropped on the centre still shows there.
 3. **A fresh window while another of the world is open** starts with the new-tab page. Reloads, and the first window after a restart, restore their own layout.
 4. **Move to new window** opens a separate window (`window.open` with a width and height).
 
@@ -7337,19 +7337,19 @@ The rest of the proposal stands as sent: minimum pane height 160 px (panes shrin
 - **What a drop does** (`dropPlan()`, `runDrop()`):
   - a tab in no pane, on the centre: shown there; the pane's old tab stays open ("Showing *name*."). A blank new tab there is used up, as when opening.
   - on an edge: a new pane on that side, taking **half that pane's width** (the region showed that half); the others keep theirs ("Opened *name* beside *other*.").
-  - a tab already in a pane, or a pane dragged by its title: an edge puts that pane before or after ("Moved *name* to position *n* of *m*."); **the centre puts it in the target's place and size**, the target closes and its tab stays open ("Moved *name* in place of *other*.").
+  - a tab already in a pane, or a pane dragged by its title: an edge puts that pane before or after ("Moved *name* to position *n* of *m*."); **the centre swaps the two panes' places and sizes**, both staying on screen ("Swapped *name* with *other*."). (As first built, the centre put it in the target's place and closed the target; changed at the user's word when P1 was accepted, in its own commit.)
   - over its own pane, or the edge right beside where it already is: no region, the "can't drop" cursor, nothing changes.
 - **The region:** the marker is now a region (the whole pane, or the half beside it), a 2 px outline in `--accent-2` over `--accent-2-soft`; the dragged tab or pane dims as before.
 - **Focus:** pressing a tab remembers what had focus. Esc, a drop outside the panes, or one that changes nothing gives it back, caret included. A drop that moves the pane that had the caret gives the caret back (that pane stays put, so its Ctrl+Z survives); otherwise the pane where the document landed gets the keyboard. A tab-bar reorder leaves the keyboard on the tab, as before.
 - **While a pane is maximized:** only a tab in no pane, on the maximized pane's centre (shown there).
-- **The tab's menu:** Close tab · **Show in active pane** · **Open beside** (hint Ctrl+Enter) · ─ · the document's menu. A tab already in another pane brings that pane (into the active pane's place, or just right of it). Disabled where nothing would change. "Open beside" from the menu shares widths equally, as "Open in split" does.
+- **The tab's menu:** Close tab · **Show in active pane** · **Open beside** (hint Ctrl+Enter) · ─ · the document's menu. A tab already in another pane brings that pane (swapped with the active pane, or just right of it). Disabled where nothing would change. "Open beside" from the menu shares widths equally, as "Open in split" does.
 - **Keys:** Ctrl+Enter on a focused tab, and Ctrl+click, open it beside. Where it's already the active pane's: "*name* is already open."; just right of it: "*name* is already open beside."
 - **A latent fault fixed:** the tab bar's `dragend` was listened for on the bar, and a drop redraws the bar, so the removed tab's `dragend` never arrived and the dragged key stayed set. It's now listened for on the tab itself.
 
 **Changed in older checks:** `pa1_move`'s drop points moved from 25%/75% of a pane's width to 10%/90% (25% is now the edge of the centre zone), its contrast probe reads the region's outline, and its marker position allows the region's 4 px inset. `pa2_context`'s tab-menu case expects the two new items.
 
 ### P1: tests
-New Edge check **`pa3_tabdrop`** (68 cases; `--only zones,shown,nothing,pane,bar,menu,max,styles` runs sections alone): the zones and their region, the layer over text, only the tab's type carried, nothing inserted (page and server), half the width for a drop beside; a shown tab moving its pane, its own pane and the edge beside it changing nothing, the caret, scroll and Ctrl+Z of the pane that moved; the centre taking the place and size, for a tab and for a pane's title; a drop outside the panes, on itself in the tab bar, and Esc, each giving the caret back; tab-bar reordering unchanged; the tab menu, Ctrl+Enter and Ctrl+click; maximized; the region at 3:1 and the tab menu in all six styles.
+New Edge check **`pa3_tabdrop`** (68 cases; `--only zones,shown,nothing,pane,bar,menu,max,styles` runs sections alone): the zones and their region, the layer over text, only the tab's type carried, nothing inserted (page and server), half the width for a drop beside; a shown tab moving its pane, its own pane and the edge beside it changing nothing, the caret, scroll and Ctrl+Z of the pane that moved; the centre swapping places and sizes, for a tab and for a pane's title; a drop outside the panes, on itself in the tab bar, and Esc, each giving the caret back; tab-bar reordering unchanged; the tab menu, Ctrl+Enter and Ctrl+click; maximized; the region at 3:1 and the tab menu in all six styles.
 
 | Run | Time | Result |
 |---|---|---|

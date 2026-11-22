@@ -432,7 +432,7 @@ export class Workspace extends EventTarget {
     const shown = this.paneShowing(key);
     if (shown === target) return null;
     if (shown && this.maximized) return null;   // the panes it would move are hidden
-    if (where === "here") return shown ? { action: "replace", pane: shown, target } : { action: "show", key, target };
+    if (where === "here") return shown ? { action: "swap", pane: shown, target } : { action: "show", key, target };
     if (!shown) return { action: "beside", key, target, zone: "right", equal: true };
     const from = this.panes.indexOf(shown);
     const slot = this.panes.indexOf(target) + 1;
@@ -632,8 +632,8 @@ export class Workspace extends EventTarget {
   //   show     a tab not in any pane, shown in this pane (its tab stays open)
   //   beside   a tab not in any pane, opened in a new pane on that side
   //   move     the pane showing it, put before or after this pane
-  //   replace  the pane showing it, in this pane's place and size; this pane
-  //            closes and its tab stays open (the centre)
+  //   swap     the pane showing it and this pane trade places and sizes (the
+  //            centre); both stay on screen
   // A document is shown once: a tab already in a pane brings that pane.
   dropPlan(drag, x) {
     const spot = this.dropTarget(x);
@@ -646,7 +646,7 @@ export class Workspace extends EventTarget {
       return !shown && zone === "centre" ? { action: "show", key: drag.key, target, region: rect } : null;
     }
     if (zone === "centre") {
-      return shown ? { action: "replace", pane: shown, target, region: rect } : { action: "show", key: drag.key, target, region: rect };
+      return shown ? { action: "swap", pane: shown, target, region: rect } : { action: "show", key: drag.key, target, region: rect };
     }
     if (!shown) return { action: "beside", key: drag.key, target, zone, region: half(rect, zone) };
     const from = this.panes.indexOf(shown);
@@ -690,17 +690,16 @@ export class Workspace extends EventTarget {
       case "move":
         if (this.movePane(plan.pane, plan.to, { keep })) landed(plan.pane);
         break;
-      case "replace": {
+      case "swap": {
         const { pane, target } = plan;
-        const other = this.paneLabel(target);
-        this.panes.splice(this.panes.indexOf(pane), 1);
-        this.panes.splice(this.panes.indexOf(target), 0, pane);
-        pane.weight = target.weight;
-        this.removePane(target, { keep: keep || pane });
+        const i = this.panes.indexOf(pane);
+        const j = this.panes.indexOf(target);
+        [this.panes[i], this.panes[j]] = [target, pane];
+        [pane.weight, target.weight] = [target.weight, pane.weight];
+        this.layout({ keep });
         this.setActive(pane, { force: true });  // its "change" saves the layout
-        this.renderTabs();
         landed(pane);
-        announce(`Moved ${this.paneLabel(pane)} in place of ${other}.`);
+        announce(`Swapped ${this.paneLabel(pane)} with ${this.paneLabel(target)}.`);
         break;
       }
       default:
