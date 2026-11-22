@@ -125,7 +125,7 @@ try:
         # 8. Another window follows.
         other = context.new_page()
         other.goto(f"{BASE}/worlds/{world}")
-        other.wait_for_selector(".card-title-text")
+        other.wait_for_selector(".doc-group")   # a second window starts with the new-tab page (workspace-drag P3)
         other.evaluate(f"worldbuilder.workspace.open('card', '{cid}')")
         page.locator(".pane.is-active .card-title-text").click(); page.keyboard.press("End"); page.keyboard.type("!")
         other.wait_for_function("document.querySelector('.pane.is-active .card-title-text')?.textContent.endsWith('!')", timeout=8000)

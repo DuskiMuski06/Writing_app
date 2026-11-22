@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 repo, scratch = Path(sys.argv[1]), Path(sys.argv[2])
 sys.path[:0] = [str(repo), str(repo / "tests"), str(Path(__file__).resolve().parent)]
 from conftest import build_font, build_png  # noqa: E402
-from probes import CONTRAST, SHOW_ROW, UNNAMED  # noqa: E402
+from probes import open_same_tabs, CONTRAST, SHOW_ROW, UNNAMED  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE)
@@ -242,8 +242,9 @@ try:
         other = context.new_page()
         other.on("pageerror", lambda e: errors.append(f"other: {e}"))
         other.goto(f"{BASE}/worlds/{world}")
+        open_same_tabs(page, other)   # a second window starts with the new-tab page (workspace-drag P3)
         other.wait_for_selector(".lx-settings")
-        check("reload restores the settings view", other.locator(".lx-settings-toggle").get_attribute("aria-pressed") == "true")
+        check("the other window, opening the language with this window's tab state, shows the settings view", other.locator(".lx-settings-toggle").get_attribute("aria-pressed") == "true")
         other.locator(".lx-settings-toggle").click()
         other.wait_for_selector(".lx-row")
         page.locator(f'{ACTIVE} .lx-script-option[data-script="aztec"]').click()

@@ -87,7 +87,7 @@ MARKER_CONTRAST = """() => {
   for (let n = under; n && n.nodeType === 1; n = n.parentElement) { const c = rgba(getComputedStyle(n).backgroundColor); if (c[3] > 0) layers.push(c); }
   let bg = rgba(getComputedStyle(document.body).backgroundColor);
   for (const l of layers.reverse()) bg = over(l, bg);
-  const fg = over(rgba(getComputedStyle(marker).backgroundColor), bg);
+  const fg = over(rgba(getComputedStyle(marker).borderTopColor), bg);  // the region's outline (workspace-drag P1)
   const lum = ([r, g, b]) => { const f = (c) => { c /= 255; return c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); };
   const [x, y] = [lum(fg), lum(bg)].sort((p, q) => q - p);
   return (x + .05) / (y + .05);
@@ -142,9 +142,10 @@ try:
             page.wait_for_timeout(200)
 
         def spot(key, side, part="pane"):
-            """A point over a pane (or one of its parts): left or right half."""
+            """A point over a pane (or one of its parts): its left or right edge zone
+            (workspace-drag P1 made the middle a zone of its own)."""
             r, pr = rect(key, part), rect(key)
-            x = pr["x"] + pr["w"] * (0.25 if side == "left" else 0.75)
+            x = pr["x"] + pr["w"] * (0.1 if side == "left" else 0.9)
             top, bottom = max(r["y"], pr["y"] + 50), min(r["y"] + r["h"], pr["y"] + pr["h"] - 10)  # the part in view
             return x, (top + bottom) / 2
 
@@ -163,7 +164,7 @@ try:
         open_menu(ONE)
         check("...and Move pane left and right are in its menu, disabled",
               menu_item("Move pane left").is_disabled() and menu_item("Move pane right").is_disabled())
-        check("...after Open in split", page.locator("[role=menu] .menu-label").nth(1).inner_text() == "Move pane left")
+        check("...after Open in split and Split down", page.locator("[role=menu] .menu-label").nth(2).inner_text() == "Move pane left")
         page.keyboard.press("Escape")
         page.keyboard.press("Alt+Shift+PageUp")
         check("...Alt+Shift+Page Up says so", said("There's only one pane."))
@@ -211,14 +212,14 @@ try:
         x, y = spot(ONE, "left", "text")
         hold(TWO, x, y)
         marker = page.evaluate("(() => { const m = document.querySelector('.pane-drop-marker.is-shown'); return m && m.getBoundingClientRect().left; })()")
-        check("dragging: a marker shows where it lands, at the left edge", marker is not None and abs(marker - rect(ONE)["x"]) < 4, f"{marker} vs {rect(ONE)['x']}")
+        check("dragging: a marker shows where it lands, at the left edge", marker is not None and abs(marker - rect(ONE)["x"]) < 6, f"{marker} vs {rect(ONE)['x']}")
         check("...the layer is over the text, not the text", page.evaluate(f"document.elementFromPoint({x}, {y})?.className") == "pane-drop-layer"
               and page.evaluate(f"document.elementsFromPoint({x}, {y})[1]?.closest('.section-body') !== null"))
         check("...and the dragged pane is dimmed", page.locator(".pane.is-moving").count() == 1)
         page.mouse.up()
         page.wait_for_timeout(200)
         check("a drop over the left pane's text puts the right pane first", order() == [TWO, ONE], order())
-        check("...says so in words", said("Moved Pane card two to position 1 of 2."))
+        check("...says so in words", said("Moved Pane card two to column 1 of 2."))
         check("...the moved pane is active and focused", page.evaluate("worldbuilder.workspace.activePane.tabKey") == TWO and page.evaluate(FOCUS_IN, TWO))
         check("...nothing went into the text", page.evaluate(SECTION, ONE).endswith("Filler line 299.") and
               fixture_world.texts(api.get(f"{W}/cards/{one}").json()["card"])[0][1] == FILLER)
@@ -274,7 +275,7 @@ try:
         x, y = spot(TWO, "left", "text")
         drag(BOARD, x, y)
         check("drop before the middle pane: the canvas moves to second", order() == [ONE, BOARD, TWO], order())
-        check("...in words", said("Moved Placeholder board to position 2 of 3."))
+        check("...in words", said("Moved Placeholder board to column 2 of 3."))
         x, y = spot(BOARD, "right", "surface")
         drag(ONE, x, y)
         check("a drop over the canvas: the pane goes after it", order() == [BOARD, ONE, TWO], order())
@@ -282,7 +283,7 @@ try:
         x, y = spot(BOARD, "left", "surface")
         drag(TWO, x, y)
         check("before the first of three", order() == [TWO, BOARD, ONE], order())
-        check("...in words", said("Moved Pane card two to position 1 of 3."))
+        check("...in words", said("Moved Pane card two to column 1 of 3."))
 
         # --- the menu ---
         open_menu(TWO)
@@ -290,14 +291,17 @@ try:
         check("...the shortcut is shown and named", "Alt+Shift+PgDn" in menu_item("Move pane right").inner_text()
               and "Alt+Shift+Page Down" in menu_item("Move pane right").text_content())
         menu_item("Move pane right").click()
-        check("Move pane right", order() == [BOARD, TWO, ONE] and said("Moved Pane card two to position 2 of 3."), order())
+        check("Move pane right, alone in its column: it joins the next column, at the bottom", order() == [BOARD, TWO, ONE]
+              and said("Moved Pane card two to column 1 of 2, row 2 of 2."), order())
         check("...focus is back on that pane's ⋯ button", page.evaluate(FOCUS) == "More actions" and page.evaluate(FOCUS_IN, TWO))
         page.keyboard.press("Enter")
         page.wait_for_selector("[role=menu][aria-label='Pane actions']")
-        page.keyboard.press("ArrowDown")  # Open in split is first; Move pane left next
-        check("from the keyboard: Move pane left is next after Open in split", page.evaluate("document.activeElement.textContent").startswith("Move pane left"))
+        page.keyboard.press("ArrowDown")  # Open in split is first, then Split down, then Move pane left
+        page.keyboard.press("ArrowDown")
+        check("from the keyboard: Move pane left is two down from Open in split", page.evaluate("document.activeElement.textContent").startswith("Move pane left"))
         page.keyboard.press("Enter")
-        check("...and Enter moves it", order() == [TWO, BOARD, ONE], order())
+        check("...and Enter moves it: sharing a column, it leaves for a column of its own", order() == [TWO, BOARD, ONE]
+              and said("Moved Pane card two to column 1 of 3."), order())
         open_menu(ONE)
         check("last pane: Move pane right disabled", menu_item("Move pane right").is_disabled() and menu_item("Move pane left").is_enabled())
         page.keyboard.press("Escape")
@@ -307,13 +311,15 @@ try:
         page.keyboard.press("Control+End")
         caret = page.evaluate("getSelection().anchorOffset")
         page.keyboard.press("Alt+Shift+PageUp")
-        check("Alt+Shift+Page Up moves the active pane left", order() == [TWO, ONE, BOARD] and said("Moved Pane card one to position 2 of 3."), order())
+        check("Alt+Shift+Page Up moves the active pane left: into the next column", order() == [TWO, BOARD, ONE]
+              and said("Moved Pane card one to column 2 of 2, row 2 of 2."), order())
         check("...the caret stays where it was", page.evaluate(FOCUS) == "text" and page.evaluate("getSelection().anchorOffset") == caret)
-        page.keyboard.press("Alt+Shift+PageUp")
-        page.keyboard.press("Alt+Shift+PageUp")
-        check("...at the end it says so", order() == [ONE, TWO, BOARD] and said("Pane card one is already at position 1 of 3."), order())
+        for _ in range(4):  # a column of its own, into the first column, a column of its own, then the end
+            page.keyboard.press("Alt+Shift+PageUp")
+        check("...at the end it says so", order() == [ONE, TWO, BOARD] and said("Pane card one is already in the first column."), order())
         page.keyboard.press("Alt+Shift+PageDown")
-        check("Alt+Shift+Page Down moves it right", order() == [TWO, ONE, BOARD], order())
+        check("Alt+Shift+Page Down moves it right: into the next column, at the bottom", order() == [TWO, ONE, BOARD]
+              and said("Moved Pane card one to column 1 of 2, row 2 of 2."), order())
         check("...nothing was typed into the text", page.evaluate(SECTION, ONE).endswith("Filler line 299."))
 
         # --- maximized: nothing to move ---
@@ -329,25 +335,31 @@ try:
         check("restored: handles again", page.locator(".pane-title.is-handle").count() == 3)
 
         # --- after a reload ---
-        before = {"order": order(), "weights": page.evaluate("worldbuilder.workspace.panes.map((p) => Math.round(p.weight * 1000) / 1000)")}
+        before = {"order": order(), "columns": page.evaluate("worldbuilder.workspace.serialize().columns")}
         page.wait_for_timeout(500)
         page.reload()
         page.wait_for_selector(".pane .cv-surface")
-        after = {"order": order(), "weights": page.evaluate("worldbuilder.workspace.panes.map((p) => Math.round(p.weight * 1000) / 1000)")}
+        after = {"order": order(), "columns": page.evaluate("worldbuilder.workspace.serialize().columns")}
         check("the order and widths come back after a reload", after == before, f"{before} -> {after}")
 
         # --- a layout saved before this job restores as before ---
+        # Before per-window layouts (workspace-drag P3) the layout had one key per world;
+        # it's read only by a window with no layout of its own while no other is open.
+        # Every window saves when its page goes, so that's all cleared from a neutral
+        # page of the same site, and the tab forgets its window id.
         key = f"worldbuilder:workspace:{world}"
-        saved = json.loads(page.evaluate("k => localStorage.getItem(k)", key))
+        saved = {"sidebar": {}}
         old = {"v": 1, "tabs": [{"kind": "card", "id": one}, {"kind": "card", "id": two}],
                "recent": [{"kind": "card", "id": two}, {"kind": "card", "id": one}],
                "panes": [{"key": TWO, "weight": 0.7}, {"key": ONE, "weight": 1.3}],
                "active": 1, "maximized": -1, "sidebar": saved["sidebar"]}
-        page.evaluate("([k, v]) => { localStorage.setItem(k, v); }", [key, json.dumps(old)])
-        page.evaluate("window.addEventListener('pagehide', (e) => e.stopImmediatePropagation(), true)")
-        page.reload()
+        page.goto(f"{BASE}/static/css/theme.css")
+        page.evaluate("w => Object.keys(localStorage).filter((k) => k === `worldbuilder:workspace:${w}` || k.startsWith(`worldbuilder:workspace:${w}:`) || k.startsWith(`worldbuilder:window-alive:${w}:`)).forEach((k) => localStorage.removeItem(k))", world)
+        page.evaluate("([k, v]) => { localStorage.setItem(k, v); sessionStorage.removeItem('worldbuilder:window'); }", [key, json.dumps(old)])
+        page.goto(f"{BASE}/worlds/{world}")
         page.wait_for_selector(".pane .section-body")
-        got = page.evaluate("(() => { const w = worldbuilder.workspace; return { order: w.panes.map((p) => p.tabKey), weights: w.panes.map((p) => p.weight), active: w.panes.indexOf(w.activePane), max: w.maximized }; })()")
+        # v: 1 becomes one column per pane (workspace-drag P2): the widths are the columns' now.
+        got = page.evaluate("(() => { const w = worldbuilder.workspace; return { order: w.panes.map((p) => p.tabKey), weights: w.model.columns.map((c) => c.weight), active: w.panes.indexOf(w.activePane), max: w.maximized }; })()")
         check("an old saved layout restores as it did", got == {"order": [TWO, ONE], "weights": [0.7, 1.3], "active": 1, "max": None}, got)
 
         # --- the four styles, once: the marker and the menu ---

@@ -12,6 +12,7 @@ import httpx
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from probes import open_same_tabs  # noqa: E402
 import fixture_world  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
@@ -50,6 +51,7 @@ try:
         b = context.new_page()
         b.on("dialog", lambda d: d.accept())
         b.goto(f"{BASE}/worlds/{world}")
+        open_same_tabs(a, b)   # a second window starts with the new-tab page (workspace-drag P3)
         b.wait_for_selector(".section-body")
         b.wait_for_function(f"['saved', 'conflict'].includes({SESSION}?.status)", timeout=10000)
         status = b.evaluate(f"{SESSION}.status")

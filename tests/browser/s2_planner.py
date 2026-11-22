@@ -12,7 +12,7 @@ from playwright.sync_api import sync_playwright
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # check names use arrows
 shots = Path(sys.argv[1])
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
-from probes import CONTRAST, FOCUS, UNNAMED  # noqa: E402
+from probes import open_same_tabs, CONTRAST, FOCUS, UNNAMED  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE, timeout=60)
@@ -332,6 +332,7 @@ try:
         other = context.new_page()
         other.on("pageerror", lambda e: errors.append(f"other pageerror: {e}"))
         other.goto(f"{BASE}/worlds/{world}")
+        open_same_tabs(page, other)   # a second window starts with the new-tab page (workspace-drag P3)
         other.wait_for_selector(f"{PANE} .pl-card")
         page.locator(f"{PANE} .pl-card", has_text="Bridge").click()
         title = page.locator(f"{PANE} .pl-inspector").get_by_role("textbox", name="Scene title")

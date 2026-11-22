@@ -174,7 +174,7 @@ try:
         # --- another window's change reaches this one ---
         other = context.new_page()
         other.goto(f"{BASE}/worlds/{world}")
-        other.wait_for_selector(".lx-switch")
+        other.wait_for_selector(".doc-group")   # a second window starts with the new-tab page (workspace-drag P3)
         other.evaluate(f"worldbuilder.workspace.open('language', '{B['id']}')")
         other.wait_for_selector(".pane.is-active .lx-switch")
         page.evaluate("import('/static/js/detect.js').then((m) => { window.__detector = m.detector; })")

@@ -171,7 +171,7 @@ try:
         ours("Pane actions", "right-click a pane bar: the pane's ⋯ menu")
         menu_box = page.locator(MENU).bounding_box()
         check("...opened at the pointer", abs(menu_box["x"] - (box["x"] + box["width"] / 2)) < 2 and abs(menu_box["y"] - (box["y"] + 10)) < 2, str(menu_box))
-        check("...with the same items as the ⋯ button", page.locator(f"{MENU} .menu-label").all_inner_texts()[:3] == ["Open in split", "Move pane left", "Move pane right"])
+        check("...with the same items as the ⋯ button", page.locator(f"{MENU} .menu-label").all_inner_texts()[:3] == ["Open in split", "Split down", "Move pane left"])
         check("...the pane shown as its target", page.locator(".pane.is-menu-target").count() == 1)
         check("...the text kept its caret and selection under the menu", page.evaluate("getSelection().anchorOffset") == caret)
         esc()
@@ -380,7 +380,8 @@ try:
         # --- a tab ---
         right(page.locator(f".tab[data-key='card:{one}']"))
         ours("Tab Context card one", "a tab: Close tab, then the card's menu")
-        check("...Close tab first, a separator, then the card's own items", labels()[0] == "Close tab" and card_menu_follows(1), str(labels()))
+        check("...Close tab, Show in active pane, Open beside, Move to new window, Move to window…, a separator, then the card's own items",
+              labels()[:5] == ["Close tab", "Show in active pane", "Open beside", "Move to new window", "Move to window…"] and card_menu_follows(5), str(labels()))
         esc()
         page.locator(f".tab[data-key='card:{one}'] [role=tab]").focus()
         page.evaluate("window.__ctx.length = 0")

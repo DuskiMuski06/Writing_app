@@ -25,12 +25,13 @@ import { engine as marks } from "./marks.js";
 import { confirmDialog, formDialog } from "./dialogs.js";
 import { announce, h, icon } from "./dom.js";
 import { menuButton } from "./menu.js";
-import { loadWorkspace, startPersistence } from "./persist.js";
+import { loadPrefs, ownLayout, pickLayout, startPersistence } from "./persist.js";
 import { Sidebar } from "./sidebar.js";
 import { Store } from "./store.js";
 import { applyStyle, stylePicker } from "./styles.js";
 import { isShortcut, openSearch } from "./searchpalette.js";
 import { startSync } from "./sync.js";
+import { Windows, openWindowIds } from "./windows.js";
 import { Workspace } from "./workspace.js";
 
 const data = JSON.parse(document.getElementById("bootstrap").textContent);
@@ -263,9 +264,22 @@ if (!store.world) {
     },
   ], { label: "World" });
 
-  // Bring back this world's last layout; a card link (?open= or /cards/<id>) then
-  // opens on top of it.
-  const saved = loadWorkspace(store.worldId);
+  // Bring back this window's layout; a card link (?open= or /cards/<id>) then
+  // opens on top of it. Each window of a world keeps its own (persist.js): after
+  // a reload, its own; otherwise the new-tab page if another window of the world
+  // is open, else the newest layout a closed window left (windowlayouts.js). A
+  // window opened by "Move to new window" starts empty and waits for the pane it
+  // was opened for (windows.js). Decided at once: nothing waits for an answer.
+  const windows = new Windows({ store, workspace, notify });
+  workspace.windows = windows;
+  windows.hello();   // numbers and names, a moment later
+  let picked = { state: windows.moveIn ? null : ownLayout(store.worldId, windows.id), from: null };
+  if (!picked.state && !windows.moveIn) {
+    const liveIds = openWindowIds(store.worldId, windows.id);
+    picked = pickLayout(store.worldId, { ownId: windows.id, liveIds, othersOpen: liveIds.length > 0 });
+  }
+  const saved = picked.state;
+  const prefs = loadPrefs(store.worldId, saved);
   sidebar.restore(saved?.sidebar);
   // Documents still exist if the store lists them; views that aren't documents
   // (relations) say for themselves.
@@ -274,9 +288,9 @@ if (!store.world) {
   if (data.open && store.getDoc("card", data.open)) workspace.open("card", data.open);
   else if (!restored) workspace.newTab();
   // Card names in writing (F5): on unless this world's saved layout says off.
-  cardNames.setEnabled(saved?.prefs?.cardNames !== false);
-  cardNames.setClickOpens(saved?.prefs?.cardNameClicks !== false);  // F7: on unless saved off
-  startPersistence({ worldId: store.worldId, workspace, sidebar,
+  cardNames.setEnabled(prefs?.cardNames !== false);
+  cardNames.setClickOpens(prefs?.cardNameClicks !== false);  // F7: on unless saved off
+  startPersistence({ worldId: store.worldId, windows, workspace, sidebar, adopted: picked.from,
     prefs: () => ({ cardNames: cardNames.enabled, cardNameClicks: cardNames.clickOpens }) });
   startSync(store);
   startDetection(store, workspace.ctx);  // marks dictionary words and card names in what the user writes
@@ -304,5 +318,5 @@ if (!store.world) {
     openSearch(workspace.ctx);
   });
 
-  window.worldbuilder = { store, workspace, sidebar };  // handy from the devtools console
+  window.worldbuilder = { store, workspace, sidebar, windows };  // handy from the devtools console
 }

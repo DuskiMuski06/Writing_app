@@ -105,3 +105,18 @@ SHOW_ROW = """([kind, id]) => {
   entry.section.reveal(entry.index);
   return true;
 }"""
+
+# A second window of a world starts with the new-tab page while another is open
+# (workspace-drag P3), so a check that wants the same documents in it opens them:
+# TABS_OF (run in the first window) gives its tabs, the active one last;
+# OPEN_TABS (run in the second) opens them in that order, each with its state.
+TABS_OF = """(() => { const w = worldbuilder.workspace;
+  const tabs = w.tabs.filter((t) => !w.isTransient(t)).map((t) => ({ kind: t.kind, id: t.id, state: t.state || null, active: t.key === w.activeKey() }));
+  return [...tabs.filter((t) => !t.active), ...tabs.filter((t) => t.active)]; })()"""
+OPEN_TABS = """(tabs) => { for (const t of tabs) worldbuilder.workspace.open(t.kind, t.id, t.state ? { state: t.state } : {}); }"""
+
+
+def open_same_tabs(first, second):
+    """Open the first window's documents in a second window (see TABS_OF)."""
+    second.wait_for_selector(".doc-group")
+    second.evaluate(OPEN_TABS, first.evaluate(TABS_OF))

@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 repo, scratch = Path(sys.argv[1]), Path(sys.argv[2])
 sys.path[:0] = [str(repo), str(repo / "tests"), str(Path(__file__).resolve().parent)]
 from conftest import build_font, build_png  # noqa: E402
-from probes import CONTRAST, UNNAMED  # noqa: E402
+from probes import open_same_tabs, CONTRAST, UNNAMED  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE)
@@ -197,8 +197,9 @@ with sync_playwright() as p:
     other = context.new_page()
     other.on("pageerror", lambda e: errors.append(f"other pageerror: {e}"))
     other.goto(f"{BASE}/worlds/{world}")
+    open_same_tabs(page, other)   # a second window starts with the new-tab page (workspace-drag P3)
     other.wait_for_selector(".lx-row")
-    check("other window restores the language and word", other.locator(".lx-entry-spelling").inner_text() == "qux")
+    check("other window, opening the language with this window's tab state, shows the same word", other.locator(".lx-entry-spelling").inner_text() == "qux")
     page.locator(".lx-words-foot .lx-link", has_text="New word").click()
     page.keyboard.type("vrem")
     page.keyboard.press("Enter")
