@@ -324,6 +324,8 @@ body.sidebar-collapsed .sidebar { border-right: 0; }
   cursor: col-resize;
   touch-action: none;
 }
+/* Invisible marks the browser's own Tab starts from (workspace.js onPaneTab()). */
+.pane-tab-mark { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); outline: none; }
 /* Between two panes of a column: placed by top, as the panes are. */
 .gutter.is-row { align-self: start; height: var(--gutter); cursor: row-resize; }
 .gutter.is-row::after { top: 50%; bottom: auto; left: 0; right: 0; width: auto; height: 1px; transform: translateY(-50%); }

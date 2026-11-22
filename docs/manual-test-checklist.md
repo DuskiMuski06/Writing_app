@@ -1368,3 +1368,40 @@ A scratch world (a copy, never your own): three or four cards of two types, a fe
 **Everywhere**
 - [ ] **58.31** In each of the six styles, the blocks, menus, the asset browser, the embed picker and Manage templates are readable.
 - [ ] **58.32** With a screen reader: block handles, menus, dividers ("Resize the blocks beside it") and embeds ("Click to interact") are named.
+
+## 59. Workspace: a tab onto a pane, stacked panes, panes in other windows (§23)
+
+A scratch world (a copy, never your own): three or four cards (one with long text), a chapter, a map and a timeline. Placeholder text only. Use your Spanish keyboard where keys are named.
+
+**Dragging tabs and panes (what Playwright can't press)**
+- [ ] **59.1** Drag a tab from the tab bar onto a pane: its centre shows the tab there (the pane's old tab stays in the bar); its left or right edge opens it beside; its top or bottom edge opens it above or below. The highlighted region shows where it lands, and it lands there. Try it in two or three styles: the region is easy to see.
+- [ ] **59.2** Drag a pane's title onto another pane's centre: the two swap places and sizes, and both stay. Onto a top or bottom edge: it stacks there, in that column.
+- [ ] **59.3** Type a sentence in a card, then drag *that* pane (by its title, or its tab) somewhere else, into another column too. The caret is back where you left it, and Ctrl+Z still undoes the sentence.
+- [ ] **59.4** Start a drag, then press Esc, or drop it outside the panes, or back on its own pane: nothing changes, and the caret is back in your text.
+- [ ] **59.5** Drop a tab onto a card's text and onto a chapter's text: nothing is typed into either.
+- [ ] **59.6** Touchpad: drag a tab and a pane title with the touchpad. With Windows display scaling at 125% and 150%: the regions still match where things land.
+
+**Stacked panes**
+- [ ] **59.7** Drag the gutter between stacked panes, and the one between columns. Double-click each to make them equal. A pane never gets shorter than about a finger's width of content (160 px).
+- [ ] **59.8** Split down until the column is full: Split down then turns off, and a tab gets no top or bottom region there.
+- [ ] **59.9** Maximize a stacked pane: it fills the whole area. Restore it: everything is where it was, the other panes' scroll included.
+- [ ] **59.10** Close panes until one is left: it fills the whole width (the fault found after P2).
+- [ ] **59.11** A long chapter in a short stacked pane, in Write and typewriter mode: the empty room below the text fits the pane, not the window.
+- [ ] **59.12** Tab and Shift+Tab across columns after moving panes around: focus goes column by column, top to bottom, and leaves the panes at both ends.
+
+**Keys**
+- [ ] **59.13** Alt+Shift+Home and Alt+Shift+End with the real keyboard, in a card's text, on the sidebar and on the planner board: the active pane moves up and down its column. Edge does nothing of its own (Alt+Home alone is Edge's home page), and Windows doesn't switch the keyboard layout. With AltGr nothing happens.
+- [ ] **59.14** Alt+Shift+Page Up / Page Down: one press moves a pane that's alone in its column into the next column (at the bottom); the next press gives it a column of its own. The words read "column *c* of *n*, row *r* of *k*".
+- [ ] **59.15** Ctrl+Enter on a focused tab, and Ctrl+click on a tab: it opens beside.
+
+**Other windows**
+- [ ] **59.16** "Move to new window" from a pane's ⋯ menu: Edge opens a separate window (not blocked), the pane shows there, and leaves the first window. Note what the new window looks like (its frame, whether it has a tab strip).
+- [ ] **59.17** With two windows side by side, drag a pane title and a tab from one to the other: it moves. Also onto the visible part of a window behind. Dropping outside both windows does nothing.
+- [ ] **59.18** Both windows' title bars say "Window 1" and "Window 2" while both are open; closing one, the other's goes back to plain.
+- [ ] **59.19** "Move to window…" lists the other window by what it shows ("Card 0001 and 2 more") and its number.
+- [ ] **59.20** Type in a card, then move it to the other window straight away: the text is there in the other window, and in the card after a reload.
+- [ ] **59.21** Move a map to the other window: you can paint there, and opening the map again in the first window only shows it ("being edited in another pane or window").
+- [ ] **59.22** Close one window, reload the other: it keeps its own layout. Close Edge with both open and start it again (with "continue where you left off"): each window comes back with its own layout.
+- [ ] **59.23** Open the world in a new tab while a window is open: it starts with the new-tab page.
+- [ ] **59.24** With a screen reader: moving a pane to another window reads "Moved *name* to window 2." in the window you're in. Note in which order browse mode reads the panes after moving some (the order they were opened is a known limit).
+- [ ] **59.25** Only one menu appears for each right-click and Menu key on the new menu items (tab and pane menus).

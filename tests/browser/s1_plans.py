@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright
 
 shots = Path(sys.argv[1])
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
-from probes import CONTRAST, UNNAMED  # noqa: E402
+from probes import open_same_tabs, CONTRAST, UNNAMED  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
 api = httpx.Client(base_url=BASE, timeout=60)
@@ -93,6 +93,7 @@ try:
         other = context.new_page()
         other.on("pageerror", lambda e: errors.append(f"other pageerror: {e}"))
         other.goto(f"{BASE}/worlds/{world}")
+        open_same_tabs(page, other)   # a second window starts with the new-tab page (workspace-drag P3)
         other.wait_for_function(f"document.querySelector('{PANE} .pl-card')")
         # A change made in one window (as the planner will make them) reaches the other.
         page.evaluate("""async ([url, chapter]) => {

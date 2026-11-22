@@ -7275,6 +7275,8 @@ Speed comparisons ran outside the budget, as agreed.
 
 Requested 2026-11-22 with a written brief (`Claude outputs/workspace_drag_prompt.md`), one phase at a time. Branch `workspace-drag` from `master` at `05ed2fe`; one commit per phase; merging is the user's call. Front end only.
 
+> **Status (2026-11-22):** P0–P4 done; the full tier ran once (3,113 s); the final report is at the end of this section. Not merged: the merge waits for the user's word.
+
 ### Steps
 | Step | Commit | Status |
 |---|---|---|
@@ -7283,8 +7285,8 @@ Requested 2026-11-22 with a written brief (`Claude outputs/workspace_drag_prompt
 | The centre drop swaps (the change) | `5ec9162` | done |
 | P2. Stacked splits (columns of rows), `v: 2` layout | `d425b67` | done |
 | A lone pane fills the row again (found by the user) | `c650b2c` | done |
-| P3. Panes in other windows | this commit | done |
-| P4. Full tier and report | | |
+| P3. Panes in other windows | `95d95e8` | done |
+| P4. Full tier and report | this commit | done |
 
 ### Module → tests and Edge checks (added to §20's map)
 | Module | pytest | Edge checks | Speed scripts |
@@ -7478,3 +7480,75 @@ New Edge check **`pa5_windows`** (48 cases; `--only layouts,menu,move,unsaved,ex
 | **P3 total** | **about 1,130 s (18.8 min)** | **over the 5 minutes: asked before the phase-end runs (~13 min approved), again when building ran long (~17), before the reruns (~19.5) and before the `map1_open` investigation** |
 
 **Not run:** the full tier (P4), `f6_limit` (no graph code changed), `pa3_tabdrop`'s and `pa4_stack`'s style sections (their looks didn't change in P3).
+
+### The full tier (2026-11-22)
+**Setup:** run once, in the background, on a copy of the kept synthetic world only (`synthetic-large-world-6e9b16`, with its manuscript and the 4,096 map), never the real data. Old drawings compared with `master` (`05ed2fe`, a worktree). `f6_limit` left out: no graph code changed (`kinds/relations.js` and what it draws with are untouched). `cb_speed` and `cb5_speed` left out: they compare the card editor with the `master` before that job.
+
+| Part | Time | Result |
+|---|---|---|
+| Old drawings against `master`: `s4_oldtimeline`, `s5_toolbar`, `f6_oldtree` | ~2 min | identical |
+| All of pytest, the slow ones included | 510 s | **1,379 passed** |
+| 74 Edge checks (every check in `tests/browser` but `f6_limit`) | ~2,100 s | 61 first time; 13 stopped (below) |
+| 20 speed scripts | ~830 s | all ran; `e_speed` "all met" |
+| **Total** | **3,113 s** | reference 4,048 s with `f6_limit` |
+
+**What stopped, and what it was:**
+- **Six checks opened a second window and waited for the first window's documents in it** (`cards_regress`, `draft_echo`, `d3`, `d4`, `d5`, `s2_planner`; `s1_plans` the same, first taken for its known flakiness, `d6` too, through its wait). That was the old "last window to save wins"; the user's answer 3 makes a fresh window start with the new-tab page while another is open. The checks now open the first window's tabs in the second (`probes.py open_same_tabs()`, each tab with its state) and test what they tested before (another window following edits). After: 18/18, 3/3, 72/72, 50/50, 54/54, 59/59, 22/22.
+- **`keyboard`: a real fault from P2, fixed.** P2's Tab handling worked out each pane's stops itself, and Edge reports `tabIndex` −1 for editable text (`contenteditable`, both kinds; measured), so Tab skipped every card text, title, chapter and word field. Now **Tab inside a pane is the browser's own**; the app steps in only between panes and gutters: forwards into a pane at its first button, backwards into a pane, and out of the row, by starting the browser's own Tab from an invisible mark (a pane's end, the row's start or end), so it lands where it would by itself. Focus arriving in the row from outside goes to the first pane in reading order; a pane passed through doesn't become active. `pa4_stack`'s Tab section passes (5/5). `keyboard` then 22 of 23: the one left ("Remove sub-sense 1a" counted invisible) fails the same on `master` (run once from a worktree): not this job's.
+- **`d6`'s typing case, open:** typing in a 64,823-character section, keystroke to frame, median 28 ms and then 26 ms on the branch, against a limit of 25 ms; `master` 23 ms in one run. The tier's speed scripts don't show it: `f5_speed`'s 72,000-character card dense with marks 22.4 ms (21.9 ms recorded in §17), plain 20.7 (20.9); `e_speed`'s chapter typing equal to `master` (21.2 against 20.9 ms). Reported, not settled: a few alternating runs would tell (about 3 minutes).
+- **`map1_open`:** the same four cases as in P3, which fail on `master` too; its 1,500 ms opening limit (1,575 ms in the tier) passed on the rerun.
+- **`map3_water`** (one hillshade brightness case) **and `cb6_cards`** (the sticky title's click back to the top): passed on one rerun, 53/53 and 28/28.
+
+**Reruns and comparisons:** about 440 s (the failed checks once, `pa4_stack --only tab`, `keyboard` and `d6` against `master`, `s1_plans` after its fix, `d6` once more).
+
+**Reference times now** (2026-11-22, this machine): the fast tier 280 to 292 s run alone (1,371 to 1,373 tests); the full tier 3,113 s without `f6_limit` (pytest 510 s).
+
+### Tests in this job's phases (time against the budget)
+
+| Phase | Tests | Budget |
+|---|---|---|
+| P0 | about 4.5 min (probes) | 5 min |
+| P1 | about 7.5 min (the fast tier ran beside the Edge checks) | 5 min |
+| The swap change, the lone-pane fix | about 21 s and 45 s | — |
+| P2 | about 12.8 min, asked before each step past 5 min | 5 min |
+| P3 | about 18.8 min, asked before each step past 5 min | 5 min |
+| P4 | the full tier (3,113 s) and about 440 s of reruns, approved | — |
+
+### Hand checks
+Section 59 of `docs/manual-test-checklist.md`, 59.1 to 59.25: real drags between panes and windows, touchpad and display scaling, the new keys on a Spanish keyboard (Alt+Shift+Home/End, Ctrl+Enter), Edge's own handling of a new window, title bars, closing and restarting Edge, a screen reader, and that only one menu appears.
+
+### Left for later
+- `d6`'s typing case, above (open).
+- `map1_open`'s four pixel cases and `keyboard`'s invisible sub-sense button: they fail on `master` too.
+- Dragging the gutter between a timeline and a graph stacked redraws both on every step (about 14 frames a second, P2).
+- A window that crashed counts as open for 90 s (a fresh window then starts with the new-tab page).
+- A screen reader's browse mode reads panes in the order they were opened.
+- §19's and §22's own "left for later" items, as the brief says.
+
+### Final report
+Written for Jose, 2026-11-22. Branch `workspace-drag`, from `master` at `05ed2fe`, not merged.
+
+**1. What was built**
+
+| Commit | What |
+|---|---|
+| `19b4bf7` P1 | a tab dragged onto a pane: centre shows it there, edges open it beside; tabs carry their own type; "Show in active pane", "Open beside", Ctrl+Enter, Ctrl+click |
+| `5ec9162` | at the user's word: a pane dropped on another's centre swaps places and sizes |
+| `d425b67` P2 | stacked panes (columns of rows), the flat grid (no pane ever moves in the page), Split down, top and bottom zones, Move pane up/down (Alt+Shift+Home/End) and the walk, both gutters, the `v: 2` layout reading `v: 1`, the chapter page sized to its pane |
+| `c650b2c` | found by the user: a lone pane fills the row again |
+| `95d95e8` P3 | panes in other windows: per-window layouts, Move to new window, Move to window…, drags between windows, the handover (saved first, shown there before closing here, a map's editor passes along) |
+| this commit P4 | the full tier, Tab inside a pane is the browser's own (a P2 fault the full tier found), checks following the second-window rule, checklist 59, this report |
+
+**Stored data:** the saved layout is `v: 2` (columns of panes), one per window (`worldbuilder:workspace:<world>:<window>`), plus `worldbuilder:prefs:<world>` and a short-lived `worldbuilder:window-alive:<world>:<window>`. A `v: 1` layout restores exactly, as one column per pane; the old single key is read once. Nothing on the server changed (front end only).
+
+**2. Changed from the brief or the proposal, and why** (each in its phase above)
+- The centre drop swaps (the user, after P1), instead of taking the place.
+- Tab order: Edge's `reading-flow` lost its order after drags (P2); the app keeps it between panes, and since P4 lets the browser do Tab inside a pane.
+- A window decides its layout at once from localStorage timestamps instead of asking the other windows first (P3): waiting let a document opened meanwhile be replaced.
+- Move pane left/right "walks" (the user's choice): one press stacks a pane alone in its column into the next column.
+- A drop beside takes half the target's width (as the region shows); the menu's "Open beside" shares widths equally, as "Open in split" does.
+- Fixed along the way: a stale tab-drag state after a drop redrew the tab bar (P1); a lone pane a third as wide (after P2).
+
+**3. Not this job's, found by its checks:** `map1_open`'s four pixel cases and `keyboard`'s invisible sub-sense button fail on `master` too.
+
+**4. Your hand checks:** section 59 (and 47–49, 58 from earlier jobs, still yours).

@@ -31,10 +31,6 @@ const BAND_MAX_Y = 120; // its top and bottom zones: the same share of its heigh
 // canvas does) can take them.
 export const PANE_DRAG_TYPE = "application/x-worldbuilder-pane";
 export const TAB_DRAG_TYPE = "application/x-worldbuilder-tab";
-// What Tab stops at inside a pane (onPaneTab()).
-const TABBABLE = "a[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable]:not([contenteditable='false'])";
-const tabbable = (el) => el.tabIndex >= 0 && !el.disabled && !el.closest("[inert]")
-  && el.checkVisibility({ visibilityProperty: true, opacityProperty: false });
 
 // The left or right half of a rectangle (where a pane dropped on that edge lands).
 const half = (rect, zone) => ({
@@ -80,8 +76,16 @@ export class Workspace extends EventTarget {
     // Alt+Shift+Page Up / Page Down move the active pane, from anywhere. Caught
     // before the views (a grid or a timeline cursor reads Page Up whatever is held).
     document.addEventListener("keydown", (event) => this.onMoveKey(event), true);
-    // Tab in reading order across columns (onPaneTab()).
+    // Tab in reading order across columns (onPaneTab(), onTabLanded()), with
+    // invisible marks at the row's start and end to start the browser's own Tab from.
+    this.tabMarks = { start: h("span", { class: "pane-tab-mark", tabindex: "-1" }), end: h("span", { class: "pane-tab-mark", tabindex: "-1" }) };
+    panesEl.prepend(this.tabMarks.start);
+    panesEl.append(this.tabMarks.end);
     panesEl.addEventListener("keydown", (event) => this.onPaneTab(event));
+    panesEl.addEventListener("focusin", (event) => this.onTabLanded(event), true);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Tab") this.lastTab = { dir: event.shiftKey ? -1 : 1, at: performance.now() };
+    }, true);
 
     store.addEventListener("documents", () => {
       this.renderTabs();
@@ -376,10 +380,12 @@ export class Workspace extends EventTarget {
     pane.scroll = h("div", { class: "pane-scroll", id: `${id}-panel`, role: "tabpanel", tabindex: "0" });
     pane.body = h("div", { class: "pane-body" });
     pane.scroll.append(pane.body);
-    pane.el = h("section", { class: "pane", id }, pane.bar, pane.scroll);
+    // The browser's own Shift+Tab into this pane starts from here (onPaneTab()).
+    pane.tabEnd = h("span", { class: "pane-tab-mark", tabindex: "-1" });
+    pane.el = h("section", { class: "pane", id }, pane.bar, pane.scroll, pane.tabEnd);
     // Not on a right-click: that opens a menu about the pane and changes nothing.
     pane.el.addEventListener("pointerdown", (event) => { if (event.button !== 2) this.setActive(pane); });
-    pane.el.addEventListener("focusin", () => { if (!this.handingOver) this.setActive(pane); });
+    pane.el.addEventListener("focusin", () => this.setActive(pane));
     this.bindPaneHandle(pane);
 
     return pane;
@@ -985,7 +991,7 @@ export class Workspace extends EventTarget {
       column.panes.forEach((pane, r) => { if (r > 0) this.gutters.push(this.gutter(c, r)); });
       if (c < this.model.columns.length - 1) this.gutters.push(this.gutter(c));
     });
-    row.append(...this.gutters.map((gutter) => gutter.el));
+    row.append(...this.gutters.map((gutter) => gutter.el), this.tabMarks.end);   // the end mark stays last
     row.classList.toggle("is-split", this.panes.length > 1);
     this.place();
     this.syncPaneHandles();
@@ -1171,58 +1177,101 @@ export class Workspace extends EventTarget {
 
   // --- Tab in reading order ---
 
-  // Tab and Shift+Tab inside the pane row go in reading order (column by
-  // column, top to bottom, gutters between), though the panes sit in the page
-  // in the order they were opened (layout()). CSS reading-flow was to do this,
-  // but in Edge 158 it loses its order now and then after a drag (§23, P2). At
-  // the row's ends the browser takes over, from the row's first or last stop in
-  // the page, so Tab carries on to what comes before or after the row.
+  // Inside a pane, Tab and Shift+Tab are the browser's own. Between panes and
+  // gutters the app keeps reading order (column by column, top to bottom),
+  // though the panes sit in the page in the order they were opened (layout()):
+  // CSS reading-flow lost its order now and then in Edge 158 (§23, P2). Going
+  // into a pane backwards, or out of the row, the browser's own Tab starts from
+  // an invisible mark (a pane's end, the row's start or end), so it lands where
+  // it would by itself: on editable text, an embed or a scroller alike.
   onPaneTab(event) {
     if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey || event.defaultPrevented) return;
     const active = document.activeElement;
-    if (!active || !this.panesEl.contains(active)) return;
     const items = this.readingItems();
-    const stops = items.flatMap((item) => item.stops);
-    if (!stops.length) return;
-    const back = event.shiftKey;
-    let at = stops.indexOf(active);
-    let target;
-    if (at >= 0) {
-      target = stops[at + (back ? -1 : 1)];
+    const at = items.findIndex((item) => item.el.contains(active));
+    if (at < 0) return;
+    const item = items[at];
+    if (event.shiftKey) {
+      // Back inside a pane: the browser's own, unless this is the pane's first stop.
+      if (!item.gutter && active !== this.firstStop(item.pane)) return;
+      this.tabTo(items[at - 1] || null, -1, event);
+    } else if (item.gutter) {
+      this.tabTo(items[at + 1] || null, 1, event);
     } else {
-      // Focus on something that isn't a stop itself (a pane's panel, a field
-      // focused by a click): count the stops before it, in reading order.
-      const index = items.findIndex((item) => item.el.contains(active));
-      at = 0;
-      items.forEach((item, i) => {
-        if (i < index) at += item.stops.length;
-        else if (i === index) at += item.stops.filter((stop) => stop.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING).length;
-      });
-      target = back ? stops[at - 1] : stops[at];
+      // Forward inside a pane: the browser's own. If that leaves the pane for
+      // somewhere reading order doesn't go, onTabLanded() puts it right.
+      this.tabbing = { from: item, next: items[at + 1] || null, until: performance.now() + 500 };
     }
-    if (target) {
-      event.preventDefault();
-      target.focus();
-      return;
-    }
-    // Off the end: from the row's last (or first) stop in the page, the
-    // browser's own Tab leaves the row. That stop's pane doesn't become active.
-    const inPage = [...stops].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-    this.handingOver = true;
-    (back ? inPage[0] : inPage.at(-1)).focus({ preventScroll: true });
-    setTimeout(() => { this.handingOver = false; }, 0);
   }
 
-  // The panes and gutters in reading order (their CSS `order`, see place()),
-  // each with what Tab stops at in it.
+  // Tab to `item` in reading order: a gutter is focused; a pane forwards at its
+  // first stop, backwards at its last (the browser's own Shift+Tab from the
+  // pane's end mark); none: out of the row (the browser's own Tab from the row's
+  // start or end mark).
+  tabTo(item, dir, event) {
+    if (item?.gutter) {
+      event.preventDefault();
+      item.el.focus();
+    } else if (item && dir > 0) {
+      const first = this.firstStop(item.pane);
+      if (first) {
+        event.preventDefault();
+        first.focus();
+      }
+    } else {
+      (item ? item.pane.tabEnd : dir > 0 ? this.tabMarks.end : this.tabMarks.start).focus({ preventScroll: true });
+    }
+  }
+
+  // Focus arriving in the row by the browser's own Tab: from outside, it goes to
+  // the first pane in reading order; out of a pane, to the next in reading order
+  // (or out of the row, after the last). Caught before the pane hears it, so the
+  // pane passed through doesn't become active.
+  onTabLanded(event) {
+    const tabbing = this.tabbing;
+    this.tabbing = null;
+    const target = event.target;
+    if (target.classList?.contains("pane-tab-mark")) return;
+    const fromOutside = event.relatedTarget && !this.panesEl.contains(event.relatedTarget) && this.lastTab && performance.now() - this.lastTab.at < 500;
+    let next;
+    if (tabbing && performance.now() < tabbing.until && !tabbing.from.el.contains(target)) {
+      next = tabbing.next;
+      if (next?.el.contains(target)) return;   // the browser went where reading order goes
+    } else if (fromOutside && this.lastTab.dir > 0) {
+      next = this.readingItems()[0];
+      if (!next || next.el.contains(target)) return;
+    } else {
+      return;
+    }
+    event.stopPropagation();
+    if (next?.gutter) next.el.focus();
+    else if (next) this.firstStop(next.pane)?.focus({ preventScroll: true });
+    else this.leaveRow();
+  }
+
+  // Past the last pane in reading order, when that pane isn't the last in the
+  // page: on to what follows the row, if anything there takes focus.
+  leaveRow() {
+    const after = [...document.querySelectorAll("button, a[href], input, select, textarea, [tabindex]")].find((el) =>
+      !this.panesEl.contains(el) && (this.panesEl.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+      && el.tabIndex >= 0 && !el.disabled && el.checkVisibility());
+    if (after) after.focus();
+    else document.activeElement?.blur();
+  }
+
+  // A pane's first Tab stop: the first button in its bar (its title isn't one).
+  firstStop(pane) {
+    return [...pane.bar.querySelectorAll("button, a[href], [tabindex]")]
+      .find((el) => el.tabIndex >= 0 && !el.disabled && el.checkVisibility()) || null;
+  }
+
+  // The panes and gutters in reading order (their CSS `order`, see place()).
   readingItems() {
-    const els = [...this.panes.map((pane) => pane.el), ...(this.gutters || []).map((gutter) => gutter.el)]
+    const gutters = new Set((this.gutters || []).map((gutter) => gutter.el));
+    return [...this.panes.map((pane) => pane.el), ...gutters]
       .filter((el) => el.checkVisibility({ visibilityProperty: true }))
-      .sort((a, b) => Number(a.style.order) - Number(b.style.order));
-    return els.map((el) => ({
-      el,
-      stops: el.classList.contains("gutter") ? [el] : [...el.querySelectorAll(TABBABLE)].filter(tabbable),
-    }));
+      .sort((a, b) => Number(a.style.order) - Number(b.style.order))
+      .map((el) => (gutters.has(el) ? { el, gutter: true } : { el, pane: this.panes.find((pane) => pane.el === el) }));
   }
 
   // --- saving and restoring the layout (see persist.js) ---

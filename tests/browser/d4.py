@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright
 
 scratch = Path(sys.argv[1])
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # probes.py
-from probes import CONTRAST, UNNAMED  # noqa: E402
+from probes import open_same_tabs, CONTRAST, UNNAMED  # noqa: E402
 import fixture_world  # noqa: E402
 
 BASE = "http://127.0.0.1:8765"
@@ -234,6 +234,7 @@ try:
         # --- another window follows ---
         other = context.new_page()
         other.goto(f"{BASE}/worlds/{world}")
+        open_same_tabs(page, other)   # a second window starts with the new-tab page (workspace-drag P3)
         other.wait_for_selector(".lx-spelling-text")
         other.locator(".tab", has_text="Testlang").locator("[role=tab]").click()
         other.wait_for_function("document.querySelector('.pane.is-active .lx-spelling-text')?.textContent === 'zubb'")
