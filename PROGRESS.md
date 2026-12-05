@@ -396,6 +396,7 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 ### Test times (updated 2026-11-11)
 - The fast tier (`pytest -m "not slow"`) takes 147 to 187 s (820 tests since §20's Phase 2; 162 s on 2026-11-13). It was 91 to 135 s when the testing policy was written.
 - The full tier takes about 2,000 s without `f6_limit`, which adds about 800 s.
+- **The phase budget (rule 9), changed 2026-12-05 at the user's word:** about **8 minutes** of tests at each phase's end (it was 5), since the fast tier alone takes about 290 s. Stop and ask before going past it, as before.
 
 ### Style of the codebase
 - Comments explain *why*, at about the density already present.
@@ -7552,3 +7553,102 @@ Written for Jose, 2026-11-22. Branch `workspace-drag`, from `master` at `05ed2fe
 **3. Not this job's, found by its checks:** `map1_open`'s four pixel cases and `keyboard`'s invisible sub-sense button fail on `master` too.
 
 **4. Your hand checks:** section 59 (and 47–49, 58 from earlier jobs, still yours).
+
+## 24. Planning views: the family tree and the hierarchy in the relations view (branch `planning-views`)
+
+Requested 2026-12-05 with a written brief, relayed from the project chat and approved by the user ("Planning views, job 1"). Branch `planning-views` from `master` at `0587882`; one commit per phase; merging is the user's call. **Interface only:** nothing suggests or writes story content. The only file format change is new optional keys in a saved tree's data (below); old worlds and documents load unchanged, and old trees and graphs draw exactly as before (`f6_oldtree`, against `master`, after each phase).
+
+> **Status (2026-12-05):** P1–P3 done; the full tier ran once with `f6_limit` (3,560 s, below). Not merged: merging is the user's call.
+
+### Steps
+| Step | Commit | Status |
+|---|---|---|
+| P1. Family layout (mode `family`) | `3a222e7` | done |
+| P2. Hierarchy layout (mode `hierarchy`) | `7bb3d3e` | done |
+| P3. Full tier, this section, checklist 60 | this commit | done |
+
+### Module → tests and Edge checks (added to §20's map)
+| Module | pytest | Edge checks | Speed scripts |
+|---|---|---|---|
+| `static/js/familylayout.js` (new, P1) | `test_planning` (`tests/js/familylayout_test.mjs`) | `p24_family` | `p24_speed` |
+| `static/js/hierarchylayout.js` (new, P2) | `test_planning` (`tests/js/hierarchylayout_test.mjs`) | `p24_hierarchy` | `p24_speed --hierarchy` |
+| `static/js/kinds/relations.js` (the two modes, their toolbars, lines, keys, Outline) | `test_shared_js`, `test_graph` | `p24_family`, `p24_hierarchy`, `f6_graph`, `f6_oldtree`, `f6_limit` (full tier), `d2regress`, `styles_extremes`, `pa2_context` | `p24_speed`, `f6_speed` |
+| `static/css/workspace.css` (`.rel-family-*`, `.rel-hierarchy-tools`, `.rel-node-leader`, `.rel-node-fold`, `.is-loop`) | | `p24_family`, `p24_hierarchy` (all six styles once each) | |
+| `app/doc_kinds.py` (`TreeData`'s new keys), `app/schema_upgrade.py` (`partner-of` for new worlds), `app/relations.py` (`date_positions`), `routes/api.py` (`/relations?dates=1`) | `test_planning` (new), `test_graph`, `test_relations`, `test_documents` | `p24_family` | |
+| `tests/synthetic_world.py` (`--family`, `--hierarchy`) | | builds the 500-card family and order `p24_speed` measures, on a copy (`keptfam`), never the kept world | |
+
+### As built
+**The saved tree's new keys** (`TreeData`, all optional, defaults draw an old tree as before): `mode` may be `family` or `hierarchy`; `family_parent`, `family_partner` (relation ids, "" = `parent-of` / `partner-of` or the type of that name); `family_up`, `family_down` (1–6, default 2); `outline_of` (`""`, `family`, `hierarchy`: the Outline lists that layout's cards first); `hierarchy_relation` ("" = `member-of`); `hierarchy_flip` (false); `hierarchy_collapsed` (card ids whose branch is folded). `depth` is untouched. The live view keeps the same settings in its tab state.
+
+**`partner-of`** is in `DEFAULT_RELATION_TYPES`, so only new worlds get it (two-way). A world without it sees "Add a “partner of” relation type" in the family toolbar: one click, an Undo toast, a dismiss button remembered per world in localStorage; never shown in an embed or when another partner relation is picked. No migration adds it.
+
+**P1, the family layout** (`familylayout.js`, pure, checked under Node):
+- Generations above by a walk up the pedigree (`family_up`), and below level by level (`family_down`). The centre row holds the centre card, its siblings (children of its parents), half-siblings, and partners alternating right then left by title or date.
+- **Half-siblings' other parents** stand on the parents' row, outside, next to the parent they share. Not in the brief: without them a half-sibling's line would hang from nothing.
+- Placement is by width: each unit (a person and their partners) is as wide as itself or its children; children hang from the couple's midpoint (from the single parent's, or from a short join under two parents who aren't partners).
+- Siblings are ordered by the first World date field with a placeable value (`GET /relations?dates=1`, `relations.date_positions`), else by title. Sibling-of cards with no recorded parent in common go under a bracket on the right.
+- A card reached twice is drawn once; the other relation is a dashed `extra` line. Only parent, partner and sibling lines are drawn, without labels. Filters still apply.
+- **Not drawn, on purpose:** aunts, uncles and cousins, and siblings' descendants (it would become the whole graph). Recentre on a card to see its branch.
+- Keys: Up to a parent, Down to a child (the nearest across), Left and Right along the row, Enter opens, Space recentres. The canvas's description says the keys for the layout in use.
+- The Outline (from Family): ancestors nested by parents, half-siblings' other parents, the centre row with partners, descendants nested by children; then the relation groups as before.
+- Cards are all one size here (no sizing by connections). "Save as tree…" suggests "*name* family".
+
+**P2, the hierarchy layout** (`hierarchylayout.js`, pure, checked under Node):
+- One one-way relation, read so that its reverse points down ("has member"); **Flip** (`hierarchy_flip`, not in the brief) turns it over for relations that read the other way ("owns", "parent of"). "Built from" lists one-way types only.
+- The centre card's chain upward (its first container by title, again to the top) in a column, and its whole subtree below, as a tidy tree: each card's slot as wide as itself or what's below it, a parent over the middle of its first and last child, kept inside its slot.
+- A card in several groups stands under the first by title **of those drawn above it** (so the tree stays connected), with dashed lines to the others.
+- Loops are found in the whole subtree, folded branches too: the closing line is dashed and marked (`is-loop`), the cards at its ends get a dashed ring, the summary says "a loop". The walk never goes round.
+- Folding: a badge on every card that holds others (its count; "+N" when folded) folds and unfolds it, keeping the card where it was on screen; Fold all / Unfold all. Folds are saved (`hierarchy_collapsed`) and cleared when the relation or Flip changes.
+- A **Leader**: a card-reference property keyed `leader` (a Faction's) shows under the card's title and in its spoken name; the layout leaves room for it and the badge.
+- Keys: Up to the card above, Down to the nearest below, Left and Right along the level; Space folds or unfolds (on a card that holds nothing it recentres), Right unfolds a folded card and Left folds an open one (otherwise they move), **Shift+Space recentres**, Enter opens.
+- The Outline (from Hierarchy): the chain from the top, then the centre and its members nested, with Leaders, loops and folded counts.
+
+**Shared:** the two layouts reuse the view's cards, canvas lines (`familyPath`), pan and zoom, culling, recentre on click, Save as tree, autosave, other windows following and filters. `PLANNED` marks the modes whose lines have their own shape and no labels.
+
+### Measured (headless Edge, `p24_speed` on the `keptfam` copy)
+| | Family (444 cards, 6 down) | Hierarchy (500 cards) | Tree (235–281 cards, 3 steps) |
+|---|---|---|---|
+| Layout and drawing | 39–46 ms | 54 ms | 182–187 ms |
+| Layout alone | 3.6–4.3 ms | 4.4 ms | |
+| Pan / zoom, per frame | 14.6–15.9 / 17.0 ms | 15.2 / 17.7 ms | 41–65 / 39–60 ms |
+| Recentre | 50 ms | 60 ms | |
+| Fold all / unfold all / one branch | | 35 / 38 / 48 ms | |
+
+### Tests in this job's phases (time against the budget)
+| Phase | Tests | Budget |
+|---|---|---|
+| P1 | about 4 min, plus the synthetic world rebuilt once (it had been cleared, 102 s); the fast tier waited on the budget answer | 5 min |
+| P2 | about 9 min, including the fast tier for P1 and P2 on `7bb3d3e` (1,378 passed, 292 s) | 8 min (from 2026-12-05) |
+| P3 | the full tier, below | — |
+
+### The full tier (2026-12-05)
+**Setup:** run once, in the background, on a fresh copy of the kept synthetic world (`synthetic-large-world-6e9b16`, with its manuscript and the 4,096 map), never the real data; the scratch server on 8765, an empty one on 8766 for `b3_lastworld`, the `keptfam` copy on 8767 for `p24_speed`. **`f6_limit` included** (graph code changed). Old drawings: `f6_oldtree` against `master` (`0587882`, a worktree) after each phase, the last on `7bb3d3e`: identical (nothing in the view changed after it). `s4_oldtimeline` and `s5_toolbar` not run: no timeline code changed. `cb_speed` and `cb5_speed` not run: they compare the card editor with the `master` before §22. `fidelity`, `rows`, `contrast_table`: reference tools, not checks.
+
+| Part | Time | Result |
+|---|---|---|
+| All of pytest, the slow ones included | 526 s | **1,384 passed** |
+| 65 Edge checks (every check but `f6_limit`) | 1,506 s | 60 passed first time; 5 stopped (below) |
+| `f6_limit` | 756 s | 46 of 46 |
+| 22 speed scripts (`p24_speed` among them) | 753 s | 21 ran; `m4_perf` stopped (below) |
+| **Total** | **3,560 s** | |
+
+**What stopped (5 checks and `m4_perf`), rerun once each (about 6 min, plus 3 runs against `master`):**
+- **`cb6_cards`** (the sticky title's click back to the top): 28 of 28 on the rerun. The same case flaked in §23.
+- **`f2_filters`** (typing to results on screen, 660 ms against its limit): the same on the rerun (40 of 41) and **on `master`** (625 ms): not this job's.
+- **`map1_open`**: the four pixel cases and the 1,500 ms opening (1,577, then 1,816 ms) fail the same **on `master`** (1,837 ms): not this job's. The four pixel cases were already noted in §23.
+- **`map3_water`** (one hillshade brightness case): it failed twice on the branch. It then passed twice on `master` and once more on the branch, with no map code changed in this job. **A flake**, most likely from the extra servers running during the tier.
+- **`m2_crash`**: my setup's fault. It runs its own server on port 8767, where the `keptfam` server was still running, so "the server killed" never happened. With that server stopped: 8 of 8. **Keep port 8767 free during a full tier** (run `p24_speed` with another `--port`).
+- **`m4_perf`**: also my setup's fault. I gave it the wrong folder (it takes the scratch copy's root); with the right one it ran: Ctrl+K median 91 ms, "Written in chapters" 26.1 ms.
+
+**Reference times now** (2026-12-05, this machine): the fast tier 292 s (1,378 tests); the full tier 3,560 s with `f6_limit` (pytest 526 s, `f6_limit` 756 s).
+
+### Hand checks
+Section 60 of `docs/manual-test-checklist.md`, 60.1 to 60.17.
+
+### Left for later
+- Aunts, uncles, cousins and siblings' descendants in the family layout (a "wider family" option).
+- Choosing which of a card's several groups it stands under (now the first by title).
+- A family layout reading more than one parent relation at once (for example "mother of" and "father of").
+- Dragging cards in the two layouts only lasts until the next redraw, as in the tree.
+- Folds are kept by card id across recentring; a fold made around one centre still applies when that card shows under another.
+

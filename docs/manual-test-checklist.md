@@ -1405,3 +1405,30 @@ A scratch world (a copy, never your own): three or four cards (one with long tex
 - [ ] **59.23** Open the world in a new tab while a window is open: it starts with the new-tab page.
 - [ ] **59.24** With a screen reader: moving a pane to another window reads "Moved *name* to window 2." in the window you're in. Note in which order browse mode reads the panes after moving some (the order they were opened is a known limit).
 - [ ] **59.25** Only one menu appears for each right-click and Menu key on the new menu items (tab and pane menus).
+
+## 60. Planning views: the family tree and the hierarchy in the relations view (§24)
+
+Do these on a copy of a world, never the real data. Use a world with a few generations of "parent of" and "partner of", and a few groups linked by "member of" (a Faction with its Leader filled in).
+
+**The family tree**
+- [ ] **60.1** Open "Show relations" on a person and press Family. You should see parents and grandparents in rows above, siblings and partners beside, and children and grandchildren below. Each couple sits side by side, with their children's line starting from the middle of the couple.
+- [ ] **60.2** Siblings with World dates go from left (elder) to right (younger). Siblings without dates go in title order.
+- [ ] **60.3** A card reached two ways (for example, cousins who married) appears once. The second link is a dashed line.
+- [ ] **60.4** Change the Parent and Partner pickers to other relations. Then change Generations up and down (1 to 6). Each change redraws straight away, and the depth control stays hidden.
+- [ ] **60.5** In an old world with no "partner of" type, the toolbar offers to add one. Add it, then Undo from the toast. The type comes back and goes away again. Dismiss the offer: it stays gone after a reload.
+- [ ] **60.6** Keys: Up goes to a parent, Down to a child, Left and Right move along the row, and Enter opens the card. A click recentres on that card.
+- [ ] **60.7** Use "Save as tree…", then open the tree in a second window. Change the generations in the first window: the second follows, and the tree reopens as you left it.
+- [ ] **60.8** Switch to Outline: the family is listed first (ancestors, centre row, descendants) as nested lists. With a screen reader, the generations read in order.
+
+**The hierarchy**
+- [ ] **60.9** Centre on a group and press Hierarchy. You should see the groups it belongs to in a column above it, and its members below, top down. Each group sits centred over its members.
+- [ ] **60.10** A Faction's Leader shows under its name on the card.
+- [ ] **60.11** A card in two groups stands under the first by title, with a dashed line to the other. Make a loop (a group "member of" one of its own members): the summary says "a loop", and both cards get a dashed ring. Nothing hangs.
+- [ ] **60.12** Click the count badge on a card: its branch folds, the badge reads "+N", and the card stays where it was on screen. Click again to unfold it. Fold all and Unfold all behave the same way.
+- [ ] **60.13** Keys: Space folds and unfolds. Right unfolds a folded card, and Left folds an open one; otherwise they move along the row. Up and Down move between levels, Shift+Space recentres, and Enter opens the card.
+- [ ] **60.14** "Built from" lists only one-way relations. Flip reads the relation the other way round, for example "owns" or "parent of".
+- [ ] **60.15** Save as tree: the folds are kept, another window follows, and the Outline lists the chain above and the tree below, with folded branches and their counts.
+
+**Both**
+- [ ] **60.16** Check the toolbar, badges, Leader lines and dashed lines in each style you use, at 100% and 150% Windows scaling. Everything should be readable and nothing should overlap.
+- [ ] **60.17** Old relation trees and graphs open exactly as before.
