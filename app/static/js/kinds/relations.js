@@ -9,6 +9,11 @@
 //            Selecting a card lights its relations and their labels.
 //   Outline  the same relations as text, grouped by type: quick to scan, and the
 //            way to read them with a screen reader.
+//   Family   (§24) centred on one card: its ancestors in rows above, its siblings
+//            and partners beside it, its descendants in rows below, from the
+//            relations picked as parent and as partner (familylayout.js). Only
+//            those lines show, and sibling brackets. The Outline then lists the
+//            same generations as nested lists (`outlineOf`).
 //
 // Graph and Outline also show (F6): how connected each card is (node size grows
 // with its connections, "Most connected"), the cards with no relations (a tray at
@@ -36,6 +41,7 @@
 // Dragging cards around only lasts until the layout is redrawn; keeping
 // positions is the canvas's job.
 import { api, readsWith, urls } from "../api.js";
+import { familyLayout, familyLineIds, familyPath } from "../familylayout.js";
 import { forceLayout, forceSteps } from "../graphlayout.js";
 import { SpatialGrid } from "../spatialgrid.js";
 import { WorkerPool } from "../workerpool.js";
@@ -74,6 +80,11 @@ const DRAW_ITEMS = 25000;
 // the layout itself never freezes the tab; a smaller one runs at once. At once,
 // on the synthetic world's densest lines: 100 cards 0.12 s, 200 0.5 s, 350 1.25 s.
 const SLICE_FROM = 100;
+const MODES = ["tree", "graph", "outline", "family"];
+const CENTRED = ["tree", "family"];   // layouts drawn around a centre card: they need one
+const GENERATIONS = [1, 2, 3, 4, 5, 6];
+const PARTNER_TYPE = { id: "partner-of", label: "partner of", inverse: "", symmetric: true };
+const offerKey = (worldId) => `worldbuilder:partner-offer-dismissed:${worldId}`;
 
 // One pool for every relations view: a layout at a time per view, two at most.
 let layoutPool = null;
@@ -124,7 +135,7 @@ function componentsOf(ids, edges) {
 // with it on; a tree saved before F6 has no such key and stays as it was (off).
 function settings(saved = {}, focus = "", { sizeDefault = true } = {}) {
   return {
-    mode: ["tree", "graph", "outline"].includes(saved.mode) ? saved.mode : focus ? "tree" : "graph",
+    mode: MODES.includes(saved.mode) ? saved.mode : focus ? "tree" : "graph",
     focus: typeof saved.focus === "string" ? saved.focus : focus,
     depth: [1, 2, 3].includes(saved.depth) ? saved.depth : 2,
     hiddenRelations: Array.isArray(saved.hiddenRelations) ? saved.hiddenRelations : [],
@@ -136,6 +147,13 @@ function settings(saved = {}, focus = "", { sizeDefault = true } = {}) {
     group: typeof saved.group === "string" ? saved.group : "",
     tags: Array.isArray(saved.tags) ? saved.tags.filter((t) => typeof t === "string") : [],
     scopeFilter: typeof saved.scopeFilter === "string" ? saved.scopeFilter : "",
+    // The family layout (§24): which relations read as parent and partner ("" =
+    // parent-of and partner-of, or the types named so), and how many generations.
+    familyParent: typeof saved.familyParent === "string" ? saved.familyParent : "",
+    familyPartner: typeof saved.familyPartner === "string" ? saved.familyPartner : "",
+    familyUp: GENERATIONS.includes(saved.familyUp) ? saved.familyUp : 2,
+    familyDown: GENERATIONS.includes(saved.familyDown) ? saved.familyDown : 2,
+    outlineOf: ["family"].includes(saved.outlineOf) ? saved.outlineOf : "",
   };
 }
 
@@ -149,6 +167,8 @@ export function fromTreeData(data = {}) {
       ...data, hiddenRelations: data.hidden_relations, hiddenTypes: data.hidden_types,
       sizeByDegree: data.size_by_degree ?? undefined, showIsolated: data.show_isolated, mentions: data.mentions,
       group: data.group, tags: data.tags, scopeFilter: data.scope_filter,
+      familyParent: data.family_parent, familyPartner: data.family_partner, familyUp: data.family_up, familyDown: data.family_down,
+      outlineOf: data.outline_of,
     }, "", { sizeDefault: false }),
     view: viewOf(data),
   };
@@ -169,6 +189,11 @@ export function toTreeData(snapshot) {
     group: snapshot.group,
     tags: snapshot.tags,
     scope_filter: snapshot.scopeFilter,
+    family_parent: snapshot.familyParent,
+    family_partner: snapshot.familyPartner,
+    family_up: snapshot.familyUp,
+    family_down: snapshot.familyDown,
+    outline_of: snapshot.outlineOf,
   };
 }
 
@@ -363,7 +388,8 @@ export class RelationsView {
       button.addEventListener("click", () => this.setMode(mode));
       return button;
     };
-    this.modeButtons = [modeButton("tree", "Tree", "tree"), modeButton("graph", "Graph", "globe"), modeButton("outline", "Outline", "file")];
+    this.modeButtons = [modeButton("tree", "Tree", "tree"), modeButton("graph", "Graph", "globe"), modeButton("family", "Family", "users"),
+      modeButton("outline", "Outline", "file")];
 
     this.centre = h("div", { class: "rel-centre" });
     this.depth = h("select", { class: "link-input rel-depth", "aria-label": "Steps out from the centre card" },
@@ -387,6 +413,7 @@ export class RelationsView {
     fit.addEventListener("click", () => this.fit());  // everything, even with a group chosen
     this.zoomLabel = h("span", { class: "rel-zoom-label", "aria-hidden": "true" }, "100%");
     this.zoomTools = h("div", { class: "rel-zoom", role: "group", "aria-label": "Zoom" }, zoomOut, this.zoomLabel, zoomIn, fit);
+    this.buildFamilyTools();
 
     // The live view can be kept as a named relation tree (kinds/tree.js).
     let saveAs = null;
@@ -414,7 +441,7 @@ export class RelationsView {
 
     this.toolbar = h("div", { class: "rel-toolbar" },
       h("div", { class: "rel-modes", role: "group", "aria-label": "Layout" }, this.modeButtons),
-      this.centre, this.depth, this.filterButton, saveAs, this.extras,
+      this.centre, this.depth, this.familyTools, this.filterButton, saveAs, this.extras,
       h("span", { class: "rel-spacer" }),
       this.zoomTools);
     this.summary = h("p", { class: "rel-summary" });
@@ -438,8 +465,100 @@ export class RelationsView {
     this.bindCanvas();
   }
 
+  // The family layout's own controls: which relations read as parent and as
+  // partner, generations up and down, and (in a world with no "partner of" type)
+  // an offer to add one.
+  buildFamilyTools() {
+    const picker = (label, key, title) => {
+      const select = h("select", { class: "link-input rel-pick-select", "aria-label": title });
+      select.addEventListener("change", () => this.setFamily(key, select.value));
+      return [h("label", { class: "rel-pick" }, h("span", { class: "rel-pick-label", "aria-hidden": "true" }, label), select), select];
+    };
+    const [parentPick, parentSelect] = picker("Parent", "familyParent", "Relation read as parent");
+    const [partnerPick, partnerSelect] = picker("Partner", "familyPartner", "Relation read as partner");
+    this.parentSelect = parentSelect;
+    this.partnerSelect = partnerSelect;
+    const count = (key, word, title) => {
+      const select = h("select", { class: "link-input rel-depth", "aria-label": title },
+        GENERATIONS.map((n) => h("option", { value: String(n) }, `${n} ${word}`)));
+      select.addEventListener("change", () => this.setFamily(key, Number(select.value)));
+      return select;
+    };
+    this.upSelect = count("familyUp", "up", "Generations up");
+    this.downSelect = count("familyDown", "down", "Generations down");
+    this.offerButton = h("button", { type: "button", class: "button ghost small rel-offer" }, icon("plus", "icon small"), "Add a “partner of” relation type");
+    this.offerButton.addEventListener("click", () => this.addPartnerType());
+    const dismiss = iconButton("x", "Don't offer the “partner of” relation type again", { class: "icon-button small rel-offer-dismiss" });
+    dismiss.addEventListener("click", () => {
+      localStorage.setItem(offerKey(this.ctx.store.worldId), "1");
+      const hadFocus = this.offer.contains(document.activeElement);
+      this.renderToolbar();
+      if (hadFocus) this.partnerSelect.focus();
+      announce("The offer is gone. Relation types can still be added on the Relation types page.");
+    });
+    this.offer = h("span", { class: "rel-offer-group", role: "group", "aria-label": "Partner relation type" }, this.offerButton, dismiss);
+    this.familyTools = h("div", { class: "rel-family-tools", role: "group", "aria-label": "Family layout" },
+      parentPick, partnerPick, this.upSelect, this.downSelect, this.offer);
+  }
+
+  // The relations the family layout reads, as type ids: the ones picked, or else
+  // parent-of and partner-of (or a type named "parent of" / "partner of").
+  familyTypes() {
+    const types = [...this.types.values()];
+    const resolve = (picked, id, label) => picked
+      || (types.find((t) => t.id === id) || types.find((t) => t.label.toLowerCase() === label))?.id || id;
+    return {
+      parent: resolve(this.state.familyParent, "parent-of", "parent of"),
+      partner: resolve(this.state.familyPartner, "partner-of", "partner of"),
+    };
+  }
+
+  setFamily(key, value) {
+    this.state[key] = value;
+    this.save();
+    this.render();
+    const said = {
+      familyParent: () => `Parents read from “${this.typeOf({ type: value }).label}”.`,
+      familyPartner: () => `Partners read from “${this.typeOf({ type: value }).label}”.`,
+      familyUp: () => `${plural(value, "generation")} up.`,
+      familyDown: () => `${plural(value, "generation")} down.`,
+    }[key]();
+    announce(`${said} ${this.summary.textContent}`);
+  }
+
+  // The family layout's offer: add "partner of" to this world's relation types.
+  // One click, with Undo (which puts the list back as it was).
+  async addPartnerType() {
+    const { store } = this.ctx;
+    const url = `${urls.world(store.worldId)}/relation-types`;
+    const before = (store.world?.relation_types || []).map((t) => ({ ...t }));
+    try {
+      await this.api.put(url, [...before, { label: PARTNER_TYPE.label, inverse: "", symmetric: true }]);
+      await store.refreshWorld();
+    } catch (error) {
+      this.ctx.notify(`Couldn't add the relation type. ${error.message}`);
+      return;
+    }
+    const hadFocus = this.offer.contains(document.activeElement);
+    this.load();
+    if (hadFocus) this.partnerSelect.focus();
+    this.ctx.notify("Added the “partner of” relation type.", {
+      action: "Undo",
+      run: async () => {
+        try {
+          await this.api.put(url, before);
+          await store.refreshWorld();
+          this.load();
+        } catch (error) {
+          this.ctx.notify(`Couldn't undo. ${error.message}`);
+        }
+      },
+    });
+  }
+
   suggestedName() {
     const focus = this.state.focus && this.doc(this.state.focus)?.title;
+    if (focus && this.state.mode === "family") return `${focus} family`;
     return focus ? `${focus} relations` : `${this.ctx.store.world?.name || "World"} relations`;
   }
 
@@ -449,10 +568,12 @@ export class RelationsView {
     clearTimeout(this.loadTimer);
     const world = urls.world(this.ctx.store.worldId);
     const { mentions, scopeFilter } = this.state;
+    // The family layout orders siblings by their World dates, which come along.
+    const query = [mentions ? "mentions=1" : "", this.wantsDates() ? "dates=1" : ""].filter(Boolean).join("&");
     try {
       // The mentions layer and a saved filter's cards come with the relations.
       const [data, scope] = await Promise.all([
-        this.api.get(`${world}/relations${mentions ? "?mentions=1" : ""}`),
+        this.api.get(`${world}/relations${query ? `?${query}` : ""}`),
         // A saved filter the store no longer lists is gone: not asked for, flagged.
         scopeFilter && this.ctx.store.getDoc("filter", scopeFilter)
           ? this.api.get(`${world}/documents/${encodeURIComponent(scopeFilter)}/results`).catch((error) => {
@@ -497,7 +618,13 @@ export class RelationsView {
     this.state = settings(snapshot);
     this.view = viewOf(snapshot);
     this.layoutKey = undefined;  // redraw as on first load: use the saved view, don't refit
-    this.render();
+    if (this.wantsDates() && this.data && !this.data.dates) this.load();
+    else this.render();
+  }
+
+  // The family layout (or its Outline) needs the cards' World dates.
+  wantsDates() {
+    return this.state.mode === "family" || (this.state.mode === "outline" && this.state.outlineOf === "family");
   }
 
   get types() {
@@ -591,18 +718,28 @@ export class RelationsView {
     this.stopJob();
     this.onlyGroup = null;
     if (this.state.focus && !this.doc(this.state.focus)) this.state.focus = "";  // deleted meanwhile
-    if (!this.state.focus && this.state.mode === "tree") this.state.mode = "graph";
+    if (!this.state.focus && CENTRED.includes(this.state.mode)) this.state.mode = "graph";
 
     const edges = this.visibleEdges();
     const { mode, focus, depth } = this.state;
     this.root.classList.toggle("is-graph", mode === "graph");
     this.root.classList.toggle("is-tree", mode === "tree");
+    this.root.classList.toggle("is-family", mode === "family");
 
     let ids;
     let shownEdges = edges;
     let mentionEdges = [];
     this.whole = !(focus && mode !== "graph");  // the whole world (graph, or outline with no centre)
-    if (!this.whole) {
+    // The family layout, drawn or listed in the Outline.
+    this.family = focus && (mode === "family" || (mode === "outline" && this.state.outlineOf === "family")) ? this.familyOf(focus, edges) : null;
+    if (mode === "family") {
+      ids = this.family.ids;
+      const drawn = new Set(ids);
+      const { parent, partner } = this.familyTypes();
+      const kinds = new Set([parent, partner, "sibling-of"]);
+      shownEdges = edges.filter((e) => kinds.has(e.type) && drawn.has(e.source) && drawn.has(e.target));
+      this.layout = this.family.positions;
+    } else if (!this.whole) {
       const tree = treeLayout(focus, edges, depth, (e) => this.typeOf(e), (id) => this.title(id));
       ids = [...tree.keys()];
       const inTree = new Set(ids);
@@ -630,6 +767,12 @@ export class RelationsView {
 
     if (!(this.data.edges || []).length && !mentionEdges.length && !tray.length) {
       this.showMessage("No relationships yet. Add one with “Add link” at the bottom of a card, or fill in a card-link property such as Located in.");
+      return;
+    }
+    if (focus && ids.length === 1 && mode === "family") {
+      const { parent, partner } = this.familyTypes();
+      this.showMessage(`${this.title(focus)} has no “${this.typeOf({ type: parent }).label}”, “${this.typeOf({ type: partner }).label}” or sibling relations`
+        + `${this.filtersActive() ? " with these filters" : " yet"}. The relations read as parent and partner can be changed in the toolbar.`, { clear: this.filtersActive() });
       return;
     }
     if (focus && ids.length === 1 && mode !== "graph") {
@@ -683,7 +826,8 @@ export class RelationsView {
     }
     this.limitShown = null;
 
-    const layoutKey = JSON.stringify([mode, mode === "graph" ? "" : focus, depth, this.state.hiddenRelations, this.state.hiddenTypes, this.state.fields,
+    const layoutKey = JSON.stringify([mode, mode === "graph" ? "" : focus, ...(mode === "family" ? [this.familyTypes(), this.state.familyUp, this.state.familyDown] : []),
+      depth, this.state.hiddenRelations, this.state.hiddenTypes, this.state.fields,
       ...(this.state.tags.length || this.state.scopeFilter || this.state.mentions || this.state.sizeByDegree || this.onlyGroup
         ? [this.state.tags, this.state.scopeFilter, this.state.mentions, this.state.sizeByDegree, ...(this.onlyGroup ? [this.onlyGroup.key] : [])] : [])]);
     if (mode === "graph") {
@@ -750,6 +894,20 @@ export class RelationsView {
     this.message.hidden = false;
   }
 
+  // The family layout around a card, from the relations in view. Cards' widths
+  // are the estimate (never the measured size), so the same cards always land in
+  // the same places.
+  familyOf(focus, edges) {
+    const { parent, partner } = this.familyTypes();
+    const dates = this.data?.dates || {};
+    return familyLayout({
+      focus, edges, parentType: parent, partnerType: partner, siblingType: "sibling-of",
+      up: this.state.familyUp, down: this.state.familyDown,
+      titleOf: (id) => this.title(id), dateOf: (id) => dates[id],
+      widthOf: (id) => Math.min(210, 46 + Math.min(this.title(id).length, 26) * 7.4),
+    });
+  }
+
   // How big a drawing is: the elements drawNodes and drawEdges make for these
   // cards and lines (a card 5, or 7 hidden from readers; a line 3, or 4 with an
   // arrowhead), the measure the browser's time follows; and the cards and lines,
@@ -758,6 +916,9 @@ export class RelationsView {
     const drawn = new Set(ids);
     let items = 0;
     for (const id of ids) items += this.doc(id)?.visible === false ? 7 : 5;
+    if (this.state.mode === "family" && this.family) {
+      return { items: items + this.family.lines.length * 3, cards: ids.length, lines: this.family.lines.length };
+    }
     let lines = 0;
     for (const edge of edges) {
       if (!drawn.has(edge.source) || !drawn.has(edge.target)) continue;
@@ -965,9 +1126,10 @@ export class RelationsView {
       button.setAttribute("aria-pressed", String(on));
       button.classList.toggle("is-on", on);
     }
-    const tree = this.modeButtons[0];
-    tree.disabled = !focus;
-    tree.title = focus ? "" : "Select a card first, then switch to Tree";
+    for (const button of this.modeButtons.filter((b) => CENTRED.includes(b.dataset.mode))) {
+      button.disabled = !focus;
+      button.title = focus ? "" : `Select a card first, then switch to ${button.textContent}`;
+    }
 
     if (focus) {
       const doc = this.doc(focus);
@@ -986,14 +1148,53 @@ export class RelationsView {
       this.centre.replaceChildren(h("span", { class: "rel-centre-label" }, "Whole world"));
     }
     this.depth.value = String(depth);
-    this.depth.hidden = !focus || mode === "graph";
+    this.depth.hidden = !focus || mode === "graph" || mode === "family";
+    this.renderFamilyTools();
     this.filterButton.classList.toggle("has-filter", this.filtersActive());
     this.filterButton.setAttribute("aria-label", this.filtersActive() ? "Filter relations (filters on)" : "Filter relations");
+  }
+
+  renderFamilyTools() {
+    const on = this.state.mode === "family" && Boolean(this.state.focus);
+    this.familyTools.hidden = !on;
+    if (!on) return;
+    const types = [...this.types.values()];
+    const { parent, partner } = this.familyTypes();
+    const fill = (select, list, value) => {
+      const options = list.map((t) => h("option", { value: t.id }, t.label));
+      if (!list.some((t) => t.id === value)) options.unshift(h("option", { value }, `${this.typeOf({ type: value }).label} (not in this world)`));
+      select.replaceChildren(...options);
+      select.value = value;
+    };
+    // Parents read one way; partners both ways.
+    fill(this.parentSelect, types.filter((t) => !t.symmetric), parent);
+    fill(this.partnerSelect, types.filter((t) => t.symmetric), partner);
+    this.upSelect.value = String(this.state.familyUp);
+    this.downSelect.value = String(this.state.familyDown);
+    // Offered when the partner relation isn't one of the world's types (it may
+    // still be in use as a one-off relation, left from a type that was removed).
+    const missing = !types.some((t) => t.id === partner && t.registered !== false) && !this.state.familyPartner;
+    this.offer.hidden = !missing || this.embed || localStorage.getItem(offerKey(this.ctx.store.worldId)) === "1";
   }
 
   renderSummary(ids, edges) {
     const { mode, focus, depth } = this.state;
     const parts = [];
+    if (mode === "family" && this.family) {
+      const { up, down, lines } = this.family;
+      const extra = lines.filter((l) => l.kind === "extra").length;
+      parts.push(`${plural(ids.length - 1, "card")} around the centre card, ${plural(up, "generation")} up and ${down} down`);
+      parts.push(plural(edges.length, "family relation"));
+      if (extra) parts.push(`${extra} dashed: ${extra === 1 ? "a card" : "cards"} reached more than one way`);
+      const children = [parts.join(" · ")];
+      if (this.filtersActive()) {
+        const clear = h("button", { type: "button", class: "link-button" }, "Clear");
+        clear.addEventListener("click", () => this.clearFilters());
+        children.push(" · Filtered · ", clear);
+      }
+      this.summary.replaceChildren(...children);
+      return;
+    }
     const mentions = edges.filter((e) => e.kind === "mention").length;
     if (focus && mode !== "graph") parts.push(`${plural(ids.length - 1, "card")} within ${plural(depth, "step")}`);
     else parts.push(plural(ids.length, "card"));
@@ -1047,7 +1248,8 @@ export class RelationsView {
     this.nodeScale = new Map();
     for (const id of ids) {
       const d = this.stats?.degree.get(id);
-      const scale = this.state.sizeByDegree && !this.trayIds.has(id) && d ? scaleFor(d.links) : 1;
+      // (Not in the family layout: its rows line cards up by generation, all one size.)
+      const scale = this.state.sizeByDegree && !this.trayIds.has(id) && d && this.state.mode !== "family" ? scaleFor(d.links) : 1;
       // As the page gets it (--node-scale, three decimals): line ends and fitting use the same number.
       if (scale !== 1) this.nodeScale.set(id, Number(scale.toFixed(3)));
     }
@@ -1187,10 +1389,19 @@ export class RelationsView {
     const doc = this.doc(id);
     const type = this.ctx.store.cardType(doc?.type);
     const d = this.stats?.degree.get(id);
-    const name = `${doc?.title || "Missing card"}, ${type?.name || "card"}${id === this.state.focus ? ", centre" : ""}.`;
+    const where = this.state.mode === "family" && id !== this.state.focus ? this.generationText(id) : "";
+    const name = `${doc?.title || "Missing card"}, ${type?.name || "card"}${id === this.state.focus ? ", centre" : ""}${where ? `, ${where}` : ""}.`;
     if (this.trayIds.has(id)) return `${name} No relations${this.state.mentions ? " or mentions" : ""}.`;
     const mentions = this.state.mentions && d ? ` ${mentionText(d.text, d.tag)}.` : "";
     return `${name} ${plural(this.relationCounts?.get(id) || 0, "relation")}.${mentions}`;
+  }
+
+  // Where a card stands in the family layout, in words.
+  generationText(id) {
+    const g = this.layout.get(id)?.gen ?? 0;
+    const names = { "-1": "parents' generation", "-2": "grandparents' generation", 1: "children's generation", 2: "grandchildren's generation" };
+    if (names[g]) return names[g];
+    return g ? `${plural(Math.abs(g), "generation")} ${g < 0 ? "up" : "down"}` : "centre row";
   }
 
   // Lines between cards, with an arrowhead for one-way relations and a label
@@ -1207,6 +1418,10 @@ export class RelationsView {
     this.edgeItems = [];
     this.edgesOf = new Map();  // card id -> the lines that end at it
     this.edgeGrid = new SpatialGrid(EDGE_CELL);
+    if (this.state.mode === "family" && this.family) {
+      this.drawFamilyLines();
+      return;
+    }
     const labels = [];
     const tree = this.state.mode === "tree";
     for (const edge of this.shownEdges) {
@@ -1235,10 +1450,62 @@ export class RelationsView {
     this.paintSoon();
   }
 
+  // The family layout's lines (familylayout.js): partners joined side by side,
+  // children's lines from their couple, sibling brackets, and dashed lines for
+  // relations the shape doesn't show. No labels: the shape says what each is.
+  drawFamilyLines() {
+    const { parent, partner } = this.familyTypes();
+    for (const line of this.family.lines) {
+      const ids = familyLineIds(line);
+      const type = line.kind === "descent" ? parent : line.kind === "bracket" ? "sibling-of" : line.kind === "extra" ? line.type : partner;
+      const item = {
+        edge: { source: ids[0], target: ids.at(-1), type }, ids, family: line, index: this.edgeItems.length,
+        mention: false, field: false, extra: line.kind === "extra", arrowed: false, text: this.typeOf({ type }).label,
+        fan: 0, lit: false, dimmed: false, label: null,
+      };
+      this.shapeEdge(item);
+      this.edgeItems.push(item);
+      for (const id of new Set(ids)) {
+        if (!this.edgesOf.has(id)) this.edgesOf.set(id, []);
+        this.edgesOf.get(id).push(item);
+      }
+    }
+    this.labelLayer.replaceChildren();
+    this.readInk();
+    this.paintSoon();
+  }
+
+  // A family line's shape, from where its cards are and how big.
+  shapeFamily(item) {
+    const half = (id) => {
+      const box = this.boxOf(id);
+      return { w: box.w / 2 + 4, h: box.h / 2 + 4 };
+    };
+    const { d, points } = familyPath(item.family, (id) => this.layout.get(id), half);
+    item.d = d;
+    item.straight = null;
+    item.arrow = "";
+    item.tip = null;
+    item.path = null;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [x, y] of points) {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+    item.mid = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+    this.edgeGrid.insert(item.index, minX - 2, minY - 2, maxX - minX + 4, maxY - minY + 4);
+  }
+
   // One line's shape, from where its two cards are and how big: the path (as its
   // SVG element had it), the arrowhead, where the label sits, and the box that
   // holds it all (for finding the lines in view).
   shapeEdge(item) {
+    if (item.family) {
+      this.shapeFamily(item);
+      return;
+    }
     const { edge } = item;
     const a = this.layout.get(edge.source);
     const b = this.layout.get(edge.target);
@@ -1402,7 +1669,7 @@ export class RelationsView {
     for (const index of this.edgeGrid.queryRect(left, top, right - left, bottom - top)) {
       const item = this.edgeItems[index];
       const tone = item.dimmed || (this.hasLit && !item.lit) ? 0 : item.lit ? 2 : 1;
-      const dash = item.mention ? 2 : item.field ? 1 : 0;
+      const dash = item.mention ? 2 : item.field || item.extra ? 1 : 0;
       const key = tone * 8 + (item.lit ? 4 : 0) + dash;
       let look = looks.get(key);
       if (!look) {
@@ -1446,7 +1713,8 @@ export class RelationsView {
   // label with where it sits.
   edgeSummary() {
     return (this.edgeItems || []).map((item) => ({
-      classes: `rel-edge${item.field ? " is-field" : ""}${item.mention ? " is-mention" : ""}${item.lit ? " is-lit" : ""}${item.dimmed ? " is-dimmed" : ""}`,
+      classes: `rel-edge${item.field ? " is-field" : ""}${item.mention ? " is-mention" : ""}${item.extra ? " is-extra" : ""}${item.lit ? " is-lit" : ""}${item.dimmed ? " is-dimmed" : ""}`,
+      ...(item.family ? { kind: item.family.kind } : {}),
       d: item.arrow ? `${item.d} ${item.arrow}` : item.d,
       arrow: Boolean(item.arrow), label: item.text, left: `${item.mid.x}px`, top: `${item.mid.y}px`,
     }));
@@ -1519,11 +1787,17 @@ export class RelationsView {
     const graph = this.state.mode === "graph";
     const lit = new Set([graph ? this.state.focus : "", this.hover].filter(Boolean));
     const near = new Set();
+    const family = this.state.mode === "family";
     for (const item of this.edgeItems || []) {
-      const on = lit.has(item.edge.source) || lit.has(item.edge.target);
-      if (on) near.add(item.edge.source).add(item.edge.target);
+      // A family line belongs to every card it joins (a couple and their child).
+      const on = item.ids ? item.ids.some((id) => lit.has(id)) : lit.has(item.edge.source) || lit.has(item.edge.target);
+      if (on) {
+        if (item.ids) for (const id of item.ids) near.add(id);
+        else near.add(item.edge.source).add(item.edge.target);
+      }
       if (on === item.lit && (item.label || !on || !graph)) continue;
       item.lit = on;
+      if (family) continue;  // no labels: the shape says what each line is
       if (!graph || on) {
         const label = this.labelFor(item);
         if (!label.isConnected) this.labelLayer.insertBefore(label, this.trayLabel?.isConnected ? this.trayLabel : null);
@@ -1562,7 +1836,8 @@ export class RelationsView {
       return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || a.localeCompare(b);
     });
     const byTitle = (a, b) => this.title(a.source).localeCompare(this.title(b.source)) || this.title(a.target).localeCompare(this.title(b.target));
-    this.outline.replaceChildren(...sorted.map(([typeId, list]) => {
+    const familyList = this.family ? [this.familyOutline(ref)] : [];
+    this.outline.replaceChildren(...familyList, ...sorted.map(([typeId, list]) => {
       const type = this.typeOf({ type: typeId });
       const note = type.symmetric ? "two-way" : type.inverse ? `reverse: ${type.inverse}` : "";
       return h("section", { class: "rel-outline-group" },
@@ -1571,6 +1846,30 @@ export class RelationsView {
           h("li", {}, ref(edge.source), h("span", { class: "relation" }, type.label), ref(edge.target),
             edge.origin === "field" ? h("span", { class: "rel-outline-note" }, "from a property") : null))));
     }), ...(this.whole ? this.outlineExtras(ref) : [this.outlineWorldNote()]));
+  }
+
+  // The family layout as text: ancestors (each card's parents nested under it),
+  // the centre row with partners, and descendants (each card's children nested
+  // under it), so the generations can be read in order with a screen reader.
+  familyOutline(ref) {
+    const { outline, up, down } = this.family;
+    const withPartners = (id, partners) => [ref(id), ...(partners.length
+      ? [h("span", { class: "relation" }, partners.length === 1 ? "with" : "with partners"), ...partners.map(ref)] : [])];
+    const ancestors = (list, of) => h("ul", { class: "rel-family-list", "aria-label": `Parents of ${this.title(of)}` },
+      list.map((a) => h("li", {}, h("div", { class: "rel-family-row" }, ref(a.id)), a.parents.length ? ancestors(a.parents, a.id) : null)));
+    const descendants = (list, of) => h("ul", { class: "rel-family-list", "aria-label": `Children of ${this.title(of)}` },
+      list.map((d) => h("li", {}, h("div", { class: "rel-family-row" }, withPartners(d.id, d.partners)), d.children.length ? descendants(d.children, d.id) : null)));
+    const part = (title, body) => [h("h4", {}, title), body];
+    const focus = this.state.focus;
+    return h("section", { class: "rel-outline-family" },
+      h("h3", {}, `Family of ${this.title(focus)}`, h("span", { class: "rel-outline-note" }, `${plural(up, "generation")} up, ${down} down`)),
+      ...part("Ancestors", outline.ancestors.length ? ancestors(outline.ancestors, focus) : h("p", { class: "rel-outline-note" }, "No parents recorded.")),
+      ...(outline.coParents.length ? [h("ul", { class: "rel-family-list", "aria-label": "Half-siblings' other parents" }, outline.coParents.map((id) =>
+        h("li", {}, h("div", { class: "rel-family-row" }, ref(id), h("span", { class: "rel-outline-note" }, "parent of a half-sibling")))))] : []),
+      ...part("Centre row", h("ul", { class: "rel-family-list", "aria-label": "Centre row" }, outline.row.map((r) => h("li", {},
+        h("div", { class: "rel-family-row" }, withPartners(r.id, r.partners),
+          r.id === focus ? h("span", { class: "rel-outline-note" }, "centre") : r.bracket ? h("span", { class: "rel-outline-note" }, "sibling, no parent recorded in common") : null))))),
+      ...part("Descendants", outline.descendants.length ? descendants(outline.descendants, focus) : h("p", { class: "rel-outline-note" }, "No children recorded.")));
   }
 
   // Centred on one card, the Outline lists its neighbourhood; the world's
@@ -1703,7 +2002,7 @@ export class RelationsView {
     }
     const pad = 48;
     const k = Math.min(1.2, (width - pad * 2) / Math.max(maxX - minX, 1), (height - pad * 2) / Math.max(maxY - minY, 1));
-    const tree = this.state.mode === "tree";
+    const tree = CENTRED.includes(this.state.mode);
     const zoom = Math.min(MAX_ZOOM, Math.max(tree ? TREE_MIN_FIT : MIN_ZOOM, k));
     // A tree too big to fit at a readable size shows as much as it can, but never
     // pushes its centre card out of view.
@@ -1867,6 +2166,11 @@ export class RelationsView {
   // Arrow keys: to the related card that lies most nearly in that direction;
   // failing that, to the nearest card in that direction at all.
   step(fromId, dx, dy) {
+    if (this.state.mode === "family" && this.family) {
+      const target = this.familyStep(fromId, dx, dy);
+      if (target) this.nodeFor(target).focus();
+      return;
+    }
     const from = this.layout.get(fromId);
     const related = new Set();
     for (const edge of this.shownEdges || []) {
@@ -1887,13 +2191,28 @@ export class RelationsView {
     if (target) this.nodeFor(target).focus();
   }
 
+  // The family layout's keys: Up to a parent, Down to a child (the nearest one
+  // across), Left and Right along the row (a sibling or a partner).
+  familyStep(id, dx, dy) {
+    const at = this.layout.get(id);
+    const nearest = (ids) => ids.filter((other) => this.drawnSet.has(other))
+      .sort((a, b) => Math.abs(this.layout.get(a).x - at.x) - Math.abs(this.layout.get(b).x - at.x))[0];
+    const row = (g) => this.family.generations.get(g) || [];
+    if (dy) return nearest(dy < 0 ? this.family.parentsOf(id) : this.family.childrenOf(id)) || nearest(row(at.gen + dy));
+    const here = row(at.gen);
+    return here[here.indexOf(id) + dx];
+  }
+
   // --- actions ---
 
   setMode(mode) {
-    if (mode === this.state.mode || (mode === "tree" && !this.state.focus)) return;
+    if (mode === this.state.mode || (CENTRED.includes(mode) && !this.state.focus)) return;
+    // The Outline lists the family's generations when it's opened from that layout.
+    if (mode === "outline") this.state.outlineOf = this.state.mode === "family" ? "family" : "";
     this.state.mode = mode;
     this.save();
-    this.render();
+    if (this.wantsDates() && !this.data?.dates) this.load();
+    else this.render();
     announce(`${mode[0].toUpperCase()}${mode.slice(1)} layout.`);
   }
 
@@ -1903,7 +2222,7 @@ export class RelationsView {
     const relit = this.relight(id);
     if (!relit) {
       this.state.focus = id;
-      if (!id && this.state.mode === "tree") this.state.mode = "graph";
+      if (!id && CENTRED.includes(this.state.mode)) this.state.mode = "graph";
       if (id) this.current = id;
     }
     this.save();

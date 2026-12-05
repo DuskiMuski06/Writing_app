@@ -24,7 +24,7 @@ class TreeData(BaseModel):
     """A saved relation tree: the settings of the relations view, by name."""
     model_config = ConfigDict(extra="ignore")
 
-    mode: Literal["tree", "graph", "outline"] = "graph"
+    mode: Literal["tree", "graph", "outline", "family", "hierarchy"] = "graph"
     focus: str = ""  # centre (tree) or selected (graph) card id; "" = the whole world
     depth: int = Field(default=2, ge=1, le=3)
     hidden_relations: list[str] = Field(default_factory=list)
@@ -39,6 +39,13 @@ class TreeData(BaseModel):
     group: str = ""                     # the connected group shown (its smallest card id); "" = all
     tags: list[str] = Field(default_factory=list)  # only cards with any of these tags; [] = all
     scope_filter: str = ""              # only cards a saved filter matches (a "filter" document id)
+    # Added with the planning layouts (§24). Missing keys draw as the defaults, so
+    # every tree saved before them opens as it did.
+    family_parent: str = ""             # the relation read as parent -> child; "" = parent-of
+    family_partner: str = ""            # the relation read as partners; "" = partner-of
+    family_up: int = Field(default=2, ge=1, le=6)    # generations above the centre card
+    family_down: int = Field(default=2, ge=1, le=6)  # and below
+    outline_of: Literal["", "family", "hierarchy"] = ""  # the Outline lists this layout's cards too
 
 
 class AxisView(BaseModel):

@@ -25,6 +25,13 @@ What it holds (the sizes the finding-and-connecting brief asks for):
 - with --map <world id> (--map-side N, default 4096; added to a world already
   built): one fully painted map, "Map 01", with 12 terrains, 50 territories over
   the whole picture, 2,000 pins and 20,000 stamps (fewer on a smaller map)
+- with --family <world id> (added to a copy of a world already built: it changes
+  the relation graph, so never to the kept world the graph checks expect): a
+  family of FAMILY_CARDS cards, descended from one couple over up to ten generations, linked by parent-of and
+  partner-of (the type is added to the world if it lacks it), with second
+  partners, half-siblings, one cousin marriage (shared ancestry), a few
+  siblings known only from sibling-of, and Born dates on most. Prints the card
+  to centre the family layout on.
 
 Section text now and then repeats another card's title or alias, or a dictionary
 word, so mention and detection scans have something to find.
@@ -497,6 +504,99 @@ def add_map(data_dir: Path, world_id: str, seed: int = 7, side: int = MAP_SIDE) 
     return summary
 
 
+FAMILY_CARDS = 500
+
+
+def add_family(data_dir: Path, world_id: str, seed: int = 7) -> dict:
+    """The family for the family layout's speed check (§24): FAMILY_CARDS cards
+    that had no relations, retyped as people, linked over up to ten generations."""
+    from app.models import Link, RelationType
+    from app.storage import cards as card_store
+    from app.storage import paths, worlds
+
+    paths.DATA_DIR = Path(data_dir).resolve()
+    rng = random.Random(seed + 24)
+    world = worlds.get_world(world_id)
+    if not any(t.id == "partner-of" for t in world.relation_types):
+        world = worlds.set_relation_types(world_id, [*world.relation_types,
+                                                     RelationType(id="partner-of", label="partner of", inverse="", symmetric=True)])
+    person = next(t for t in world.card_types if t.name == "Person")
+    born = next(f.key for f in person.fields if f.label == "Born")
+    cards = {c.id: c for c in card_store.list_cards(world_id)}
+    linked = {c.id for c in cards.values() if c.links} | {l.target_card_id for c in cards.values() for l in c.links}
+    free = sorted(cid for cid, c in cards.items() if cid not in linked and c.type != person.id)
+    if len(free) < FAMILY_CARDS:
+        raise ValueError(f"only {len(free)} cards without relations")
+    pool = iter(free[:FAMILY_CARDS])
+    used: list[str] = []
+    gen_of: dict[str, int] = {}
+    links: dict[str, list[Link]] = {}
+
+    def take(gen: int) -> str | None:
+        cid = next(pool, None)
+        if cid:
+            used.append(cid)
+            gen_of[cid] = gen
+        return cid
+
+    def link(a: str, b: str, relation: str) -> None:
+        links.setdefault(a, []).append(Link(target_card_id=b, relation=relation))
+
+    # One founding couple, so a single family layout can reach every card.
+    founders = (take(0), take(0))
+    link(*founders, "partner-of")
+    couples: list[tuple[str, str]] = [founders]
+    for gen in range(1, 10):
+        next_couples: list[tuple[str, str]] = []
+        for a, b in couples:
+            for _ in range(rng.randint(2, 4)):
+                kid = take(gen)
+                if not kid:
+                    break
+                link(a, kid, "parent-of")
+                link(b, kid, "parent-of")
+                if rng.random() < 0.85:
+                    mate = take(gen)
+                    if mate:
+                        link(kid, mate, "partner-of")
+                        next_couples.append((kid, mate))
+            # Now and then a second partner, and a half-sibling from them.
+            if rng.random() < 0.12:
+                other = take(gen - 1)
+                half = take(gen)
+                if other and half:
+                    link(a, other, "partner-of")
+                    link(a, half, "parent-of")
+                    link(other, half, "parent-of")
+        couples = next_couples
+        if not couples:
+            break
+    by_gen: dict[int, list[str]] = {}
+    for cid, gen in gen_of.items():
+        by_gen.setdefault(gen, []).append(cid)
+    # A cousin marriage: two grandchildren of the same couple marry (shared ancestry).
+    cousins = [c for c in by_gen.get(3, []) if not any(l.relation == "partner-of" for l in links.get(c, []))][:2]
+    if len(cousins) == 2:
+        link(cousins[0], cousins[1], "partner-of")
+    # A few siblings known only from sibling-of (no parents recorded).
+    for cid in by_gen.get(0, [])[:3]:
+        extra = take(0)
+        if extra:
+            link(cid, extra, "sibling-of")
+    for cid in used:
+        card = card_store.get_card(world_id, cid)
+        card.type = person.id
+        if rng.random() < 0.75:
+            card.fields = {**card.fields, born: {"era": "year", "year": 100 + gen_of[cid] * 28 + rng.randint(0, 20)}}
+        card.links = links.get(cid, [])
+        card_store.save_card(world_id, card)
+    centre = by_gen.get(4, used)[0]
+    summary = {"cards": len(used), "generations": max(gen_of.values()) + 1, "founder": founders[0],
+               "links": sum(len(v) for v in links.values()), "centre": centre, "centre_title": cards[centre].title}
+    print(summary)
+    return summary
+
+
 def main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("data_dir", type=Path, help="a scratch data/worlds folder (never the real data)")
@@ -504,7 +604,14 @@ def main(argv: list[str]) -> None:
     parser.add_argument("--manuscript", metavar="WORLD_ID", help="add the written chapters to a world already built")
     parser.add_argument("--map", metavar="WORLD_ID", help="add one fully painted map to a world already built")
     parser.add_argument("--map-side", type=int, default=MAP_SIDE, help="the map's side in cells (a multiple of 64, up to 4096)")
+    parser.add_argument("--family", metavar="WORLD_ID", help="add the family for the family layout's speed check (a copy of a built world)")
     args = parser.parse_args(argv)
+    if args.family:
+        try:
+            add_family(args.data_dir, args.family, args.seed)
+        except ValueError as exc:
+            sys.exit(f"Not added: {exc}")
+        return
     if args.map:
         try:
             add_map(args.data_dir, args.map, args.seed, args.map_side)

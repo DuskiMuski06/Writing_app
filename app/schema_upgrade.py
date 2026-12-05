@@ -50,6 +50,9 @@ DEFAULT_RELATION_TYPES = [
     {"id": "member-of", "label": "member of", "inverse": "has member", "symmetric": False},
     {"id": "parent-of", "label": "parent of", "inverse": "child of", "symmetric": False},
     {"id": "sibling-of", "label": "sibling of", "inverse": "", "symmetric": True},
+    # Added with the family layout (§24). Only worlds made from now on start with it:
+    # an existing world gets it from the family layout's offer, never on its own.
+    {"id": "partner-of", "label": "partner of", "inverse": "", "symmetric": True},
     {"id": "ally-of", "label": "ally of", "inverse": "", "symmetric": True},
     {"id": "enemy-of", "label": "enemy of", "inverse": "", "symmetric": True},
     {"id": "owns", "label": "owns", "inverse": "owned by", "symmetric": False},

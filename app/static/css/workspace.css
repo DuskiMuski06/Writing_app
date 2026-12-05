@@ -1314,6 +1314,16 @@ mark.sp-hit { background: none; color: var(--text); font-weight: 700; text-decor
 .rel-centre-clear { width: 24px; height: 24px; }
 .rel-centre-clear .icon { width: 14px; height: 14px; }
 select.rel-depth { font-size: var(--text-sm); }
+/* The family layout's controls (§24): which relations read as parent and partner,
+   generations up and down, and the offer to add a "partner of" type. */
+.rel-family-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rel-pick { display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-sm); }
+.rel-pick-label { color: var(--text-muted); white-space: nowrap; }
+select.rel-pick-select { font-size: var(--text-sm); max-width: 16ch; }
+.rel-offer-group { display: inline-flex; align-items: center; gap: 2px; }
+.rel-offer { padding: 3px 10px; font-size: var(--text-sm); }
+.rel-offer-dismiss { width: 24px; height: 24px; }
+.rel-offer-dismiss .icon { width: 14px; height: 14px; }
 .rel-filter { position: relative; }
 .rel-filter.has-filter { color: var(--accent); }
 .rel-filter.has-filter::after {
@@ -1431,6 +1441,19 @@ select.rel-depth { font-size: var(--text-sm); }
 }
 .rel-outline-note { color: var(--text-muted); font-family: var(--font-sans); font-size: var(--text-sm); font-weight: 400; }
 .rel-outline .relation { min-width: 0; }
+/* The family layout as nested lists: each card's parents (or children) under it. */
+.rel-outline-family { max-width: 760px; margin: 18px 0 0; }
+.rel-outline-family h3 {
+  display: flex; align-items: baseline; gap: 10px; margin: 0 0 4px;
+  font-size: 17px; font-family: var(--font-display); font-weight: var(--display-weight); text-transform: var(--display-case); letter-spacing: var(--display-track);
+}
+.rel-outline-family h4 {
+  margin: 14px 0 6px; color: var(--text-muted); font-family: var(--font-label); font-size: var(--label-size);
+  font-weight: var(--label-weight); letter-spacing: var(--label-track); text-transform: var(--label-case);
+}
+.rel-family-list { list-style: none; margin: 0; padding: 0; }
+.rel-family-list .rel-family-list { margin: 4px 0 4px 10px; padding-left: 14px; border-left: 1px solid var(--hairline); }
+.rel-family-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 3px 0; }
 
 /* ---------- timelines ---------- */
 

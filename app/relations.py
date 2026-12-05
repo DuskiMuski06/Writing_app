@@ -16,7 +16,7 @@ on B are the same edge, and only one of them is reported.
 
 from typing import Any
 
-from app import cardrefs
+from app import cardrefs, world_calendar
 from app.models import Card, RelationType, World, slugify
 
 MAX_LABEL = 60
@@ -198,3 +198,18 @@ def clean_relation_types(world: World, raw: list[dict[str, Any]]) -> list[Relati
     if errors:
         raise InvalidRelationTypes(errors)
     return cleaned
+
+
+def date_positions(world: World, cards: list[Card]) -> dict[str, float]:
+    """Card id -> the position (years from the start of the world's first era) of
+    the card's first World date field with a value that can be placed, in its
+    type's field order. Cards without one are left out. The family layout orders
+    siblings by it, earliest first."""
+    out: dict[str, float] = {}
+    for card in cards:
+        for _, value in world_calendar.date_fields(world, card):
+            at = world_calendar.position(world.calendar, value if isinstance(value, dict) else None)
+            if at is not None:
+                out[card.id] = at
+                break
+    return out
