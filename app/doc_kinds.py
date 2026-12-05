@@ -46,6 +46,9 @@ class TreeData(BaseModel):
     family_up: int = Field(default=2, ge=1, le=6)    # generations above the centre card
     family_down: int = Field(default=2, ge=1, le=6)  # and below
     outline_of: Literal["", "family", "hierarchy"] = ""  # the Outline lists this layout's cards too
+    hierarchy_relation: str = ""        # the one-way relation read as "inside"; "" = member-of
+    hierarchy_flip: bool = False        # read it the other way (its source stands above)
+    hierarchy_collapsed: list[str] = Field(default_factory=list)  # cards whose branch is folded
 
 
 class AxisView(BaseModel):

@@ -1,6 +1,6 @@
 """§24 speed: the family layout against the tree layout at about the same size.
 
-    p24_speed.py <world id> <founder id> [--port N]
+    p24_speed.py <world id> <founder id> [--hierarchy <top id>] [--port N]
 
 Run on a copy of the synthetic world with the family added
 (`python -m tests.synthetic_world <dir> --family <world id>`, which prints the
@@ -8,7 +8,10 @@ founder): 500 cards descended from one couple. The family is centred on the
 founder with 6 generations down; the tree is centred on the most connected card
 of the world's other 500 related cards, 3 steps out, which reaches about as many.
 For each: the layout and drawing (to two frames after), a recentre, pan and zoom
-frames; and the family layout alone. Headless Edge, scratch server (port 8765)."""
+frames; and the family layout alone. With --hierarchy (the order
+`--hierarchy <world id>` adds, which prints its top card): the hierarchy centred
+on the top card, all 500 below, measured the same way, plus folding everything
+and unfolding it again. Headless Edge, scratch server (port 8765)."""
 import sys
 
 from playwright.sync_api import sync_playwright
@@ -18,6 +21,11 @@ PORT = 8765
 if "--port" in args:
     i = args.index("--port")
     PORT = int(args[i + 1])
+    del args[i:i + 2]
+TOP = None
+if "--hierarchy" in args:
+    i = args.index("--hierarchy")
+    TOP = args[i + 1]
     del args[i:i + 2]
 world, founder = args[0], args[1]
 BASE = f"http://127.0.0.1:{PORT}"
@@ -111,5 +119,25 @@ with sync_playwright() as p:
     kid = page.evaluate(f"(() => {{ const v = {VIEW}; return v.family.generations.get(2)[0]; }})()")
     recentre = runs(page, f"{VIEW}.centreOn('{kid}')", 1) + runs(page, f"{VIEW}.centreOn('{founder}')", 1)
     show("family: recentre (to a grandchild and back)", sorted(recentre))
+    if TOP:
+        page.evaluate(f"{VIEW}.state.focus = '{TOP}'")
+        org = runs(page, f"{{ const v = {VIEW}; v.state.mode = 'hierarchy'; v.state.hierarchyCollapsed = []; v.layoutKey = 'x'; v.render(); }}")
+        show("hierarchy: layout and drawing", org, f" ({page.evaluate(f'{VIEW}.layout.size')} cards, {page.evaluate(f'{VIEW}.edgeItems.length')} lines)")
+        alone = page.evaluate(f"""(() => {{ const v = {VIEW}; const edges = v.visibleEdges(); const t = []; for (let i = 0; i < 7; i++) {{
+          const s = performance.now(); v.hierarchyOf('{TOP}', edges); t.push(performance.now() - s); }} t.sort((a, b) => a - b); return t; }})()""")
+        print(f"hierarchy layout alone: median {alone[3]:.1f} ms (best {alone[0]:.1f}, worst {alone[-1]:.1f})")
+        page.evaluate(f"{VIEW}.fit()")
+        page.wait_for_timeout(300)
+        org_pan = page.evaluate(FRAMES, ["pan", 40])
+        org_zoom = page.evaluate(FRAMES, ["zoom", 20])
+        for name, t in (("hierarchy pan", org_pan), ("hierarchy zoom", org_zoom)):
+            print(f"{name}: median {t['median']:.1f} ms, p90 {t['p90']:.1f}, worst {t['worst']:.1f} per frame")
+        fold = runs(page, f"{VIEW}.foldAll(true)", 1) + runs(page, f"{VIEW}.foldAll(false)", 1)
+        print(f"hierarchy: fold all {fold[0]:.0f} ms, unfold all {fold[1]:.0f} ms")
+        kid = page.evaluate(f"{VIEW}.hierarchy.rows.get(1)[0]")
+        branch = runs(page, f"{VIEW}.toggleFold('{kid}')", 1) + runs(page, f"{VIEW}.toggleFold('{kid}')", 1)
+        print(f"hierarchy: fold one branch {branch[0]:.0f} ms, unfold {branch[1]:.0f} ms")
+        recentre = runs(page, f"{VIEW}.centreOn('{kid}')", 1) + runs(page, f"{VIEW}.centreOn('{TOP}')", 1)
+        show("hierarchy: recentre (one level down and back)", sorted(recentre))
     print("page errors:", errors[:3] or "none")
     browser.close()

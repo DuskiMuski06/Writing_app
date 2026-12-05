@@ -1316,7 +1316,7 @@ mark.sp-hit { background: none; color: var(--text); font-weight: 700; text-decor
 select.rel-depth { font-size: var(--text-sm); }
 /* The family layout's controls (§24): which relations read as parent and partner,
    generations up and down, and the offer to add a "partner of" type. */
-.rel-family-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rel-family-tools, .rel-hierarchy-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .rel-pick { display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-sm); }
 .rel-pick-label { color: var(--text-muted); white-space: nowrap; }
 select.rel-pick-select { font-size: var(--text-sm); max-width: 16ch; }
@@ -1324,6 +1324,8 @@ select.rel-pick-select { font-size: var(--text-sm); max-width: 16ch; }
 .rel-offer { padding: 3px 10px; font-size: var(--text-sm); }
 .rel-offer-dismiss { width: 24px; height: 24px; }
 .rel-offer-dismiss .icon { width: 14px; height: 14px; }
+.rel-flip, .rel-fold-all { padding: 3px 10px; font-size: var(--text-sm); }
+.rel-flip.is-on { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
 .rel-filter { position: relative; }
 .rel-filter.has-filter { color: var(--accent); }
 .rel-filter.has-filter::after {
@@ -1394,6 +1396,23 @@ select.rel-pick-select { font-size: var(--text-sm); max-width: 16ch; }
 }
 .rel-node.is-near { box-shadow: inset 0 0 0 1px var(--accent-2), 0 6px 18px -10px var(--shadow-color); }
 .rel-node.is-hidden-card .rel-node-title { color: var(--text-muted); }
+/* §24 hierarchy: a card's Leader under its title, the fold badge (what the card
+   holds; "+N" when folded) and a card that's part of a loop (a dashed ring). */
+/* The badge sits beyond the title's 210px (the layout leaves room for it). */
+.rel-view.is-hierarchy .rel-node { max-width: 254px; }
+.rel-node-text { display: inline-flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.rel-node-leader { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); font-size: var(--text-sm); font-weight: 400; }
+.rel-node-fold {
+  display: inline-flex; align-items: center; gap: 1px; margin-left: 2px; padding: 1px 6px 1px 3px;
+  border-radius: 999px; background: var(--surface-soft); color: var(--text);
+  font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.rel-node-fold:hover { box-shadow: inset 0 0 0 1px var(--accent-2); }
+/* The centre card's tint is too strong for muted text in the light styles. */
+.rel-node.is-focus .rel-node-leader { color: var(--text); }
+.rel-node.is-folded .rel-node-fold { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); color: var(--text); }
+.rel-node.is-loop { outline: 1.5px dashed var(--danger, var(--accent)); outline-offset: 2px; }
+.rel-node.is-loop:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 
 /* F6: connections. Cards sized by their connections grow from the centre; the
    box used for line ends and fitting is scaled the same (relations.js). */

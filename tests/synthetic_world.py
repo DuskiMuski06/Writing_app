@@ -32,6 +32,10 @@ What it holds (the sizes the finding-and-connecting brief asks for):
   partners, half-siblings, one cousin marriage (shared ancestry), a few
   siblings known only from sibling-of, and Born dates on most. Prints the card
   to centre the family layout on.
+- with --hierarchy <world id> (to a copy too, after --family if both): an order
+  of HIERARCHY_CARDS cards that had no relations, linked by member-of under one
+  top card, up to six levels deep, with some cards in two groups and one loop;
+  the groups are Factions, most with a Leader. Prints the top card.
 
 Section text now and then repeats another card's title or alias, or a dictionary
 word, so mention and detection scans have something to find.
@@ -597,6 +601,86 @@ def add_family(data_dir: Path, world_id: str, seed: int = 7) -> dict:
     return summary
 
 
+HIERARCHY_CARDS = 500
+
+
+def add_hierarchy(data_dir: Path, world_id: str, seed: int = 7) -> dict:
+    """The order for the hierarchy layout's speed check (§24): HIERARCHY_CARDS
+    cards that had no relations, linked by member-of under one top card."""
+    from app.models import Link
+    from app.storage import cards as card_store
+    from app.storage import paths, worlds
+
+    paths.DATA_DIR = Path(data_dir).resolve()
+    rng = random.Random(seed + 25)
+    world = worlds.get_world(world_id)
+    faction = next(t for t in world.card_types if t.id == "faction" or t.name == "Faction")
+    leader_key = next((f.key for f in faction.fields if f.key == "leader"), None)
+    cards = {c.id: c for c in card_store.list_cards(world_id)}
+    linked = {c.id for c in cards.values() if c.links} | {l.target_card_id for c in cards.values() for l in c.links}
+    free = sorted(cid for cid, c in cards.items() if cid not in linked)
+    if len(free) < HIERARCHY_CARDS + 40:
+        raise ValueError(f"only {len(free)} cards without relations")
+    pool = iter(free[:HIERARCHY_CARDS])
+    leaders = free[HIERARCHY_CARDS:HIERARCHY_CARDS + 40]  # left unlinked: only named in Leader fields
+    level_of: dict[str, int] = {}
+    links: dict[str, list[Link]] = {}
+
+    def take(level: int) -> str | None:
+        cid = next(pool, None)
+        if cid:
+            level_of[cid] = level
+        return cid
+
+    top = take(0)
+    groups = [top]
+    for level in range(1, 6):
+        next_groups: list[str] = []
+        for group in groups:
+            for _ in range(rng.randint(2, 5)):
+                member = take(level)
+                if not member:
+                    break
+                links.setdefault(member, []).append(Link(target_card_id=group, relation="member-of"))
+                if level < 5 and rng.random() < 0.7:
+                    next_groups.append(member)
+        groups = next_groups
+        if not groups:
+            break
+    for cid in pool:  # what's left: members of a group at random
+        group = rng.choice([g for g, lv in level_of.items() if lv < 5])
+        level_of[cid] = level_of[group] + 1
+        links.setdefault(cid, []).append(Link(target_card_id=group, relation="member-of"))
+    by_level: dict[int, list[str]] = {}
+    for cid, level in level_of.items():
+        by_level.setdefault(level, []).append(cid)
+    # Some cards in a second group, and one loop (a group inside its own member).
+    for cid in rng.sample(by_level.get(3, []), min(12, len(by_level.get(3, [])))):
+        other = rng.choice(by_level[2])
+        if all(l.target_card_id != other for l in links[cid]):
+            links[cid].append(Link(target_card_id=other, relation="member-of"))
+    kids: dict[str, list[str]] = {}
+    for cid, held in links.items():
+        kids.setdefault(held[0].target_card_id, []).append(cid)
+    first = next((g for g in by_level.get(1, []) if any(kids.get(k) for k in kids.get(g, []))), None)
+    deep = next((g for k in kids.get(first, []) for g in kids.get(k, [])), None) if first else None
+    if deep and first:  # first stands inside deep, which is inside first: a loop
+        links.setdefault(first, []).append(Link(target_card_id=deep, relation="member-of"))
+    holders = {l.target_card_id for v in links.values() for l in v}
+    for cid in level_of:
+        card = card_store.get_card(world_id, cid)
+        if cid in holders:
+            card.type = faction.id
+            if leader_key and rng.random() < 0.8:
+                card.fields = {**card.fields, leader_key: rng.choice(leaders)}
+        card.links = links.get(cid, [])
+        card_store.save_card(world_id, card)
+    summary = {"cards": len(level_of), "levels": max(level_of.values()) + 1, "top": top,
+               "links": sum(len(v) for v in links.values()), "centre": by_level[1][0], "groups": len(holders)}
+    print(summary)
+    return summary
+
+
 def main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("data_dir", type=Path, help="a scratch data/worlds folder (never the real data)")
@@ -605,7 +689,14 @@ def main(argv: list[str]) -> None:
     parser.add_argument("--map", metavar="WORLD_ID", help="add one fully painted map to a world already built")
     parser.add_argument("--map-side", type=int, default=MAP_SIDE, help="the map's side in cells (a multiple of 64, up to 4096)")
     parser.add_argument("--family", metavar="WORLD_ID", help="add the family for the family layout's speed check (a copy of a built world)")
+    parser.add_argument("--hierarchy", metavar="WORLD_ID", help="add the order for the hierarchy layout's speed check (a copy of a built world)")
     args = parser.parse_args(argv)
+    if args.hierarchy:
+        try:
+            add_hierarchy(args.data_dir, args.hierarchy, args.seed)
+        except ValueError as exc:
+            sys.exit(f"Not added: {exc}")
+        return
     if args.family:
         try:
             add_family(args.data_dir, args.family, args.seed)

@@ -14,6 +14,11 @@
 //            relations picked as parent and as partner (familylayout.js). Only
 //            those lines show, and sibling brackets. The Outline then lists the
 //            same generations as nested lists (`outlineOf`).
+//   Hierarchy (§24) an org chart from one one-way relation ("member of": a group
+//            above its members): the centre card's chain of containers upward,
+//            and everything inside it below, top down (hierarchylayout.js).
+//            Branches fold, with a count of what they hold; a Faction's Leader
+//            shows on its card. The Outline lists the same tree.
 //
 // Graph and Outline also show (F6): how connected each card is (node size grows
 // with its connections, "Most connected"), the cards with no relations (a tray at
@@ -42,6 +47,7 @@
 // positions is the canvas's job.
 import { api, readsWith, urls } from "../api.js";
 import { familyLayout, familyLineIds, familyPath } from "../familylayout.js";
+import { hierarchyLayout } from "../hierarchylayout.js";
 import { forceLayout, forceSteps } from "../graphlayout.js";
 import { SpatialGrid } from "../spatialgrid.js";
 import { WorkerPool } from "../workerpool.js";
@@ -80,10 +86,18 @@ const DRAW_ITEMS = 25000;
 // the layout itself never freezes the tab; a smaller one runs at once. At once,
 // on the synthetic world's densest lines: 100 cards 0.12 s, 200 0.5 s, 350 1.25 s.
 const SLICE_FROM = 100;
-const MODES = ["tree", "graph", "outline", "family"];
-const CENTRED = ["tree", "family"];   // layouts drawn around a centre card: they need one
+const MODES = ["tree", "graph", "outline", "family", "hierarchy"];
+const CENTRED = ["tree", "family", "hierarchy"];   // layouts drawn around a centre card: they need one
+const PLANNED = ["family", "hierarchy"];  // layouts with their own shape of lines (no labels, one size of card)
 const GENERATIONS = [1, 2, 3, 4, 5, 6];
 const PARTNER_TYPE = { id: "partner-of", label: "partner of", inverse: "", symmetric: true };
+// The canvas's keys, as its description says them.
+const HELP = {
+  default: "Arrow keys move between related cards. Enter opens the card, Space centres on it. Plus and minus zoom, 0 fits everything in view.",
+  family: "Up moves to a parent, Down to a child, Left and Right along the row. Enter opens the card, Space centres on it. Plus and minus zoom, 0 fits everything in view.",
+  hierarchy: "Up moves to the card above, Down to one below, Left and Right along the row. Space folds or unfolds a branch; Right unfolds a folded one, Left folds an open one. "
+    + "Shift and Space centres on the card, Enter opens it. Plus and minus zoom, 0 fits everything in view.",
+};
 const offerKey = (worldId) => `worldbuilder:partner-offer-dismissed:${worldId}`;
 
 // One pool for every relations view: a layout at a time per view, two at most.
@@ -153,7 +167,12 @@ function settings(saved = {}, focus = "", { sizeDefault = true } = {}) {
     familyPartner: typeof saved.familyPartner === "string" ? saved.familyPartner : "",
     familyUp: GENERATIONS.includes(saved.familyUp) ? saved.familyUp : 2,
     familyDown: GENERATIONS.includes(saved.familyDown) ? saved.familyDown : 2,
-    outlineOf: ["family"].includes(saved.outlineOf) ? saved.outlineOf : "",
+    outlineOf: ["family", "hierarchy"].includes(saved.outlineOf) ? saved.outlineOf : "",
+    // The hierarchy layout (§24): the relation read as "inside" ("" = member-of,
+    // or the type named so), read the other way round, and the folded branches.
+    hierarchyRelation: typeof saved.hierarchyRelation === "string" ? saved.hierarchyRelation : "",
+    hierarchyFlip: saved.hierarchyFlip === true,
+    hierarchyCollapsed: Array.isArray(saved.hierarchyCollapsed) ? saved.hierarchyCollapsed.filter((id) => typeof id === "string") : [],
   };
 }
 
@@ -169,6 +188,7 @@ export function fromTreeData(data = {}) {
       group: data.group, tags: data.tags, scopeFilter: data.scope_filter,
       familyParent: data.family_parent, familyPartner: data.family_partner, familyUp: data.family_up, familyDown: data.family_down,
       outlineOf: data.outline_of,
+      hierarchyRelation: data.hierarchy_relation, hierarchyFlip: data.hierarchy_flip, hierarchyCollapsed: data.hierarchy_collapsed,
     }, "", { sizeDefault: false }),
     view: viewOf(data),
   };
@@ -194,6 +214,9 @@ export function toTreeData(snapshot) {
     family_up: snapshot.familyUp,
     family_down: snapshot.familyDown,
     outline_of: snapshot.outlineOf,
+    hierarchy_relation: snapshot.hierarchyRelation,
+    hierarchy_flip: snapshot.hierarchyFlip,
+    hierarchy_collapsed: snapshot.hierarchyCollapsed,
   };
 }
 
@@ -389,7 +412,7 @@ export class RelationsView {
       return button;
     };
     this.modeButtons = [modeButton("tree", "Tree", "tree"), modeButton("graph", "Graph", "globe"), modeButton("family", "Family", "users"),
-      modeButton("outline", "Outline", "file")];
+      modeButton("hierarchy", "Hierarchy", "crown"), modeButton("outline", "Outline", "file")];
 
     this.centre = h("div", { class: "rel-centre" });
     this.depth = h("select", { class: "link-input rel-depth", "aria-label": "Steps out from the centre card" },
@@ -414,6 +437,7 @@ export class RelationsView {
     this.zoomLabel = h("span", { class: "rel-zoom-label", "aria-hidden": "true" }, "100%");
     this.zoomTools = h("div", { class: "rel-zoom", role: "group", "aria-label": "Zoom" }, zoomOut, this.zoomLabel, zoomIn, fit);
     this.buildFamilyTools();
+    this.buildHierarchyTools();
 
     // The live view can be kept as a named relation tree (kinds/tree.js).
     let saveAs = null;
@@ -441,7 +465,7 @@ export class RelationsView {
 
     this.toolbar = h("div", { class: "rel-toolbar" },
       h("div", { class: "rel-modes", role: "group", "aria-label": "Layout" }, this.modeButtons),
-      this.centre, this.depth, this.familyTools, this.filterButton, saveAs, this.extras,
+      this.centre, this.depth, this.familyTools, this.hierarchyTools, this.filterButton, saveAs, this.extras,
       h("span", { class: "rel-spacer" }),
       this.zoomTools);
     this.summary = h("p", { class: "rel-summary" });
@@ -455,8 +479,7 @@ export class RelationsView {
     const helpId = `${this.uid}-help`;
     this.canvas = h("div", { class: "rel-canvas", role: "group", "aria-label": "Relations", "aria-describedby": helpId },
       this.lines, this.inkProbe, this.stage,
-      h("p", { class: "visually-hidden", id: helpId },
-        "Arrow keys move between related cards. Enter opens the card, Space centres on it. Plus and minus zoom, 0 fits everything in view."));
+      this.help = h("p", { class: "visually-hidden", id: helpId }, HELP.default));
     this.message = h("div", { class: "rel-message", hidden: true });
     this.outline = h("div", { class: "rel-outline", hidden: true });
 
@@ -556,9 +579,86 @@ export class RelationsView {
     });
   }
 
+  // The hierarchy layout's controls: the relation it's built from, which way it
+  // reads, and folding every branch or none.
+  buildHierarchyTools() {
+    this.hierarchySelect = h("select", { class: "link-input rel-pick-select", "aria-label": "Relation the hierarchy is built from" });
+    this.hierarchySelect.addEventListener("change", () => this.setHierarchy("hierarchyRelation", this.hierarchySelect.value));
+    const pick = h("label", { class: "rel-pick" }, h("span", { class: "rel-pick-label", "aria-hidden": "true" }, "Built from"), this.hierarchySelect);
+    this.flipButton = h("button", { type: "button", class: "button ghost small rel-flip", "aria-pressed": "false" }, icon("sort", "icon small"), "Flip");
+    this.flipButton.addEventListener("click", () => this.setHierarchy("hierarchyFlip", !this.state.hierarchyFlip));
+    this.foldAllButton = h("button", { type: "button", class: "button ghost small rel-fold-all" }, "Fold all");
+    this.foldAllButton.addEventListener("click", () => this.foldAll(true));
+    this.unfoldAllButton = h("button", { type: "button", class: "button ghost small rel-fold-all" }, "Unfold all");
+    this.unfoldAllButton.addEventListener("click", () => this.foldAll(false));
+    this.hierarchyTools = h("div", { class: "rel-hierarchy-tools", role: "group", "aria-label": "Hierarchy layout" },
+      pick, this.flipButton, this.foldAllButton, this.unfoldAllButton);
+  }
+
+  // The relation the hierarchy reads, as a type id: the one picked, or else
+  // member-of (or a type named "member of").
+  hierarchyType() {
+    const picked = this.state.hierarchyRelation;
+    if (picked) return picked;
+    const types = [...this.types.values()];
+    return (types.find((t) => t.id === "member-of") || types.find((t) => t.label.toLowerCase() === "member of"))?.id || "member-of";
+  }
+
+  // How the hierarchy reads, in words: "groups above their members".
+  hierarchyReading() {
+    const type = this.typeOf({ type: this.hierarchyType() });
+    const down = type.inverse || `${type.label} (reversed)`;
+    return this.state.hierarchyFlip ? `“${type.label}” points down` : `“${down}” points down`;
+  }
+
+  setHierarchy(key, value) {
+    this.state[key] = value;
+    if (key !== "hierarchyCollapsed") this.state.hierarchyCollapsed = [];  // folds belong to the tree they were made in
+    this.save();
+    this.render();
+    announce(`${key === "hierarchyFlip" ? (value ? "Flipped" : "Turned back") : "Built"}: ${this.hierarchyReading()}. ${this.summary.textContent}`);
+  }
+
+  // Fold or unfold a branch, keeping the card where it is on screen.
+  toggleFold(id, fold = !this.state.hierarchyCollapsed.includes(id)) {
+    if (!this.hierarchy || !this.hierarchy.countBelow(id)) return false;
+    const folded = this.state.hierarchyCollapsed.includes(id);
+    if (fold === folded) return false;
+    const before = this.layout.get(id);
+    this.state.hierarchyCollapsed = fold ? [...this.state.hierarchyCollapsed, id] : this.state.hierarchyCollapsed.filter((other) => other !== id);
+    this.save();
+    this.render();
+    const after = this.layout.get(id);
+    if (before && after && this.view) this.setView({ ...this.view, x: this.view.x - (after.x - before.x) * this.view.k, y: this.view.y - (after.y - before.y) * this.view.k });
+    if (this.drawnSet.has(id)) this.nodeFor(id)?.focus({ preventScroll: true });
+    const n = this.hierarchy.countBelow(id);
+    announce(`${this.title(id)} ${fold ? "folded" : "unfolded"}: ${plural(n, "card")} below${fold ? " hidden" : ""}.`);
+    return true;
+  }
+
+  // Fold every branch under the centre card that holds anything, or none.
+  foldAll(fold) {
+    if (!this.hierarchy) return;
+    const below = [];
+    const walk = (node) => {
+      for (const kid of node.children) {
+        if (kid.count) below.push(kid.id);
+        walk(kid);
+      }
+    };
+    // The whole tree, folds aside: lay it out once open.
+    const open = hierarchyLayout({ ...this.hierarchyArgs(this.state.focus, this.visibleEdges()), collapsed: new Set() });
+    walk(open.outline.tree);
+    this.state.hierarchyCollapsed = fold ? below : [];
+    this.save();
+    this.render();
+    announce(fold ? `Folded ${below.length} ${below.length === 1 ? "branch" : "branches"}.` : "Every branch unfolded.");
+  }
+
   suggestedName() {
     const focus = this.state.focus && this.doc(this.state.focus)?.title;
     if (focus && this.state.mode === "family") return `${focus} family`;
+    if (focus && this.state.mode === "hierarchy") return `${focus} hierarchy`;
     return focus ? `${focus} relations` : `${this.ctx.store.world?.name || "World"} relations`;
   }
 
@@ -725,6 +825,7 @@ export class RelationsView {
     this.root.classList.toggle("is-graph", mode === "graph");
     this.root.classList.toggle("is-tree", mode === "tree");
     this.root.classList.toggle("is-family", mode === "family");
+    this.root.classList.toggle("is-hierarchy", mode === "hierarchy");
 
     let ids;
     let shownEdges = edges;
@@ -739,6 +840,17 @@ export class RelationsView {
       const kinds = new Set([parent, partner, "sibling-of"]);
       shownEdges = edges.filter((e) => kinds.has(e.type) && drawn.has(e.source) && drawn.has(e.target));
       this.layout = this.family.positions;
+    }
+    // The hierarchy layout, drawn or listed in the Outline.
+    this.hierarchy = focus && (mode === "hierarchy" || (mode === "outline" && this.state.outlineOf === "hierarchy")) ? this.hierarchyOf(focus, edges) : null;
+    if (mode === "hierarchy") {
+      ids = this.hierarchy.ids;
+      const drawn = new Set(ids);
+      const type = this.hierarchyType();
+      shownEdges = edges.filter((e) => e.type === type && drawn.has(e.source) && drawn.has(e.target));
+      this.layout = this.hierarchy.positions;
+    } else if (mode === "family") {
+      // (laid out above)
     } else if (!this.whole) {
       const tree = treeLayout(focus, edges, depth, (e) => this.typeOf(e), (id) => this.title(id));
       ids = [...tree.keys()];
@@ -773,6 +885,11 @@ export class RelationsView {
       const { parent, partner } = this.familyTypes();
       this.showMessage(`${this.title(focus)} has no “${this.typeOf({ type: parent }).label}”, “${this.typeOf({ type: partner }).label}” or sibling relations`
         + `${this.filtersActive() ? " with these filters" : " yet"}. The relations read as parent and partner can be changed in the toolbar.`, { clear: this.filtersActive() });
+      return;
+    }
+    if (focus && ids.length === 1 && mode === "hierarchy") {
+      this.showMessage(`${this.title(focus)} has no “${this.typeOf({ type: this.hierarchyType() }).label}” relations`
+        + `${this.filtersActive() ? " with these filters" : " yet"}. The relation the hierarchy is built from can be changed in the toolbar.`, { clear: this.filtersActive() });
       return;
     }
     if (focus && ids.length === 1 && mode !== "graph") {
@@ -827,6 +944,7 @@ export class RelationsView {
     this.limitShown = null;
 
     const layoutKey = JSON.stringify([mode, mode === "graph" ? "" : focus, ...(mode === "family" ? [this.familyTypes(), this.state.familyUp, this.state.familyDown] : []),
+      ...(mode === "hierarchy" ? [this.hierarchyType(), this.state.hierarchyFlip] : []),  // (not the folds: folding keeps the view)
       depth, this.state.hiddenRelations, this.state.hiddenTypes, this.state.fields,
       ...(this.state.tags.length || this.state.scopeFilter || this.state.mentions || this.state.sizeByDegree || this.onlyGroup
         ? [this.state.tags, this.state.scopeFilter, this.state.mentions, this.state.sizeByDegree, ...(this.onlyGroup ? [this.onlyGroup.key] : [])] : [])]);
@@ -908,6 +1026,52 @@ export class RelationsView {
     });
   }
 
+  // The family or hierarchy layout being drawn, if one is: its lines have their
+  // own shape (familyPath) and no labels.
+  planned() {
+    if (this.state.mode === "family") return this.family;
+    if (this.state.mode === "hierarchy") return this.hierarchy;
+    return null;
+  }
+
+  // The hierarchy layout around a card, from the relations in view (widths are
+  // the estimate, as in the family layout).
+  hierarchyArgs(focus, edges) {
+    const type = this.hierarchyType();
+    const reverse = this.state.hierarchyFlip;
+    // A card that holds others has a badge too.
+    const holders = new Set(edges.filter((e) => e.type === type).map((e) => (reverse ? e.source : e.target)));
+    const text = (id) => Math.max(Math.min(this.title(id).length, 26) * 7.4, this.leaderOf(id) ? Math.min(this.leaderOf(id).length + 8, 30) * 6.4 : 0);
+    return {
+      focus, edges, type, reverse,
+      collapsed: new Set(this.state.hierarchyCollapsed),
+      titleOf: (id) => this.title(id),
+      widthOf: (id) => Math.min(210, 46 + text(id)) + (holders.has(id) ? 44 : 0),
+    };
+  }
+
+  hierarchyOf(focus, edges) {
+    this.leaders = this.leadersFrom(this.data?.edges || []);
+    return hierarchyLayout(this.hierarchyArgs(focus, edges));
+  }
+
+  // Each card's Leader (a card-reference property keyed "leader", as a
+  // Faction's is): its title, shown on the card in the hierarchy.
+  leadersFrom(edges) {
+    const leaders = new Map();
+    for (const edge of edges) {
+      if (edge.origin !== "field" || edge.field !== "leader") continue;
+      const other = edge.owner === edge.source ? edge.target : edge.source;
+      if (!leaders.has(edge.owner) && this.doc(other)) leaders.set(edge.owner, other);
+    }
+    return leaders;
+  }
+
+  leaderOf(id) {
+    const leader = this.leaders?.get(id);
+    return leader ? this.title(leader) : "";
+  }
+
   // How big a drawing is: the elements drawNodes and drawEdges make for these
   // cards and lines (a card 5, or 7 hidden from readers; a line 3, or 4 with an
   // arrowhead), the measure the browser's time follows; and the cards and lines,
@@ -916,9 +1080,8 @@ export class RelationsView {
     const drawn = new Set(ids);
     let items = 0;
     for (const id of ids) items += this.doc(id)?.visible === false ? 7 : 5;
-    if (this.state.mode === "family" && this.family) {
-      return { items: items + this.family.lines.length * 3, cards: ids.length, lines: this.family.lines.length };
-    }
+    const plan = this.planned();
+    if (plan) return { items: items + plan.lines.length * 3, cards: ids.length, lines: plan.lines.length };
     let lines = 0;
     for (const edge of edges) {
       if (!drawn.has(edge.source) || !drawn.has(edge.target)) continue;
@@ -1148,8 +1311,11 @@ export class RelationsView {
       this.centre.replaceChildren(h("span", { class: "rel-centre-label" }, "Whole world"));
     }
     this.depth.value = String(depth);
-    this.depth.hidden = !focus || mode === "graph" || mode === "family";
+    this.depth.hidden = !focus || mode === "graph" || PLANNED.includes(mode);
     this.renderFamilyTools();
+    this.renderHierarchyTools();
+    const help = HELP[mode] || HELP.default;
+    if (this.help.textContent !== help) this.help.textContent = help;
     this.filterButton.classList.toggle("has-filter", this.filtersActive());
     this.filterButton.setAttribute("aria-label", this.filtersActive() ? "Filter relations (filters on)" : "Filter relations");
   }
@@ -1177,6 +1343,23 @@ export class RelationsView {
     this.offer.hidden = !missing || this.embed || localStorage.getItem(offerKey(this.ctx.store.worldId)) === "1";
   }
 
+  renderHierarchyTools() {
+    const on = this.state.mode === "hierarchy" && Boolean(this.state.focus);
+    this.hierarchyTools.hidden = !on;
+    if (!on) return;
+    // Built from a one-way relation: a two-way one has no up or down.
+    const types = [...this.types.values()].filter((t) => !t.symmetric);
+    const value = this.hierarchyType();
+    const options = types.map((t) => h("option", { value: t.id }, t.label));
+    if (!types.some((t) => t.id === value)) options.unshift(h("option", { value }, `${this.typeOf({ type: value }).label} (not in this world)`));
+    this.hierarchySelect.replaceChildren(...options);
+    this.hierarchySelect.value = value;
+    this.flipButton.setAttribute("aria-pressed", String(this.state.hierarchyFlip));
+    this.flipButton.classList.toggle("is-on", this.state.hierarchyFlip);
+    this.flipButton.title = `Read the other way round. Now: ${this.hierarchyReading()}.`;
+    this.unfoldAllButton.disabled = !this.state.hierarchyCollapsed.length;
+  }
+
   renderSummary(ids, edges) {
     const { mode, focus, depth } = this.state;
     const parts = [];
@@ -1186,6 +1369,25 @@ export class RelationsView {
       parts.push(`${plural(ids.length - 1, "card")} around the centre card, ${plural(up, "generation")} up and ${down} down`);
       parts.push(plural(edges.length, "family relation"));
       if (extra) parts.push(`${extra} dashed: ${extra === 1 ? "a card" : "cards"} reached more than one way`);
+      const children = [parts.join(" · ")];
+      if (this.filtersActive()) {
+        const clear = h("button", { type: "button", class: "link-button" }, "Clear");
+        clear.addEventListener("click", () => this.clearFilters());
+        children.push(" · Filtered · ", clear);
+      }
+      this.summary.replaceChildren(...children);
+      return;
+    }
+    if (mode === "hierarchy" && this.hierarchy) {
+      const { levels, lines, cycles } = this.hierarchy;  // (cycles: the cards at a loop's ends)
+      const extra = lines.filter((l) => l.kind === "extra" && !l.loop).length;
+      const folded = this.state.hierarchyCollapsed.filter((id) => this.hierarchy.positions.has(id) && this.hierarchy.countBelow(id) > 0).length;
+      parts.push(`${plural(ids.length - 1, "card")} around the centre card, ${plural(levels.up, "level")} up and ${levels.down} down`);
+      parts.push(this.hierarchyReading());
+      if (folded) parts.push(`${folded} folded`);
+      if (extra) parts.push(`${extra} dashed: ${extra === 1 ? "a card" : "cards"} in more than one group`);
+      const loops = lines.filter((l) => l.kind === "extra" && l.loop).length || (cycles.size ? 1 : 0);
+      if (loops) parts.push(`${loops === 1 ? "a loop" : `${loops} loops`}: a card inside one it holds (dashed, marked)`);
       const children = [parts.join(" · ")];
       if (this.filtersActive()) {
         const clear = h("button", { type: "button", class: "link-button" }, "Clear");
@@ -1248,8 +1450,8 @@ export class RelationsView {
     this.nodeScale = new Map();
     for (const id of ids) {
       const d = this.stats?.degree.get(id);
-      // (Not in the family layout: its rows line cards up by generation, all one size.)
-      const scale = this.state.sizeByDegree && !this.trayIds.has(id) && d && this.state.mode !== "family" ? scaleFor(d.links) : 1;
+      // (Not in the family or hierarchy layout: their rows line cards up by level, all one size.)
+      const scale = this.state.sizeByDegree && !this.trayIds.has(id) && d && !PLANNED.includes(this.state.mode) ? scaleFor(d.links) : 1;
       // As the page gets it (--node-scale, three decimals): line ends and fitting use the same number.
       if (scale !== 1) this.nodeScale.set(id, Number(scale.toFixed(3)));
     }
@@ -1274,17 +1476,27 @@ export class RelationsView {
     const isolated = this.trayIds.has(id);
     const scale = this.nodeScale.get(id) || 1;
     const near = this.near?.has(id) && !this.litIds?.has(id);
+    // In the hierarchy: the card's Leader under its title, and what it holds (a
+    // badge that folds and unfolds it), and whether it's part of a loop.
+    const hierarchy = this.state.mode === "hierarchy" && this.hierarchy;
+    const leader = hierarchy ? this.leaderOf(id) : "";
+    const below = hierarchy ? this.hierarchy.countBelow(id) : 0;
+    const folded = below > 0 && this.state.hierarchyCollapsed.includes(id);
+    const loop = hierarchy && this.hierarchy.cycles.has(id);
+    const title = h("span", { class: "rel-node-title" }, doc?.title || "Missing card");
     return h("button", {
       type: "button",
-      class: `rel-node${isFocus ? " is-focus" : ""}${doc?.visible === false ? " is-hidden-card" : ""}${isolated ? " is-isolated" : ""}${scale !== 1 ? " is-sized" : ""}${near ? " is-near" : ""}${this.dimmedIds?.has(id) ? " is-dimmed" : ""}`,
+      class: `rel-node${isFocus ? " is-focus" : ""}${leader ? " has-leader" : ""}${folded ? " is-folded" : ""}${loop ? " is-loop" : ""}${doc?.visible === false ? " is-hidden-card" : ""}${isolated ? " is-isolated" : ""}${scale !== 1 ? " is-sized" : ""}${near ? " is-near" : ""}${this.dimmedIds?.has(id) ? " is-dimmed" : ""}`,
       tabindex: id === this.current ? "0" : "-1",
       dataset: { id },
       style: { ...toneStyle(type), left: `${at.x}px`, top: `${at.y}px`, ...(scale !== 1 ? { "--node-scale": scale.toFixed(3) } : {}) },
       "aria-label": this.nodeLabel(id),
     },
       h("span", { class: "rel-node-icon" }, typeIcon(type, "icon small")),
-      h("span", { class: "rel-node-title" }, doc?.title || "Missing card"),
-      doc?.visible === false ? icon("eye-off", "icon small rel-node-flag") : null);
+      leader ? h("span", { class: "rel-node-text" }, title, h("span", { class: "rel-node-leader" }, `Leader: ${leader}`)) : title,
+      doc?.visible === false ? icon("eye-off", "icon small rel-node-flag") : null,
+      below ? h("span", { class: "rel-node-fold", title: folded ? `Unfold: ${plural(below, "card")} below` : `Fold: ${plural(below, "card")} below` },
+        icon(folded ? "chevron-right" : "chevron-down", "icon small"), folded ? `+${below}` : String(below)) : null);
   }
 
   // A card's size on the stage before scaling: measured once it has been in the
@@ -1389,11 +1601,25 @@ export class RelationsView {
     const doc = this.doc(id);
     const type = this.ctx.store.cardType(doc?.type);
     const d = this.stats?.degree.get(id);
-    const where = this.state.mode === "family" && id !== this.state.focus ? this.generationText(id) : "";
+    const where = this.state.mode === "family" && id !== this.state.focus ? this.generationText(id)
+      : this.state.mode === "hierarchy" && this.hierarchy ? this.levelText(id) : "";
     const name = `${doc?.title || "Missing card"}, ${type?.name || "card"}${id === this.state.focus ? ", centre" : ""}${where ? `, ${where}` : ""}.`;
     if (this.trayIds.has(id)) return `${name} No relations${this.state.mentions ? " or mentions" : ""}.`;
     const mentions = this.state.mentions && d ? ` ${mentionText(d.text, d.tag)}.` : "";
     return `${name} ${plural(this.relationCounts?.get(id) || 0, "relation")}.${mentions}`;
+  }
+
+  // Where a card stands in the hierarchy, in words: its level, its Leader, what
+  // it holds (and whether that's folded), and a loop it's part of.
+  levelText(id) {
+    const g = this.layout.get(id)?.gen ?? 0;
+    const below = this.hierarchy.countBelow(id);
+    return [
+      id === this.state.focus ? "" : g ? `${plural(Math.abs(g), "level")} ${g < 0 ? "up" : "down"}` : "",
+      this.leaderOf(id) ? `leader ${this.leaderOf(id)}` : "",
+      below ? `${plural(below, "card")} below${this.state.hierarchyCollapsed.includes(id) ? ", folded" : ""}` : "",
+      this.hierarchy.cycles.has(id) ? "part of a loop" : "",
+    ].filter(Boolean).join(", ");
   }
 
   // Where a card stands in the family layout, in words.
@@ -1418,7 +1644,7 @@ export class RelationsView {
     this.edgeItems = [];
     this.edgesOf = new Map();  // card id -> the lines that end at it
     this.edgeGrid = new SpatialGrid(EDGE_CELL);
-    if (this.state.mode === "family" && this.family) {
+    if (this.planned()) {
       this.drawFamilyLines();
       return;
     }
@@ -1453,14 +1679,19 @@ export class RelationsView {
   // The family layout's lines (familylayout.js): partners joined side by side,
   // children's lines from their couple, sibling brackets, and dashed lines for
   // relations the shape doesn't show. No labels: the shape says what each is.
+  // The hierarchy's lines are the same shapes: a card's line down from its place
+  // above, and dashed ones to its other containers (and for loops).
   drawFamilyLines() {
-    const { parent, partner } = this.familyTypes();
-    for (const line of this.family.lines) {
+    const hierarchy = this.state.mode === "hierarchy";
+    const { parent, partner } = hierarchy ? {} : this.familyTypes();
+    const typeOf = (line) => hierarchy ? this.hierarchyType()
+      : line.kind === "descent" ? parent : line.kind === "bracket" ? "sibling-of" : line.kind === "extra" ? line.type : partner;
+    for (const line of this.planned().lines) {
       const ids = familyLineIds(line);
-      const type = line.kind === "descent" ? parent : line.kind === "bracket" ? "sibling-of" : line.kind === "extra" ? line.type : partner;
+      const type = typeOf(line);
       const item = {
         edge: { source: ids[0], target: ids.at(-1), type }, ids, family: line, index: this.edgeItems.length,
-        mention: false, field: false, extra: line.kind === "extra", arrowed: false, text: this.typeOf({ type }).label,
+        mention: false, field: false, extra: line.kind === "extra", loop: Boolean(line.loop), arrowed: false, text: this.typeOf({ type }).label,
         fan: 0, lit: false, dimmed: false, label: null,
       };
       this.shapeEdge(item);
@@ -1713,7 +1944,7 @@ export class RelationsView {
   // label with where it sits.
   edgeSummary() {
     return (this.edgeItems || []).map((item) => ({
-      classes: `rel-edge${item.field ? " is-field" : ""}${item.mention ? " is-mention" : ""}${item.extra ? " is-extra" : ""}${item.lit ? " is-lit" : ""}${item.dimmed ? " is-dimmed" : ""}`,
+      classes: `rel-edge${item.field ? " is-field" : ""}${item.mention ? " is-mention" : ""}${item.extra ? " is-extra" : ""}${item.loop ? " is-loop" : ""}${item.lit ? " is-lit" : ""}${item.dimmed ? " is-dimmed" : ""}`,
       ...(item.family ? { kind: item.family.kind } : {}),
       d: item.arrow ? `${item.d} ${item.arrow}` : item.d,
       arrow: Boolean(item.arrow), label: item.text, left: `${item.mid.x}px`, top: `${item.mid.y}px`,
@@ -1787,7 +2018,7 @@ export class RelationsView {
     const graph = this.state.mode === "graph";
     const lit = new Set([graph ? this.state.focus : "", this.hover].filter(Boolean));
     const near = new Set();
-    const family = this.state.mode === "family";
+    const family = PLANNED.includes(this.state.mode);
     for (const item of this.edgeItems || []) {
       // A family line belongs to every card it joins (a couple and their child).
       const on = item.ids ? item.ids.some((id) => lit.has(id)) : lit.has(item.edge.source) || lit.has(item.edge.target);
@@ -1836,7 +2067,7 @@ export class RelationsView {
       return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || a.localeCompare(b);
     });
     const byTitle = (a, b) => this.title(a.source).localeCompare(this.title(b.source)) || this.title(a.target).localeCompare(this.title(b.target));
-    const familyList = this.family ? [this.familyOutline(ref)] : [];
+    const familyList = this.family ? [this.familyOutline(ref)] : this.hierarchy ? [this.hierarchyOutline(ref)] : [];
     this.outline.replaceChildren(...familyList, ...sorted.map(([typeId, list]) => {
       const type = this.typeOf({ type: typeId });
       const note = type.symmetric ? "two-way" : type.inverse ? `reverse: ${type.inverse}` : "";
@@ -1870,6 +2101,29 @@ export class RelationsView {
         h("div", { class: "rel-family-row" }, withPartners(r.id, r.partners),
           r.id === focus ? h("span", { class: "rel-outline-note" }, "centre") : r.bracket ? h("span", { class: "rel-outline-note" }, "sibling, no parent recorded in common") : null))))),
       ...part("Descendants", outline.descendants.length ? descendants(outline.descendants, focus) : h("p", { class: "rel-outline-note" }, "No children recorded.")));
+  }
+
+  // The hierarchy as text: the chain above the centre card, then the tree below
+  // it (each card's members nested under it, folded branches with their count).
+  hierarchyOutline(ref) {
+    const { outline, levels } = this.hierarchy;
+    const focus = this.state.focus;
+    const row = (id, note) => h("div", { class: "rel-family-row" }, ref(id),
+      ...[this.leaderOf(id) ? h("span", { class: "rel-outline-note" }, `leader ${this.leaderOf(id)}`) : null,
+        this.hierarchy.cycles.has(id) ? h("span", { class: "rel-outline-note" }, "part of a loop") : null, note].filter(Boolean));
+    const below = (node) => h("ul", { class: "rel-family-list", "aria-label": `Inside ${this.title(node.id)}` },
+      node.children.map((kid) => h("li", {}, row(kid.id, kid.collapsed ? h("span", { class: "rel-outline-note" }, `${plural(kid.count, "card")} below, folded`) : null),
+        kid.children.length ? below(kid) : null)));
+    const chain = outline.chain.length
+      ? h("ol", { class: "rel-family-list", "aria-label": "Above the centre card, from the top" }, outline.chain.map((id) => h("li", {}, row(id))))
+      : h("p", { class: "rel-outline-note" }, "Not inside anything.");
+    return h("section", { class: "rel-outline-family rel-outline-hierarchy" },
+      h("h3", {}, `Hierarchy of ${this.title(focus)}`, h("span", { class: "rel-outline-note" }, `${this.hierarchyReading()}, ${plural(levels.up, "level")} up, ${levels.down} down`)),
+      h("h4", {}, "Above"), chain,
+      h("h4", {}, "Centre and below"),
+      h("ul", { class: "rel-family-list", "aria-label": "Centre card" }, h("li", {},
+        row(focus, h("span", { class: "rel-outline-note" }, outline.tree.collapsed ? `centre, ${plural(outline.tree.count, "card")} below, folded` : "centre")),
+        outline.tree.children.length ? below(outline.tree) : null)));
   }
 
   // Centred on one card, the Outline lists its neighbourhood; the world's
@@ -2085,6 +2339,10 @@ export class RelationsView {
         this.suppressClick = false;
         return;
       }
+      if (event.target.closest(".rel-node-fold") && this.state.mode === "hierarchy") {
+        this.toggleFold(node.dataset.id);
+        return;
+      }
       if (event.ctrlKey || event.metaKey) this.openCard(node.dataset.id, event);
       else this.centreOn(node.dataset.id, { keepFocus: true });
     });
@@ -2107,7 +2365,17 @@ export class RelationsView {
       if (event.altKey) return;
       const id = event.target.closest?.(".rel-node")?.dataset.id;
       const arrows = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
-      if (id && arrows[event.key] && !event.ctrlKey) {
+      const hierarchy = id && this.state.mode === "hierarchy" && this.hierarchy;
+      // The hierarchy's folds: Space folds or unfolds; Right unfolds a folded
+      // branch and Left folds an open one (otherwise they move along the row).
+      if (hierarchy && !event.ctrlKey && ((event.key === " " && !event.shiftKey && this.toggleFold(id))
+        || (event.key === "ArrowRight" && this.toggleFold(id, false))
+        || (event.key === "ArrowLeft" && this.toggleFold(id, true)))) {
+        event.preventDefault();
+      } else if (hierarchy && event.key === " ") {
+        event.preventDefault();
+        this.centreOn(id, { keepFocus: true });
+      } else if (id && arrows[event.key] && !event.ctrlKey) {
         event.preventDefault();
         this.step(id, ...arrows[event.key]);
       } else if (id && event.key === "Enter") {
@@ -2171,6 +2439,11 @@ export class RelationsView {
       if (target) this.nodeFor(target).focus();
       return;
     }
+    if (this.state.mode === "hierarchy" && this.hierarchy) {
+      const target = this.hierarchyStep(fromId, dx, dy);
+      if (target) this.nodeFor(target).focus();
+      return;
+    }
     const from = this.layout.get(fromId);
     const related = new Set();
     for (const edge of this.shownEdges || []) {
@@ -2203,12 +2476,26 @@ export class RelationsView {
     return here[here.indexOf(id) + dx];
   }
 
+  // The hierarchy's keys: Up to the card above, Down to the nearest card below,
+  // Left and Right along the level.
+  hierarchyStep(id, dx, dy) {
+    const at = this.layout.get(id);
+    const row = (g) => this.hierarchy.rows.get(g) || [];
+    if (dy < 0) return this.hierarchy.parentOf(id);
+    if (dy > 0) {
+      return this.hierarchy.childrenOf(id).filter((other) => this.drawnSet.has(other))
+        .sort((a, b) => Math.abs(this.layout.get(a).x - at.x) - Math.abs(this.layout.get(b).x - at.x))[0];
+    }
+    const here = row(at.gen);
+    return here[here.indexOf(id) + dx];
+  }
+
   // --- actions ---
 
   setMode(mode) {
     if (mode === this.state.mode || (CENTRED.includes(mode) && !this.state.focus)) return;
     // The Outline lists the family's generations when it's opened from that layout.
-    if (mode === "outline") this.state.outlineOf = this.state.mode === "family" ? "family" : "";
+    if (mode === "outline") this.state.outlineOf = PLANNED.includes(this.state.mode) ? this.state.mode : "";
     this.state.mode = mode;
     this.save();
     if (this.wantsDates() && !this.data?.dates) this.load();

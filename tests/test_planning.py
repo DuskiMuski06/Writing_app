@@ -1,6 +1,7 @@
 """The planning layouts (§24): the "partner of" relation type for new worlds only,
 the saved tree's new optional keys, the World dates the family layout orders
-siblings by, and the layouts themselves under Node (tests/js/familylayout_test.mjs)."""
+siblings by, and the layouts themselves under Node (tests/js/familylayout_test.mjs,
+tests/js/hierarchylayout_test.mjs)."""
 import json
 import shutil
 import subprocess
@@ -28,6 +29,10 @@ def test_family_layout():
     run_node("familylayout_test.mjs")
 
 
+def test_hierarchy_layout():
+    run_node("hierarchylayout_test.mjs")
+
+
 def test_new_worlds_have_partner_of_and_existing_worlds_are_left_alone(client, world, data_dir):
     types = client.get(api(world, "/relation-types")).json()
     partner = next(t for t in types if t["id"] == "partner-of")
@@ -50,6 +55,7 @@ def test_tree_documents_take_the_planning_keys_and_old_ones_read_as_before(clien
     old = client.post(url, json={"kind": "tree", "title": "Old", "data": {"mode": "tree", "focus": "x", "depth": 3}}).json()
     assert old["data"]["family_up"] == 2 and old["data"]["family_down"] == 2 and old["data"]["family_parent"] == ""
     assert old["data"]["outline_of"] == "" and old["data"]["depth"] == 3
+    assert (old["data"]["hierarchy_relation"], old["data"]["hierarchy_flip"], old["data"]["hierarchy_collapsed"]) == ("", False, [])
     made = client.post(url, json={"kind": "tree", "title": "Family", "data": {
         "mode": "family", "focus": "x", "family_parent": "mother-of", "family_partner": "wed-to",
         "family_up": 6, "family_down": 1, "outline_of": "family"}})
@@ -60,7 +66,11 @@ def test_tree_documents_take_the_planning_keys_and_old_ones_read_as_before(clien
     for bad in ({"family_up": 7}, {"family_down": 0}, {"mode": "pedigree"}, {"outline_of": "graph"}):
         response = client.patch(f"{url}/{made.json()['id']}", json={"data": bad})
         assert response.status_code == 422, bad
-    assert client.patch(f"{url}/{made.json()['id']}", json={"data": {"mode": "hierarchy"}}).json()["data"]["mode"] == "hierarchy"
+    org = client.patch(f"{url}/{made.json()['id']}", json={"data": {
+        "mode": "hierarchy", "hierarchy_relation": "located-in", "hierarchy_flip": True, "hierarchy_collapsed": ["a", "b"],
+        "outline_of": "hierarchy"}}).json()["data"]
+    assert (org["mode"], org["hierarchy_relation"], org["hierarchy_flip"], org["hierarchy_collapsed"], org["outline_of"])         == ("hierarchy", "located-in", True, ["a", "b"], "hierarchy")
+    assert client.patch(f"{url}/{made.json()['id']}", json={"data": {"hierarchy_collapsed": "a"}}).status_code == 422
 
 
 def test_relations_can_carry_each_cards_first_world_date(client, world):
