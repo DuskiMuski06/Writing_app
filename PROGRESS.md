@@ -7558,7 +7558,7 @@ Written for Jose, 2026-11-22. Branch `workspace-drag`, from `master` at `05ed2fe
 
 Requested 2026-12-05 with a written brief, relayed from the project chat and approved by the user ("Planning views, job 1"). Branch `planning-views` from `master` at `0587882`; one commit per phase; merging is the user's call. **Interface only:** nothing suggests or writes story content. The only file format change is new optional keys in a saved tree's data (below); old worlds and documents load unchanged, and old trees and graphs draw exactly as before (`f6_oldtree`, against `master`, after each phase).
 
-> **Status (2026-12-05):** P1–P3 done; the full tier ran once with `f6_limit` (3,560 s, below). Not merged: merging is the user's call.
+> **Status (2026-12-05):** P1–P3 done; the full tier ran once with `f6_limit` (3,560 s, below). **Merged into `master` at the user's word on 2026-12-13: a fast-forward to `508e7f1`** (master hadn't moved since `0587882`), so the full tier above ran on exactly this code.
 
 ### Steps
 | Step | Commit | Status |
