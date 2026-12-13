@@ -7667,7 +7667,7 @@ Section 60 of `docs/manual-test-checklist.md`, 60.1 to 60.17.
 
 Requested 2026-12-13 in the project thread ("Expand the canvas feature"); the user's answers and list are in `CANVAS_PLAN.md`, the approved brief. Branch `canvas-plus` from `master` at `1b68da4` (after `planning-views` was merged); one commit per phase; merging is the user's call. **Interface only:** nothing writes or suggests story content; test text is placeholder filler, and tests never run against the user's worlds.
 
-> **Status (2026-12-13):** P1 to P7 built and committed on `canvas-plus`, P2 to P7 straight through on the user's instruction ("Do not pause until the end"). P3 and P4 share a commit (`703e1a9`). **Not merged**: that's the user's call. The final report is at the end of this section; every default chosen along the way is under **Assumptions**.
+> **Status (2026-12-13):** P1 to P7 built and committed on `canvas-plus`, P2 to P7 straight through on the user's instruction ("Do not pause until the end"). P3 and P4 share a commit (`703e1a9`). **Merged** into `master` at the user's word ("merge", 2026-12-13), a fast-forward to P7's commit `c94b47f`; `canvas-plus` is kept. The final report is at the end of this section; every default chosen along the way is under **Assumptions**.
 
 ### The user's decisions (2026-12-13)
 - **Extra board content:** freehand drawing.
