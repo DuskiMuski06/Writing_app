@@ -24,6 +24,17 @@
 // Notes (P2, canvasnotes.js): items with no card and their own text, moved, stacked
 // and selected like cards. Add note or N starts one; Enter or a double-click edits
 // one. An item naming a card that isn't in the world is still not drawn.
+//
+// Editing (§25, P1): every change to the items is a step on the canvas's undo
+// history (canvasops.js), undone with Ctrl+Z and redone with Ctrl+Y or
+// Ctrl+Shift+Z, or the toolbar's Undo and Redo; the removal toast's Undo is the
+// same step. Ctrl+C, Ctrl+V and Ctrl+D copy, paste and duplicate, also between
+// canvases and windows (canvasclip.js); a card already on the canvas is skipped
+// and said. Ctrl+Shift+L locks or unlocks (a locked item isn't moved, edited or
+// taken off); Ctrl+] and Ctrl+[ bring forward and send backward past what an item
+// overlaps, with Shift to the front and to the back. The Edit menu and the tiles'
+// right-click menu hold the same commands. Moving no longer brings items to the
+// front: the order is what Arrange made it.
 import { api, readsWith, urls } from "../api.js";
 import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
 import { announce, fold, h, icon, iconButton, toneStyle, typeIcon, uid } from "../dom.js";
@@ -34,6 +45,25 @@ import { boxExit, svg } from "./relations.js";
 import { isNote, NoteEditor, noteTitle } from "./canvasnotes.js";
 import { watch as markText } from "../detect.js";
 import { offerUndo } from "../undo.js";
+import { CanvasHistory, PASTE_STEP, clipItems, clipText, extent, overlaps, placed, reordered } from "./canvasops.js";
+import { copyItems, readClip } from "./canvasclip.js";
+
+// One undo history per canvas in this window, shared by its panes (canvasops.js).
+const histories = new Map();
+const historyFor = (key) => {
+  if (!histories.has(key)) histories.set(key, new CanvasHistory());
+  return histories.get(key);
+};
+// How many times each copy has been pasted on each canvas, so pastes step along.
+const pastes = new Map();
+const CHUNK = 200;  // the server's limit for one move or removal (canvases.MAX_BATCH)
+const chunks = (list) => Array.from({ length: Math.ceil(list.length / CHUNK) }, (_, i) => list.slice(i * CHUNK, (i + 1) * CHUNK));
+const ARRANGE = {
+  front: { label: "Bring to front", keys: "Ctrl+Shift+]", aria: "Control+Shift+]", done: "Brought to the front", none: "already at the front" },
+  forward: { label: "Bring forward", keys: "Ctrl+]", aria: "Control+]", done: "Brought forward", none: "not under anything it overlaps" },
+  backward: { label: "Send backward", keys: "Ctrl+[", aria: "Control+[", done: "Sent backward", none: "not over anything it overlaps" },
+  back: { label: "Send to back", keys: "Ctrl+Shift+[", aria: "Control+Shift+[", done: "Sent to the back", none: "already at the back" },
+};
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 3;
@@ -169,8 +199,14 @@ export class CanvasView {
     this.nudged = new Map();     // item id -> { x, y } moved by keyboard, not yet saved
     this.editor = null;          // the note being written (canvasnotes.js)
     this.noteMarks = [];         // stops the card-name marks on the notes drawn now
+    // Read-only in an embed: no history. One per canvas otherwise (canvasops.js).
+    this.history = embed ? new CanvasHistory(0) : historyFor(`${ctx.store.worldId}:${id}`);
+    this.stepping = null;        // the last undo or redo queued: they go one at a time
 
     this.build(container);
+    this.onHistory = () => this.showUndo();
+    this.history.addEventListener("change", this.onHistory);
+    this.showUndo();
 
     const view = this;
     this.flusher = {
@@ -238,6 +274,16 @@ export class CanvasView {
     })), { label: "Zoom" }));
     this.zoomTools = h("div", { class: "rel-zoom", role: "group", "aria-label": "Zoom" }, zoomOut, this.zoomButton, zoomIn, fit);
 
+    // Undo and Redo as text buttons, as on maps; the Edit menu holds the rest.
+    this.undoButton = h("button", { type: "button", class: "button ghost small", "aria-keyshortcuts": "Control+Z" }, "Undo");
+    this.redoButton = h("button", { type: "button", class: "button ghost small", "aria-keyshortcuts": "Control+Y Control+Shift+Z" }, "Redo");
+    this.undoButton.addEventListener("click", () => this.undo());
+    this.redoButton.addEventListener("click", () => this.redo());
+    this.editButton = h("button", { type: "button", class: "button ghost small", "aria-haspopup": "menu", "aria-expanded": "false" },
+      "Edit", icon("chevron-down", "icon small"));
+    this.editButton.addEventListener("click", () => openMenu(this.editButton, this.editItems(this.targets()), { label: "Edit" }));
+    this.editTools = h("div", { class: "cv-edit-tools", role: "group", "aria-label": "Editing" }, this.undoButton, this.redoButton, this.editButton);
+
     this.summary = h("p", { class: "rel-summary" });
     this.layer = h("div", { class: "cv-items" });
     this.edgeLayer = svg("svg", { class: "rel-edges", "aria-hidden": "true" });
@@ -253,11 +299,14 @@ export class CanvasView {
       this.stage, this.band, this.empty, this.descriptions,
       h("p", { class: "visually-hidden", id: helpId },
         "Arrow keys move between cards and notes. Shift and an arrow moves one, Control and Shift moves it a little. "
-        + "Enter opens a card or edits a note, Space selects it, Delete takes the selected ones off the canvas. N adds a note. Plus and minus zoom, 0 fits everything in view."));
+        + "Enter opens a card or edits a note, Space selects it, Delete takes the selected ones off the canvas. N adds a note. Plus and minus zoom, 0 fits everything in view. "
+        + "Control and Z undoes, Control and Y redoes. Control and C, V and D copy, paste and duplicate. Control, Shift and L locks or unlocks. "
+        + "Control and the right or left square bracket bring forward or send backward, with Shift to the front or the back."));
     this.message = h("p", { class: "pane-message" }, "Loading…");
 
     this.root = h("div", { class: `cv-view${this.embed ? " is-embed" : ""}` },
-      h("div", { class: "rel-toolbar" }, this.addButton, this.noteButton, this.linesButton, h("span", { class: "rel-spacer" }), this.zoomTools),
+      h("div", { class: "rel-toolbar" }, this.addButton, this.noteButton, this.linesButton, this.embed ? null : this.editTools,
+        h("span", { class: "rel-spacer" }), this.zoomTools),
       this.summary, this.message, this.surface);
     container.append(this.root);
     this.bind();
@@ -337,12 +386,12 @@ export class CanvasView {
       const selected = this.selected.has(item.id);
       const tile = h("button", {
         type: "button",
-        class: `cv-tile${doc.thumb ? " has-image" : ""}${selected ? " is-selected" : ""}${doc.visible === false ? " is-hidden-card" : ""}`,
+        class: `cv-tile${doc.thumb ? " has-image" : ""}${selected ? " is-selected" : ""}${doc.visible === false ? " is-hidden-card" : ""}${item.locked ? " is-locked" : ""}`,
         tabindex: item.id === this.current ? "0" : "-1",
         dataset: { id: item.id, card: item.card_id },
         style: { ...toneStyle(type), left: `${item.x}px`, top: `${item.y}px` },
         "aria-describedby": `${this.uid}-rel-${item.id}`,
-        "aria-label": `${doc.title}, ${type?.name || "card"}${selected ? ", selected" : ""}`,
+        "aria-label": `${doc.title}, ${type?.name || "card"}${item.locked ? ", locked" : ""}${selected ? ", selected" : ""}`,
         "aria-pressed": String(selected),
       },
         // The card's picture (its hero image), when it has one; the tile's label names it.
@@ -350,7 +399,8 @@ export class CanvasView {
         h("span", { class: "cv-tile-head" },
           h("span", { class: "cv-tile-icon" }, typeIcon(type, "icon small")),
           h("span", { class: "cv-tile-title" }, doc.title),
-          doc.visible === false ? icon("eye-off", "icon small cv-tile-flag") : null),
+          doc.visible === false ? icon("eye-off", "icon small cv-tile-flag") : null,
+          item.locked ? icon("lock", "icon small cv-tile-flag cv-tile-lock") : null),
         h("span", { class: "cv-tile-type" }, type?.name || "Card"));
       this.itemEls.set(item.id, tile);
       return tile;
@@ -374,16 +424,17 @@ export class CanvasView {
     const selected = this.selected.has(item.id);
     const title = noteTitle(item.text);
     const text = h("span", { class: "cv-note-text" }, item.text.trim() ? item.text : "Empty note");
+    const lock = item.locked ? icon("lock", "icon small cv-tile-flag cv-tile-lock") : null;
     const tile = h("div", {
       role: "button",
-      class: `cv-tile cv-note${item.text.trim() ? "" : " is-blank"}${selected ? " is-selected" : ""}`,
+      class: `cv-tile cv-note${item.text.trim() ? "" : " is-blank"}${selected ? " is-selected" : ""}${item.locked ? " is-locked" : ""}`,
       tabindex: item.id === this.current ? "0" : "-1",
       dataset: { id: item.id },
       style: { left: `${item.x}px`, top: `${item.y}px` },
       "aria-describedby": `${this.uid}-rel-${item.id}`,
-      "aria-label": `${title ? `Note: ${title}` : "Empty note"}${selected ? ", selected" : ""}`,
+      "aria-label": `${title ? `Note: ${title}` : "Empty note"}${item.locked ? ", locked" : ""}${selected ? ", selected" : ""}`,
       "aria-pressed": String(selected),
-    }, text);
+    }, text, lock);
     this.itemEls.set(item.id, tile);
     return tile;
   }
@@ -667,7 +718,8 @@ export class CanvasView {
       if (event.button !== 0 || !this.view) return;
       if (event.target.closest(".cv-note-editor")) return;  // its text, not the board
       const tile = this.embed ? null : event.target.closest(".cv-tile");
-      if (tile) this.pressTile(event, tile);
+      // A locked item is part of the board: pressing it pans, and a click selects it.
+      if (tile && !this.item(tile.dataset.id)?.locked) this.pressTile(event, tile);
       else if (event.shiftKey && !this.embed) this.pressBand(event);
       else this.pressBackground(event);
     });
@@ -717,6 +769,14 @@ export class CanvasView {
     this.layer.addEventListener("pointerleave", () => {
       this.hover = "";
       this.applyLit();
+    });
+
+    this.root.addEventListener("keydown", (event) => {
+      if (event.target.closest?.(".cv-note-editor, input, textarea, [contenteditable='true']")) return;  // the text's own Ctrl+Z
+      if (this.editKey(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
     });
 
     surface.addEventListener("keydown", (event) => {
@@ -811,7 +871,7 @@ export class CanvasView {
       if (!moving) {
         if (!this.selected.has(id)) this.select(additive ? [...this.selected, id] : [id]);
         // Keep the drawing order, so the moved cards keep their stacking.
-        moving = this.items.filter((item) => this.selected.has(item.id)).map((item) => ({ item, el: this.itemEls.get(item.id) }));
+        moving = this.items.filter((item) => this.selected.has(item.id) && !item.locked).map((item) => ({ item, el: this.itemEls.get(item.id) }));
         for (const { el } of moving) this.layer.append(el);  // on top while dragging
         this.dragging = true;
         this.surface.classList.add("is-dragging-node");
@@ -936,7 +996,11 @@ export class CanvasView {
   // at once on screen; the run of moves saves together after a pause.
   nudge(id, dx, dy, amount) {
     if (this.embed) return;  // shown in a card's block: looked at, never edited
-    const ids = this.selected.has(id) ? [...this.selected] : [id];
+    const ids = (this.selected.has(id) ? [...this.selected] : [id]).filter((itemId) => !this.item(itemId)?.locked);
+    if (!ids.length) {
+      announce(`${this.titleOf(this.item(id))} is locked.`);
+      return;
+    }
     for (const itemId of ids) {
       const el = this.itemEls.get(itemId);
       if (!el) continue;
@@ -982,10 +1046,14 @@ export class CanvasView {
 
   async commitMove(moves) {
     if (this.embed) return;  // shown in a card's block: looked at, never edited
+    // Where they were, for Undo; moving keeps the drawing order (§25).
+    const before = moves.map((m) => this.item(m.id)).filter(Boolean).map(({ id, x, y }) => ({ id, x, y }));
     try {
-      this.apply((await api.post(`${this.url}/items/move`, { moves })).document);
+      this.apply((await api.post(`${this.url}/items/move`, { moves, front: false })).document);
       const item = moves.length === 1 ? this.item(moves[0].id) : null;
-      announce(item ? `Moved ${this.titleOf(item)}.` : `Moved ${this.count(moves.map((m) => this.item(m.id) || {}))}.`);
+      const what = item ? this.titleOf(item) : this.count(moves.map((m) => this.item(m.id) || {}));
+      this.record(`moving ${what}`, { op: "move", moves: before }, { op: "move", moves: moves.map((m) => ({ ...m })) });
+      announce(`Moved ${what}.`);
     } catch (error) {
       this.ctx.notify(`Couldn't move ${moves.length === 1 ? "the card" : "the cards"}. ${error.message}`);
       this.render();  // back where they were
@@ -1013,6 +1081,10 @@ export class CanvasView {
     try {
       const result = await api.post(`${this.url}/items`, { cards });
       this.apply(result.document);
+      if (result.item_ids.length) {
+        this.record(`adding ${result.item_ids.length === 1 ? this.titleOf(this.item(result.item_ids[0]) || {}) : plural(result.item_ids.length, "card")}`,
+          { op: "remove", ids: [...result.item_ids] }, { op: "insert", items: this.snapshot(result.item_ids) });
+      }
       this.select(result.item_ids);
       if (result.item_ids.length) this.setCurrent(result.item_ids.at(-1));
       const first = this.item(result.item_ids[0]);
@@ -1044,43 +1116,348 @@ export class CanvasView {
 
   async remove(ids) {
     if (this.embed) return;  // shown in a card's block: looked at, never edited
+    const locked = ids.filter((id) => this.item(id)?.locked);
+    ids = ids.filter((id) => !locked.includes(id));
+    if (!ids.length) {
+      announce(locked.length === 1 ? `${this.titleOf(this.item(locked[0]))} is locked. Unlock it to take it off.` : "They're locked. Unlock them to take them off.");
+      return;
+    }
     const order = this.items.map((i) => i.id);
     const next = order.find((id, i) => !ids.includes(id) && i > order.indexOf(ids[0])) || order.find((id) => !ids.includes(id));
     const hadFocus = this.root.contains(document.activeElement);
+    const back = this.snapshot(ids);  // with their places in the drawing order, for Undo
     try {
-      const result = await api.post(`${this.url}/items/remove`, { ids });
-      this.apply(result.document);
-      const { removed } = result;
+      const removed = [];
+      for (const part of chunks(ids)) {
+        const result = await api.post(`${this.url}/items/remove`, { ids: part });
+        this.apply(result.document);
+        removed.push(...result.removed);
+      }
+      if (!removed.length) return;
       if (hadFocus) (next && this.itemEls.get(next) || this.addButton).focus();
+      const gone = new Set(removed.map((i) => i.id));
       const notes = removed.filter(isNote);
-      const cards = removed.filter((item) => !isNote(item));
-      const undo = async () => {
-        const back = [];
-        if (cards.length) {
-          const answer = await api.post(`${this.url}/items`, { cards: cards.map(({ card_id, x, y }) => ({ card_id, x, y })) });
-          this.apply(answer.document);
-          back.push(...answer.item_ids);
-        }
-        if (notes.length) {
-          const answer = await api.post(`${this.url}/notes`, { notes: notes.map(({ id, text, x, y }) => ({ id, text, x, y })) });
-          this.apply(answer.document);
-          back.push(...answer.item_ids);
-        }
-        this.select(back);
-        if (back.length) this.setCurrent(back.at(-1));
-        announce(back.length === 1 ? "Put back on the canvas." : `${back.length} put back on the canvas.`);
-      };
+      const kept = locked.length ? ` ${plural(locked.length, "locked item")} stayed.` : "";
+      const label = removed.length === 1 ? `taking ${this.titleOf(removed[0])} off` : `taking ${this.count(removed)} off`;
+      const step = this.record(label, { op: "insert", items: back.filter((i) => gone.has(i.id)) }, { op: "remove", ids: [...gone] });
+      const undo = () => this.undoStep(step);
       if (notes.length) {
         // The note's words live only on the canvas, so Alt+Z brings them back too.
         const what = removed.length > 1 ? this.count(removed) : this.titleOf(notes[0]);
-        offerUndo(this.ctx.notify, `Took ${what} off the canvas.`, undo);
+        offerUndo(this.ctx.notify, `Took ${what} off the canvas.${kept}`, undo);
         return;
       }
       const what = removed.length === 1 ? `“${this.titleOf(removed[0])}”` : plural(removed.length, "card");
-      this.ctx.notify(`Took ${what} off the canvas.`, { action: "Undo", run: undo });
+      this.ctx.notify(`Took ${what} off the canvas.${kept}`, { action: "Undo", run: undo });
     } catch (error) {
       this.ctx.notify(`Couldn't take ${ids.length === 1 ? "the card" : "the cards"} off the canvas. ${error.message}`);
     }
+  }
+
+  // --- undo and redo (§25) ---
+
+  // Whole items as the canvas holds them now, each with its place in the drawing
+  // order, for /items/insert to bring back.
+  snapshot(ids) {
+    const all = this.doc?.data.items || [];
+    const wanted = new Set(ids);
+    return all.flatMap((item, index) => (wanted.has(item.id) ? [{ ...item, index }] : []));
+  }
+
+  record(label, undo, redo) {
+    if (this.embed) return null;
+    return this.history.push({ label, undo, redo });
+  }
+
+  showUndo() {
+    if (!this.undoButton) return;
+    const { canUndo, canRedo } = this.history;
+    this.undoButton.disabled = !canUndo;
+    this.redoButton.disabled = !canRedo;
+    this.undoButton.title = canUndo ? `Undo ${this.history.peekUndo().label} (Ctrl+Z)` : "Nothing to undo";
+    this.redoButton.title = canRedo ? `Redo ${this.history.peekRedo().label} (Ctrl+Y)` : "Nothing to redo";
+  }
+
+  // Send one op; returns the ids it touched (new ones for an insert), and points
+  // the history at any id the server had to change.
+  async runOp(op) {
+    const post = (path, body) => api.post(`${this.url}/items/${path}`, body);
+    if (op.op === "remove") {
+      for (const part of chunks(op.ids)) this.apply((await post("remove", { ids: part })).document);
+      return [];
+    }
+    if (op.op === "move") {
+      for (const part of chunks(op.moves)) this.apply((await post("move", { moves: part, front: false })).document);
+      return op.moves.map((m) => m.id);
+    }
+    if (op.op === "lock") {
+      this.apply((await post("lock", { ids: op.ids, locked: op.locked })).document);
+      return op.ids;
+    }
+    if (op.op === "order") {
+      this.apply((await post("order", { order: op.order })).document);
+      return [];
+    }
+    if (op.op === "text") {
+      this.apply((await api.patch(`${this.url}/notes/${encodeURIComponent(op.id)}`, { text: op.text })).document);
+      return [op.id];
+    }
+    if (op.op === "insert") {
+      const result = await post("insert", { items: op.items.map(({ type, ...item }) => item) });
+      this.apply(result.document);
+      // The ids come back in the order sent, leaving out cards that couldn't go.
+      const left = new Set([...result.skipped, ...result.missing]);
+      const sent = op.items.filter((i) => !(i.card_id && left.has(i.card_id)));
+      const ids = new Map();
+      sent.forEach((item, n) => { if (result.item_ids[n] && result.item_ids[n] !== item.id) ids.set(item.id, result.item_ids[n]); });
+      this.history.remap(ids);
+      if (result.missing.length) announce(`${plural(result.missing.length, "card")} ${result.missing.length === 1 ? "isn't" : "aren't"} in the world any more.`);
+      return result.item_ids;
+    }
+    throw new Error(`Unknown step: ${op.op}`);
+  }
+
+  async undo() { return this.walkHistory("undo"); }
+  async redo() { return this.walkHistory("redo"); }
+
+  // Undo and Redo go one at a time, in the order pressed: a quick Ctrl+Z Ctrl+Z
+  // undoes two steps, each sent once the one before it has arrived.
+  walkHistory(way) {
+    if (this.embed) return Promise.resolve();
+    const run = async () => {
+      if (this.editor && !await this.editor.finish({ focus: false })) return;
+      await this.flushNudge();
+      const step = way === "undo" ? this.history.peekUndo() : this.history.peekRedo();
+      if (!step) {
+        announce(way === "undo" ? "Nothing to undo." : "Nothing to redo.");
+        return;
+      }
+      await this.runStep(step, way);
+    };
+    const queued = (this.stepping || Promise.resolve()).then(run, run);
+    this.stepping = queued;
+    queued.finally(() => { if (this.stepping === queued) this.stepping = null; });
+    return queued;
+  }
+
+  async runStep(step, way) {
+    const hadFocus = this.root.contains(document.activeElement);
+    try {
+      const touched = await this.runOp(way === "undo" ? step.undo : step.redo);
+      // The focused item went (a redone removal): focus stays on the board.
+      if (hadFocus && !this.root.contains(document.activeElement)) this.focusBoard();
+      if (way === "undo") this.history.markUndone(step);
+      else this.history.markRedone(step);
+      const shown = touched.filter((id) => this.itemEls.has(id));
+      if (shown.length) {
+        this.select(shown);
+        this.setCurrent(shown.at(-1));
+        if (this.root.contains(document.activeElement)) this.itemEls.get(shown.at(-1))?.focus({ preventScroll: true });
+      }
+      announce(`${way === "undo" ? "Undone" : "Redone"}: ${step.label}.${way === "undo" && step.undoSaid ? ` ${step.undoSaid}` : ""}`);
+    } catch (error) {
+      // It would fail the same way again: it leaves the list rather than block it.
+      this.history.drop(step);
+      this.ctx.notify(`Couldn't ${way} ${step.label}. ${error.message}`);
+    }
+  }
+
+  // A step undone from somewhere else (a toast's Undo): in turn if it's the latest,
+  // otherwise on its own, leaving the list.
+  async undoStep(step) {
+    if (!step || !this.history.done.includes(step)) return;
+    if (this.history.peekUndo() === step) return this.undo();
+    try {
+      await this.runOp(step.undo);
+      announce(`Undone: ${step.label}.${step.undoSaid ? ` ${step.undoSaid}` : ""}`);
+    } catch (error) {
+      this.ctx.notify(`Couldn't undo ${step.label}. ${error.message}`);
+    }
+    this.history.drop(step);
+  }
+
+  // --- copy, paste, duplicate, lock, arrange (§25) ---
+
+  // What a command acts on: the selection, or the focused item.
+  targets() {
+    if (this.selected.size) return this.items.filter((i) => this.selected.has(i.id)).map((i) => i.id);
+    const focused = this.layer.contains(document.activeElement) ? document.activeElement.closest(".cv-tile")?.dataset.id : "";
+    return focused && this.item(focused) ? [focused] : [];
+  }
+
+  // The Edit menu; with `forItems`, what a tile's right-click menu adds to its own
+  // items: only what acts on them (no Undo, Redo or Paste), and Duplicate only
+  // when a note is among them (a card is only ever once on a canvas).
+  editItems(ids, { forItems = false } = {}) {
+    const items = ids.map((id) => this.item(id)).filter(Boolean);
+    const none = !items.length;
+    const allLocked = !none && items.every((i) => i.locked);
+    const general = forItems ? [] : [
+      { label: "Undo", hint: "Ctrl+Z", disabled: !this.history.canUndo, onSelect: () => this.undo() },
+      { label: "Redo", hint: "Ctrl+Y", disabled: !this.history.canRedo, onSelect: () => this.redo() },
+      { separator: true },
+    ];
+    return [
+      ...general,
+      { label: "Copy", icon: "copy", hint: "Ctrl+C", disabled: none, onSelect: () => this.copy(ids) },
+      ...(forItems ? [] : [{ label: "Paste", icon: "clipboard", hint: "Ctrl+V", onSelect: () => this.paste() }]),
+      ...(forItems && !items.some(isNote) ? [] : [{ label: "Duplicate", icon: "copy", hint: "Ctrl+D", disabled: none, onSelect: () => this.duplicate(ids) }]),
+      { label: allLocked ? "Unlock" : "Lock", icon: allLocked ? "unlock" : "lock", hint: "Ctrl+Shift+L", disabled: none, onSelect: () => this.toggleLock(ids) },
+      { separator: true },
+      ...Object.entries(ARRANGE).map(([how, a]) => ({ label: a.label, hint: a.keys, disabled: none, onSelect: () => this.arrange(ids, how) })),
+    ];
+  }
+
+  async copy(ids = this.targets(), { quiet = false } = {}) {
+    const items = this.items.filter((i) => ids.includes(i.id));
+    if (!items.length) return null;
+    const clip = { world: this.ctx.store.worldId, canvas: this.id, at: Date.now(), ...clipItems(items) };
+    await copyItems(clip, clipText(clip, (cardId) => this.ctx.store.getDoc("card", cardId)?.title || ""));
+    if (!quiet) announce(`Copied ${items.length === 1 ? this.titleOf(items[0]) : this.count(items)}.`);
+    return clip;
+  }
+
+  async paste() {
+    if (this.embed || !this.doc || !this.view) return;
+    const clip = await readClip();
+    if (!clip) {
+      announce("Nothing to paste. Copy cards or notes on a canvas first.");
+      return;
+    }
+    let at;
+    const here = clip.canvas === this.id && clip.world === this.ctx.store.worldId;
+    if (here) {
+      // Beside what was copied, a step further along each time.
+      const key = `${clip.at}:${this.id}`;
+      const n = (pastes.get(key) || 0) + 1;
+      pastes.set(key, n);
+      at = { x: clip.origin.x + PASTE_STEP * n, y: clip.origin.y + PASTE_STEP * n };
+    } else {
+      // In the middle of the view.
+      const size = extent(clip, (i) => (i.card_id ? { w: TILE_W - 30, h: TILE_H - 20 } : { w: 2 * NOTE_OFFSET.x, h: 2 * NOTE_OFFSET.y }));
+      const middle = this.toBoard(this.surface.clientWidth / 2, this.surface.clientHeight / 2);
+      at = { x: middle.x - size.w / 2, y: middle.y - size.h / 2 };
+    }
+    await this.putCopies(clip, at, { verb: "Pasted", otherWorld: clip.world !== this.ctx.store.worldId });
+  }
+
+  async duplicate(ids = this.targets()) {
+    if (this.embed || !this.doc) return;
+    const items = this.items.filter((i) => ids.includes(i.id));
+    if (!items.length) return;
+    const clip = clipItems(items);
+    await this.putCopies(clip, { x: clip.origin.x + PASTE_STEP, y: clip.origin.y + PASTE_STEP }, { verb: "Duplicated" });
+  }
+
+  // Put copies on the canvas as one step; cards already here are skipped and said.
+  async putCopies(clip, at, { verb, otherWorld = false }) {
+    let items = placed(clip, at);
+    const cardsFromElsewhere = otherWorld ? items.filter((i) => i.card_id).length : 0;
+    if (otherWorld) items = items.filter((i) => !i.card_id);  // a card belongs to its own world
+    const here = new Map((this.doc.data.items || []).filter((i) => i.card_id).map((i) => [i.card_id, i]));
+    const already = items.filter((i) => i.card_id && here.has(i.card_id));
+    items = items.filter((i) => !(i.card_id && here.has(i.card_id)));
+    const notes = [];
+    if (already.length) {
+      const name = this.ctx.store.getDoc("card", already[0].card_id)?.title || "That card";
+      notes.push(already.length === 1 ? `${name} is already on this canvas.` : `${plural(already.length, "card")} are already on this canvas.`);
+    }
+    if (cardsFromElsewhere) notes.push(`${plural(cardsFromElsewhere, "card")} from another world ${cardsFromElsewhere === 1 ? "wasn't" : "weren't"} pasted.`);
+    if (!items.length) {
+      const existing = already.map((i) => here.get(i.card_id).id).filter((id) => this.itemEls.has(id));
+      if (existing.length) {
+        this.select(existing);
+        this.reveal(existing[0]);
+      }
+      announce(notes.join(" ") || "Nothing to paste.");
+      if (notes.length) this.ctx.notify(notes.join(" "));
+      return;
+    }
+    try {
+      const result = await api.post(`${this.url}/items/insert`, { items });
+      this.apply(result.document);
+      const ids = result.item_ids;
+      if (!ids.length) {
+        announce("Nothing could be pasted.");
+        return;
+      }
+      const what = ids.length === 1 ? this.titleOf(this.item(ids[0]) || {}) : this.count(ids.map((id) => this.item(id) || {}));
+      this.record(`${verb === "Pasted" ? "pasting" : "duplicating"} ${what}`, { op: "remove", ids: [...ids] }, { op: "insert", items: this.snapshot(ids) });
+      const shown = ids.filter((id) => this.itemEls.has(id));
+      this.select(shown);
+      if (shown.length) {
+        this.setCurrent(shown.at(-1));
+        if (this.root.contains(document.activeElement)) this.itemEls.get(shown.at(-1)).focus({ preventScroll: true });
+        this.reveal(shown.at(-1));
+      }
+      if (result.skipped.length) notes.push(`${plural(result.skipped.length, "card")} ${result.skipped.length === 1 ? "was" : "were"} already on this canvas.`);
+      if (result.missing.length) notes.push(`${plural(result.missing.length, "card")} ${result.missing.length === 1 ? "isn't" : "aren't"} in this world.`);
+      announce(`${verb} ${what}.${notes.length ? ` ${notes.join(" ")}` : ""}`);
+      if (notes.length) this.ctx.notify(`${verb} ${what}. ${notes.join(" ")}`);
+    } catch (error) {
+      this.ctx.notify(`Couldn't ${verb === "Pasted" ? "paste" : "duplicate"}. ${error.message}`);
+    }
+  }
+
+  // Lock what isn't locked yet; when everything is locked, unlock it.
+  async toggleLock(ids = this.targets()) {
+    if (this.embed) return;
+    const items = ids.map((id) => this.item(id)).filter(Boolean);
+    if (!items.length) return;
+    const locked = !items.every((i) => i.locked);
+    const changing = items.filter((i) => Boolean(i.locked) !== locked).map((i) => i.id);
+    try {
+      const result = await api.post(`${this.url}/items/lock`, { ids: changing, locked });
+      this.apply(result.document);
+      const what = changing.length === 1 ? this.titleOf(this.item(changing[0]) || {}) : this.count(changing.map((id) => this.item(id) || {}));
+      if (result.changed.length) {
+        this.record(`${locked ? "locking" : "unlocking"} ${what}`, { op: "lock", ids: [...result.changed], locked: !locked }, { op: "lock", ids: [...result.changed], locked });
+      }
+      announce(`${locked ? "Locked" : "Unlocked"} ${what}.`);
+    } catch (error) {
+      this.ctx.notify(`Couldn't ${locked ? "lock" : "unlock"} it. ${error.message}`);
+    }
+  }
+
+  // Bring to front, forward, backward, to back (canvasops.reordered).
+  async arrange(ids = this.targets(), how) {
+    if (this.embed || !ids.length) return;
+    const order = this.items.map((i) => i.id);
+    const boxes = new Map(this.items.map((i) => [i.id, this.boxOf(i)]));
+    const next = reordered(order, new Set(ids), how, (a, b) => overlaps(boxes.get(a), boxes.get(b)));
+    const what = ids.length === 1 ? this.titleOf(this.item(ids[0]) || {}) : this.count(ids.map((id) => this.item(id) || {}));
+    if (!next) {
+      // Already at an end says so; otherwise there's simply nothing it overlaps that way.
+      const ends = { forward: "front", backward: "back" };
+      const atEnd = ends[how] && reordered(order, new Set(ids), ends[how]) === null;
+      announce(`${what[0].toUpperCase()}${what.slice(1)} ${ids.length === 1 ? "is" : "are"} ${atEnd ? ARRANGE[ends[how]].none : ARRANGE[how].none}.`);
+      return;
+    }
+    try {
+      this.apply((await api.post(`${this.url}/items/order`, { order: next })).document);
+      this.record(`${ARRANGE[how].label.toLowerCase()}`, { op: "order", order }, { op: "order", order: next });
+      announce(`${ARRANGE[how].done}: ${what}.`);
+    } catch (error) {
+      this.ctx.notify(`Couldn't change the order. ${error.message}`);
+    }
+  }
+
+  // The Edit shortcuts, anywhere in the canvas but its text. True when handled.
+  editKey(event) {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || this.embed) return false;
+    const key = event.key.toLowerCase();
+    if (key === "z" && !event.shiftKey) this.undo();
+    else if (key === "y" || (key === "z" && event.shiftKey)) this.redo();
+    else if (key === "c" && !event.shiftKey) {
+      if (!this.targets().length) return false;
+      this.copy();
+    } else if (key === "v" && !event.shiftKey) this.paste();
+    else if (key === "d" && !event.shiftKey) this.duplicate();
+    else if (key === "l" && event.shiftKey) this.toggleLock();
+    else if (event.code === "BracketRight") this.arrange(this.targets(), event.shiftKey ? "front" : "forward");
+    else if (event.code === "BracketLeft") this.arrange(this.targets(), event.shiftKey ? "back" : "backward");
+    else return false;
+    return true;
   }
 
   openItem(id, { focus = false } = {}) {
@@ -1104,6 +1481,10 @@ export class CanvasView {
 
   async editNote(item) {
     if (this.embed) return;  // shown in a card's block: looked at, never edited
+    if (item.locked) {
+      announce("This note is locked. Unlock it to edit it.");
+      return;
+    }
     if (this.editor && !await this.editor.finish({ focus: true })) return;
     const tile = this.itemEls.get(item.id);
     const editor = new NoteEditor(this, { id: item.id, x: item.x, y: item.y, text: item.text });
@@ -1127,6 +1508,22 @@ export class CanvasView {
     this.renderAfterDrag = false;
     this.render();
     if (focusId) this.itemEls.get(focusId)?.focus({ preventScroll: true });
+  }
+
+  // A note's editing as one step of the history: a new note's adding, or the change
+  // of an existing note's text from when it was opened to when it was finished.
+  recordNote(editor) {
+    if (!editor.id || !this.item(editor.id)) return null;
+    const created = editor.openedAs !== editor.id;  // new, or put back after a removal elsewhere
+    const title = noteTitle(editor.saved);
+    if (created) {
+      return this.record(`adding the note${title ? ` “${title}”` : ""}`, { op: "remove", ids: [editor.id] }, { op: "insert", items: this.snapshot([editor.id]) });
+    }
+    if (editor.saved === editor.started) return null;
+    const label = editor.saved.trim() ? `editing the note${title ? ` “${title}”` : ""}` : "clearing the note's text";
+    const step = this.record(label, { op: "text", id: editor.id, text: editor.started }, { op: "text", id: editor.id, text: editor.saved });
+    if (step && !editor.saved.trim()) step.undoSaid = "The note's text is back.";  // as P2 said it
+    return step;
   }
 
   // After a note left empty: the next item, or the button when there's none.
@@ -1155,6 +1552,7 @@ export class CanvasView {
 
   destroy() {
     this.alive = false;
+    this.history.removeEventListener("change", this.onHistory);
     clearTimeout(this.reloadTimer);
     clearTimeout(this.relationsTimer);
     for (const stop of this.noteMarks) stop();

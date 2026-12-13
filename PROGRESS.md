@@ -338,6 +338,15 @@ Nothing in the spec is outstanding. These were deliberately left out of this pas
 - **S5, redrawing overlays only after a pan stops:** a real timeline with overlays and more than about 300 entries that feels slow. Still open after §20 (Phase 1): the overlays are the only part still drawn again on every pan.
 - **The `prof` file in local git history** (removed from the tree in the S5 follow-up): only if you ever add a remote. Rewriting history would then keep it from being pushed.
 
+**Canvas features kept for later (§25, the user's list of 2026-12-13), not before the user asks:**
+- 4. Loose images on the board (with a pixelated option).
+- 7. Other documents on the board: a map, timeline, tree, or a portal to another canvas.
+- 13. A board background.
+- 16. Blank layout templates.
+- 17. PNG and SVG export of a canvas.
+- 18. Presentation mode.
+- 19. JSON Canvas import and export.
+
 ---
 
 ## 6. Running notes for the final report
@@ -7651,4 +7660,81 @@ Section 60 of `docs/manual-test-checklist.md`, 60.1 to 60.17.
 - A family layout reading more than one parent relation at once (for example "mother of" and "father of").
 - Dragging cards in the two layouts only lasts until the next redraw, as in the tree.
 - Folds are kept by card id across recentring; a fold made around one centre still applies when that card shows under another.
+
+---
+
+## 25. Canvas expansion (branch `canvas-plus`)
+
+Requested 2026-12-13 in the project thread ("Expand the canvas feature"); the user's answers and list are in `CANVAS_PLAN.md`, the approved brief. Branch `canvas-plus` from `master` at `1b68da4` (after `planning-views` was merged); one commit per phase; merging is the user's call. **Interface only:** nothing writes or suggests story content; test text is placeholder filler, and tests never run against the user's worlds.
+
+### The user's decisions (2026-12-13)
+- **Extra board content:** freehand drawing.
+- **Arrows:** canvas-only by default, with a "Make this a relation…" option.
+- **One JavaScript library is allowed** (for drawing, later export), vendored as an ES module under `app/static/vendor/`, with its name, version and licence recorded here.
+- **Build now:** 1 connectors, 2 frames, 3 colours and sizes, 5 undo/redo, 6 snap/align/arrange, 8 freehand and shapes, 9 rich text in notes, 10 minimap/zoom to selection/search, 11 copy/paste/duplicate, 12 lock and z-order, 14 checklists, 15 status labels.
+- **Later, not now:** 4, 7, 13, 16, 17, 18, 19 (listed in §5).
+
+### Steps
+| Phase | Features | Commit | Status |
+|---|---|---|---|
+| P1. Foundation | 5, 11, 12: typed items, undo/redo, copy/paste/duplicate, lock and z-order | this commit | done, waiting for the go-ahead |
+| P2. Connectors | 1 | | |
+| P3. Frames and look | 2, 3 | | |
+| P4. Layout and finding | 6, 10 | | |
+| P5. Text and status | 9, 14, 15 | | |
+| P6. Drawing | 8 | | |
+| P7. Wrap-up | full tier, checklist, README | | |
+
+### Module → tests and Edge checks (added to §20's map)
+| Module | pytest | Edge checks |
+|---|---|---|
+| `app/doc_kinds.py` (`CanvasItem.type`, `locked`), `app/canvases.py` (`item_type`, `insert_items`, `set_locked`, `reorder`, `move_items(front=)`), `routes/api.py` (`/items/insert`, `/items/lock`, `/items/order`) | `test_canvases`, `test_documents` | `cp1_edit` |
+| `static/js/kinds/canvasops.js` (new: history, drawing order, copying) | `test_canvas_js` (new; `tests/js/canvasops_test.mjs`) | `cp1_edit` |
+| `static/js/kinds/canvasclip.js` (new), `kinds/canvas.js`, `kinds/canvasnotes.js`, `itemmenus.js` (the tile menu), `css/workspace.css` (`.cv-edit-tools`, `.is-locked`) | | `cp1_edit` (new; all six styles once), `p2_notes`, `pa2_context`, `cb5_embeds`, `d2regress` |
+
+### P1 as built
+**Typed items.** `CanvasItem` gains `type` and `locked`. A card's item and a note have always been told apart by `card_id`, so their type is implied: read as `"card"` or `"note"`, and never written. `locked` is written only when true. **A canvas of cards and notes is written exactly as before** (tested on the file itself); old canvases load unchanged, with no migration. The later kinds (`connector`, `frame`, `stroke`, `checklist`) are named in `doc_kinds.CANVAS_LATER_TYPES` and refused until their phase builds them, so nothing half-understood can be saved. `canvases.item_type` and `is_note` read the type, so later kinds are never taken for notes.
+
+**New endpoints** (each returns the whole canvas; any error leaves it unchanged; all writes through `doc_store.edit_data` and so `atomic.write_json`):
+- `POST …/items/insert {items: [{card_id | text, x, y, id?, locked?, index?}]}` → 201 `{document, item_ids, skipped, missing}`. Puts whole items back or pastes copies, for Undo, Redo, Paste and Duplicate: an `id` is kept if it's free, `index` puts an item back at its place in the drawing order, an empty note is allowed (a copy, not a new note being written), a card already on the canvas is `skipped` and one not in the world is `missing`. Up to 1,000 at a time.
+- `POST …/items/lock {ids, locked}` → `{document, changed}`.
+- `POST …/items/order {order: [ids]}`: the named items are drawn in that order, in the places they hold now; unnamed ones (added in another window, or naming a missing card) keep theirs. So the client sends the whole order it knows, and Undo sends the order from before.
+- `…/items/move` takes `front` (default true, as before); the page now sends `false`.
+- `…/items/remove` leaves locked items and lists them as `locked`.
+- `PATCH …/notes/{id}` on a locked note: 409, "That note is locked."
+
+**Undo and redo** (`canvasops.CanvasHistory`): one list per canvas in a window, shared by every pane of it, up to 100 steps, kept while the window is open. A step is data (`{label, undo, redo}`, each one request: remove, insert, move, text, lock, order), so when the server has to give an item a new id on the way back the remaining steps are pointed at it. Steps: adding cards (picker, double-click, sidebar drop), moving (a drag, or one run of Shift+arrow nudges), taking off, a new note (once written), a note's text (from opening to finishing), lock and unlock, the four Arrange commands, paste and duplicate. **Ctrl+Z** undoes, **Ctrl+Y** and **Ctrl+Shift+Z** redo, anywhere in the canvas but in a note being written (which keeps the text's own Ctrl+Z), and **Undo** / **Redo** buttons sit in the toolbar, as on maps, with what they'd undo in their tooltip. Presses queue: a quick Ctrl+Z Ctrl+Z undoes two steps. Each is announced ("Undone: moving Alpha."); what an undo brings back is selected. **The removal toast stays:** its Undo (and Alt+Z for notes) is the same step. A step that fails leaves the list, with a message. View settings (pan, zoom, relation lines) aren't steps.
+
+**Copy, paste, duplicate** (`canvasclip.js`, as blocks are copied): **Ctrl+C** puts the selection (or the focused item) on the system clipboard under a private type with the titles and notes' text as plain text, and keeps it in memory and localStorage, so it pastes on other canvases and in other windows. **Ctrl+V** on the same canvas pastes 24 units along and down, stepping further each time; on another canvas, in the middle of the view, the items' places relative to each other kept. **Ctrl+D** duplicates without touching the clipboard. A card already on the canvas is skipped and said ("Alpha is already on this canvas.", also as a toast), and if nothing else is pasted the existing one is selected; cards copied from another world aren't pasted, and that's said. Copies are never locked. A paste is one step.
+
+**Lock** (**Ctrl+Shift+L**, Lock/Unlock in the menus: locks what isn't locked, or unlocks when everything is): a locked item shows a lock and its name ends ", locked". It isn't dragged (pressing it pans the board, and a click selects it), nudged ("Alpha is locked."), taken off ("…is locked. Unlock it to take it off."; in a mixed selection the others go and "1 locked item stayed."), or edited if a note. The server enforces all of this too. A card deleted from the world still leaves every canvas.
+
+**Drawing order:** **Ctrl+]** brings forward and **Ctrl+[** sends backward, each past the next item it overlaps (a step past an item it doesn't touch would show nothing); with Shift, to the front and to the back (`canvasops.reordered`; keys read by `event.code`, so they work on other layouts). "Already at the front", or "not under anything it overlaps", is said when nothing would change.
+
+**Menus.** An **Edit** menu in the toolbar: Undo, Redo, Copy, Paste, Duplicate, Lock/Unlock, and the four Arrange commands, with their keys. A tile's right-click menu gains Copy, Duplicate (when a note is among them), Lock/Unlock and Arrange, between Select and Remove; Remove is greyed with "(locked)" when everything it would take is locked. Commands act on the selection, or the focused item when nothing is selected, as Delete always has. The canvas's spoken help lists the new keys. An embedded canvas (in a card's block) has none of this.
+
+**Not in the brief, decided small (say if you want any back):**
+- **Moving no longer brings items to the front.** With Arrange, a drag that changed the stacking would undo what was arranged. The server keeps the old behaviour as its default; only the page changed.
+- Duplicate is left out of a card tile's right-click menu (a card is only ever once on a canvas, so it would always be skipped), beside the card's own "Duplicate card".
+- A fix found by the new check: the undo code first reused the name of the arrow-key stepping method, which broke arrow keys between items; `p2_notes` caught it and `cp1_edit` now checks it too.
+
+### The 1,000-item limit, with strokes in mind (a proposal, nothing changed)
+Measured here: checking and saving a canvas whose items each carry about 60 points' worth of numbers (a stand-in for a simplified pen stroke) takes 50 ms at 1,000 items (0.8 MB), 106 ms at 2,000, 230 ms at 5,000 (3.9 MB) and 478 ms at 10,000 (7.8 MB); a real request also reads the file first and keeps a version, so roughly double. **Proposal:** keep 1,000 for cards, notes, frames, checklists and connectors together, and give strokes a separate limit of **3,000**, each stroke at most **1,000 points** after simplification. That keeps a full canvas under about 3–4 MB and a save around a quarter of a second, and a doodle-heavy board never pushes cards and notes out. To be settled before P6.
+
+### Tests (P1)
+| What | Time | Result |
+|---|---|---|
+| While editing: `test_canvases`, `test_documents` (`-x -q`), `canvasops_test.mjs` | about 30 s | passing |
+| `cp1_edit` (new), its tries while building | about 3 min | 57 of 57 at the end |
+| Fast tier, once | 228 s | 1,385 passed (6 slow deselected) |
+| `cp1_edit` (all six styles) | 18 s | 57 of 57 |
+| `p2_notes` | 15 s | 63 of 63 |
+| `pa2_context` (the tile menu's expected items updated for §25) | 56 s | 114 of 114 |
+| `cb5_embeds` | 17 s | 35 of 35 |
+| `d2regress` | 8 s | no errors |
+
+### Proposals for later phases (not built)
+- **Ctrl+A** to select every item, and **Ctrl+X** to cut: both expected beside copy and paste, neither in the brief.
+- **Clearing the undo list** when another window changes the same items (the map editor does this): now a step still applies over another window's change (a move back, a removal of what's already gone). Fine for one person; say if you'd rather it cleared.
+- Lock in P2–P6: a locked frame holds its contents still too; a locked connector keeps its ends.
 

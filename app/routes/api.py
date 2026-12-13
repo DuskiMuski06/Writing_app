@@ -471,9 +471,9 @@ def _canvas_or_404(world_id: str, doc_id: str) -> Document:
     return doc
 
 
-def _batch_or_422(payload: dict[str, Any], key: str) -> list[Any]:
+def _batch_or_422(payload: dict[str, Any], key: str, limit: int = canvases.MAX_BATCH) -> list[Any]:
     try:
-        return canvases.batch(payload, key)
+        return canvases.batch(payload, key, limit)
     except ValueError as exc:
         raise HTTPException(422, {"errors": {key: str(exc)}})
 
@@ -526,6 +526,9 @@ async def edit_canvas_note(world_id: str, doc_id: str, item_id: str, payload: di
         return {"document": doc.model_dump(mode="json")}  # as it is: nothing to write
 
     def change(data):
+        note = next((i for i in data.get("items", []) if i["id"] == item_id and canvases.is_note(i)), None)
+        if note is not None and canvases.is_locked(note):
+            raise HTTPException(409, "That note is locked. Unlock it to change its text.")
         if not canvases.set_note_text(data, item_id, text):
             raise HTTPException(404, "That note isn't on this canvas now.")
 
@@ -535,12 +538,16 @@ async def edit_canvas_note(world_id: str, doc_id: str, item_id: str, payload: di
 
 @router.post("/worlds/{world_id}/documents/{doc_id}/items/move")
 async def move_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any] = Body(...)):
-    """Move items and bring them to the front: {moves: [{id, x, y}]}."""
+    """Move items: {moves: [{id, x, y}], front}. With `front` (true unless it's
+    false) they're also brought to the front. Locked items stay where they are."""
     _canvas_or_404(world_id, doc_id)
     moves = _batch_or_422(payload, "moves")
+    front = payload.get("front", True)
+    if not isinstance(front, bool):
+        raise HTTPException(422, {"errors": {"front": "front must be true or false."}})
 
     def move(data):
-        errors = canvases.move_items(data, moves)
+        errors = canvases.move_items(data, moves, front)
         if errors:
             raise HTTPException(422, {"errors": errors})
 
@@ -551,11 +558,64 @@ async def move_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any] 
 @router.post("/worlds/{world_id}/documents/{doc_id}/items/remove")
 async def remove_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any] = Body(...)):
     """Take items off the canvas (the cards stay): {ids: [...]}. Returns
-    {document, removed} so the client can offer Undo."""
+    {document, removed, locked}: what came off, so the client can offer Undo, and
+    the ids that stayed because they're locked."""
     _canvas_or_404(world_id, doc_id)
     ids = _batch_or_422(payload, "ids")
-    doc, removed = doc_store.edit_data(world_id, doc_id, lambda data: canvases.remove_items(data, ids))
-    return {"document": doc.model_dump(mode="json"), "removed": removed}
+
+    def remove(data):
+        locked = [item["id"] for item in data.get("items", []) if item["id"] in ids and canvases.is_locked(item)]
+        return canvases.remove_items(data, ids), locked
+
+    doc, (removed, locked) = doc_store.edit_data(world_id, doc_id, remove)
+    return {"document": doc.model_dump(mode="json"), "removed": removed, "locked": locked}
+
+
+@router.post("/worlds/{world_id}/documents/{doc_id}/items/insert", status_code=201)
+async def insert_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any] = Body(...)):
+    """Put whole items back or paste copies (§25): {items: [{card_id | text, x, y,
+    id?, locked?, index?}]}. Returns {document, item_ids, skipped, missing}: the new
+    ids in the order given, cards already on the canvas, cards not in the world."""
+    _canvas_or_404(world_id, doc_id)
+    raw = _batch_or_422(payload, "items", canvases.MAX_ITEMS)
+    card_ids = {card.id for card in card_store.all_cards(world_id)}
+
+    def insert(data):
+        added, skipped, missing, errors = canvases.insert_items(data, raw, card_ids)
+        if errors:
+            raise HTTPException(422, {"errors": errors})  # nothing is saved
+        return added, skipped, missing
+
+    doc, (added, skipped, missing) = doc_store.edit_data(world_id, doc_id, insert)
+    return {"document": doc.model_dump(mode="json"), "item_ids": added, "skipped": skipped, "missing": missing}
+
+
+@router.post("/worlds/{world_id}/documents/{doc_id}/items/lock")
+async def lock_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any] = Body(...)):
+    """Lock or unlock items: {ids, locked}. Returns {document, changed}."""
+    _canvas_or_404(world_id, doc_id)
+    ids = _batch_or_422(payload, "ids", canvases.MAX_ITEMS)
+    locked = payload.get("locked")
+    if not isinstance(locked, bool):
+        raise HTTPException(422, {"errors": {"locked": "locked must be true or false."}})
+    doc, changed = doc_store.edit_data(world_id, doc_id, lambda data: canvases.set_locked(data, ids, locked))
+    return {"document": doc.model_dump(mode="json"), "changed": changed}
+
+
+@router.post("/worlds/{world_id}/documents/{doc_id}/items/order")
+async def order_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any] = Body(...)):
+    """The drawing order: {order: [ids]}, drawn in that order in the places they
+    hold now (canvases.reorder). Returns {document}."""
+    _canvas_or_404(world_id, doc_id)
+    order = _batch_or_422(payload, "order", canvases.MAX_ITEMS)
+
+    def change(data):
+        errors = canvases.reorder(data, order)
+        if errors:
+            raise HTTPException(422, {"errors": errors})
+
+    doc, _ = doc_store.edit_data(world_id, doc_id, change)
+    return {"document": doc.model_dump(mode="json")}
 
 
 def _filter_results(world_id: str, spec: filters.FilterSpec, sort: str = "") -> dict[str, Any]:

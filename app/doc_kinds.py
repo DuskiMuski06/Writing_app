@@ -8,7 +8,7 @@ canvas) register their model in KINDS.
 
 from typing import Any, Callable, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError, model_serializer, model_validator
 
 from app import lexicon, maps
 from app.filters import FilterSpec
@@ -124,23 +124,48 @@ class CanvasView(BaseModel):
     k: float = Field(default=1, ge=0.1, le=3)
 
 
+# The kinds of item a canvas holds (§25). A card's item and a note have always been
+# told apart by `card_id`, so their `type` is implied and never written; later kinds
+# (connectors, frames, strokes, checklists) will write theirs. Until a kind is built,
+# an item of that kind is refused rather than kept half-understood.
+CANVAS_ITEM_TYPES = ("card", "note")
+CANVAS_LATER_TYPES = ("connector", "frame", "stroke", "checklist")
+
+
 class CanvasItem(BaseModel):
     """A card placed on a canvas, or a note: an item with no card, holding its own
     text (P2). Checked in full by canvases.clean_position and canvases.clean_note.
-    `text` is left out of a card's item, so a canvas of cards saves as it always did."""
+    `text` is left out of a card's item, `type` out of a card's or a note's, and
+    `locked` while it's false, so a canvas of cards saves as it always did."""
     model_config = ConfigDict(extra="ignore")
 
     id: str
+    type: str = ""        # read as "card" with a card_id, else "note"
     card_id: str = ""
     text: str = ""
     x: int = Field(ge=-MAX_COORD, le=MAX_COORD)
     y: int = Field(ge=-MAX_COORD, le=MAX_COORD)
+    locked: bool = False  # a locked item isn't moved, edited or taken off
+
+    @model_validator(mode="after")
+    def _known_type(self):
+        if self.type in ("", "card", "note"):
+            self.type = "card" if self.card_id else "note"
+        elif self.type in CANVAS_LATER_TYPES:
+            raise ValueError(f"Canvas items of type “{self.type}” can't be saved yet.")
+        else:
+            raise ValueError("Unknown kind of canvas item.")
+        return self
 
     @model_serializer(mode="wrap")
-    def _without_text_on_a_card(self, handler):
+    def _only_what_it_needs(self, handler):
         data = handler(self)
+        if self.type in ("card", "note"):
+            data.pop("type", None)
         if self.card_id:
             data.pop("text", None)
+        if not self.locked:
+            data.pop("locked", None)
         return data
 
 

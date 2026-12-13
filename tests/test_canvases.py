@@ -229,3 +229,124 @@ def test_an_item_whose_card_is_missing_is_handled_exactly_as_before_now_that_not
 
     removed = client.post(url + "/items/remove", json={"ids": ["ghost-item"]}).json()["removed"]
     assert removed[0]["card_id"] == "no-such-card"
+
+
+# --- §25 P1: typed items, insert (Undo, Redo, Paste), lock, drawing order ---
+
+def _ids(client, url):
+    return [i["id"] for i in _items(client, url)]
+
+
+def test_items_are_typed_but_a_canvas_of_cards_and_notes_is_written_exactly_as_before(client, world, data_dir):
+    import json
+    canvas, url, (varn, *_rest) = setup(client, world)
+    client.post(url + "/items", json={"cards": [{"card_id": varn, "x": 1, "y": 2}]})
+    note, _ = _note(client, url, "placeholder")
+    raw = json.loads((data_dir / world["id"] / "documents" / f"{canvas['id']}.json").read_text(encoding="utf-8"))
+    card_item, note_item = raw["data"]["items"]
+    assert set(card_item) == {"id", "card_id", "x", "y"}  # no type, no locked
+    assert set(note_item) == {"id", "card_id", "text", "x", "y"}
+    from app import canvases
+    assert canvases.item_type(card_item) == "card" and canvases.item_type(note_item) == "note"
+    assert canvases.item_type({"type": "frame"}) == "frame" and not canvases.is_note({"type": "frame"})
+
+    # A kind not built yet is refused, by the model, so it can't sneak into a file.
+    from app import doc_kinds
+    import pytest
+    with pytest.raises(doc_kinds.InvalidDocumentData):
+        doc_kinds.clean_data("canvas", {"items": [{"id": "s", "type": "stroke", "x": 0, "y": 0}]})
+    with pytest.raises(doc_kinds.InvalidDocumentData):
+        doc_kinds.clean_data("canvas", {"items": [{"id": "s", "type": "nonsense", "x": 0, "y": 0}]})
+    # An explicit "card" or "note" is read and not written back.
+    cleaned = doc_kinds.clean_data("canvas", {"items": [{"id": "n", "type": "note", "text": "t", "x": 0, "y": 0}]})
+    assert cleaned["items"] == [{"id": "n", "card_id": "", "text": "t", "x": 0, "y": 0}]
+
+
+def test_insert_puts_items_back_with_their_ids_and_places_and_skips_what_cant_go(client, world):
+    _, url, (varn, kalud, ost) = setup(client, world)
+    ids = client.post(url + "/items", json={"cards": [{"card_id": c, "x": n, "y": n} for n, c in enumerate((varn, kalud, ost))]}).json()["item_ids"]
+    note, _ = _note(client, url, "placeholder", x=9, y=9)
+    before = _items(client, url)
+    removed = client.post(url + "/items/remove", json={"ids": [ids[0], note]}).json()["removed"]
+    # Undo sends each back with its place in the drawing order (0 and 3).
+    index = {i["id"]: n for n, i in enumerate(before)}
+    back = client.post(url + "/items/insert", json={"items": [{**i, "index": index[i["id"]]} for i in removed]})
+    assert back.status_code == 201, back.text
+    assert back.json()["item_ids"] == [ids[0], note]
+    assert _items(client, url) == before  # the same ids, places and order
+
+    # Paste: copies on top; an empty note is fine (a copy, not a new note being written);
+    # a card already here is skipped, one not in the world is missing; a taken id gets a new one.
+    pasted = client.post(url + "/items/insert", json={"items": [
+        {"text": "", "x": 0, "y": 0}, {"id": note, "text": "copy", "x": 1, "y": 1, "locked": True},
+        {"card_id": varn, "x": 0, "y": 0}, {"card_id": "other-world", "x": 0, "y": 0}]}).json()
+    assert len(pasted["item_ids"]) == 2 and note not in pasted["item_ids"]
+    assert pasted["skipped"] == [varn] and pasted["missing"] == ["other-world"]
+    assert _items(client, url)[-1]["locked"] is True
+
+    for bad in ([{"text": 5, "x": 0, "y": 0}], [{"text": "x", "x": "0", "y": 0}], [{"text": "x", "x": 0, "y": 0, "index": -1}],
+                [{"text": "x", "x": 0, "y": 0, "locked": "yes"}], [{"type": "frame", "x": 0, "y": 0}], [{"text": "y" * 5001, "x": 0, "y": 0}], []):
+        count = len(_items(client, url))
+        assert client.post(url + "/items/insert", json={"items": bad}).status_code == 422, bad
+        assert len(_items(client, url)) == count  # nothing added
+
+
+def test_insert_keeps_to_the_limit_of_a_canvas():
+    from app import canvases
+    data = {"items": [{"id": f"i{n}", "card_id": "", "text": "x", "x": 0, "y": 0} for n in range(canvases.MAX_ITEMS - 1)]}
+    added, _, _, errors = canvases.insert_items(data, [{"text": "a", "x": 0, "y": 0}, {"text": "b", "x": 0, "y": 0}], set())
+    assert errors and added == [] and len(data["items"]) == canvases.MAX_ITEMS - 1
+
+
+def test_a_locked_item_isnt_moved_edited_or_taken_off_until_unlocked(client, world):
+    _, url, (varn, kalud, _) = setup(client, world)
+    ids = client.post(url + "/items", json={"cards": [{"card_id": varn, "x": 0, "y": 0}, {"card_id": kalud, "x": 5, "y": 5}]}).json()["item_ids"]
+    note, _ = _note(client, url, "placeholder")
+    locked = client.post(url + "/items/lock", json={"ids": [ids[0], note, "gone"], "locked": True})
+    assert locked.status_code == 200 and locked.json()["changed"] == [ids[0], note]
+    assert client.post(url + "/items/lock", json={"ids": [ids[0]], "locked": True}).json()["changed"] == []
+    assert client.post(url + "/items/lock", json={"ids": [ids[0]], "locked": "yes"}).status_code == 422
+
+    client.post(url + "/items/move", json={"moves": [{"id": ids[0], "x": 50, "y": 50}, {"id": ids[1], "x": 60, "y": 60}]})
+    by_id = {i["id"]: i for i in _items(client, url)}
+    assert (by_id[ids[0]]["x"], by_id[ids[1]]["x"]) == (0, 60)  # the locked one stayed
+    edit = client.patch(f"{url}/notes/{note}", json={"text": "changed"})
+    assert edit.status_code == 409 and "locked" in edit.json()["detail"]
+    assert next(i for i in _items(client, url) if i["id"] == note)["text"] == "placeholder"
+    gone = client.post(url + "/items/remove", json={"ids": [ids[0], ids[1], note]}).json()
+    assert [i["id"] for i in gone["removed"]] == [ids[1]] and sorted(gone["locked"]) == sorted([ids[0], note])
+
+    client.post(url + "/items/lock", json={"ids": [ids[0], note], "locked": False})
+    assert all("locked" not in i for i in _items(client, url))  # unlocked: written as before
+    assert client.patch(f"{url}/notes/{note}", json={"text": "changed"}).status_code == 200
+    # A card deleted from the world still comes off, locked or not.
+    client.post(url + "/items/lock", json={"ids": [ids[0]], "locked": True})
+    client.delete(api(world, f"/cards/{varn}"))
+    assert ids[0] not in _ids(client, url)
+
+
+def test_order_draws_the_named_items_in_their_own_places_and_moves_can_keep_the_order(client, world):
+    _, url, (varn, kalud, ost) = setup(client, world)
+    a, b, c = client.post(url + "/items", json={"cards": [{"card_id": x, "x": 0, "y": 0} for x in (varn, kalud, ost)]}).json()["item_ids"]
+    d, _ = _note(client, url, "placeholder")
+    assert client.post(url + "/items/order", json={"order": [b, c, d, a]}).status_code == 200  # a to the front
+    assert _ids(client, url) == [b, c, d, a]
+    # Only the named ones change places; an unknown id is ignored.
+    client.post(url + "/items/order", json={"order": [a, "gone", b]})
+    assert _ids(client, url) == [a, c, d, b]
+    for bad in ([a, a], [1], "x", []):
+        assert client.post(url + "/items/order", json={"order": bad}).status_code == 422, bad
+    # A move that keeps the drawing order (front: false), and one that doesn't.
+    client.post(url + "/items/move", json={"moves": [{"id": a, "x": 3, "y": 4}], "front": False})
+    assert _ids(client, url) == [a, c, d, b] and _items(client, url)[0]["x"] == 3
+    assert client.post(url + "/items/move", json={"moves": [{"id": a, "x": 3, "y": 4}], "front": "no"}).status_code == 422
+    client.post(url + "/items/move", json={"moves": [{"id": a, "x": 5, "y": 5}]})
+    assert _ids(client, url) == [c, d, b, a]
+
+
+def test_new_endpoints_need_a_canvas(client, world):
+    timeline = client.post(api(world, "/documents"), json={"kind": "timeline", "title": "History"}).json()
+    base = api(world, f"/documents/{timeline['id']}/items")
+    assert client.post(base + "/insert", json={"items": [{"text": "x", "x": 0, "y": 0}]}).status_code == 404
+    assert client.post(base + "/lock", json={"ids": ["a"], "locked": True}).status_code == 404
+    assert client.post(base + "/order", json={"order": ["a"]}).status_code == 404

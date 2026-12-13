@@ -2743,6 +2743,12 @@ body.ms-focus .sidebar { display: none; }
 .cv-note-field { min-height: 3em; max-height: 340px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 1.45; }
 .cv-note-error { font-size: var(--text-sm); line-height: 1.4; }
 
+/* Editing (§25): Undo, Redo and the Edit menu; a locked item stays put, marked with a lock. */
+.cv-edit-tools { display: inline-flex; align-items: center; gap: 2px; }
+.cv-tile.is-locked { cursor: default; }
+.cv-tile.cv-note .cv-tile-lock { position: absolute; top: 6px; right: 6px; }
+.cv-tile.cv-note.is-locked { padding-right: 28px; }
+
 /* --- Maps (kinds/map.js, map/view.js) --- */
 .map-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .map-view .rel-toolbar { padding: 12px 18px 6px; }

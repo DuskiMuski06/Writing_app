@@ -114,12 +114,16 @@ function canvasMenu(el, env) {
   } else {
     what = note ? "Delete note" : "Remove from canvas";
   }
-  const remove = { label: what, icon: "trash", danger: true, hint: "Delete", onSelect: () => view.remove(ids) };
+  // Locked items stay on (§25); Remove is there, greyed, to say why.
+  const allLocked = ids.every((i) => view.item(i)?.locked);
+  const remove = { label: allLocked ? `${what} (locked)` : what, icon: "trash", danger: true, hint: "Delete", disabled: allLocked, onSelect: () => view.remove(ids) };
+  // Copy, lock, arrange and the rest act on the same items as Remove (§25).
+  const edit = () => (view.editItems ? [{ separator: true }, ...view.editItems(ids, { forItems: true }), { separator: true }] : []);
   if (note) {
-    return menu("Note actions", el, () => [{ label: "Edit note", icon: "pen", hint: "Enter", onSelect: () => view.openItem(id) }, toggle, remove]);
+    return menu("Note actions", el, () => [{ label: "Edit note", icon: "pen", hint: "Enter", disabled: Boolean(item.locked), onSelect: () => view.openItem(id) }, toggle, ...edit(), remove]);
   }
   return menu(`Actions for ${titleOf(env, "card", item.card_id)}`, el, () => withDoc(
-    [{ label: "Open beside", icon: "columns", hint: "Enter", onSelect: () => view.openItem(id, { focus: true }) }, toggle, remove],
+    [{ label: "Open beside", icon: "columns", hint: "Enter", onSelect: () => view.openItem(id, { focus: true }) }, toggle, ...edit(), remove],
     docItems(env, "card", item.card_id, el)));
 }
 

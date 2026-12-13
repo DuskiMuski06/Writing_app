@@ -32,6 +32,7 @@ export class NoteEditor {
   constructor(view, { id = "", x, y, text = "" }) {
     this.view = view;
     this.id = id;           // "" until the note is on the server
+    this.openedAs = id;     // the id it was opened with ("" for a new note), for the undo history
     this.x = x;
     this.y = y;
     this.saved = text;      // what the server holds, once there is an id
@@ -176,17 +177,11 @@ export class NoteEditor {
       return true;
     }
     view.closeEditor(this, { focusId: focus ? this.id : "" });
-    if (blank && this.started.trim()) {
-      // Emptied, not deleted: the note stays where it is, and the words can come back.
-      const { id, started } = this;
-      offerUndo(view.ctx.notify, "The note's text was cleared. The empty note stays on the canvas.", async () => {
-        try {
-          view.apply((await api.patch(`${this.url}/${encodeURIComponent(id)}`, { text: started })).document);
-          announce("The note's text is back.");
-        } catch (error) {
-          view.ctx.notify(`Couldn't bring the note's text back. ${errorText(error)}`);
-        }
-      });
+    const step = view.recordNote(this);  // one step on the canvas's undo history (§25)
+    if (blank && this.started.trim() && step) {
+      // Emptied, not deleted: the note stays where it is, and the words can come back
+      // (the same step as Ctrl+Z on the canvas).
+      offerUndo(view.ctx.notify, "The note's text was cleared. The empty note stays on the canvas.", () => view.undoStep(step));
     }
     return true;
   }
