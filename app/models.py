@@ -115,6 +115,14 @@ class RelationType(BaseModel):
     symmetric: bool = False
 
 
+class StatusLabel(BaseModel):
+    """A label the user made for this world (§25, P5), put on canvas tiles, notes and
+    checklists. None are built in."""
+    id: str
+    name: str = Field(min_length=1, max_length=40)
+    tone: int = Field(default=0, ge=0, le=6)  # 0: no colour; 1–6: --tone-1…6
+
+
 class CardImage(BaseModel):
     id: str
     # Relative to the card's image folder, so moving the data directory never breaks it.
@@ -356,6 +364,7 @@ class World(BaseModel):
     # "" = the browser's own. Optional: older world files load unchanged.
     manuscript_language: str = ""
     templates: list[Template] = Field(default_factory=list)
+    status_labels: list[StatusLabel] = Field(default_factory=list, max_length=40)  # §25: canvases' labels
     created_at: str = Field(default_factory=utcnow)
     updated_at: str = Field(default_factory=utcnow)
 

@@ -3483,3 +3483,61 @@ li:hover > :is(.blk-item-handle, .blk-item-x), li:focus-within > :is(.blk-item-h
 .panes:not(.is-split) .pane-bar.has-sticky .pane-title { display: none; }
 .panes.is-split .pane-sticky-title { display: none; }
 .panes.is-split .pane-sticky { margin-left: -4px; padding: 0 6px; }
+
+/* Canvas P5 (§25): formatted notes, checklists and status labels. */
+.cv-note-text.is-rich { display: block; white-space: normal; max-height: calc(1.45em * 12); }
+.cv-tile.cv-note.is-sized .cv-note-text.is-rich { max-height: none; }
+.cv-line { min-height: 1.45em; white-space: pre-wrap; }
+.cv-line.is-heading { font-weight: 700; font-size: var(--text-ui); line-height: 1.35; margin-top: 2px; }
+.cv-line.is-bullet { position: relative; padding-left: 1.1em; }
+.cv-line.is-bullet::before { content: "•"; position: absolute; left: 0.2em; color: var(--text-muted); }
+.cv-note-field.is-rich { position: relative; }
+.cv-note-field.is-rich.is-empty::before {
+  content: attr(data-placeholder); position: absolute; inset: 0 auto auto 0;
+  color: var(--text-faint); font-style: italic; pointer-events: none;
+}
+.cv-format { display: flex; gap: 2px; margin: -3px 0 0 -4px; }
+.cv-format-button {
+  min-width: 26px; height: 24px; padding: 0 6px; border: 0; border-radius: calc(var(--radius) - 2px);
+  background: transparent; color: var(--text-muted); font: inherit; font-size: var(--text-sm); cursor: pointer;
+}
+.cv-format-button.is-bold { font-weight: 700; }
+.cv-format-button.is-italic { font-style: italic; font-family: Georgia, serif; }
+.cv-format-button:hover { background: color-mix(in srgb, var(--accent-2) 14%, transparent); color: var(--text); }
+.cv-format-button[aria-pressed="true"] { background: color-mix(in srgb, var(--select) 22%, transparent); color: var(--text); }
+
+.cv-tile.cv-checklist { min-width: 0; max-width: none; gap: 6px; padding: 9px 12px 10px; cursor: grab; }
+.cv-checklist-title { display: flex; align-items: center; gap: 8px; font-size: var(--text-ui); font-weight: 600; }
+.cv-checklist-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-checklist-count { flex: none; color: var(--text-muted); font-size: var(--text-xs); font-weight: 500; font-variant-numeric: tabular-nums; }
+.cv-checklist-lines { display: grid; gap: 3px; }
+.cv-check-line { display: flex; align-items: flex-start; gap: 8px; font-size: var(--text-sm); line-height: 1.4; }
+.cv-check-line.is-done .cv-check-text { color: var(--text-muted); text-decoration: line-through; }
+.cv-check-text { min-width: 0; overflow-wrap: anywhere; }
+.cv-check-box {
+  display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; margin-top: 2px;
+  border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--text-muted); color: var(--text); cursor: pointer;
+}
+.cv-check-line.is-done .cv-check-box { background: color-mix(in srgb, var(--select) 40%, transparent); box-shadow: none; }
+.cv-check-box .icon { width: 12px; height: 12px; }
+.cv-tile.cv-checklist.has-tone { background: color-mix(in srgb, var(--item-tone) 12%, var(--surface)); }
+.cv-checklist-editor { position: absolute; display: grid; gap: 6px; padding: 9px 12px 10px; z-index: 5; border-radius: var(--radius);
+  background: var(--surface-raised); color: var(--text); box-shadow: 0 6px 18px -10px var(--shadow-color); cursor: auto; }
+.cv-checklist-input, .cv-check-input {
+  width: 100%; min-width: 0; padding: 3px 6px; border: 0; border-radius: calc(var(--radius) - 2px);
+  background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); font: inherit; font-size: var(--text-sm);
+}
+.cv-checklist-input { font-weight: 600; font-size: var(--text-ui); }
+.cv-check-edit { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.cv-check-row { display: flex; align-items: center; gap: 6px; }
+.cv-check-row input[type="checkbox"] { flex: none; accent-color: var(--select); }
+
+.cv-labels { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.cv-label {
+  display: inline-block; max-width: 100%; padding: 1px 7px; border-radius: 999px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); font-size: var(--text-xs); font-weight: 600; line-height: 1.5;
+}
+.cv-label.has-tone { background: color-mix(in srgb, var(--item-tone) 28%, transparent); box-shadow: inset 3px 0 0 var(--item-tone); }
+.cv-label-edit { display: grid; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+.cv-label-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px; }
+.cv-label-preview { min-width: 60px; }

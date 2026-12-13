@@ -242,8 +242,8 @@ def plan_world(world_id: str, include_hidden: bool, names: Names, root_name: str
     for doc in sorted(out.docs, key=lambda d: (d.title.casefold(), d.id)):
         path = names.add(folder_of(doc.kind, doc.folder_id), doc.title, ".md")
         out.items[(doc.kind, doc.id)] = Item(doc.kind, doc.id, doc.title, path, doc)
-    # A canvas only if it has notes: without them it's a layout, which Markdown can't hold.
-    with_notes = [d for d in doc_store.all_docs(world_id) if d.kind == "canvas" and canvases.notes(d.data)]
+    # A canvas only if it has notes or checklists: without them it's a layout, which Markdown can't hold.
+    with_notes = [d for d in doc_store.all_docs(world_id) if d.kind == "canvas" and (canvases.notes(d.data) or canvases.checklists(d.data))]
     for doc in sorted(with_notes, key=lambda d: (d.title.casefold(), d.id)):
         path = names.add(folder_of("canvas", doc.folder_id), doc.title, ".md")
         out.items[("canvas", doc.id)] = Item("canvas", doc.id, doc.title, path, doc)
@@ -420,11 +420,18 @@ def canvas_markdown(ex: WorldExport, doc: Document, here: str) -> str:
     listed; a note's text is never changed, as with all other text."""
     lines = [f"# {_inline(doc.title)}", "", "A canvas: its notes from top to bottom, then left to right.", ""]
     written = canvases.notes(doc.data)
-    lines += [f"## Notes ({len(written)})", ""]
+    if written or not canvases.checklists(doc.data):
+        lines += [f"## Notes ({len(written)})", ""]
     for index, note in enumerate(written):
         if index:
             lines += ["---", ""]
         lines += [note["text"].strip("\n"), ""]
+    lists = canvases.checklists(doc.data)  # §25, P5: each with its lines ticked or not
+    if lists:
+        lines += [f"## Checklists ({len(lists)})", ""]
+        for item in lists:
+            lines += [f"### {_inline(item.get('title', '').strip() or 'Untitled checklist')}", ""]
+            lines += [f"- [{'x' if line.get('done') else ' '}] {_inline(line.get('text', ''))}" for line in item.get("lines", []) if line.get("text", "").strip()] + [""]
     cards = [ex.cards[i["card_id"]] for i in doc.data.get("items", []) if i.get("card_id") in ex.cards]
     if cards:
         lines += [f"## Cards on it ({len(cards)})", ""]

@@ -8,11 +8,14 @@
 // it is, and offers Undo. Over the limit nothing is sent: the text stays here, with
 // a message, and the editor stays open until it's shortened. Text is never dropped:
 // if the note was removed in another window, the next save puts it back.
+//
+// P5 (§25): the text can be formatted (bold, italics, headings, bullets), kept
+// beside the plain text (canvasrich.js); a row of buttons sits above it.
 import { api } from "../api.js";
 import { watch as markText } from "../detect.js";
 import { announce, h } from "../dom.js";
-import { focusEnd, makeEditable, readText, setText } from "../editable.js";
 import { offerUndo } from "../undo.js";
+import { richField, sameFormat, storedFormat } from "./canvasrich.js";
 
 export const MAX_NOTE = 5000;  // the server's limit (app/canvases.py)
 const SAVE_DELAY = 700;        // ms after typing stops
@@ -29,19 +32,19 @@ export function noteTitle(text, limit = 60) {
 }
 
 export class NoteEditor {
-  constructor(view, { id = "", x, y, text = "" }) {
+  constructor(view, { id = "", x, y, text = "", format = null }) {
     this.view = view;
     this.id = id;           // "" until the note is on the server
     this.openedAs = id;     // the id it was opened with ("" for a new note), for the undo history
     this.x = x;
     this.y = y;
     this.saved = text;      // what the server holds, once there is an id
+    this.savedFormat = format || null;
     this.started = text;    // what it held when editing began, for Undo
+    this.startedFormat = format || null;
     this.timer = null;
     this.sending = null;
-    this.field = h("div", { class: "cv-note-field" });
-    makeEditable(this.field, {
-      multiline: true,
+    this.rich = richField({
       label: "Note text",
       placeholder: "Write a note",
       onChange: () => this.onChange(),
@@ -52,9 +55,10 @@ export class NoteEditor {
         this.finish({ focus: true });
       },
     });
-    setText(this.field, text);
+    this.field = this.rich.el;
+    this.rich.set({ text, format });
     this.error = h("p", { class: "form-error cv-note-error", role: "alert" });
-    this.el = h("div", { class: "cv-note cv-note-editor", dataset: { id }, style: { left: `${x}px`, top: `${y}px` } }, this.field, this.error);
+    this.el = h("div", { class: "cv-note cv-note-editor", dataset: { id }, style: { left: `${x}px`, top: `${y}px` } }, this.rich.bar, this.field, this.error);
     this.field.addEventListener("focusout", () => {
       // Focus went out of the note (a click elsewhere, Tab): it's finished, if it can be.
       setTimeout(() => {
@@ -66,19 +70,21 @@ export class NoteEditor {
     window.addEventListener("pagehide", this.onPageHide);
   }
 
-  get text() { return readText(this.field); }
+  get text() { return this.rich.model().text; }
+  get format() { return storedFormat(this.rich.model()); }
   get url() { return `${this.view.url}/notes`; }
-  get dirty() { return this.id ? this.text !== this.saved : Boolean(this.text.trim()); }
+  get dirty() { return this.id ? this.text !== this.saved || !sameFormat(this.format, this.savedFormat) : Boolean(this.text.trim()); }
   get pending() { return this.dirty; }
 
   start() {
-    focusEnd(this.field);
+    this.rich.focusEnd();
     this.stopMarks = markText(this.field, {});
   }
 
   stop() {
     clearTimeout(this.timer);
     this.stopMarks?.();
+    this.rich.stop();
     window.removeEventListener("pagehide", this.onPageHide);
   }
 
@@ -107,12 +113,13 @@ export class NoteEditor {
       return this.save();
     }
     const text = this.text;
+    const format = this.format;
     if (text.length > MAX_NOTE) {
       this.say(tooLong(text.length));
       return false;
     }
     if (!this.dirty) return true;
-    this.sending = this.send(text);
+    this.sending = this.send(text, format);
     try {
       await this.sending;
       this.say("");
@@ -125,33 +132,36 @@ export class NoteEditor {
     }
   }
 
-  async send(text) {
+  async send(text, format) {
     if (this.id) {
       try {
-        this.view.apply((await api.patch(`${this.url}/${encodeURIComponent(this.id)}`, { text })).document);
+        this.view.apply((await api.patch(`${this.url}/${encodeURIComponent(this.id)}`, { text, format })).document);
         this.saved = text;
+        this.savedFormat = format;
         return;
       } catch (error) {
         if (error.status !== 404) throw error;
         this.id = "";  // removed in another window: what's here goes back on the canvas
       }
     }
-    const result = await api.post(this.url, { notes: [{ text, x: this.x, y: this.y }] });
+    const result = await api.post(this.url, { notes: [{ text, x: this.x, y: this.y, ...(format ? { format } : {}) }] });
     this.id = result.item_ids[0];
     this.el.dataset.id = this.id;
     this.saved = text;
+    this.savedFormat = format;
     this.view.apply(result.document);
   }
 
   // The page is going: a request that outlives it, with no answer to read.
   sendLeaving() {
     const text = this.text;
+    const format = this.format;
     if (!this.dirty || text.length > MAX_NOTE) return;
     const options = { headers: { "Content-Type": "application/json" }, keepalive: true };
     if (this.id) {
-      fetch(`${this.url}/${encodeURIComponent(this.id)}`, { ...options, method: "PATCH", body: JSON.stringify({ text }) }).catch(() => {});
+      fetch(`${this.url}/${encodeURIComponent(this.id)}`, { ...options, method: "PATCH", body: JSON.stringify({ text, format }) }).catch(() => {});
     } else if (!this.sending) {
-      fetch(this.url, { ...options, method: "POST", body: JSON.stringify({ notes: [{ text, x: this.x, y: this.y }] }) }).catch(() => {});
+      fetch(this.url, { ...options, method: "POST", body: JSON.stringify({ notes: [{ text, x: this.x, y: this.y, ...(format ? { format } : {}) }] }) }).catch(() => {});
     }
   }
 

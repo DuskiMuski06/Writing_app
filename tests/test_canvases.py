@@ -485,3 +485,77 @@ def test_named_frames_are_found_with_the_notes(client, world):
     assert hits[0]["subtitle"] == "Frame on the canvas “Politics”"
     assert client.get(api(world, "/search"), params={"q": "zephyrine", "kinds": "note"}).json()["total"] == 1
     assert client.get(api(world, "/search"), params={"q": "zephyrine", "kinds": "card"}).json()["total"] == 0
+
+
+# --- P5: formatted notes, checklists, status labels (§25) ---
+
+def test_a_note_keeps_plain_text_and_its_formatting_apart(client, world, data_dir):
+    import json
+    canvas, url, _ = setup(client, world)
+    note, _ = _note(client, url)
+    fmt = {"bold": [[0, 5]], "italic": [[6, 11]], "lines": ["h", "b"]}
+    changed = client.patch(f"{url}/notes/{note}", json={"text": "Alpha beta\nplaceholder", "format": fmt})
+    assert changed.status_code == 200, changed.text
+    raw = json.loads((data_dir / world["id"] / "documents" / f"{canvas['id']}.json").read_text(encoding="utf-8"))
+    saved = next(i for i in raw["data"]["items"] if i["id"] == note)
+    assert saved["text"] == "Alpha beta\nplaceholder"  # search, mentions and export read this
+    assert saved["format"] == {"bold": [[0, 5]], "italic": [[6, 11]], "lines": ["h", "b"]}
+    # Text alone keeps the formatting, fitted to the new text.
+    client.patch(f"{url}/notes/{note}", json={"text": "Alpha"})
+    saved = next(i for i in _items(client, url) if i["id"] == note)
+    assert saved["format"] == {"bold": [[0, 5]], "lines": ["h"]}
+    # None takes it off: the note is written as before P5.
+    client.patch(f"{url}/notes/{note}", json={"text": "Alpha", "format": None})
+    assert "format" not in next(i for i in _items(client, url) if i["id"] == note)
+    assert client.patch(f"{url}/notes/{note}", json={"text": "Alpha", "format": {"lines": ["x"]}}).status_code == 422
+    hits = client.get(api(world, "/search"), params={"q": "alpha"}).json()["hits"]
+    assert [h["kind"] for h in hits] == ["note"]
+
+
+def test_a_checklist_is_saved_ticked_found_and_exported(client, world, data_dir):
+    import io
+    import zipfile
+    _, url, _ = setup(client, world)
+    made = client.post(url + "/items/insert", json={"items": [{"type": "checklist", "title": "Placeholder list", "x": 0, "y": 0,
+                                                               "lines": [{"text": "Zorvath placeholder", "done": False}, {"text": "Second", "done": True}]}]})
+    assert made.status_code == 201, made.text
+    item = made.json()["item_ids"][0]
+    assert client.patch(f"{url}/items/{item}", json={"fields": {"lines": [{"text": "Zorvath placeholder", "done": True}]}}).status_code == 200
+    assert client.patch(f"{url}/items/{item}", json={"fields": {"lines": [{"text": "x" * 501}]}}).status_code == 422
+    assert client.patch(f"{url}/items/{item}", json={"fields": {"text": "no"}}).status_code == 422
+    saved = next(i for i in _items(client, url) if i["id"] == item)
+    assert saved["lines"] == [{"text": "Zorvath placeholder", "done": True}] and saved["title"] == "Placeholder list"
+    hits = client.get(api(world, "/search"), params={"q": "zorvath"}).json()["hits"]
+    assert [(h["kind"], h["title"], h["subtitle"]) for h in hits] == [("checklist", "Placeholder list", "Checklist on the canvas “Politics”")]
+    exported = client.get("/api/export/markdown", params={"world": [world["id"]]})
+    assert exported.status_code == 200, exported.text
+    with zipfile.ZipFile(io.BytesIO(exported.content)) as z:
+        text = next(z.read(n).decode("utf-8") for n in z.namelist() if n.endswith("Politics.md"))  # a canvas with only a checklist
+    assert "## Checklists (1)" in text and "- [x] Zorvath placeholder" in text and "## Notes" not in text
+
+
+def test_status_labels_belong_to_the_world_and_none_are_built_in(client, world):
+    _, url, (varn, *_rest) = setup(client, world)
+    assert client.get(api(world, "/status-labels")).json() == []
+    saved = client.put(api(world, "/status-labels"), json=[{"name": "  Placeholder  one ", "tone": 2}, {"name": "Two", "tone": 0}])
+    assert saved.status_code == 200, saved.text
+    labels = saved.json()
+    assert [(l["name"], l["tone"]) for l in labels] == [("Placeholder one", 2), ("Two", 0)]
+    # Renamed with its id: the same label.
+    again = client.put(api(world, "/status-labels"), json=[{"id": labels[0]["id"], "name": "Renamed", "tone": 3}]).json()
+    assert again[0]["id"] == labels[0]["id"]
+    for bad in ([{"name": ""}], [{"name": "a"}, {"name": "A"}], [{"name": "x", "tone": 9}], [{"name": "x" * 41}], {"name": "x"}):
+        assert client.put(api(world, "/status-labels"), json=bad).status_code == 422, bad
+    assert client.get(api(world, "/workspace")).json()["status_labels"] == again
+    card = client.post(url + "/items", json={"cards": [{"card_id": varn, "x": 0, "y": 0}]}).json()["item_ids"][0]
+    assert client.patch(f"{url}/items/{card}", json={"fields": {"labels": [again[0]["id"]]}}).status_code == 200
+    assert next(i for i in _items(client, url) if i["id"] == card)["labels"] == [again[0]["id"]]
+
+
+def test_a_new_note_may_come_with_its_formatting(client, world):
+    _, url, _ = setup(client, world)
+    made = client.post(url + "/notes", json={"notes": [{"text": "Placeholder", "x": 0, "y": 0, "format": {"italic": [[0, 4]]}}]})
+    assert made.status_code == 201, made.text
+    assert made.json()["document"]["data"]["items"][-1]["format"] == {"italic": [[0, 4]]}
+    assert client.post(url + "/notes", json={"notes": [{"text": "x", "x": 0, "y": 0, "format": {"bold": "no"}}]}).status_code == 422
+

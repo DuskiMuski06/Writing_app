@@ -147,6 +147,9 @@ def _doc_entries(doc: Document) -> list[Entry]:
         # Named frames, found under Notes (§25): a place on the board, like a note.
         for item in canvases.frames(doc.data):
             out.append(_entry("frame", item["id"], item["title"], [], doc.updated_at, doc_id=doc.id))
+        for item in canvases.checklists(doc.data):  # P5: found with the notes too
+            out.append(_entry("checklist", item["id"], item.get("title", "").strip() or "Untitled checklist",
+                              [(BODY, "Lines", canvases.checklist_text(item))], doc.updated_at, doc_id=doc.id))
     return out
 
 
@@ -296,7 +299,7 @@ def search(world_id: str, query: str, kinds: list[str] | None = None, type_id: s
         return {"hits": [], "total": 0}
     wanted = set(kinds or KINDS)
     if "note" in wanted:
-        wanted.add("frame")  # frames are found with the notes
+        wanted.update(("frame", "checklist"))  # frames and checklists are found with the notes
     cards_only = bool(tags or type_id)
     type_names = {t.id: textmatch.fold(t.name) for t in world.card_types}
     language_names = {k: textmatch.fold(v) for k, v in index.languages.items()}
@@ -378,6 +381,8 @@ def _hit(index: WorldIndex, world: World, entry: Entry, tier: int, where: int, t
         hit.update(subtitle=f"Note on the canvas “{index.doc_titles.get(entry.doc_id, 'Canvas')}”", doc_id=entry.doc_id)
     elif entry.kind == "frame":
         hit.update(subtitle=f"Frame on the canvas “{index.doc_titles.get(entry.doc_id, 'Canvas')}”", doc_id=entry.doc_id)
+    elif entry.kind == "checklist":
+        hit.update(subtitle=f"Checklist on the canvas “{index.doc_titles.get(entry.doc_id, 'Canvas')}”", doc_id=entry.doc_id)
     elif entry.kind == "mapitem":
         hit.update(subtitle=f"{ITEM_LABELS[entry.extra['item_kind']]} on “{entry.extra['map_title']}”", doc_id=entry.doc_id,
                    layer_id=entry.extra["layer_id"], item_kind=entry.extra["item_kind"], x=entry.extra["x"], y=entry.extra["y"])

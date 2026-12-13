@@ -128,7 +128,7 @@ class CanvasView(BaseModel):
 # told apart by `card_id`, so their `type` is implied and never written; the other
 # kinds write theirs. A kind is refused until its phase builds it.
 CANVAS_ITEM_TYPES = ("card", "note", "connector", "frame", "checklist", "stroke")
-CANVAS_LATER_TYPES: tuple[str, ...] = ("checklist", "stroke")  # built in P5 and P6
+CANVAS_LATER_TYPES: tuple[str, ...] = ("stroke",)  # built in P6
 MAX_CANVAS_ITEMS = 1000    # everything but strokes (cards, notes, frames, checklists, connectors)
 MAX_CANVAS_STROKES = 3000  # pen lines and shapes, counted apart (the user's choice, §25)
 MAX_STROKE_POINTS = 1000   # after simplification
@@ -163,6 +163,38 @@ class NoteFormat(BaseModel):
     bold: list[tuple[int, int]] = Field(default_factory=list, max_length=500)
     italic: list[tuple[int, int]] = Field(default_factory=list, max_length=500)
     lines: list[Literal["", "h", "b"]] = Field(default_factory=list, max_length=2000)
+
+    @model_serializer(mode="wrap")
+    def _only_what_is_set(self, handler):
+        return {k: v for k, v in handler(self).items() if v}
+
+
+def fit_format(text: str, fmt: "NoteFormat | None") -> "NoteFormat | None":
+    """A note's formatting fitted to its text (offsets count characters, as Python
+    does: the client counts code points too): spans inside the text, sorted and
+    merged, a kind for each line at most, and None when nothing is formatted."""
+    if fmt is None:
+        return None
+    n = len(text)
+
+    def spans(raw: list[tuple[int, int]]) -> list[tuple[int, int]]:
+        out: list[tuple[int, int]] = []
+        for a, b in sorted((max(0, min(a, n)), max(0, min(b, n))) for a, b in raw):
+            if a >= b:
+                continue
+            if out and a <= out[-1][1]:
+                out[-1] = (out[-1][0], max(out[-1][1], b))
+            else:
+                out.append((a, b))
+        return out
+
+    lines = list(fmt.lines[:text.count("\n") + 1])
+    while lines and not lines[-1]:
+        lines.pop()  # plain lines at the end needn't be written
+    bold, italic = spans(fmt.bold), spans(fmt.italic)
+    if not bold and not italic and not lines:
+        return None
+    return NoteFormat(bold=bold, italic=italic, lines=lines)
 
 
 class CanvasItem(BaseModel):
@@ -223,6 +255,8 @@ class CanvasItem(BaseModel):
             raise ValueError("A connector can't join an item to itself.")
         if self.type == "frame" and (self.w < 40 or self.h < 40):
             raise ValueError("A frame is at least 40 units wide and high.")
+        if self.type == "note":
+            self.format = fit_format(self.text, self.format)
         return self
 
     @model_serializer(mode="wrap")

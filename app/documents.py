@@ -34,6 +34,7 @@ def world_payload(world: World) -> dict[str, Any]:
         "style": world.style,
         "manuscript_language": world.manuscript_language,  # chapters' default (spellcheck)
         "templates": [t.model_dump(mode="json") for t in world.templates],  # spec 14: the user's, none shipped
+        "status_labels": [s.model_dump(mode="json") for s in world.status_labels],  # §25: the user's, none built in
     }
 
 

@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from app import appearances, canvases, card_templates, doc_kinds, documents, filters, mentions, relations, search, tags as tag_rules, timelines, world_calendar
 from app.models import (Calendar, Card, CardImage, CardType, Document, FieldDef, Folder, RelationType, Row, World,
@@ -236,6 +236,22 @@ async def replace_relation_types(world_id: str, payload: list[dict[str, Any]] = 
     except relations.InvalidRelationTypes as exc:
         raise HTTPException(422, {"errors": exc.errors})
     return world_store.set_relation_types(world_id, cleaned).relation_types
+
+
+@router.get("/worlds/{world_id}/status-labels")
+async def get_status_labels(world_id: str):
+    return [label.model_dump(mode="json") for label in world_store.get_world(world_id).status_labels]
+
+
+@router.put("/worlds/{world_id}/status-labels")
+async def replace_status_labels(world_id: str, payload: Any = Body(...)):
+    """Replace the world's status labels (§25, P5): [{id?, name, tone}]. Send
+    existing labels with their `id` so the items wearing them keep them."""
+    world = world_store.get_world(world_id)
+    labels, errors = canvases.clean_status_labels(world, payload)
+    if errors:
+        raise HTTPException(422, {"errors": errors})
+    return [label.model_dump(mode="json") for label in world_store.set_status_labels(world_id, labels).status_labels]
 
 
 @router.get("/worlds/{world_id}/calendar", response_model=Calendar)
@@ -521,15 +537,21 @@ async def edit_canvas_note(world_id: str, doc_id: str, item_id: str, payload: di
     text, problem = canvases.clean_note(payload.get("text"))
     if problem:
         raise HTTPException(422, {"errors": {"text": problem}})
+    fmt: Any = canvases.KEEP_FORMAT
+    if "format" in payload:  # P5: {bold, italic, lines} over the plain text, or null
+        try:
+            fmt = None if payload["format"] is None else doc_kinds.NoteFormat.model_validate(payload["format"]).model_dump(mode="json")
+        except ValidationError:
+            raise HTTPException(422, {"errors": {"format": "That formatting can't be read."}})
     current = next((i for i in doc.data.get("items", []) if i["id"] == item_id and canvases.is_note(i)), None)
-    if current is not None and current.get("text", "") == text:
+    if current is not None and current.get("text", "") == text and fmt is canvases.KEEP_FORMAT:
         return {"document": doc.model_dump(mode="json")}  # as it is: nothing to write
 
     def change(data):
         note = next((i for i in data.get("items", []) if i["id"] == item_id and canvases.is_note(i)), None)
         if note is not None and canvases.is_locked(note):
             raise HTTPException(409, "That note is locked. Unlock it to change its text.")
-        if not canvases.set_note_text(data, item_id, text):
+        if not canvases.set_note_text(data, item_id, text, fmt):
             raise HTTPException(404, "That note isn't on this canvas now.")
 
     doc, _ = doc_store.edit_data(world_id, doc_id, change)

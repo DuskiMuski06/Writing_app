@@ -102,6 +102,55 @@ def notes(data: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(written, key=lambda item: (item["y"], item["x"]))
 
 
+def checklists(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The checklists with a title or a line, in reading order, for search and export."""
+    written = [item for item in data.get("items", []) if item_type(item) == "checklist"
+               and (item.get("title", "").strip() or any(line.get("text", "").strip() for line in item.get("lines", [])))]
+    return sorted(written, key=lambda item: (item["y"], item["x"]))
+
+
+def checklist_text(item: dict[str, Any]) -> str:
+    return "\n".join(line.get("text", "") for line in item.get("lines", []) if line.get("text", "").strip())
+
+
+MAX_LABELS = 40
+
+
+def clean_status_labels(world: Any, raw: Any) -> tuple[list[Any], dict[str, str]]:
+    """The world's status labels as sent: [{id?, name, tone}]. Ids are kept for
+    labels that exist, so items keep theirs; a new one gets a fresh id. Names are
+    unique (ignoring case). Returns (labels, errors)."""
+    from app.models import StatusLabel, new_id
+    errors: dict[str, str] = {}
+    if not isinstance(raw, list):
+        return [], {"labels": "Send a list of labels."}
+    if len(raw) > MAX_LABELS:
+        return [], {"labels": f"A world can have at most {MAX_LABELS} status labels."}
+    existing = {label.id for label in world.status_labels}
+    seen: set[str] = set()
+    out = []
+    for index, item in enumerate(raw):
+        item = item if isinstance(item, dict) else {}
+        name = " ".join(str(item.get("name") or "").split())
+        if not name:
+            errors[f"labels.{index}.name"] = "A label needs a name."
+            continue
+        if len(name) > 40:
+            errors[f"labels.{index}.name"] = "Label names can be at most 40 characters."
+            continue
+        if name.casefold() in seen:
+            errors[f"labels.{index}.name"] = f"There's already a label called “{name}”."
+            continue
+        seen.add(name.casefold())
+        tone = item.get("tone", 0)
+        if not isinstance(tone, int) or isinstance(tone, bool) or not 0 <= tone <= 6:
+            errors[f"labels.{index}.tone"] = "A label's colour is 0 (none) to 6."
+            continue
+        given = str(item.get("id") or "")
+        out.append(StatusLabel(id=given if given in existing else new_id(name), name=name, tone=tone))
+    return out, errors
+
+
 def frames(data: dict[str, Any]) -> list[dict[str, Any]]:
     """The frames with a title, in reading order, for search."""
     named = [item for item in data.get("items", []) if item_type(item) == "frame" and item.get("title", "").strip()]
@@ -207,7 +256,14 @@ def add_notes(data: dict[str, Any], raw_notes: list[Any]) -> tuple[list[str], di
             continue
         item_id = wanted if isinstance(wanted, str) and wanted and wanted not in taken else new_section_id()
         taken.add(item_id)
-        items.append({"id": item_id, "card_id": "", "text": text, "x": position[0], "y": position[1]})
+        note = {"id": item_id, "card_id": "", "text": text, "x": position[0], "y": position[1]}
+        if raw.get("format") is not None:  # P5: written with its formatting
+            try:
+                note = CanvasItem.model_validate({**note, "format": raw["format"]}).model_dump(mode="json")
+            except ValidationError:
+                errors[f"notes.{index}.format"] = "That formatting can't be read."
+                continue
+        items.append(note)
         added.append(item_id)
     if not errors and limit_problem(items):
         errors["notes"] = limit_problem(items)
@@ -381,13 +437,23 @@ def reorder(data: dict[str, Any], order: list[Any]) -> dict[str, str]:
     return {}
 
 
-def set_note_text(data: dict[str, Any], item_id: str, text: str) -> bool:
-    """Change a note's text (in `data`, in place), keeping its place. False when
-    there's no such note: it was removed in another window, or the item is a card's."""
+KEEP_FORMAT = object()
+
+
+def set_note_text(data: dict[str, Any], item_id: str, text: str, fmt: Any = KEEP_FORMAT) -> bool:
+    """Change a note's text (in `data`, in place), keeping its place, and its
+    formatting (P5) when one is sent (None for none); without one, the formatting
+    it had is fitted to the new text. False when there's no such note: it was
+    removed in another window, or the item is a card's."""
     items = list(data.get("items", []))
     for index, item in enumerate(items):
         if item["id"] == item_id and is_note(item):
-            items[index] = {**item, "text": text}
+            changed = {**item, "text": text}
+            if fmt is not KEEP_FORMAT:
+                changed.pop("format", None)
+                if fmt is not None:
+                    changed["format"] = fmt
+            items[index] = CanvasItem.model_validate(changed).model_dump(mode="json")
             data["items"] = items
             return True
     return False

@@ -453,14 +453,15 @@ try:
         arrange = ["Bring to front", "Bring forward", "Send backward", "Send to back"]
         colours = ["No colour", *[f"Colour {n}" for n in range(1, 7)]]  # §25 P3
         sizes = ["Small", "Medium", "Large"]
-        check("...Open beside, Select, Cut, Copy, Lock, Arrange, Colour, Tile size, Remove from canvas (danger, last), then the card's",
-              labels()[:20] == ["Open beside", "Select", "Cut", "Copy", "Lock", *arrange, *colours, *sizes, "Remove from canvas"]
-              and last_danger("Remove from canvas") and card_menu_follows(26), str(labels()))
+        labels_item = ["Make a status label…"]  # §25 P5: the world has none, so the menu offers to make one
+        check("...Open beside, Select, Cut, Copy, Lock, Arrange, Colour, Tile size, Status labels, Remove from canvas (danger, last), then the card's",
+              labels()[:21] == ["Open beside", "Select", "Cut", "Copy", "Lock", *arrange, *colours, *sizes, *labels_item, "Remove from canvas"]
+              and last_danger("Remove from canvas") and card_menu_follows(28), str(labels()))
         esc()
         right(note_tile)
         ours("Note actions", "a note: its own actions")
-        check("...Edit note, Select, Cut, Copy, Duplicate, Lock, Arrange, Colour, Delete note (danger)",
-              labels() == ["Edit note", "Select", "Cut", "Copy", "Duplicate", "Lock", *arrange, *colours, "Delete note"] and last_danger("Delete note"), str(labels()))
+        check("...Edit note, Select, Cut, Copy, Duplicate, Lock, Arrange, Colour, Status labels, Delete note (danger)",
+              labels() == ["Edit note", "Select", "Cut", "Copy", "Duplicate", "Lock", *arrange, *colours, *labels_item, "Delete note"] and last_danger("Delete note"), str(labels()))
         esc()
         note_tile.click()
         right(tile)

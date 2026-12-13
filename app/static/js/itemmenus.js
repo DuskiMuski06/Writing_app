@@ -94,7 +94,8 @@ function canvasMenu(el, env) {
   if (!item) return false;
   const connector = item.type === "connector";
   const frame = item.type === "frame";
-  const note = !item.card_id && !connector && !frame;
+  const checklist = item.type === "checklist";
+  const note = !item.card_id && !connector && !frame && !checklist;
   const selected = view.selected.has(id);
   // Inside a selection, Remove takes the whole selection, as Delete does; outside
   // it, only this tile, and the selection stays as it was.
@@ -110,11 +111,11 @@ function canvasMenu(el, env) {
   };
   let what;
   if (ids.length > 1) {
-    const kinds = ids.map((i) => view.item(i)).map((i) => (i?.type === "connector" || i?.type === "frame" ? i.type : i?.card_id ? "card" : "note"));
-    const counted = ["card", "note", "frame", "connector"].map((k) => [k, kinds.filter((x) => x === k).length]).filter(([, n]) => n);
+    const kinds = ids.map((i) => view.item(i)).map((i) => (["connector", "frame", "checklist"].includes(i?.type) ? i.type : i?.card_id ? "card" : "note"));
+    const counted = ["card", "note", "checklist", "frame", "connector"].map((k) => [k, kinds.filter((x) => x === k).length]).filter(([, n]) => n);
     what = `Remove ${counted.map(([k, n]) => plural(n, k)).join(" and ")} from canvas`;
   } else {
-    what = frame ? "Delete frame" : connector ? "Delete connector" : note ? "Delete note" : "Remove from canvas";
+    what = frame ? "Delete frame" : connector ? "Delete connector" : checklist ? "Delete checklist" : note ? "Delete note" : "Remove from canvas";
   }
   // Locked items stay on (§25); Remove is there, greyed, to say why.
   const allLocked = ids.every((i) => view.item(i)?.locked);
@@ -126,6 +127,9 @@ function canvasMenu(el, env) {
   }
   if (connector) {
     return menu("Connector actions", el, () => [...view.connectorMenu(id), { separator: true }, toggle, ...edit(), remove]);
+  }
+  if (checklist) {
+    return menu("Checklist actions", el, () => [{ label: "Edit checklist", icon: "pen", hint: "Enter", disabled: Boolean(item.locked), onSelect: () => view.openItem(id) }, toggle, ...edit(), remove]);
   }
   if (note) {
     return menu("Note actions", el, () => [{ label: "Edit note", icon: "pen", hint: "Enter", disabled: Boolean(item.locked), onSelect: () => view.openItem(id) }, toggle, ...edit(), remove]);

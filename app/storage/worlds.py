@@ -4,7 +4,7 @@ from contextlib import contextmanager
 
 from app import schema_upgrade
 from app.card_types import default_card_types
-from app.models import Calendar, CardType, RelationType, World, WorldSummary, check_style, new_id, utcnow
+from app.models import Calendar, CardType, RelationType, StatusLabel, World, WorldSummary, check_style, new_id, utcnow
 from app.storage import history, paths
 from app.storage.atomic import read_json, write_json
 
@@ -128,6 +128,15 @@ def set_relation_types(world_id: str, relation_types: list[RelationType]) -> Wor
     with world_lock(world_id):
         world = get_world(world_id)
         world.relation_types = relation_types
+        world.updated_at = utcnow()
+        return _save(world)
+
+
+def set_status_labels(world_id: str, labels: list[StatusLabel]) -> World:
+    # Items name labels by id; a deleted label's id is simply not shown.
+    with world_lock(world_id):
+        world = get_world(world_id)
+        world.status_labels = labels
         world.updated_at = utcnow()
         return _save(world)
 

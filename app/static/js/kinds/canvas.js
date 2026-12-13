@@ -73,6 +73,8 @@ import {
 } from "./canvasframes.js";
 import { Minimap, layoutItems, openFind, viewMenu, zoomToSelection } from "./canvasboard.js";
 import { SNAP_DISTANCE, snapPosition } from "./canvaslayout.js";
+import { richNodes, sameFormat } from "./canvasrich.js";
+import { addChecklist, checklistTile, checklistTitle, editChecklist, isChecklist, labelChips, labelItems, labelSuffix, tickFromTile } from "./canvaslists.js";
 
 // One undo history per canvas in this window, shared by its panes (canvasops.js).
 const histories = new Map();
@@ -294,6 +296,8 @@ export class CanvasView {
     this.addButton.addEventListener("click", () => this.addCards());
     this.noteButton = h("button", { type: "button", class: "button ghost small", "aria-keyshortcuts": "N" }, icon("pen", "icon small"), "Add note");
     this.noteButton.addEventListener("click", () => this.addNote());
+    this.checklistButton = h("button", { type: "button", class: "button ghost small", "aria-keyshortcuts": "L" }, icon("check", "icon small"), "Add checklist");
+    this.checklistButton.addEventListener("click", () => this.addChecklist());
     this.linesButton = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "true" },
       icon("tree", "icon small"), "Relation lines");
     this.linesButton.addEventListener("click", () => this.toggleRelations());
@@ -353,11 +357,11 @@ export class CanvasView {
         + "Control and the right or left square bracket bring forward or send backward, with Shift to the front or the back. Control and X cuts. "
         + "C joins the two selected items with a connector. On a connector, Enter edits its label and F goes to its other end; on an item, F goes to its connectors. "
         + "Control and G puts a frame around the selected items; Enter on a frame edits its title. Alt, Shift and an arrow resizes a note or a frame. "
-        + "Control and F finds on this canvas; Shift and 2 zooms to the selection."));
+        + "Control and F finds on this canvas; Shift and 2 zooms to the selection. L adds a checklist; Enter on a checklist edits it."));
     this.message = h("p", { class: "pane-message" }, "Loading…");
 
     this.root = h("div", { class: `cv-view${this.embed ? " is-embed" : ""}` },
-      h("div", { class: "rel-toolbar" }, this.addButton, this.noteButton, this.embed ? null : this.frameButton, this.embed ? null : this.connectButton,
+      h("div", { class: "rel-toolbar" }, this.addButton, this.noteButton, this.embed ? null : this.checklistButton, this.embed ? null : this.frameButton, this.embed ? null : this.connectButton,
         this.linesButton, this.framesButton, this.embed ? null : this.viewButton, this.embed ? null : this.editTools,
         h("span", { class: "rel-spacer" }), this.zoomTools),
       this.findSlot, this.summary, this.message, this.surface);
@@ -408,6 +412,7 @@ export class CanvasView {
     if (isFrame(item)) return `the frame “${frameTitle(item)}”`;
     if (isConnector(item)) return `the connector${item.label ? ` “${item.label}”` : ""}`;
     if (isNote(item)) return `the note ${noteTitle(item.text) ? `“${noteTitle(item.text)}”` : "with no text"}`;
+    if (isChecklist(item)) return `the checklist “${checklistTitle(item)}”`;
     return this.ctx.store.getDoc("card", item.card_id)?.title || "Missing card";
   }
 
@@ -454,6 +459,11 @@ export class CanvasView {
         return tile;
       }
       if (isNote(item)) return this.noteTile(item);
+      if (isChecklist(item)) {
+        const tile = checklistTile(this, item, { selected: this.selected.has(item.id), current: item.id === this.current });
+        this.itemEls.set(item.id, tile);
+        return tile;
+      }
       const doc = store.getDoc("card", item.card_id);
       const type = store.cardType(doc.type);
       const selected = this.selected.has(item.id);
@@ -464,7 +474,7 @@ export class CanvasView {
         dataset: { id: item.id, card: item.card_id },
         style: { ...toneStyle(type), left: `${item.x}px`, top: `${item.y}px`, ...(item.tone ? { "--item-tone": `var(--tone-${item.tone})` } : {}) },
         "aria-describedby": `${this.uid}-rel-${item.id}`,
-        "aria-label": `${doc.title}, ${type?.name || "card"}${item.locked ? ", locked" : ""}${selected ? ", selected" : ""}`,
+        "aria-label": `${doc.title}, ${type?.name || "card"}${labelSuffix(this, item)}${item.locked ? ", locked" : ""}${selected ? ", selected" : ""}`,
         "aria-pressed": String(selected),
       },
         // The card's picture (its hero image), when it has one; the tile's label names it.
@@ -474,7 +484,8 @@ export class CanvasView {
           h("span", { class: "cv-tile-title" }, doc.title),
           doc.visible === false ? icon("eye-off", "icon small cv-tile-flag") : null,
           item.locked ? icon("lock", "icon small cv-tile-flag cv-tile-lock") : null),
-        h("span", { class: "cv-tile-type" }, type?.name || "Card"));
+        h("span", { class: "cv-tile-type" }, type?.name || "Card"),
+        labelChips(this, item));
       this.itemEls.set(item.id, tile);
       return tile;
     }));
@@ -502,7 +513,8 @@ export class CanvasView {
   noteTile(item) {
     const selected = this.selected.has(item.id);
     const title = noteTitle(item.text);
-    const text = h("span", { class: "cv-note-text" }, item.text.trim() ? item.text : "Empty note");
+    const text = item.format && item.text.trim() ? h("span", { class: "cv-note-text is-rich" }, ...richNodes(item.text, item.format))
+      : h("span", { class: "cv-note-text" }, item.text.trim() ? item.text : "Empty note");
     const lock = item.locked ? icon("lock", "icon small cv-tile-flag cv-tile-lock") : null;
     const tile = h("div", {
       role: "button",
@@ -512,9 +524,9 @@ export class CanvasView {
       style: { left: `${item.x}px`, top: `${item.y}px`, ...(item.w ? { width: `${item.w}px` } : {}), ...(item.h ? { height: `${item.h}px` } : {}),
         ...(item.tone ? { "--item-tone": `var(--tone-${item.tone})` } : {}) },
       "aria-describedby": `${this.uid}-rel-${item.id}`,
-      "aria-label": `${title ? `Note: ${title}` : "Empty note"}${item.locked ? ", locked" : ""}${selected ? ", selected" : ""}`,
+      "aria-label": `${title ? `Note: ${title}` : "Empty note"}${labelSuffix(this, item)}${item.locked ? ", locked" : ""}${selected ? ", selected" : ""}`,
       "aria-pressed": String(selected),
-    }, text, lock);
+    }, text, lock, labelChips(this, item));
     this.itemEls.set(item.id, tile);
     return tile;
   }
@@ -523,9 +535,11 @@ export class CanvasView {
     const notes = this.items.filter(isNote).length;
     const connectors = this.items.filter(isConnector).length;
     const frames = this.items.filter(isFrame).length;
-    const count = this.items.length - notes - connectors - frames;
+    const lists = this.items.filter(isChecklist).length;
+    const count = this.items.length - notes - connectors - frames - lists;
     const parts = [plural(count, "card")];
     if (notes) parts.push(`, ${plural(notes, "note")}`);
+    if (lists) parts.push(`, ${plural(lists, "checklist")}`);
     if (frames) parts.push(`, ${plural(frames, "frame")}`);
     if (connectors) parts.push(`, ${plural(connectors, "connector")}`);
     if (this.selected.size) {
@@ -819,7 +833,14 @@ export class CanvasView {
         pressResize(this, event, corner);
         return;
       }
-      if (event.target.closest(".cv-frame-input")) return;
+      if (event.target.closest(".cv-frame-input, .cv-checklist-editor")) return;
+      const box = this.embed ? null : event.target.closest(".cv-check-box");
+      if (box && !this.connecting) {  // a line's box on a checklist: ticked, not dragged
+        event.preventDefault();
+        this.suppressClick = true;
+        tickFromTile(this, box.closest(".cv-tile").dataset.id, Number(box.dataset.line));
+        return;
+      }
       const grip = this.embed ? null : event.target.closest(".cv-conn-end");
       if (grip) {
         event.preventDefault();
@@ -956,6 +977,9 @@ export class CanvasView {
       } else if ((event.key === "n" || event.key === "N") && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
         event.preventDefault();
         this.addNote();
+      } else if ((event.key === "l" || event.key === "L") && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && !this.embed) {
+        event.preventDefault();
+        this.addChecklist();
       } else if ((event.key === "c" || event.key === "C") && !event.ctrlKey && !event.metaKey && !this.embed) {
         event.preventDefault();
         connectSelected(this);
@@ -1377,7 +1401,7 @@ export class CanvasView {
       return [];
     }
     if (op.op === "text") {
-      this.apply((await api.patch(`${this.url}/notes/${encodeURIComponent(op.id)}`, { text: op.text })).document);
+      this.apply((await api.patch(`${this.url}/notes/${encodeURIComponent(op.id)}`, { text: op.text, ...("format" in op ? { format: op.format } : {}) })).document);
       return [op.id];
     }
     if (op.op === "insert") {
@@ -1497,7 +1521,7 @@ export class CanvasView {
       { label: "Cut", icon: "scissors", hint: "Ctrl+X", disabled: none || allLocked, onSelect: () => this.cut(ids) },
       { label: "Copy", icon: "copy", hint: "Ctrl+C", disabled: none, onSelect: () => this.copy(ids) },
       ...(forItems ? [] : [{ label: "Paste", icon: "clipboard", hint: "Ctrl+V", onSelect: () => this.paste() }]),
-      ...(forItems && !items.some(isNote) ? [] : [{ label: "Duplicate", icon: "copy", hint: "Ctrl+D", disabled: none, onSelect: () => this.duplicate(ids) }]),
+      ...(forItems && !items.some((i) => isNote(i) || isChecklist(i)) ? [] : [{ label: "Duplicate", icon: "copy", hint: "Ctrl+D", disabled: none, onSelect: () => this.duplicate(ids) }]),
       { label: allLocked ? "Unlock" : "Lock", icon: allLocked ? "unlock" : "lock", hint: "Ctrl+Shift+L", disabled: none, onSelect: () => this.toggleLock(ids) },
       ...(items.filter((i) => !isConnector(i)).length === 2 && items.length === 2
         ? [{ label: "Connect them", icon: "connector", hint: "C", onSelect: () => connectSelected(this) }] : []),
@@ -1505,7 +1529,7 @@ export class CanvasView {
       { separator: true },
       ...Object.entries(ARRANGE).map(([how, a]) => ({ label: a.label, hint: a.keys, disabled: none, onSelect: () => this.arrange(ids, how) })),
       ...(layoutItems(this, ids).length ? [{ separator: true }, ...layoutItems(this, ids)] : []),
-      ...(none ? [] : [{ separator: true }, ...lookItems(this, ids)]),
+      ...(none ? [] : [{ separator: true }, ...lookItems(this, ids), ...labelItems(this, ids)]),
     ];
   }
 
@@ -1747,7 +1771,9 @@ export class CanvasView {
     if (isFrame(item)) editTitle(this, id);
     else if (isConnector(item)) editLabel(this, id);
     else if (isNote(item)) this.editNote(item);
-    else this.ctx.open("card", item.card_id, { beside: true, focus });
+    else if (isChecklist(item)) {
+      if (!this.embed) editChecklist(this, id);
+    } else this.ctx.open("card", item.card_id, { beside: true, focus });
   }
 
   // --- notes ---
@@ -1762,6 +1788,12 @@ export class CanvasView {
     announce("New note. Type its text; Escape finishes.");
   }
 
+  async addChecklist() {
+    if (this.embed) return;
+    if (this.editor && !await this.editor.finish({ focus: false })) return;
+    await addChecklist(this);
+  }
+
   async editNote(item) {
     if (this.embed) return;  // shown in a card's block: looked at, never edited
     if (item.locked) {
@@ -1770,7 +1802,7 @@ export class CanvasView {
     }
     if (this.editor && !await this.editor.finish({ focus: true })) return;
     const tile = this.itemEls.get(item.id);
-    const editor = new NoteEditor(this, { id: item.id, x: item.x, y: item.y, text: item.text });
+    const editor = new NoteEditor(this, { id: item.id, x: item.x, y: item.y, text: item.text, format: item.format || null });
     if (item.w) editor.el.style.width = `${item.w}px`;
     if (item.h) editor.el.style.minHeight = `${item.h}px`;
     if (item.tone) {
@@ -1808,9 +1840,12 @@ export class CanvasView {
     if (created) {
       return this.record(`adding the note${title ? ` “${title}”` : ""}`, { op: "remove", ids: [editor.id] }, { op: "insert", items: this.snapshot([editor.id]) });
     }
-    if (editor.saved === editor.started) return null;
-    const label = editor.saved.trim() ? `editing the note${title ? ` “${title}”` : ""}` : "clearing the note's text";
-    const step = this.record(label, { op: "text", id: editor.id, text: editor.started }, { op: "text", id: editor.id, text: editor.saved });
+    const textSame = editor.saved === editor.started;
+    if (textSame && sameFormat(editor.savedFormat, editor.startedFormat)) return null;
+    const label = !textSame || !editor.saved.trim() ? (editor.saved.trim() ? `editing the note${title ? ` “${title}”` : ""}` : "clearing the note's text")
+      : `formatting the note${title ? ` “${title}”` : ""}`;
+    const step = this.record(label, { op: "text", id: editor.id, text: editor.started, format: editor.startedFormat },
+      { op: "text", id: editor.id, text: editor.saved, format: editor.savedFormat });
     if (step && !editor.saved.trim()) step.undoSaid = "The note's text is back.";  // as P2 said it
     return step;
   }
