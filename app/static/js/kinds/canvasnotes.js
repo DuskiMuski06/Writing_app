@@ -20,7 +20,7 @@ const SAVE_DELAY = 700;        // ms after typing stops
 const tooLong = (length) => `Notes can be up to ${MAX_NOTE.toLocaleString("en-US")} characters, and this one has ${length.toLocaleString("en-US")}. It wasn't saved; your text is still here.`;
 const errorText = (error) => (error.detail?.errors ? Object.values(error.detail.errors)[0] : error.message);
 
-export const isNote = (item) => !item.card_id;
+export const isNote = (item) => !item.card_id && (!item.type || item.type === "note");
 
 // A note's first line with something on it, to name it in words.
 export function noteTitle(text, limit = 60) {

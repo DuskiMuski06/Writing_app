@@ -2749,6 +2749,40 @@ body.ms-focus .sidebar { display: none; }
 .cv-tile.cv-note .cv-tile-lock { position: absolute; top: 6px; right: 6px; }
 .cv-tile.cv-note.is-locked { padding-right: 28px; }
 
+/* Connectors (§25, P2, kinds/canvasconnectors.js): a line between items, drawn in
+   the items' order, and its handle on the line's middle, which holds its label and
+   takes focus. The line's colour is --edge, or its tone; --item-tone is a tone token. */
+.cv-conn { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.cv-conn-line { fill: none; stroke: var(--item-tone, var(--edge)); stroke-width: 2; stroke-linecap: round; }
+.cv-conn.is-dashed .cv-conn-line { stroke-dasharray: 7 5; }
+.cv-conn-arrow { fill: var(--item-tone, var(--edge)); }
+.cv-conn-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+.cv-conn.is-draft .cv-conn-line { stroke: var(--accent); stroke-dasharray: 4 4; }
+.cv-tile.cv-conn-handle {
+  min-width: 0; max-width: 220px; padding: 2px 9px; transform: translate(-50%, -50%);
+  border-radius: var(--radius-pill); background: var(--edge-label-bg); color: var(--text);
+  box-shadow: none; font-size: var(--text-xs); line-height: 1.5; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.cv-tile.cv-conn-handle.has-tone { box-shadow: inset 0 0 0 1.5px var(--item-tone); }
+/* With no label: a small dot to press, focus and select. */
+.cv-tile.cv-conn-handle.is-empty { width: 12px; height: 12px; padding: 0; background: var(--item-tone, var(--edge)); }
+.cv-tile.cv-conn-handle.is-selected { box-shadow: inset 0 0 0 1.5px var(--select); background: color-mix(in srgb, var(--select) 16%, var(--surface)); }
+.cv-tile.cv-conn-handle.is-empty.is-selected { background: var(--select); box-shadow: 0 0 0 3px color-mix(in srgb, var(--select) 30%, transparent); }
+.cv-tile.cv-conn-handle.is-editing { overflow: visible; padding: 0; background: var(--surface-raised); }
+.cv-conn-input {
+  width: 180px; padding: 3px 8px; border: 0; border-radius: var(--radius-pill);
+  background: var(--field-bg); color: var(--text); font: inherit; text-align: center;
+}
+.cv-conn-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.cv-conn-end {
+  position: absolute; width: 12px; height: 12px; transform: translate(-50%, -50%); z-index: 4;
+  border-radius: 50%; background: var(--surface); box-shadow: inset 0 0 0 2px var(--select); cursor: crosshair;
+}
+.cv-surface.is-connecting .cv-tile:not(.cv-conn-handle) { cursor: crosshair; }
+.cv-fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 4px; }
+.cv-fieldset legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+
 /* --- Maps (kinds/map.js, map/view.js) --- */
 .map-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .map-view .rel-toolbar { padding: 12px 18px 6px; }

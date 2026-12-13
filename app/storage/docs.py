@@ -195,9 +195,13 @@ def sweep_card(world_id: str, card_id: str) -> list[dict]:
             removed += edit_data(world_id, doc.id, scrub)[1]
         elif doc.kind == "canvas" and any(i.get("card_id") == card_id for i in doc.data.get("items", [])):
             def drop(data, doc_id=doc.id, title=title):
+                from app import canvases  # canvases builds on doc_kinds, as this module does
                 taken = [{"type": "canvas_item", "doc": doc_id, "item": i, "index": index, "where": f"Its place on the canvas “{title}”"}
                          for index, i in enumerate(data["items"]) if i.get("card_id") == card_id]
-                data["items"] = [i for i in data["items"] if i.get("card_id") != card_id]
+                gone = {i["id"]: i for i in data["items"] if i.get("card_id") == card_id}
+                # Connectors to it stay, their end let go where the card was (§25).
+                data["items"] = [canvases.let_go(i, gone) if canvases.item_type(i) == "connector" else i
+                                 for i in data["items"] if i.get("card_id") != card_id]
                 return taken
 
             removed += edit_data(world_id, doc.id, drop)[1]

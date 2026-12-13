@@ -72,12 +72,41 @@ import { CanvasHistory, reordered, overlaps, clipItems, placed, extent, clipText
     { id: "2", card_id: "", text: "note words", x: 40, y: 200 },
   ]);
   assert.deepEqual(clip.origin, { x: 40, y: 50 });
-  assert.deepEqual(clip.items, [{ card_id: "c1", dx: 60, dy: 0 }, { text: "note words", dx: 0, dy: 150 }]);  // no ids, never locked
+  assert.deepEqual(clip.items, [{ ref: "1", card_id: "c1", dx: 60, dy: 0 }, { ref: "2", text: "note words", dx: 0, dy: 150 }]);  // never locked
   assert.deepEqual(placed(clip, { x: 40 + PASTE_STEP, y: 50 + PASTE_STEP }), [
-    { card_id: "c1", x: 124, y: 74 }, { text: "note words", x: 64, y: 224 }]);
+    { ref: "1", card_id: "c1", x: 124, y: 74 }, { ref: "2", text: "note words", x: 64, y: 224 }]);
   assert.deepEqual(extent(clip, (i) => (i.card_id ? { w: 200, h: 60 } : { w: 220, h: 100 })), { w: 260, h: 250 });
   assert.equal(clipText(clip, (id) => (id === "c1" ? "Card title" : "")), "Card title\n\nnote words");
   assert.deepEqual(clipItems([]).items, []);
+}
+
+// --- copying connectors (P2) ---
+{
+  const a = { id: "a", card_id: "", text: "one", x: 0, y: 0 };
+  const b = { id: "b", card_id: "", text: "two", x: 100, y: 0 };
+  const ab = { id: "ab", type: "connector", from_id: "a", to_id: "b", label: "x", tone: 2 };
+  const toC = { id: "ac", type: "connector", from_id: "a", to_id: "c" };       // c isn't copied: left out
+  const free = { id: "f", type: "connector", from_id: "a", to_x: -20, to_y: 40 }; // a free end: relative
+  const clip = clipItems([a, b, ab, toC, free]);
+  assert.deepEqual(clip.origin, { x: -20, y: 0 });
+  assert.deepEqual(clip.items.map((i) => i.ref), ["a", "b", "ab", "f"]);
+  assert.deepEqual(clip.items[2], { ref: "ab", type: "connector", label: "x", tone: 2, from_id: "a", to_id: "b" });
+  const out = placed(clip, { x: 0, y: 100 });
+  assert.deepEqual(out[3], { ref: "f", type: "connector", from_id: "a", to_x: 0, to_y: 140 });
+  assert.deepEqual(out[0], { ref: "a", text: "one", x: 20, y: 100 });
+  assert.equal(clipText(clip, () => ""), "one\n\ntwo");
+  assert.deepEqual(extent(clip, () => ({ w: 10, h: 10 })), { w: 130, h: 10 });
+}
+
+// --- remap reaches batches, edits and connectors' ends ---
+{
+  const h = new CanvasHistory();
+  const step = h.push({ label: "b", undo: { op: "batch", ops: [{ op: "remove", ids: ["x"] }, { op: "edit", id: "c", fields: { to_id: "x" } }] },
+    redo: { op: "insert", items: [{ id: "c", type: "connector", from_id: "x", to_id: "y" }] } });
+  h.remap(new Map([["x", "x2"]]));
+  assert.deepEqual(step.undo.ops[0].ids, ["x2"]);
+  assert.equal(step.undo.ops[1].fields.to_id, "x2");
+  assert.equal(step.redo.items[0].from_id, "x2");
 }
 
 console.log("ok");

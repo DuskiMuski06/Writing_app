@@ -241,7 +241,7 @@ try:
         page.mouse.up()
         check("dragging moves a note", wait_until(lambda: notes()[0]["y"] > 40), notes())
         check("...the position is the canvas's own: the card's file isn't touched", "x" not in api.get(f"{W}/cards/{varn}").json()["card"])
-        check("the relation lines toggle still works beside notes", page.locator(f"{VIEW} .cv-toggle").get_attribute("aria-pressed") == "true")
+        check("the relation lines toggle still works beside notes", page.locator(f"{VIEW} .cv-toggle", has_text="Relation lines").get_attribute("aria-pressed") == "true")
         page.locator(f"{VIEW} button", has_text="Add cards…").click()
         picker = page.locator("dialog.cv-picker")
         picker.wait_for()

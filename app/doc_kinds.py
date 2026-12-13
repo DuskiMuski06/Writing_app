@@ -125,27 +125,84 @@ class CanvasView(BaseModel):
 
 
 # The kinds of item a canvas holds (§25). A card's item and a note have always been
-# told apart by `card_id`, so their `type` is implied and never written; later kinds
-# (connectors, frames, strokes, checklists) will write theirs. Until a kind is built,
-# an item of that kind is refused rather than kept half-understood.
-CANVAS_ITEM_TYPES = ("card", "note")
-CANVAS_LATER_TYPES = ("connector", "frame", "stroke", "checklist")
+# told apart by `card_id`, so their `type` is implied and never written; the other
+# kinds write theirs. A kind is refused until its phase builds it.
+CANVAS_ITEM_TYPES = ("card", "note", "connector", "frame", "checklist", "stroke")
+CANVAS_LATER_TYPES: tuple[str, ...] = ("frame", "checklist", "stroke")  # built in P3, P5 and P6
+MAX_CANVAS_ITEMS = 1000    # everything but strokes (cards, notes, frames, checklists, connectors)
+MAX_CANVAS_STROKES = 3000  # pen lines and shapes, counted apart (the user's choice, §25)
+MAX_STROKE_POINTS = 1000   # after simplification
+MAX_CANVAS_SIZE = 20_000   # canvas units, for a frame's or note's width and height
+
+# Which fields each kind uses beyond id, x, y and locked. The others are reset to
+# their defaults, and only values other than the default are written, so a canvas
+# of cards and notes saves as it always did.
+CANVAS_FIELDS: dict[str, frozenset[str]] = {
+    "card": frozenset({"card_id", "tone", "size", "labels"}),
+    "note": frozenset({"card_id", "text", "tone", "w", "h", "labels", "format"}),
+    "connector": frozenset({"from_id", "to_id", "from_x", "from_y", "to_x", "to_y", "label", "arrow", "shape", "dashed", "tone"}),
+    "frame": frozenset({"title", "w", "h", "folded", "tone"}),
+    "checklist": frozenset({"title", "lines", "w", "tone", "labels"}),
+    "stroke": frozenset({"tool", "points", "w", "h", "width", "tone", "dashed"}),
+}
+
+
+class ChecklistLine(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    text: str = Field(default="", max_length=500)
+    done: bool = False
+
+
+class NoteFormat(BaseModel):
+    """A note's formatting (P5), over its plain `text`, which search, mentions and
+    export read as before: spans of bold or italics by character offsets, and the
+    kind of each line ("" plain, "h" heading, "b" bullet)."""
+    model_config = ConfigDict(extra="ignore")
+
+    bold: list[tuple[int, int]] = Field(default_factory=list, max_length=500)
+    italic: list[tuple[int, int]] = Field(default_factory=list, max_length=500)
+    lines: list[Literal["", "h", "b"]] = Field(default_factory=list, max_length=2000)
 
 
 class CanvasItem(BaseModel):
-    """A card placed on a canvas, or a note: an item with no card, holding its own
-    text (P2). Checked in full by canvases.clean_position and canvases.clean_note.
-    `text` is left out of a card's item, `type` out of a card's or a note's, and
-    `locked` while it's false, so a canvas of cards saves as it always did."""
+    """One thing on a canvas: a card placed on it, a note (an item with no card,
+    holding its own text), a connector, a frame, a checklist or a pen stroke (§25).
+    Checked in full by canvases.check_canvas; see CANVAS_FIELDS for who uses what."""
     model_config = ConfigDict(extra="ignore")
 
     id: str
     type: str = ""        # read as "card" with a card_id, else "note"
     card_id: str = ""
     text: str = ""
-    x: int = Field(ge=-MAX_COORD, le=MAX_COORD)
-    y: int = Field(ge=-MAX_COORD, le=MAX_COORD)
+    x: int = Field(default=0, ge=-MAX_COORD, le=MAX_COORD)
+    y: int = Field(default=0, ge=-MAX_COORD, le=MAX_COORD)
     locked: bool = False  # a locked item isn't moved, edited or taken off
+    tone: int = Field(default=0, ge=0, le=6)          # 0: the default look; 1–6: --tone-1…6
+    size: Literal["", "small", "large"] = ""          # a card's tile ("" medium, as always)
+    labels: list[str] = Field(default_factory=list, max_length=12)  # the world's status labels (P5)
+    w: int = Field(default=0, ge=0, le=MAX_CANVAS_SIZE)  # 0: as drawn (a note's own width)
+    h: int = Field(default=0, ge=0, le=MAX_CANVAS_SIZE)
+    format: NoteFormat | None = None
+    # connector: each end an item, or a point when its id is ""
+    from_id: str = ""
+    to_id: str = ""
+    from_x: int = Field(default=0, ge=-MAX_COORD, le=MAX_COORD)
+    from_y: int = Field(default=0, ge=-MAX_COORD, le=MAX_COORD)
+    to_x: int = Field(default=0, ge=-MAX_COORD, le=MAX_COORD)
+    to_y: int = Field(default=0, ge=-MAX_COORD, le=MAX_COORD)
+    label: str = Field(default="", max_length=200)
+    arrow: Literal["none", "end", "both"] = "end"
+    shape: Literal["straight", "curved", "elbow"] = "straight"
+    dashed: bool = False
+    # frame and checklist
+    title: str = Field(default="", max_length=200)
+    folded: bool = False
+    lines: list[ChecklistLine] = Field(default_factory=list, max_length=100)
+    # stroke: points relative to (x, y)
+    tool: Literal["pen", "highlighter", "rect", "ellipse", "line", "arrow"] = "pen"
+    points: list[tuple[int, int]] = Field(default_factory=list, max_length=MAX_STROKE_POINTS)
+    width: int = Field(default=3, ge=1, le=40)
 
     @model_validator(mode="after")
     def _known_type(self):
@@ -153,29 +210,61 @@ class CanvasItem(BaseModel):
             self.type = "card" if self.card_id else "note"
         elif self.type in CANVAS_LATER_TYPES:
             raise ValueError(f"Canvas items of type “{self.type}” can't be saved yet.")
-        else:
+        elif self.type not in CANVAS_ITEM_TYPES:
             raise ValueError("Unknown kind of canvas item.")
+        mine = CANVAS_FIELDS[self.type]
+        for name, field in type(self).model_fields.items():
+            if name in ("id", "type", "x", "y", "locked") or name in mine:
+                continue
+            default = field.get_default(call_default_factory=True)
+            if getattr(self, name) != default:
+                setattr(self, name, default)
+        if self.type == "connector" and self.from_id and self.from_id == self.to_id:
+            raise ValueError("A connector can't join an item to itself.")
+        if self.type == "frame" and (self.w < 40 or self.h < 40):
+            raise ValueError("A frame is at least 40 units wide and high.")
         return self
 
     @model_serializer(mode="wrap")
     def _only_what_it_needs(self, handler):
         data = handler(self)
+        fields = type(self).model_fields
+        out = {"id": data["id"]}
         if self.type in ("card", "note"):
-            data.pop("type", None)
-        if self.card_id:
-            data.pop("text", None)
-        if not self.locked:
-            data.pop("locked", None)
-        return data
+            out["card_id"] = data["card_id"]
+            if self.type == "note":
+                out["text"] = data["text"]
+        else:
+            out["type"] = self.type
+        out["x"], out["y"] = data["x"], data["y"]
+        if self.locked:
+            out["locked"] = True
+        for name in sorted(CANVAS_FIELDS[self.type] - {"card_id", "text"}):
+            if getattr(self, name) != fields[name].get_default(call_default_factory=True):
+                out[name] = data[name]
+        return out
 
 
 class CanvasData(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     # Each card at most once; later items are drawn on top of earlier ones.
-    items: list[CanvasItem] = Field(default_factory=list, max_length=1000)
+    # The limits by kind are checked in canvases.check_canvas.
+    items: list[CanvasItem] = Field(default_factory=list, max_length=MAX_CANVAS_ITEMS + MAX_CANVAS_STROKES)
     view: CanvasView | None = None
     show_relations: bool = True  # draw relation lines between the cards on it
+    # P4, saved per canvas, all off by default.
+    snap_grid: bool = False
+    snap_items: bool = False
+    show_minimap: bool = False
+
+    @model_serializer(mode="wrap")
+    def _settings_only_when_on(self, handler):
+        data = handler(self)  # a canvas with none of them on is written as it always was
+        for key in ("snap_grid", "snap_items", "show_minimap"):
+            if not data.get(key):
+                data.pop(key, None)
+        return data
 
 
 class PlanScene(BaseModel):
@@ -336,6 +425,11 @@ def _check_language(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str
     return check_language_data(data)
 
 
+def _check_canvas(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    from app.canvases import check_canvas  # canvases builds on this module
+    return check_canvas(data)
+
+
 def _check_plan(data: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
     from app.plans import check_plan
     return check_plan(data)
@@ -346,6 +440,7 @@ CHECKS: dict[str, Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, str
     "language": _check_language,
     "plan": _check_plan,
     "map": maps.check_map,
+    "canvas": _check_canvas,
 }
 
 

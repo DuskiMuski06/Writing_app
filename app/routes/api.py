@@ -590,6 +590,27 @@ async def insert_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any
     return {"document": doc.model_dump(mode="json"), "item_ids": added, "skipped": skipped, "missing": missing}
 
 
+@router.patch("/worlds/{world_id}/documents/{doc_id}/items/{item_id}")
+async def edit_canvas_item(world_id: str, doc_id: str, item_id: str, payload: dict[str, Any] = Body(...)):
+    """Change an item's own fields (§25): {fields: {…}} (canvases.edit_item).
+    Returns {document, before}: what they were, for Undo. 404 when the item is
+    gone, 409 when it's locked."""
+    _canvas_or_404(world_id, doc_id)
+
+    def change(data):
+        before, errors = canvases.edit_item(data, item_id, payload.get("fields"))
+        if errors.get("locked"):
+            raise HTTPException(409, errors["locked"])
+        if errors:
+            raise HTTPException(422, {"errors": errors})
+        if before is None:
+            raise HTTPException(404, "That item isn't on this canvas now.")
+        return before
+
+    doc, before = doc_store.edit_data(world_id, doc_id, change)
+    return {"document": doc.model_dump(mode="json"), "before": before}
+
+
 @router.post("/worlds/{world_id}/documents/{doc_id}/items/lock")
 async def lock_canvas_items(world_id: str, doc_id: str, payload: dict[str, Any] = Body(...)):
     """Lock or unlock items: {ids, locked}. Returns {document, changed}."""

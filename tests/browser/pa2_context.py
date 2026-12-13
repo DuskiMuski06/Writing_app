@@ -451,14 +451,14 @@ try:
         ours("Actions for Context card two", "a card tile: its menu")
         # Since §25 the tile's Edit commands come between Select and Remove.
         arrange = ["Bring to front", "Bring forward", "Send backward", "Send to back"]
-        check("...Open beside, Select, Copy, Lock, Arrange, Remove from canvas (danger, last), then the card's",
-              labels()[:9] == ["Open beside", "Select", "Copy", "Lock", *arrange, "Remove from canvas"]
-              and last_danger("Remove from canvas") and card_menu_follows(12), str(labels()))
+        check("...Open beside, Select, Cut, Copy, Lock, Arrange, Remove from canvas (danger, last), then the card's",
+              labels()[:10] == ["Open beside", "Select", "Cut", "Copy", "Lock", *arrange, "Remove from canvas"]
+              and last_danger("Remove from canvas") and card_menu_follows(13), str(labels()))
         esc()
         right(note_tile)
         ours("Note actions", "a note: its own actions")
-        check("...Edit note, Select, Copy, Duplicate, Lock, Arrange, Delete note (danger)",
-              labels() == ["Edit note", "Select", "Copy", "Duplicate", "Lock", *arrange, "Delete note"] and last_danger("Delete note"), str(labels()))
+        check("...Edit note, Select, Cut, Copy, Duplicate, Lock, Arrange, Delete note (danger)",
+              labels() == ["Edit note", "Select", "Cut", "Copy", "Duplicate", "Lock", *arrange, "Delete note"] and last_danger("Delete note"), str(labels()))
         esc()
         note_tile.click()
         right(tile)

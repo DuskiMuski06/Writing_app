@@ -7673,12 +7673,17 @@ Requested 2026-12-13 in the project thread ("Expand the canvas feature"); the us
 - **One JavaScript library is allowed** (for drawing, later export), vendored as an ES module under `app/static/vendor/`, with its name, version and licence recorded here.
 - **Build now:** 1 connectors, 2 frames, 3 colours and sizes, 5 undo/redo, 6 snap/align/arrange, 8 freehand and shapes, 9 rich text in notes, 10 minimap/zoom to selection/search, 11 copy/paste/duplicate, 12 lock and z-order, 14 checklists, 15 status labels.
 - **Later, not now:** 4, 7, 13, 16, 17, 18, 19 (listed in §5).
+- **After P1 (17:21):** "Do not pause until the end. Answer your questions with defaults for now and then just tell me what you assumed at the end." The three P1 questions answered: **1. Yes** (keep 1,000 items, and strokes apart: 3,000, each up to 1,000 points); **2. Ctrl+X only** (no Ctrl+A); **3. Yes** (clear the undo list when another window changes the canvas). P2 to P7 run straight through, a commit and a short note after each phase; every default chosen along the way is listed under **Assumptions** below.
+
+### Assumptions (defaults chosen without asking, by phase)
+Each is easy to change; say which you'd like otherwise.
+- **P2.** A connector's handle (its label, or a small dot when it has none) sits on the line's middle and is how it's focused, selected and given its menu; the line itself can be clicked too. Connectors aren't dragged: they follow their ends. A new connector has one arrow, at its end, a straight line and no colour of its own (the relation lines' colour). Copy takes a connector only when both its ends are copied with it (or are free points). Taking an item off takes its connectors with it, in the same Undo; a **locked** connector stays, its end let go where the item was. A card deleted from the world lets its connectors' ends go where it was (they're not deleted). **C** joins two selected items (in the order selected); in Connect mode a drag from an item to empty space leaves a free end there. "Make this a relation…" reads the relation in words, can be turned the other way round, and keeps the line unless told to take it off; one Undo removes the relation and brings the line back. It's offered only when both ends are cards.
 
 ### Steps
 | Phase | Features | Commit | Status |
 |---|---|---|---|
-| P1. Foundation | 5, 11, 12: typed items, undo/redo, copy/paste/duplicate, lock and z-order | this commit | done, waiting for the go-ahead |
-| P2. Connectors | 1 | | |
+| P1. Foundation | 5, 11, 12: typed items, undo/redo, copy/paste/duplicate, lock and z-order | `833c7ee` | done |
+| P2. Connectors | 1, and P1's follow-ups (Ctrl+X; the undo list cleared by other windows; the stroke limits) | this commit | done |
 | P3. Frames and look | 2, 3 | | |
 | P4. Layout and finding | 6, 10 | | |
 | P5. Text and status | 9, 14, 15 | | |
@@ -7691,6 +7696,8 @@ Requested 2026-12-13 in the project thread ("Expand the canvas feature"); the us
 | `app/doc_kinds.py` (`CanvasItem.type`, `locked`), `app/canvases.py` (`item_type`, `insert_items`, `set_locked`, `reorder`, `move_items(front=)`), `routes/api.py` (`/items/insert`, `/items/lock`, `/items/order`) | `test_canvases`, `test_documents` | `cp1_edit` |
 | `static/js/kinds/canvasops.js` (new: history, drawing order, copying) | `test_canvas_js` (new; `tests/js/canvasops_test.mjs`) | `cp1_edit` |
 | `static/js/kinds/canvasclip.js` (new), `kinds/canvas.js`, `kinds/canvasnotes.js`, `itemmenus.js` (the tile menu), `css/workspace.css` (`.cv-edit-tools`, `.is-locked`) | | `cp1_edit` (new; all six styles once), `p2_notes`, `pa2_context`, `cb5_embeds`, `d2regress` |
+| P2: `app/doc_kinds.py` (every kind's fields, `CANVAS_FIELDS`, `CHECKS["canvas"]`), `app/canvases.py` (`check_canvas`, `limit_problem`, `edit_item`, `let_go`, the removal cascade, `insert_items` for any kind), `routes/api.py` (`PATCH …/items/{id}`), `storage/docs.py` (a deleted card's connectors), `storage/trash.py` (restore within the limits) | `test_canvases`, `test_documents`, `test_trash` | `cp2_connectors` |
+| P2: `static/js/kinds/canvasconnectors.js` (new), `kinds/canvasops.js` (copying connectors, `edit`/`link`/`batch` steps), `kinds/canvas.js`, `itemmenus.js`, `templates/partials/icons.html` (scissors, connector), `css/workspace.css` (`.cv-conn*`) | `test_canvas_js` | `cp2_connectors` (new; all six styles), `cp1_edit`, `p2_notes`, `pa2_context`, `cb5_embeds` |
 
 ### P1 as built
 **Typed items.** `CanvasItem` gains `type` and `locked`. A card's item and a note have always been told apart by `card_id`, so their type is implied: read as `"card"` or `"note"`, and never written. `locked` is written only when true. **A canvas of cards and notes is written exactly as before** (tested on the file itself); old canvases load unchanged, with no migration. The later kinds (`connector`, `frame`, `stroke`, `checklist`) are named in `doc_kinds.CANVAS_LATER_TYPES` and refused until their phase builds them, so nothing half-understood can be saved. `canvases.item_type` and `is_note` read the type, so later kinds are never taken for notes.
@@ -7718,7 +7725,16 @@ Requested 2026-12-13 in the project thread ("Expand the canvas feature"); the us
 - Duplicate is left out of a card tile's right-click menu (a card is only ever once on a canvas, so it would always be skipped), beside the card's own "Duplicate card".
 - A fix found by the new check: the undo code first reused the name of the arrow-key stepping method, which broke arrow keys between items; `p2_notes` caught it and `cp1_edit` now checks it too.
 
-### The 1,000-item limit, with strokes in mind (a proposal, nothing changed)
+### P2 as built
+**The model, for every kind at once.** `doc_kinds.CanvasItem` now knows all six kinds and each kind's own fields (`CANVAS_FIELDS`): a connector's ends (`from_id`/`to_id`, or a free point `from_x`/`from_y`, `to_x`/`to_y`), `label`, `arrow` (none, end, both), `shape` (straight, curved, elbow), `dashed` and `tone` (0 for none, or one of the six tone tokens); and, for the later phases, frames, checklists, strokes, tile sizes, note sizes and formatting, and status labels. Fields that don't belong to an item's kind are dropped, and **only what differs from its default is written**, so a canvas of cards and notes is still written byte for byte as before (tested), and a new connector is written as `{id, type, x, y, from_id, to_id}`. Frames, checklists and strokes stay refused until their phases. Three canvas settings for P4 (`snap_grid`, `snap_items`, `show_minimap`) are written only when on. A connector can't join an item to itself.
+**Limits** (the user's answer 1): `canvases.limit_problem` — 1,000 cards, notes, frames, checklists and connectors together, and 3,000 strokes apart, each up to 1,000 points. Checked on every save (`CHECKS["canvas"]` → `canvases.check_canvas`), which also lets go of any connector end naming an item that isn't there, so a connector never dangles. Restoring a card from the trash onto a full canvas is refused with "that canvas is full".
+**Endpoints.** `PATCH …/items/{id} {fields}` changes an item's own fields (never a card's `card_id` or a note's text) and returns `{document, before}`, what they were, for Undo; 404 when the item's gone, 409 when it's locked, 422 for anything else wrong. `…/items/insert` takes any built kind, and connectors sent with the items they join follow those items' new ids (Paste, Undo). `…/items/remove` takes an item's connectors with it, and returns them for Undo; a locked one stays, its end let go where the item was. Deleting a card from the world does the same on every canvas.
+**On the board** (`canvasconnectors.js`). Each connector is drawn in the items' drawing order as its line and its handle; the handle is the connector for the keyboard and screen readers ("Connector from Alpha to Beta: label, two way"), takes Tab and arrow-key stepping like a tile, and holds the menu. The line's ends sit on the items' edges and follow them as they're dragged or nudged. Making one: **Connect** in the toolbar (then drag from an item to another, or to empty space; Escape stops), **C** with two items selected, or "Connect them" in the Edit menu. **Enter** (or a double-click) types its label in place: Enter keeps, Escape doesn't. **F** goes from a connector to its far end, then back; from an item, to its connectors in turn. Selecting one connector shows grips on its ends: drag one onto another item to attach it, or onto the board to let it go there. Its menu: Edit label, Go to the other end, No arrows / One way / Two way, Reverse, Straight / Curved / Elbow, Dashed, Let go of the start/end, Attach the start/end to the selected item, **Make this a relation…** (both ends cards), and the Edit commands. Each change is one step, undone with Ctrl+Z. Colour comes only from `--edge` and the tone tokens; a tone picker arrives with P3's colours (the field is there now).
+**Make this a relation…** opens a dialog with the world's relation types, the relation read in words ("Alpha ally of Beta."), "The other way round", and "The canvas line: Keep it / Take it off". It adds a real relation to the card (as the card's Links do), and one Undo takes the relation away and brings the line back. If relation lines are hidden on that canvas, a note says how to show them.
+**P1 follow-ups** (answers 2 and 3). **Ctrl+X** cuts: copied quietly, then taken off as one step, locked items staying and said; Cut is in the Edit menu and the tile menu. **The undo list is cleared** when the canvas's items change from anywhere but this window's own canvas panes (another window, version history, a card deleted elsewhere), as the map editor does; a rename or a change to the view doesn't clear it.
+**Found and fixed while checking:** a drag whose closing click never arrived could swallow the next click on the board (a press now always resets it); a connector focused while not drawn could send an empty view position (422) — now it's skipped; focus after the relation dialog went to the page, not the board — it now returns to the line, or the card it started from.
+
+### The 1,000-item limit, with strokes in mind (settled: answer 1, "Yes")
 Measured here: checking and saving a canvas whose items each carry about 60 points' worth of numbers (a stand-in for a simplified pen stroke) takes 50 ms at 1,000 items (0.8 MB), 106 ms at 2,000, 230 ms at 5,000 (3.9 MB) and 478 ms at 10,000 (7.8 MB); a real request also reads the file first and keeps a version, so roughly double. **Proposal:** keep 1,000 for cards, notes, frames, checklists and connectors together, and give strokes a separate limit of **3,000**, each stroke at most **1,000 points** after simplification. That keeps a full canvas under about 3–4 MB and a save around a quarter of a second, and a doodle-heavy board never pushes cards and notes out. To be settled before P6.
 
 ### Tests (P1)
@@ -7733,8 +7749,19 @@ Measured here: checking and saving a canvas whose items each carry about 60 poin
 | `cb5_embeds` | 17 s | 35 of 35 |
 | `d2regress` | 8 s | no errors |
 
+### Tests (P2)
+| What | Time | Result |
+|---|---|---|
+| While editing: `test_canvases`, `test_documents`, `test_trash` (`-x -q`), `canvasops_test.mjs` | about 40 s a run | passing (5 new connector tests; 54 in those files) |
+| `cp2_connectors` (new), its tries while building | about 6 min | 58 of 58 at the end |
+| `cp1_edit` | 18 s | 57 of 57 |
+| `p2_notes` (its toggle lookup now names "Relation lines": there are two toggles) | 15 s | 63 of 63 |
+| `pa2_context` (Cut added to the expected tile menus) | 56 s | 114 of 114 |
+| `cb5_embeds` | 17 s | 35 of 35 |
+| Fast tier, once | 268 s | 1,390 passed (6 slow deselected) |
+
 ### Proposals for later phases (not built)
-- **Ctrl+A** to select every item, and **Ctrl+X** to cut: both expected beside copy and paste, neither in the brief.
-- **Clearing the undo list** when another window changes the same items (the map editor does this): now a step still applies over another window's change (a move back, a removal of what's already gone). Fine for one person; say if you'd rather it cleared.
+- ~~Ctrl+A and Ctrl+X~~: Ctrl+X built in P2 (answer 2); **Ctrl+A** stays for later.
+- ~~Clearing the undo list~~: built in P2 (answer 3).
 - Lock in P2–P6: a locked frame holds its contents still too; a locked connector keeps its ends.
 

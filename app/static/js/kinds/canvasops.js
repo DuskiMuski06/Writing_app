@@ -11,6 +11,9 @@
 //   { op: "text", id, text }                     a note's text
 //   { op: "lock", ids, locked }
 //   { op: "order", order: [ids] }                the drawing order (canvases.reorder)
+//   { op: "edit", id, fields }                   an item's own fields (PATCH …/items/{id})
+//   { op: "link", card, target, relation, add }  a card's relation (Make this a relation…)
+//   { op: "batch", ops }                         several, in order
 // Being data, a step can be pointed at new ids when the server had to give an item
 // a different one on the way back (remap).
 
@@ -67,11 +70,18 @@ export class CanvasHistory extends EventTarget {
     if (!ids.size) return;
     const swap = (id) => ids.get(id) || id;
     const op = (o) => {
+      for (const inner of o.ops || []) op(inner);
+      if (o.fields?.from_id) o.fields.from_id = swap(o.fields.from_id);
+      if (o.fields?.to_id) o.fields.to_id = swap(o.fields.to_id);
       if (o.ids) o.ids = o.ids.map(swap);
       if (o.order) o.order = o.order.map(swap);
       if (o.id) o.id = swap(o.id);
       for (const m of o.moves || []) m.id = swap(m.id);
-      for (const item of o.items || []) item.id = swap(item.id);
+      for (const item of o.items || []) {
+        item.id = swap(item.id);
+        if (item.from_id) item.from_id = swap(item.from_id);
+        if (item.to_id) item.to_id = swap(item.to_id);
+      }
     };
     for (const step of [...this.done, ...this.undone]) {
       op(step.undo);
@@ -132,25 +142,62 @@ export function reordered(order, selected, how, touching = () => true) {
 
 export const PASTE_STEP = 24;  // canvas units between a copy and what it copies
 
+// Fields an item's copy keeps beyond its place and kind (never its lock).
+const KEEP = ["card_id", "text", "tone", "size", "labels", "w", "h", "format", "label", "arrow", "shape", "dashed",
+  "title", "folded", "lines", "tool", "points", "width"];
+
 /**
  * What a copy holds: each item relative to the group's top-left corner, in
  * drawing order, with only what a copy needs (cards by id, notes by text; a copy
- * is never locked).
+ * is never locked), and `ref`, the id it had, which the copies' connectors name.
+ * A connector comes along only when each end is a point or an item copied with
+ * it; its free ends are relative too.
  */
 export function clipItems(items) {
-  if (!items.length) return { origin: { x: 0, y: 0 }, items: [] };
-  const origin = { x: Math.min(...items.map((i) => i.x)), y: Math.min(...items.map((i) => i.y)) };
+  const ids = new Set(items.map((i) => i.id));
+  const connectors = items.filter((i) => i.type === "connector"
+    && ["from", "to"].every((end) => !i[`${end}_id`] || ids.has(i[`${end}_id`])));
+  const placedOnes = items.filter((i) => i.type !== "connector");
+  const points = [
+    ...placedOnes.map((i) => ({ x: i.x, y: i.y })),
+    ...connectors.flatMap((c) => ["from", "to"].filter((end) => !c[`${end}_id`]).map((end) => ({ x: c[`${end}_x`] || 0, y: c[`${end}_y`] || 0 }))),
+  ];
+  if (!points.length) return { origin: { x: 0, y: 0 }, items: [] };
+  const origin = { x: Math.min(...points.map((p) => p.x)), y: Math.min(...points.map((p) => p.y)) };
+  const copy = (i) => {
+    const out = { ref: i.id };
+    if (i.type && i.type !== "card" && i.type !== "note") out.type = i.type;
+    for (const key of KEEP) if (i[key] !== undefined && i[key] !== "" && !(key === "card_id" && !i.card_id)) out[key] = i[key];
+    if (!i.card_id && (!i.type || i.type === "note")) out.text = i.text || "";
+    return out;
+  };
   return {
     origin,
-    items: items.map((i) => (i.card_id
-      ? { card_id: i.card_id, dx: i.x - origin.x, dy: i.y - origin.y }
-      : { text: i.text || "", dx: i.x - origin.x, dy: i.y - origin.y })),
+    items: items.filter((i) => i.type !== "connector" || connectors.includes(i)).map((i) => {
+      if (i.type !== "connector") return { ...copy(i), dx: i.x - origin.x, dy: i.y - origin.y };
+      const out = copy(i);
+      for (const end of ["from", "to"]) {
+        if (i[`${end}_id`]) out[`${end}_id`] = i[`${end}_id`];
+        else {
+          out[`${end}_dx`] = (i[`${end}_x`] || 0) - origin.x;
+          out[`${end}_dy`] = (i[`${end}_y`] || 0) - origin.y;
+        }
+      }
+      return out;
+    }),
   };
 }
 
-// The items to send to /items/insert, with the group's top-left at `at`.
+// The items to send to /items/insert, with the group's top-left at `at`; each
+// keeps its `ref`.
 export function placed(clip, at) {
-  return clip.items.map(({ dx, dy, ...rest }) => ({ ...rest, x: Math.round(at.x + dx), y: Math.round(at.y + dy) }));
+  return clip.items.map(({ dx, dy, from_dx: fdx, from_dy: fdy, to_dx: tdx, to_dy: tdy, ...rest }) => {
+    const out = { ...rest };
+    if (dx !== undefined) Object.assign(out, { x: Math.round(at.x + dx), y: Math.round(at.y + dy) });
+    if (fdx !== undefined) Object.assign(out, { from_x: Math.round(at.x + fdx), from_y: Math.round(at.y + fdy) });
+    if (tdx !== undefined) Object.assign(out, { to_x: Math.round(at.x + tdx), to_y: Math.round(at.y + tdy) });
+    return out;
+  });
 }
 
 // The group's size, from the copied items' offsets and their sizes (`size(item)`).
@@ -158,6 +205,7 @@ export function extent(clip, size = () => ({ w: 0, h: 0 })) {
   let w = 0;
   let h = 0;
   for (const item of clip.items) {
+    if (item.dx === undefined) continue;  // a connector: its ends are counted with its items
     const s = size(item);
     w = Math.max(w, item.dx + s.w);
     h = Math.max(h, item.dy + s.h);
@@ -168,6 +216,6 @@ export function extent(clip, size = () => ({ w: 0, h: 0 })) {
 // The copied items as plain text, for pasting into writing: top to bottom, then
 // left to right, a card by its title, a note by its text.
 export function clipText(clip, titleOf) {
-  return [...clip.items].sort((a, b) => a.dy - b.dy || a.dx - b.dx)
-    .map((i) => (i.card_id ? titleOf(i.card_id) : i.text)).filter((t) => t && t.trim()).join("\n\n");
+  return clip.items.filter((i) => i.dx !== undefined).sort((a, b) => a.dy - b.dy || a.dx - b.dx)
+    .map((i) => (i.card_id ? titleOf(i.card_id) : i.text || i.title)).filter((t) => t && t.trim()).join("\n\n");
 }

@@ -350,3 +350,94 @@ def test_new_endpoints_need_a_canvas(client, world):
     assert client.post(base + "/insert", json={"items": [{"text": "x", "x": 0, "y": 0}]}).status_code == 404
     assert client.post(base + "/lock", json={"ids": ["a"], "locked": True}).status_code == 404
     assert client.post(base + "/order", json={"order": ["a"]}).status_code == 404
+
+
+# --- §25 P2: connectors ---
+
+def _three(client, url, cards):
+    return client.post(url + "/items", json={"cards": [{"card_id": c, "x": n * 300, "y": 0} for n, c in enumerate(cards)]}).json()["item_ids"]
+
+
+def test_a_connector_joins_two_items_and_saves_only_what_isnt_default(client, world, data_dir):
+    import json
+    canvas, url, cards = setup(client, world)
+    a, b, c = _three(client, url, cards)
+    made = client.post(url + "/items/insert", json={"items": [{"type": "connector", "from_id": a, "to_id": b}]})
+    assert made.status_code == 201, made.text
+    conn = made.json()["item_ids"][0]
+    raw = json.loads((data_dir / world["id"] / "documents" / f"{canvas['id']}.json").read_text(encoding="utf-8"))
+    saved = next(i for i in raw["data"]["items"] if i["id"] == conn)
+    assert saved == {"id": conn, "type": "connector", "x": 0, "y": 0, "from_id": a, "to_id": b}
+    # Edits: label, direction, look, colour; what it was comes back for Undo.
+    edited = client.patch(f"{url}/items/{conn}", json={"fields": {"label": "placeholder label", "arrow": "both", "shape": "elbow", "dashed": True, "tone": 3}})
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["before"] == {"label": "", "arrow": "end", "shape": "straight", "dashed": False, "tone": 0}
+    # Reconnect and let go.
+    assert client.patch(f"{url}/items/{conn}", json={"fields": {"to_id": c}}).status_code == 200
+    assert client.patch(f"{url}/items/{conn}", json={"fields": {"from_id": "", "from_x": 5, "from_y": 6}}).status_code == 200
+    item = next(i for i in _items(client, url) if i["id"] == conn)
+    assert (item.get("from_id", ""), item["from_x"], item["to_id"]) == ("", 5, c)  # defaults aren't written
+    for bad in ({"to_id": "nowhere"}, {"arrow": "sideways"}, {"tone": 9}, {"card_id": "x"}, {"title": "x"}, {}, "x", {"label": "x" * 201}):
+        assert client.patch(f"{url}/items/{conn}", json={"fields": bad}).status_code == 422, bad
+    assert client.patch(f"{url}/items/gone", json={"fields": {"label": "x"}}).status_code == 404
+    # A connector can't join an item to itself.
+    assert client.post(url + "/items/insert", json={"items": [{"type": "connector", "from_id": a, "to_id": a}]}).status_code == 422
+    # Locked: no edits.
+    client.post(url + "/items/lock", json={"ids": [conn], "locked": True})
+    assert client.patch(f"{url}/items/{conn}", json={"fields": {"label": "x"}}).status_code == 409
+    # Other kinds have their own fields: a card's tile size and tone, but not a label.
+    assert client.patch(f"{url}/items/{a}", json={"fields": {"size": "large", "tone": 2}}).status_code == 200
+    assert client.patch(f"{url}/items/{a}", json={"fields": {"label": "x"}}).status_code == 422
+
+
+def test_taking_an_item_off_takes_its_connectors_and_undo_brings_them_back(client, world):
+    _, url, cards = setup(client, world)
+    a, b, c = _three(client, url, cards)
+    ins = client.post(url + "/items/insert", json={"items": [
+        {"type": "connector", "from_id": a, "to_id": b}, {"type": "connector", "from_id": b, "to_id": c}, {"type": "connector", "from_id": a, "to_id": c}]}).json()
+    ab, bc, ac = ins["item_ids"]
+    client.post(url + "/items/lock", json={"ids": [bc], "locked": True})
+    before = _items(client, url)
+    gone = client.post(url + "/items/remove", json={"ids": [b]}).json()
+    assert sorted(i["id"] for i in gone["removed"]) == sorted([b, ab])  # the locked one stays...
+    kept = next(i for i in _items(client, url) if i["id"] == bc)
+    assert "from_id" not in kept and (kept["from_x"], kept["from_y"]) == (300 + 80, 24) and kept["to_id"] == c  # ...let go where b was
+    index = {i["id"]: n for n, i in enumerate(before)}
+    client.post(url + "/items/insert", json={"items": [{**i, "index": index[i["id"]]} for i in gone["removed"]]})
+    assert {i["id"] for i in _items(client, url)} == {i["id"] for i in before}
+    assert next(i for i in _items(client, url) if i["id"] == ab)["from_id"] == a
+
+
+def test_pasted_connectors_follow_their_items_new_ids(client, world):
+    _, url, cards = setup(client, world)
+    note, _ = _note(client, url, "placeholder")
+    other, _ = _note(client, url, "another")
+    conn = client.post(url + "/items/insert", json={"items": [{"type": "connector", "from_id": note, "to_id": other}]}).json()["item_ids"][0]
+    # A paste sends the copies with their old ids (taken, so they get new ones) and the connector naming them.
+    pasted = client.post(url + "/items/insert", json={"items": [
+        {"id": note, "text": "placeholder", "x": 30, "y": 30}, {"id": other, "text": "another", "x": 60, "y": 60},
+        {"id": conn, "type": "connector", "from_id": note, "to_id": other}]}).json()
+    new_note, new_other, new_conn = pasted["item_ids"]
+    item = next(i for i in _items(client, url) if i["id"] == new_conn)
+    assert (item["from_id"], item["to_id"]) == (new_note, new_other)
+
+
+def test_deleting_a_card_lets_its_connectors_go_and_a_dangling_end_is_never_kept(client, world):
+    from app import doc_kinds
+    _, url, (varn, kalud, _) = setup(client, world)
+    a, b = client.post(url + "/items", json={"cards": [{"card_id": varn, "x": 100, "y": 50}, {"card_id": kalud, "x": 400, "y": 0}]}).json()["item_ids"]
+    conn = client.post(url + "/items/insert", json={"items": [{"type": "connector", "from_id": a, "to_id": b}]}).json()["item_ids"][0]
+    client.delete(api(world, f"/cards/{varn}"))
+    item = next(i for i in _items(client, url) if i["id"] == conn)
+    assert "from_id" not in item and (item["from_x"], item["from_y"]) == (180, 74) and item["to_id"] == b
+    cleaned = doc_kinds.clean_data("canvas", {"items": [{"id": "c", "type": "connector", "from_id": "nowhere", "to_id": "also"}]})
+    assert "from_id" not in cleaned["items"][0] and "to_id" not in cleaned["items"][0]
+
+
+def test_strokes_have_their_own_limit():
+    from app import canvases
+    cards = [{"id": f"n{k}", "card_id": "", "text": "x", "x": 0, "y": 0} for k in range(canvases.MAX_ITEMS)]
+    strokes = [{"id": f"s{k}", "type": "stroke", "x": 0, "y": 0} for k in range(canvases.MAX_STROKES)]
+    assert canvases.limit_problem(cards + strokes) == ""
+    assert "1,000" in canvases.limit_problem(cards + strokes + [{"id": "one", "card_id": "", "text": "", "x": 0, "y": 0}])
+    assert "3,000" in canvases.limit_problem(cards + strokes + [{"id": "one", "type": "stroke"}])

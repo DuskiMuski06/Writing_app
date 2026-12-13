@@ -784,8 +784,9 @@ def _readd_doc(kind: str, data: dict, f: dict, item_id: str) -> tuple[bool, str]
     items = data.setdefault("items", [])
     if any(i.get("card_id") == item_id for i in items):
         return True, ""
-    if len(items) >= 1000:
-        return False, "that canvas already holds 1,000 cards and notes"
+    from app import canvases
+    if canvases.limit_problem([*items, f["item"]]):
+        return False, "that canvas is full"
     item = {**f["item"], "card_id": item_id}
     if any(i.get("id") == item["id"] for i in items):
         item["id"] = uuid.uuid4().hex[:10]

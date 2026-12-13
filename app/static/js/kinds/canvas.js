@@ -34,7 +34,14 @@
 // taken off); Ctrl+] and Ctrl+[ bring forward and send backward past what an item
 // overlaps, with Shift to the front and to the back. The Edit menu and the tiles'
 // right-click menu hold the same commands. Moving no longer brings items to the
-// front: the order is what Arrange made it.
+// front: the order is what Arrange made it. Ctrl+X cuts. A change to the canvas's
+// items from another window clears the history, as on maps.
+//
+// Connectors (§25, P2, canvasconnectors.js): lines between items, or from an item
+// to a point, with a label, arrows, a shape, a tone and dashes. Connect (or C with
+// two selected) makes one; a selected one's ends can be dragged to another item or
+// let go. They stay apart from the relation lines; "Make this a relation…" turns
+// one between two cards into a real relation.
 import { api, readsWith, urls } from "../api.js";
 import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
 import { announce, fold, h, icon, iconButton, toneStyle, typeIcon, uid } from "../dom.js";
@@ -47,6 +54,9 @@ import { watch as markText } from "../detect.js";
 import { offerUndo } from "../undo.js";
 import { CanvasHistory, PASTE_STEP, clipItems, clipText, extent, overlaps, placed, reordered } from "./canvasops.js";
 import { copyItems, readClip } from "./canvasclip.js";
+import {
+  connectSelected, connectorEls, connectorMenuItems, connectorName, drawConnectors, editLabel, follow, isConnector, pressConnect, pressGrip,
+} from "./canvasconnectors.js";
 
 // One undo history per canvas in this window, shared by its panes (canvasops.js).
 const histories = new Map();
@@ -193,6 +203,8 @@ export class CanvasView {
     this.selected = new Set();   // item ids
     this.current = "";           // the item that takes Tab (roving tabindex)
     this.itemEls = new Map();
+    this.connEls = new Map();    // connector id -> { line, handle }
+    this.connecting = false;     // Connect mode: a press on an item draws a connector
     this.pendingView = null;
     this.relations = null;       // GET /relations, loaded while lines are shown
     this.hover = "";             // card id under the pointer, for lighting its lines
@@ -221,6 +233,10 @@ export class CanvasView {
 
     this.onDocument = (event) => {
       if (event.detail.doc.id !== this.id) return;
+      // Changed in another window (or brought back from its history): this
+      // window's steps may no longer fit, so the list starts again, as on maps.
+      const local = event.detail.origin instanceof CanvasView;
+      if (!local && this.doc && JSON.stringify(event.detail.doc.data.items) !== JSON.stringify(this.doc.data.items)) this.history.clear();
       this.doc = event.detail.doc;
       this.redraw();
     };
@@ -261,6 +277,9 @@ export class CanvasView {
     this.linesButton = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "true" },
       icon("tree", "icon small"), "Relation lines");
     this.linesButton.addEventListener("click", () => this.toggleRelations());
+    this.connectButton = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "false", "aria-keyshortcuts": "C" },
+      icon("connector", "icon small"), "Connect");
+    this.connectButton.addEventListener("click", () => this.toggleConnect());
 
     const zoomOut = iconButton("minus", "Zoom out", { class: "icon-button" });
     const zoomIn = iconButton("plus", "Zoom in", { class: "icon-button" });
@@ -301,11 +320,12 @@ export class CanvasView {
         "Arrow keys move between cards and notes. Shift and an arrow moves one, Control and Shift moves it a little. "
         + "Enter opens a card or edits a note, Space selects it, Delete takes the selected ones off the canvas. N adds a note. Plus and minus zoom, 0 fits everything in view. "
         + "Control and Z undoes, Control and Y redoes. Control and C, V and D copy, paste and duplicate. Control, Shift and L locks or unlocks. "
-        + "Control and the right or left square bracket bring forward or send backward, with Shift to the front or the back."));
+        + "Control and the right or left square bracket bring forward or send backward, with Shift to the front or the back. Control and X cuts. "
+        + "C joins the two selected items with a connector. On a connector, Enter edits its label and F goes to its other end; on an item, F goes to its connectors."));
     this.message = h("p", { class: "pane-message" }, "Loading…");
 
     this.root = h("div", { class: `cv-view${this.embed ? " is-embed" : ""}` },
-      h("div", { class: "rel-toolbar" }, this.addButton, this.noteButton, this.linesButton, this.embed ? null : this.editTools,
+      h("div", { class: "rel-toolbar" }, this.addButton, this.noteButton, this.embed ? null : this.connectButton, this.linesButton, this.embed ? null : this.editTools,
         h("span", { class: "rel-spacer" }), this.zoomTools),
       this.summary, this.message, this.surface);
     container.append(this.root);
@@ -331,7 +351,9 @@ export class CanvasView {
   async reload() {
     try {
       const doc = await this.api.get(this.url);
-      if (this.alive && doc.revision !== this.doc?.revision) this.apply(doc);
+      if (!this.alive || doc.revision === this.doc?.revision) return;
+      if (JSON.stringify(doc.data.items) !== JSON.stringify(this.doc?.data.items)) this.history.clear();  // changed elsewhere
+      this.apply(doc);
     } catch {
       // The canvas was deleted (its tab closes) or the server is away; nothing to do.
     }
@@ -342,7 +364,7 @@ export class CanvasView {
   }
 
   get items() {
-    return (this.doc?.data.items || []).filter((item) => isNote(item) || this.ctx.store.getDoc("card", item.card_id));
+    return (this.doc?.data.items || []).filter((item) => !item.card_id || this.ctx.store.getDoc("card", item.card_id));
   }
 
   item(id) {
@@ -350,13 +372,14 @@ export class CanvasView {
   }
 
   titleOf(item) {
+    if (isConnector(item)) return `the connector${item.label ? ` “${item.label}”` : ""}`;
     if (isNote(item)) return `the note ${noteTitle(item.text) ? `“${noteTitle(item.text)}”` : "with no text"}`;
     return this.ctx.store.getDoc("card", item.card_id)?.title || "Missing card";
   }
 
   // "2 cards", or "2 items" once notes are among them.
   count(items) {
-    return plural(items.length, items.some(isNote) ? "item" : "card");
+    return plural(items.length, items.some((i) => !i.card_id) ? "item" : "card");
   }
 
   // --- rendering ---
@@ -377,9 +400,17 @@ export class CanvasView {
 
     const { store } = this.ctx;
     this.itemEls = new Map();
+    this.connEls = new Map();
+    this.grips = [];
     for (const stop of this.noteMarks) stop();
     this.noteMarks = [];
-    this.layer.replaceChildren(...items.map((item) => {
+    this.layer.replaceChildren(...items.flatMap((item) => {
+      if (isConnector(item)) {
+        const [line, handle] = connectorEls(this, item, { selected: this.selected.has(item.id), current: item.id === this.current });
+        this.itemEls.set(item.id, handle);
+        this.connEls.set(item.id, { line, handle });
+        return [line, handle];
+      }
       if (isNote(item)) return this.noteTile(item);
       const doc = store.getDoc("card", item.card_id);
       const type = store.cardType(doc.type);
@@ -411,6 +442,8 @@ export class CanvasView {
 
     this.empty.hidden = items.length > 0;
     this.renderSummary();
+    this.connectButton.setAttribute("aria-pressed", String(this.connecting));
+    this.connectButton.classList.toggle("is-on", this.connecting);
     const on = this.doc.data.show_relations;
     this.linesButton.setAttribute("aria-pressed", String(on));
     this.linesButton.classList.toggle("is-on", on);
@@ -441,9 +474,11 @@ export class CanvasView {
 
   renderSummary() {
     const notes = this.items.filter(isNote).length;
-    const count = this.items.length - notes;
+    const connectors = this.items.filter(isConnector).length;
+    const count = this.items.length - notes - connectors;
     const parts = [plural(count, "card")];
     if (notes) parts.push(`, ${plural(notes, "note")}`);
+    if (connectors) parts.push(`, ${plural(connectors, "connector")}`);
     if (this.selected.size) {
       const remove = h("button", { type: "button", class: "link-button" }, "Remove from canvas");
       remove.addEventListener("click", () => this.remove([...this.selected]));
@@ -467,6 +502,7 @@ export class CanvasView {
     }
     this.renderSummary();
     this.applyLit();
+    drawConnectors(this);  // a selected connector shows its ends' grips
     if (announceIt) announce(this.selected.size ? `${this.selected.size} selected.` : "Selection cleared.");
   }
 
@@ -568,6 +604,7 @@ export class CanvasView {
     this.labelLayer.replaceChildren(...labels);
     this.describe(edges);
     this.applyLit();
+    drawConnectors(this);  // connectors follow their items, as the lines do
   }
 
   // Each card's relations on this canvas as sentences ("Varn located in Kalud
@@ -647,7 +684,7 @@ export class CanvasView {
     const width = this.surface.clientWidth;
     const height = this.surface.clientHeight;
     if (!width || !height) return;
-    const boxes = this.items.map((item) => this.boxOf(item));
+    const boxes = this.items.filter((item) => !isConnector(item)).map((item) => this.boxOf(item));
     if (!boxes.length) {
       this.setView({ x: width / 2 - TILE_W / 2, y: height / 3, k: 1 }, { persist });
       return;
@@ -666,6 +703,12 @@ export class CanvasView {
   // An item's tile on the board, in canvas units.
   boxOf(item) {
     const el = this.itemEls.get(item.id);
+    if (isConnector(item)) {
+      // Its handle, which sits centred on the line's middle.
+      const w = el?.offsetWidth || 16;
+      const hgt = el?.offsetHeight || 16;
+      return { x: parseFloat(el?.style.left || 0) - w / 2, y: parseFloat(el?.style.top || 0) - hgt / 2, w, h: hgt };
+    }
     return { x: item.x, y: item.y, w: el?.offsetWidth || TILE_W - 30, h: el?.offsetHeight || TILE_H - 20 };
   }
 
@@ -716,8 +759,22 @@ export class CanvasView {
 
     surface.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || !this.view) return;
-      if (event.target.closest(".cv-note-editor")) return;  // its text, not the board
+      this.suppressClick = false;  // a drag's click that never came doesn't eat this one
+      if (event.target.closest(".cv-note-editor, .cv-conn-input")) return;  // its text, not the board
+      const grip = this.embed ? null : event.target.closest(".cv-conn-end");
+      if (grip) {
+        event.preventDefault();
+        pressGrip(this, event, grip);
+        return;
+      }
       const tile = this.embed ? null : event.target.closest(".cv-tile");
+      if (tile && this.connecting && !tile.classList.contains("cv-conn-handle")) {
+        event.preventDefault();
+        pressConnect(this, event, tile);
+        return;
+      }
+      // A connector's handle selects it (a click); it isn't dragged: it follows its ends.
+      if (tile?.classList.contains("cv-conn-handle")) return;
       // A locked item is part of the board: pressing it pans, and a click selects it.
       if (tile && !this.item(tile.dataset.id)?.locked) this.pressTile(event, tile);
       else if (event.shiftKey && !this.embed) this.pressBand(event);
@@ -725,7 +782,7 @@ export class CanvasView {
     });
 
     this.layer.addEventListener("click", (event) => {
-      const tile = event.target.closest(".cv-tile");
+      const tile = event.target.closest(".cv-tile, .cv-conn[data-id]");
       if (!tile) return;
       if (this.suppressClick) {
         this.suppressClick = false;
@@ -745,9 +802,10 @@ export class CanvasView {
       const tile = event.target.closest(".cv-tile");
       if (tile && this.embed) { if (tile.dataset.card) this.ctx.open("card", tile.dataset.card, { beside: true }); return; }
       if (tile) this.openItem(tile.dataset.id);
+      else if (!this.embed && event.target.closest(".cv-conn[data-id]")) editLabel(this, event.target.closest(".cv-conn").dataset.id);
     });
     surface.addEventListener("dblclick", (event) => {
-      if (this.embed || event.target.closest(".cv-tile, .cv-note-editor")) return;
+      if (this.embed || this.connecting || event.target.closest(".cv-tile, .cv-note-editor, .cv-conn[data-id]")) return;
       const { sx, sy } = this.pointIn(event);
       this.addCards(this.toBoard(sx, sy));
     });
@@ -781,7 +839,7 @@ export class CanvasView {
 
     surface.addEventListener("keydown", (event) => {
       if (event.altKey) return;
-      if (event.target.closest?.(".cv-note-editor")) return;  // typing, not the board's keys
+      if (event.target.closest?.(".cv-note-editor, .cv-conn-input")) return;  // typing, not the board's keys
       const id = event.target.closest?.(".cv-tile")?.dataset.id;
       const arrows = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
       // Read-only: no moving, removing or adding; Enter opens a card, not a note.
@@ -806,6 +864,10 @@ export class CanvasView {
         if (!ids.length) return;
         event.preventDefault();
         this.remove(ids);
+      } else if (event.key === "Escape" && this.connecting) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.toggleConnect(false);
       } else if (event.key === "Escape" && this.selected.size) {
         event.preventDefault();
         event.stopPropagation();
@@ -822,6 +884,12 @@ export class CanvasView {
       } else if ((event.key === "n" || event.key === "N") && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
         event.preventDefault();
         this.addNote();
+      } else if ((event.key === "c" || event.key === "C") && !event.ctrlKey && !event.metaKey && !this.embed) {
+        event.preventDefault();
+        connectSelected(this);
+      } else if ((event.key === "f" || event.key === "F") && id && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        follow(this, id);
       }
     });
 
@@ -871,7 +939,7 @@ export class CanvasView {
       if (!moving) {
         if (!this.selected.has(id)) this.select(additive ? [...this.selected, id] : [id]);
         // Keep the drawing order, so the moved cards keep their stacking.
-        moving = this.items.filter((item) => this.selected.has(item.id) && !item.locked).map((item) => ({ item, el: this.itemEls.get(item.id) }));
+        moving = this.items.filter((item) => this.selected.has(item.id) && !item.locked && !isConnector(item)).map((item) => ({ item, el: this.itemEls.get(item.id) }));
         for (const { el } of moving) this.layer.append(el);  // on top while dragging
         this.dragging = true;
         this.surface.classList.add("is-dragging-node");
@@ -968,6 +1036,7 @@ export class CanvasView {
 
   // A tile's centre on the board, from where it's drawn now.
   centreOf(el) {
+    if (el.classList.contains("cv-conn-handle")) return { x: parseFloat(el.style.left), y: parseFloat(el.style.top) };
     return { x: parseFloat(el.style.left) + el.offsetWidth / 2, y: parseFloat(el.style.top) + el.offsetHeight / 2 };
   }
 
@@ -996,9 +1065,9 @@ export class CanvasView {
   // at once on screen; the run of moves saves together after a pause.
   nudge(id, dx, dy, amount) {
     if (this.embed) return;  // shown in a card's block: looked at, never edited
-    const ids = (this.selected.has(id) ? [...this.selected] : [id]).filter((itemId) => !this.item(itemId)?.locked);
+    const ids = (this.selected.has(id) ? [...this.selected] : [id]).filter((itemId) => !this.item(itemId)?.locked && !isConnector(this.item(itemId)));
     if (!ids.length) {
-      announce(`${this.titleOf(this.item(id))} is locked.`);
+      announce(isConnector(this.item(id)) ? "A connector moves with its ends: move them, or drag an end." : `${this.titleOf(this.item(id))} is locked.`);
       return;
     }
     for (const itemId of ids) {
@@ -1032,6 +1101,8 @@ export class CanvasView {
     const el = this.itemEls.get(id);
     if (!item || !el || !this.view) return;
     const box = { ...this.boxOf(item), x: parseFloat(el.style.left), y: parseFloat(el.style.top) };
+    if (!Number.isFinite(box.x) || !Number.isFinite(box.y)) return;  // not drawn (a connector whose end isn't shown)
+    if (isConnector(item)) Object.assign(box, { x: box.x - box.w / 2, y: box.y - box.h / 2 });
     const { x, y, k } = this.view;
     const left = box.x * k + x;
     const top = box.y * k + y;
@@ -1114,7 +1185,7 @@ export class CanvasView {
     this.itemEls.get(this.current)?.focus({ preventScroll: true });
   }
 
-  async remove(ids) {
+  async remove(ids, { verb = "Took", doing = "taking" } = {}) {
     if (this.embed) return;  // shown in a card's block: looked at, never edited
     const locked = ids.filter((id) => this.item(id)?.locked);
     ids = ids.filter((id) => !locked.includes(id));
@@ -1125,7 +1196,9 @@ export class CanvasView {
     const order = this.items.map((i) => i.id);
     const next = order.find((id, i) => !ids.includes(id) && i > order.indexOf(ids[0])) || order.find((id) => !ids.includes(id));
     const hadFocus = this.root.contains(document.activeElement);
-    const back = this.snapshot(ids);  // with their places in the drawing order, for Undo
+    // With their places in the drawing order, for Undo; everything, as the
+    // connectors joined to them go too.
+    const back = this.snapshot((this.doc?.data.items || []).map((i) => i.id));
     try {
       const removed = [];
       for (const part of chunks(ids)) {
@@ -1138,17 +1211,17 @@ export class CanvasView {
       const gone = new Set(removed.map((i) => i.id));
       const notes = removed.filter(isNote);
       const kept = locked.length ? ` ${plural(locked.length, "locked item")} stayed.` : "";
-      const label = removed.length === 1 ? `taking ${this.titleOf(removed[0])} off` : `taking ${this.count(removed)} off`;
+      const label = `${doing} ${removed.length === 1 ? this.titleOf(removed[0]) : this.count(removed)}${doing === "taking" ? " off" : ""}`;
       const step = this.record(label, { op: "insert", items: back.filter((i) => gone.has(i.id)) }, { op: "remove", ids: [...gone] });
       const undo = () => this.undoStep(step);
       if (notes.length) {
         // The note's words live only on the canvas, so Alt+Z brings them back too.
         const what = removed.length > 1 ? this.count(removed) : this.titleOf(notes[0]);
-        offerUndo(this.ctx.notify, `Took ${what} off the canvas.${kept}`, undo);
+        offerUndo(this.ctx.notify, `${verb} ${what} off the canvas.${kept}`, undo);
         return;
       }
-      const what = removed.length === 1 ? `“${this.titleOf(removed[0])}”` : plural(removed.length, "card");
-      this.ctx.notify(`Took ${what} off the canvas.${kept}`, { action: "Undo", run: undo });
+      const what = removed.length === 1 ? (removed[0].card_id ? `“${this.titleOf(removed[0])}”` : this.titleOf(removed[0])) : this.count(removed);
+      this.ctx.notify(`${verb} ${what} off the canvas.${kept}`, { action: "Undo", run: undo });
     } catch (error) {
       this.ctx.notify(`Couldn't take ${ids.length === 1 ? "the card" : "the cards"} off the canvas. ${error.message}`);
     }
@@ -1203,7 +1276,8 @@ export class CanvasView {
       return [op.id];
     }
     if (op.op === "insert") {
-      const result = await post("insert", { items: op.items.map(({ type, ...item }) => item) });
+      // A card's or a note's type is implied; other kinds name theirs.
+      const result = await post("insert", { items: op.items.map(({ type, ...item }) => (type && type !== "card" && type !== "note" ? { type, ...item } : item)) });
       this.apply(result.document);
       // The ids come back in the order sent, leaving out cards that couldn't go.
       const left = new Set([...result.skipped, ...result.missing]);
@@ -1213,6 +1287,22 @@ export class CanvasView {
       this.history.remap(ids);
       if (result.missing.length) announce(`${plural(result.missing.length, "card")} ${result.missing.length === 1 ? "isn't" : "aren't"} in the world any more.`);
       return result.item_ids;
+    }
+    if (op.op === "edit") {
+      this.apply((await api.patch(`${this.url}/items/${encodeURIComponent(op.id)}`, { fields: op.fields })).document);
+      return [op.id];
+    }
+    if (op.op === "link") {
+      const url = `${urls.card(this.ctx.store.worldId, op.card)}/links`;
+      const body = { target_card_id: op.target, relation: op.relation };
+      this.ctx.store.setCard(await (op.add ? api.post(url, body) : api.delete(url, body)), "server");
+      this.scheduleRelations();
+      return [];
+    }
+    if (op.op === "batch") {
+      const touched = [];
+      for (const inner of op.ops) touched.push(...await this.runOp(inner));
+      return touched;
     }
     throw new Error(`Unknown step: ${op.op}`);
   }
@@ -1299,10 +1389,13 @@ export class CanvasView {
     ];
     return [
       ...general,
+      { label: "Cut", icon: "scissors", hint: "Ctrl+X", disabled: none || allLocked, onSelect: () => this.cut(ids) },
       { label: "Copy", icon: "copy", hint: "Ctrl+C", disabled: none, onSelect: () => this.copy(ids) },
       ...(forItems ? [] : [{ label: "Paste", icon: "clipboard", hint: "Ctrl+V", onSelect: () => this.paste() }]),
       ...(forItems && !items.some(isNote) ? [] : [{ label: "Duplicate", icon: "copy", hint: "Ctrl+D", disabled: none, onSelect: () => this.duplicate(ids) }]),
       { label: allLocked ? "Unlock" : "Lock", icon: allLocked ? "unlock" : "lock", hint: "Ctrl+Shift+L", disabled: none, onSelect: () => this.toggleLock(ids) },
+      ...(items.filter((i) => !isConnector(i)).length === 2 && items.length === 2
+        ? [{ label: "Connect them", icon: "connector", hint: "C", onSelect: () => connectSelected(this) }] : []),
       { separator: true },
       ...Object.entries(ARRANGE).map(([how, a]) => ({ label: a.label, hint: a.keys, disabled: none, onSelect: () => this.arrange(ids, how) })),
     ];
@@ -1315,6 +1408,47 @@ export class CanvasView {
     await copyItems(clip, clipText(clip, (cardId) => this.ctx.store.getDoc("card", cardId)?.title || ""));
     if (!quiet) announce(`Copied ${items.length === 1 ? this.titleOf(items[0]) : this.count(items)}.`);
     return clip;
+  }
+
+  // Ctrl+X: copied quietly, then taken off as one step (locked items stay, said).
+  async cut(ids = this.targets()) {
+    if (this.embed) return;
+    const free = ids.filter((id) => !this.item(id)?.locked);
+    if (!free.length) {
+      announce(ids.length === 1 ? `${this.titleOf(this.item(ids[0]) || {})} is locked. Unlock it to cut it.` : "They're locked. Unlock them to cut them.");
+      return;
+    }
+    if (!await this.copy(free, { quiet: true })) return;
+    const what = free.length === 1 ? this.titleOf(this.item(free[0])) : this.count(free.map((id) => this.item(id) || {}));
+    await this.remove(ids, { verb: "Cut", doing: "cutting" });
+    announce(`Cut ${what}.${free.length < ids.length ? ` ${plural(ids.length - free.length, "locked item")} stayed.` : ""}`);
+  }
+
+  // A change to an item's own fields, as one step (canvasconnectors.js).
+  async editItem(id, fields, label) {
+    if (this.embed) return false;
+    try {
+      const result = await api.patch(`${this.url}/items/${encodeURIComponent(id)}`, { fields });
+      this.apply(result.document);
+      this.record(label, { op: "edit", id, fields: result.before }, { op: "edit", id, fields: { ...fields } });
+      const item = this.item(id);
+      announce(`${label[0].toUpperCase()}${label.slice(1)}: done.${item && isConnector(item) ? ` ${connectorName(this, item)}.` : ""}`);
+      return true;
+    } catch (error) {
+      this.ctx.notify(`Couldn't change it. ${error.message}`);
+      this.render();
+      return false;
+    }
+  }
+
+  // Connect mode: a press on an item draws a connector from it (Escape leaves).
+  toggleConnect(on = !this.connecting) {
+    if (this.embed) return;
+    this.connecting = on;
+    this.surface.classList.toggle("is-connecting", on);
+    this.connectButton.setAttribute("aria-pressed", String(on));
+    this.connectButton.classList.toggle("is-on", on);
+    announce(on ? "Connect: drag from an item to another, or to empty space. Escape stops." : "Stopped connecting.");
   }
 
   async paste() {
@@ -1351,12 +1485,26 @@ export class CanvasView {
 
   // Put copies on the canvas as one step; cards already here are skipped and said.
   async putCopies(clip, at, { verb, otherWorld = false }) {
-    let items = placed(clip, at);
+    let items = placed(clip, at).map(({ ref, ...item }) => (ref ? { ...item, id: ref } : item));
     const cardsFromElsewhere = otherWorld ? items.filter((i) => i.card_id).length : 0;
     if (otherWorld) items = items.filter((i) => !i.card_id);  // a card belongs to its own world
     const here = new Map((this.doc.data.items || []).filter((i) => i.card_id).map((i) => [i.card_id, i]));
     const already = items.filter((i) => i.card_id && here.has(i.card_id));
     items = items.filter((i) => !(i.card_id && here.has(i.card_id)));
+    // A copied connector goes with both its ends: copies sent along, or (for a
+    // card already here) the item that's on this canvas now.
+    const sent = new Set(items.map((i) => i.id));
+    const already2 = new Map(already.map((i) => [i.id, here.get(i.card_id).id]));
+    items = items.flatMap((i) => {
+      if (i.type !== "connector") return [i];
+      const out = { ...i };
+      for (const end of ["from_id", "to_id"]) {
+        if (!out[end] || sent.has(out[end])) continue;
+        if (already2.has(out[end])) out[end] = already2.get(out[end]);
+        else return [];
+      }
+      return out.from_id && out.from_id === out.to_id ? [] : [out];
+    });
     const notes = [];
     if (already.length) {
       const name = this.ctx.store.getDoc("card", already[0].card_id)?.title || "That card";
@@ -1448,7 +1596,10 @@ export class CanvasView {
     const key = event.key.toLowerCase();
     if (key === "z" && !event.shiftKey) this.undo();
     else if (key === "y" || (key === "z" && event.shiftKey)) this.redo();
-    else if (key === "c" && !event.shiftKey) {
+    else if (key === "x" && !event.shiftKey) {
+      if (!this.targets().length) return false;
+      this.cut();
+    } else if (key === "c" && !event.shiftKey) {
       if (!this.targets().length) return false;
       this.copy();
     } else if (key === "v" && !event.shiftKey) this.paste();
@@ -1463,7 +1614,8 @@ export class CanvasView {
   openItem(id, { focus = false } = {}) {
     const item = this.item(id);
     if (!item) return;
-    if (isNote(item)) this.editNote(item);
+    if (isConnector(item)) editLabel(this, id);
+    else if (isNote(item)) this.editNote(item);
     else this.ctx.open("card", item.card_id, { beside: true, focus });
   }
 
@@ -1529,6 +1681,10 @@ export class CanvasView {
   // After a note left empty: the next item, or the button when there's none.
   focusBoard() {
     (this.itemEls.get(this.current) || this.noteButton).focus();
+  }
+
+  connectorMenu(id) {
+    return connectorMenuItems(this, id);
   }
 
   // --- pane hooks ---
