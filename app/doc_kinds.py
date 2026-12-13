@@ -128,7 +128,7 @@ class CanvasView(BaseModel):
 # told apart by `card_id`, so their `type` is implied and never written; the other
 # kinds write theirs. A kind is refused until its phase builds it.
 CANVAS_ITEM_TYPES = ("card", "note", "connector", "frame", "checklist", "stroke")
-CANVAS_LATER_TYPES: tuple[str, ...] = ("frame", "checklist", "stroke")  # built in P3, P5 and P6
+CANVAS_LATER_TYPES: tuple[str, ...] = ("checklist", "stroke")  # built in P5 and P6
 MAX_CANVAS_ITEMS = 1000    # everything but strokes (cards, notes, frames, checklists, connectors)
 MAX_CANVAS_STROKES = 3000  # pen lines and shapes, counted apart (the user's choice, §25)
 MAX_STROKE_POINTS = 1000   # after simplification

@@ -7678,14 +7678,16 @@ Requested 2026-12-13 in the project thread ("Expand the canvas feature"); the us
 ### Assumptions (defaults chosen without asking, by phase)
 Each is easy to change; say which you'd like otherwise.
 - **P2.** A connector's handle (its label, or a small dot when it has none) sits on the line's middle and is how it's focused, selected and given its menu; the line itself can be clicked too. Connectors aren't dragged: they follow their ends. A new connector has one arrow, at its end, a straight line and no colour of its own (the relation lines' colour). Copy takes a connector only when both its ends are copied with it (or are free points). Taking an item off takes its connectors with it, in the same Undo; a **locked** connector stays, its end let go where the item was. A card deleted from the world lets its connectors' ends go where it was (they're not deleted). **C** joins two selected items (in the order selected); in Connect mode a drag from an item to empty space leaves a free end there. "Make this a relation…" reads the relation in words, can be turned the other way round, and keeps the line unless told to take it off; one Undo removes the relation and brings the line back. It's offered only when both ends are cards.
+- **P3.** What a frame holds is worked out from where things are: an item whose middle is inside it, or a frame wholly inside it (so frames nest); nothing is stored. A locked item inside stays put when the frame moves. New frames go to the back of the drawing order. **Ctrl+G** (and Add frame) frames the selection with room for the title bar, or makes a 400×300 frame in the middle of the view; its title is typed straight away (blank is "Untitled frame"). Folding is in the frame's menu (no key of its own); a folded frame hides what's in it and their connectors, and Ctrl+K on a hidden note goes to its frame and says so. Double-clicking inside a frame (not on its title) adds cards there, as on the board. Frames are found in Ctrl+K under the **Notes** filter (no new filter chip). Colours are named "Colour 1"–"Colour 6" with a swatch, because the six tone tokens change with the style; a card's tile shows its colour as a bar down its left side (its type keeps the icon colour), notes and frames are tinted. A card's tile has three sizes (small hides the type line); notes and frames are resized by their corner or **Alt+Shift+arrows** (10 units; minimum 120×48 for notes, 120×80 for frames); a card's tile isn't freely resized. Colour and size sit in the tile menus and the Edit menu, which are now longer.
+- **P4.** The grid is the board's own (24 units); snapping to items lines up edges and middles within 6 screen pixels, and items win over the grid when both are on; a guide line shows while dragging. Snapping applies to mouse drags only: Shift+arrow nudges stay exact (10 or 1). The settings and Zoom to selection, Fit everything and Find sit in a new **View** menu in the toolbar. **Zoom to selection** is **Shift+2** (as in common design tools) and zooms up to 200%. Aligning lines up with the outermost edge (or the middle of them all for centres); distributing keeps the first and last where they are; arranging keeps reading order (top to bottom, then left to right) from the top-left of the group, 24 units apart, a grid being near square. Locked items stay (and are said) but still count when lining up; a frame takes what's in it along. Layout needs two selected (distribute three) and appears in the Edit menu and the tile menu only then. The minimap sits at the bottom right, is a picture only (hidden from screen readers; the keyboard has Fit, Zoom to selection and Find), and moves the view on a click or drag. **Find on this canvas** (**Ctrl+F** inside a canvas, replacing the browser's find there) searches card titles, notes, frame titles and connector labels, marks every match, steps with Enter / Shift+Enter, says "2 of 5: …", and Escape closes it, selecting and focusing the current match; matches inside folded frames are counted but not stepped to.
 
 ### Steps
 | Phase | Features | Commit | Status |
 |---|---|---|---|
 | P1. Foundation | 5, 11, 12: typed items, undo/redo, copy/paste/duplicate, lock and z-order | `833c7ee` | done |
-| P2. Connectors | 1, and P1's follow-ups (Ctrl+X; the undo list cleared by other windows; the stroke limits) | this commit | done |
-| P3. Frames and look | 2, 3 | | |
-| P4. Layout and finding | 6, 10 | | |
+| P2. Connectors | 1, and P1's follow-ups (Ctrl+X; the undo list cleared by other windows; the stroke limits) | `4936fb6` | done |
+| P3. Frames and look | 2, 3 | this commit (with P4) | done |
+| P4. Layout and finding | 6, 10 | with P3, this commit | done |
 | P5. Text and status | 9, 14, 15 | | |
 | P6. Drawing | 8 | | |
 | P7. Wrap-up | full tier, checklist, README | | |
@@ -7697,6 +7699,10 @@ Each is easy to change; say which you'd like otherwise.
 | `static/js/kinds/canvasops.js` (new: history, drawing order, copying) | `test_canvas_js` (new; `tests/js/canvasops_test.mjs`) | `cp1_edit` |
 | `static/js/kinds/canvasclip.js` (new), `kinds/canvas.js`, `kinds/canvasnotes.js`, `itemmenus.js` (the tile menu), `css/workspace.css` (`.cv-edit-tools`, `.is-locked`) | | `cp1_edit` (new; all six styles once), `p2_notes`, `pa2_context`, `cb5_embeds`, `d2regress` |
 | P2: `app/doc_kinds.py` (every kind's fields, `CANVAS_FIELDS`, `CHECKS["canvas"]`), `app/canvases.py` (`check_canvas`, `limit_problem`, `edit_item`, `let_go`, the removal cascade, `insert_items` for any kind), `routes/api.py` (`PATCH …/items/{id}`), `storage/docs.py` (a deleted card's connectors), `storage/trash.py` (restore within the limits) | `test_canvases`, `test_documents`, `test_trash` | `cp2_connectors` |
+| P3: `app/doc_kinds.py` (frames enabled), `app/canvases.py` (`frames`), `app/search.py` (frames under Notes), `static/js/searchpalette.js` | `test_canvases`, `test_search` | `cp3_frames` |
+| P3: `static/js/kinds/canvasframes.js` (new), `kinds/canvas.js`, `itemmenus.js`, `css/workspace.css` (`.cv-frame*`, tones, sizes, `.cv-resize`, swatches) | | `cp3_frames` (new; all six styles), `cp1_edit`, `cp2_connectors`, `p2_notes`, `pa2_context`, `cb5_embeds` |
+| P4: `static/js/kinds/canvaslayout.js` (new: snapping, align, distribute, arrange) | `test_canvas_js` (`tests/js/canvaslayout_test.mjs`, new) | `cp4_layout` |
+| P4: `static/js/kinds/canvasboard.js` (new: View menu, minimap, Find, Layout menu items), `kinds/canvas.js`, `css/workspace.css` (`.cv-guide`, `.cv-minimap*`, `.cv-find*`, `.is-found*`) | | `cp4_layout` (new; all six styles), `cp1_edit`, `cp2_connectors`, `cp3_frames`, `p2_notes`, `pa2_context`, `cb5_embeds` |
 | P2: `static/js/kinds/canvasconnectors.js` (new), `kinds/canvasops.js` (copying connectors, `edit`/`link`/`batch` steps), `kinds/canvas.js`, `itemmenus.js`, `templates/partials/icons.html` (scissors, connector), `css/workspace.css` (`.cv-conn*`) | `test_canvas_js` | `cp2_connectors` (new; all six styles), `cp1_edit`, `p2_notes`, `pa2_context`, `cb5_embeds` |
 
 ### P1 as built
@@ -7734,6 +7740,16 @@ Each is easy to change; say which you'd like otherwise.
 **P1 follow-ups** (answers 2 and 3). **Ctrl+X** cuts: copied quietly, then taken off as one step, locked items staying and said; Cut is in the Edit menu and the tile menu. **The undo list is cleared** when the canvas's items change from anywhere but this window's own canvas panes (another window, version history, a card deleted elsewhere), as the map editor does; a rename or a change to the view doesn't clear it.
 **Found and fixed while checking:** a drag whose closing click never arrived could swallow the next click on the board (a press now always resets it); a connector focused while not drawn could send an empty view position (422) — now it's skipped; focus after the relation dialog went to the page, not the board — it now returns to the line, or the card it started from.
 
+### P3 as built
+**Frames** (`canvasframes.js`): an item `{type: "frame", title, x, y, w, h, folded, tone}`, drawn as a tinted area with a title bar and no border. **Add frame** in the toolbar, **Ctrl+G**, or Frame them / Add frame in the Edit menu puts one around the selection (or in the middle of the view), at the back of the drawing order, and opens its title for typing (Enter keeps, Escape doesn't; Enter or Rename later). Dragging a frame, or Shift+arrows on it, moves it and what it holds (locked items stay), as one step. **Fold** / **Unfold** (its menu) shrinks it to its title bar, showing how many items it holds, and hides them and their connectors; they stay on the canvas. Its name for screen readers: "Frame: Plot, 3 items in it, folded". A **Frames** menu in the toolbar (shown once there's a frame) lists them by title and goes to one: fitted in view, selected, focused and said. **Ctrl+K** finds named frames (under Notes) and opens the canvas at them.
+**Colours** (any of cards' tiles, notes, frames and connectors): No colour or Colour 1–6, each a tone token (`--tone-1…6`), in the tile menus and the Edit menu, for everything selected at once as one step. **Sizes:** a card's tile is Small, Medium (as always) or Large; notes and frames have a corner grip when selected alone, and Alt+Shift+arrows (a run of presses is one step, each size said). A resized note keeps its size and clips its text rather than stopping at ten lines.
+**Saved** only when set: `tone`, `size`, `w`, `h`, `title`, `folded`, so a canvas without them is written as before; `PATCH …/items/{id}` does every change, and a frame under 40×40 is refused.
+
+### P4 as built
+**One commit for P3 and P4:** P4's work began while P3's fast tier ran, in the same files, so the two phases share a commit; each has its own checks below.
+**View menu** (toolbar): Snap to grid, Snap to items, Show minimap (checkboxes, saved with the canvas as `snap_grid`, `snap_items`, `show_minimap`, written only when on), Zoom to selection (Shift+2), Fit everything (0), Find on this canvas… (Ctrl+F). **Snapping** (`canvaslayout.snapPosition`) acts on the item under the pointer; the rest of what's being dragged keeps its place around it. **Layout** (Edit menu and tile menu, with two or more selected): Align left edges, centres, right edges, tops, middles, bottoms; Distribute horizontally, vertically; Arrange in a row, a column, a grid; each one step of Undo, said ("Align tops: 3 cards."). **Minimap** (`canvasboard.Minimap`): every item as a box (frames lighter), the view as a frame. **Find** (`canvasboard.FindBar`): a search bar under the toolbar, named "Find on this canvas", with the count, previous, next and close buttons.
+**Found and fixed while checking:** a drag moved the dragged tiles to the end of the page's list to draw them on top, which dropped their focus, so Ctrl+Z straight after a drag went nowhere; focus is now put back.
+
 ### The 1,000-item limit, with strokes in mind (settled: answer 1, "Yes")
 Measured here: checking and saving a canvas whose items each carry about 60 points' worth of numbers (a stand-in for a simplified pen stroke) takes 50 ms at 1,000 items (0.8 MB), 106 ms at 2,000, 230 ms at 5,000 (3.9 MB) and 478 ms at 10,000 (7.8 MB); a real request also reads the file first and keeps a version, so roughly double. **Proposal:** keep 1,000 for cards, notes, frames, checklists and connectors together, and give strokes a separate limit of **3,000**, each stroke at most **1,000 points** after simplification. That keeps a full canvas under about 3–4 MB and a save around a quarter of a second, and a doodle-heavy board never pushes cards and notes out. To be settled before P6.
 
@@ -7759,6 +7775,23 @@ Measured here: checking and saving a canvas whose items each carry about 60 poin
 | `pa2_context` (Cut added to the expected tile menus) | 56 s | 114 of 114 |
 | `cb5_embeds` | 17 s | 35 of 35 |
 | Fast tier, once | 268 s | 1,390 passed (6 slow deselected) |
+
+### Tests (P3)
+| What | Time | Result |
+|---|---|---|
+| While editing: `test_canvases`, `test_search` (`-x -q`) | 9 s | 39 passed (3 new) |
+| `cp3_frames` (new), its tries while building (one run against a server still holding P2's code) | about 4 min | 41 of 41 at the end |
+| `cp1_edit`, `cp2_connectors`, `p2_notes`, `cb5_embeds` | about 2 min | 57/57, 58/58, 63/63, 35/35 |
+| `pa2_context` (colour and size added to the expected tile menus) | 56 s | 114 of 114 |
+| Fast tier, once (P3, before P4) | 298 s | 1,393 passed (6 slow deselected) |
+
+### Tests (P4)
+| What | Time | Result |
+|---|---|---|
+| `canvaslayout_test.mjs` (new) | 1 s | ok |
+| `cp4_layout` (new), its tries while building (test timing: a step pressed before its save came back; a tile off screen) | about 6 min | 29 of 29, twice |
+| `cp1_edit`, `cp2_connectors`, `cp3_frames`, `p2_notes`, `pa2_context`, `cb5_embeds` | about 4 min | 57/57, 58/58, 41/41, 63/63, 114/114, 35/35 |
+| Fast tier, once | 285 s | 1,394 passed (6 slow deselected) |
 
 ### Proposals for later phases (not built)
 - ~~Ctrl+A and Ctrl+X~~: Ctrl+X built in P2 (answer 2); **Ctrl+A** stays for later.

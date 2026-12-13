@@ -2783,6 +2783,82 @@ body.ms-focus .sidebar { display: none; }
 .cv-fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: 4px; }
 .cv-fieldset legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
 
+/* Frames, colours and sizes (§25, P3, kinds/canvasframes.js). A frame is a tinted
+   area with a title bar, no border; its tone (or the muted text colour) tints it.
+   --item-tone is always a tone token. */
+.cv-tile.cv-frame {
+  display: block; min-width: 0; max-width: none; padding: 0; overflow: hidden;
+  background: color-mix(in srgb, var(--item-tone, var(--text-muted)) 8%, transparent);
+  box-shadow: none;
+}
+.cv-tile.cv-frame:hover { background: color-mix(in srgb, var(--item-tone, var(--text-muted)) 12%, transparent); }
+.cv-tile.cv-frame.is-selected {
+  background: color-mix(in srgb, var(--item-tone, var(--text-muted)) 10%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--select);
+}
+.cv-frame-title {
+  display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px;
+  background: color-mix(in srgb, var(--item-tone, var(--text-muted)) 18%, var(--surface)); color: var(--text);
+  font-size: var(--text-ui); font-weight: 600; white-space: nowrap;
+}
+.cv-frame-fold { flex: none; color: var(--text-muted); }
+.cv-frame-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cv-frame-count { margin-left: auto; color: var(--text); font-size: var(--text-xs); font-weight: 400; }
+.cv-tile.cv-frame .cv-tile-lock { margin-left: auto; }
+.cv-frame-input {
+  flex: 1; min-width: 0; padding: 3px 8px; border: 0; border-radius: var(--radius-control);
+  background: var(--field-bg); color: var(--text); font: inherit;
+}
+.cv-frame-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* A card's tile with a tone: a bar down its left side (its type keeps its icon colour). */
+.cv-tile.has-tone:not(.cv-note):not(.cv-frame):not(.cv-conn-handle) { box-shadow: inset 4px 0 0 var(--item-tone), 0 6px 18px -10px var(--shadow-color); }
+.cv-tile.has-tone.is-selected:not(.cv-note):not(.cv-frame):not(.cv-conn-handle) { box-shadow: inset 4px 0 0 var(--item-tone), inset 0 0 0 1.5px var(--select), 0 6px 18px -10px var(--shadow-color); }
+/* A note with a tone: tinted. */
+.cv-tile.cv-note.has-tone, .cv-note-editor.has-tone { background: color-mix(in srgb, var(--item-tone) 16%, var(--surface)); }
+.cv-tile.cv-note.has-tone.is-selected { background: color-mix(in srgb, var(--item-tone) 16%, var(--surface)); }
+/* Resized notes keep their size; their text is clipped rather than cut at ten lines. */
+.cv-tile.cv-note.is-sized { overflow: hidden; }
+.cv-tile.cv-note.is-sized .cv-note-text { display: block; -webkit-line-clamp: unset; }
+/* Card tiles: small (the title only) and large. */
+.cv-tile.is-small { min-width: 96px; max-width: 170px; padding: 5px 10px 5px 8px; }
+.cv-tile.is-small .cv-tile-type { display: none; }
+.cv-tile.is-small.has-image { width: 120px; }
+.cv-tile.is-large { min-width: 210px; max-width: 340px; padding: 10px 16px 12px 12px; }
+.cv-tile.is-large .cv-tile-head { font-size: var(--text-md, 1.0625rem); }
+.cv-tile.is-large.has-image { width: 260px; }
+/* The corner that resizes the one selected note or frame. */
+.cv-resize {
+  position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; z-index: 2;
+  border-radius: 3px; cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 52%, var(--select) 52%);
+}
+/* A colour's swatch in the menus. */
+.menu-item .cv-swatch { display: inline-block; width: 14px; height: 14px; margin: 1px; border-radius: 50%; background: var(--item-tone); }
+.menu-item .cv-swatch.is-none { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-muted); }
+
+/* Layout and finding (§25, P4, kinds/canvasboard.js). */
+.cv-guide { position: absolute; pointer-events: none; background: var(--select); z-index: 6; }
+.cv-guide.is-x { top: -100000px; width: 1px; height: 200000px; transform: translateX(-0.5px); }
+.cv-guide.is-y { left: -100000px; height: 1px; width: 200000px; transform: translateY(-0.5px); }
+.cv-minimap {
+  position: absolute; right: 12px; bottom: 12px; width: 200px; height: 140px; z-index: 7; padding: 6px;
+  border-radius: var(--radius); background: var(--surface-raised); box-shadow: 0 6px 18px -10px var(--shadow-color); cursor: pointer;
+}
+.cv-minimap[hidden] { display: none; }
+.cv-minimap-map { display: block; width: 100%; height: 100%; }
+.cv-minimap-item { fill: color-mix(in srgb, var(--text-muted) 55%, transparent); }
+.cv-minimap-frame { fill: color-mix(in srgb, var(--text-muted) 18%, transparent); }
+.cv-minimap-view { fill: color-mix(in srgb, var(--select) 12%, transparent); stroke: var(--select); }
+.cv-find-slot { padding: 0 20px; }
+.cv-find-slot:empty { display: none; }
+.cv-find { display: flex; align-items: center; gap: 6px; max-width: 520px; margin: 0 0 8px; padding: 4px 6px 4px 10px; border-radius: var(--radius); background: var(--surface); color: var(--text-muted); }
+.cv-find-input { flex: 1; min-width: 0; padding: 5px 8px; border: 0; border-radius: var(--radius-control); background: var(--field-bg); color: var(--text); font: inherit; }
+.cv-find-input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.cv-find-status { min-width: 4.5em; color: var(--text); font-size: var(--text-sm); white-space: nowrap; }
+.cv-tile.is-found { outline: 2px dashed var(--accent-2); outline-offset: 3px; }
+.cv-tile.is-found-current { outline: 3px solid var(--accent-2); outline-offset: 3px; }
+
 /* --- Maps (kinds/map.js, map/view.js) --- */
 .map-view { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .map-view .rel-toolbar { padding: 12px 18px 6px; }

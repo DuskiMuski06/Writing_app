@@ -24,7 +24,7 @@ export const SEARCH_SHORTCUT = { key: "k", label: "Ctrl+K" };
 const SEARCH_DELAY = 120;  // ms
 const RECENT_SHOWN = 8;
 const KIND_CHIPS = [["card", "Cards"], ["word", "Words"], ["event", "Events"], ["scene", "Scenes"], ["chapter", "Chapters"], ["note", "Notes"], ["mapitem", "Map places"], ["doc", "Documents"]];
-const KIND_ICONS = { word: "language", event: "timeline", scene: "plan", chapter: "pen", note: "canvas", mapitem: "map" };
+const KIND_ICONS = { word: "language", event: "timeline", scene: "plan", chapter: "pen", note: "canvas", frame: "canvas", mapitem: "map" };
 
 // Remembered while the page is open, so reopening keeps the chosen narrowing.
 const memory = { kinds: new Set(KIND_CHIPS.map(([k]) => k)), type: "", tag: "" };
@@ -241,7 +241,7 @@ export function openSearch(ctx, { opener = document.activeElement } = {}) {
       ctx.open("timeline", item.doc_id, { beside, focus: { entry: item.id } });
     } else if (item.kind === "scene") {
       ctx.open("plan", item.doc_id, { beside, focus: { [item.target]: item.id } });
-    } else if (item.kind === "note") {
+    } else if (item.kind === "note" || item.kind === "frame") {
       ctx.open("canvas", item.doc_id, { beside, focus: { item: item.id } });
     } else if (item.kind === "mapitem") {
       ctx.open("map", item.doc_id, { beside, focus: { x: item.x, y: item.y, item: item.id, layer: item.layer_id } });

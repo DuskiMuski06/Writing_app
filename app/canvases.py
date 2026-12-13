@@ -102,6 +102,12 @@ def notes(data: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(written, key=lambda item: (item["y"], item["x"]))
 
 
+def frames(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The frames with a title, in reading order, for search."""
+    named = [item for item in data.get("items", []) if item_type(item) == "frame" and item.get("title", "").strip()]
+    return sorted(named, key=lambda item: (item["y"], item["x"]))
+
+
 def note_title(text: str, limit: int = 60) -> str:
     """A note's first line with something on it, to name it in lists."""
     line = next((part.strip() for part in text.splitlines() if part.strip()), "")

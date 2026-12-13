@@ -93,7 +93,8 @@ function canvasMenu(el, env) {
   const item = view?.item?.(id);
   if (!item) return false;
   const connector = item.type === "connector";
-  const note = !item.card_id && !connector;
+  const frame = item.type === "frame";
+  const note = !item.card_id && !connector && !frame;
   const selected = view.selected.has(id);
   // Inside a selection, Remove takes the whole selection, as Delete does; outside
   // it, only this tile, and the selection stays as it was.
@@ -109,17 +110,20 @@ function canvasMenu(el, env) {
   };
   let what;
   if (ids.length > 1) {
-    const kinds = ids.map((i) => view.item(i)).map((i) => (i?.type === "connector" ? "connector" : i?.card_id ? "card" : "note"));
-    const counted = ["card", "note", "connector"].map((k) => [k, kinds.filter((x) => x === k).length]).filter(([, n]) => n);
+    const kinds = ids.map((i) => view.item(i)).map((i) => (i?.type === "connector" || i?.type === "frame" ? i.type : i?.card_id ? "card" : "note"));
+    const counted = ["card", "note", "frame", "connector"].map((k) => [k, kinds.filter((x) => x === k).length]).filter(([, n]) => n);
     what = `Remove ${counted.map(([k, n]) => plural(n, k)).join(" and ")} from canvas`;
   } else {
-    what = connector ? "Delete connector" : note ? "Delete note" : "Remove from canvas";
+    what = frame ? "Delete frame" : connector ? "Delete connector" : note ? "Delete note" : "Remove from canvas";
   }
   // Locked items stay on (§25); Remove is there, greyed, to say why.
   const allLocked = ids.every((i) => view.item(i)?.locked);
   const remove = { label: allLocked ? `${what} (locked)` : what, icon: "trash", danger: true, hint: "Delete", disabled: allLocked, onSelect: () => view.remove(ids) };
   // Copy, lock, arrange and the rest act on the same items as Remove (§25).
   const edit = () => (view.editItems ? [{ separator: true }, ...view.editItems(ids, { forItems: true }), { separator: true }] : []);
+  if (frame) {
+    return menu("Frame actions", el, () => [...view.frameMenu(id), toggle, ...edit(), remove]);
+  }
   if (connector) {
     return menu("Connector actions", el, () => [...view.connectorMenu(id), { separator: true }, toggle, ...edit(), remove]);
   }

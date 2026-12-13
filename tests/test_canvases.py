@@ -441,3 +441,47 @@ def test_strokes_have_their_own_limit():
     assert canvases.limit_problem(cards + strokes) == ""
     assert "1,000" in canvases.limit_problem(cards + strokes + [{"id": "one", "card_id": "", "text": "", "x": 0, "y": 0}])
     assert "3,000" in canvases.limit_problem(cards + strokes + [{"id": "one", "type": "stroke"}])
+
+
+# --- §25 P3: frames, colours and sizes ---
+
+def test_a_frame_is_saved_with_its_title_size_fold_and_tone(client, world, data_dir):
+    import json
+    canvas, url, _ = setup(client, world)
+    made = client.post(url + "/items/insert", json={"items": [{"type": "frame", "title": "Placeholder frame", "x": -10, "y": 5, "w": 400, "h": 300, "index": 0}]})
+    assert made.status_code == 201, made.text
+    frame = made.json()["item_ids"][0]
+    assert _items(client, url)[0]["id"] == frame  # under everything
+    for fields in ({"title": "Renamed placeholder"}, {"folded": True}, {"tone": 5}, {"w": 500, "h": 120}):
+        assert client.patch(f"{url}/items/{frame}", json={"fields": fields}).status_code == 200, fields
+    raw = json.loads((data_dir / world["id"] / "documents" / f"{canvas['id']}.json").read_text(encoding="utf-8"))
+    saved = next(i for i in raw["data"]["items"] if i["id"] == frame)
+    assert saved == {"id": frame, "type": "frame", "x": -10, "y": 5, "title": "Renamed placeholder", "folded": True, "tone": 5, "w": 500, "h": 120}
+    for bad in ({"w": 10}, {"h": 0}, {"tone": 7}, {"label": "x"}, {"title": "x" * 201}):
+        assert client.patch(f"{url}/items/{frame}", json={"fields": bad}).status_code == 422, bad
+
+
+def test_notes_and_card_tiles_take_a_tone_and_a_size(client, world):
+    _, url, (varn, *_rest) = setup(client, world)
+    card = client.post(url + "/items", json={"cards": [{"card_id": varn, "x": 0, "y": 0}]}).json()["item_ids"][0]
+    note, _ = _note(client, url)
+    assert client.patch(f"{url}/items/{note}", json={"fields": {"tone": 1, "w": 300, "h": 180}}).status_code == 200
+    assert client.patch(f"{url}/items/{card}", json={"fields": {"size": "small", "tone": 6}}).status_code == 200
+    assert client.patch(f"{url}/items/{card}", json={"fields": {"size": "huge"}}).status_code == 422
+    assert client.patch(f"{url}/items/{note}", json={"fields": {"size": "large"}}).status_code == 422  # a note's size is its w and h
+    items = {i["id"]: i for i in _items(client, url)}
+    assert (items[note]["tone"], items[note]["w"], items[note]["h"]) == (1, 300, 180)
+    assert (items[card]["size"], items[card]["tone"]) == ("small", 6)
+    client.patch(f"{url}/items/{card}", json={"fields": {"size": "", "tone": 0}})
+    assert set(next(i for i in _items(client, url) if i["id"] == card)) == {"id", "card_id", "x", "y"}  # back to as it always was
+
+
+def test_named_frames_are_found_with_the_notes(client, world):
+    _, url, _ = setup(client, world)
+    client.post(url + "/items/insert", json={"items": [{"type": "frame", "title": "Zephyrine placeholder", "x": 0, "y": 0, "w": 200, "h": 200},
+                                                       {"type": "frame", "title": "", "x": 0, "y": 0, "w": 200, "h": 200}]})
+    hits = client.get(api(world, "/search"), params={"q": "zephyrine"}).json()["hits"]
+    assert [(h["kind"], h["title"]) for h in hits] == [("frame", "Zephyrine placeholder")]
+    assert hits[0]["subtitle"] == "Frame on the canvas “Politics”"
+    assert client.get(api(world, "/search"), params={"q": "zephyrine", "kinds": "note"}).json()["total"] == 1
+    assert client.get(api(world, "/search"), params={"q": "zephyrine", "kinds": "card"}).json()["total"] == 0

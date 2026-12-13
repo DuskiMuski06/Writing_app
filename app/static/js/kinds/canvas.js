@@ -42,6 +42,16 @@
 // two selected) makes one; a selected one's ends can be dragged to another item or
 // let go. They stay apart from the relation lines; "Make this a relation…" turns
 // one between two cards into a real relation.
+//
+// Frames, colours and sizes (§25, P3, canvasframes.js): named, tinted areas that
+// move what's in them and fold to their title bar; Add frame (Ctrl+G) frames the
+// selection; the Frames menu goes to one. Cards' tiles, notes, frames and
+// connectors take a tone; notes and frames are resized; card tiles have three sizes.
+//
+// Layout and finding (§25, P4, canvasboard.js, canvaslayout.js): the View menu's
+// snapping (grid, items) and minimap, saved with the canvas; Zoom to selection
+// (Shift+2); Find on this canvas (Ctrl+F); and Layout in the Edit menu (align,
+// distribute, arrange as a row, column or grid).
 import { api, readsWith, urls } from "../api.js";
 import { createDoc, docMenuItems, docUrl, renameDoc } from "../docactions.js";
 import { announce, fold, h, icon, iconButton, toneStyle, typeIcon, uid } from "../dom.js";
@@ -57,6 +67,12 @@ import { copyItems, readClip } from "./canvasclip.js";
 import {
   connectSelected, connectorEls, connectorMenuItems, connectorName, drawConnectors, editLabel, follow, isConnector, pressConnect, pressGrip,
 } from "./canvasconnectors.js";
+import {
+  addFrame, contentsOf, drawResizeGrip, editTitle, flushResize, frameTile, frameTitle, framesMenu, goToFrame, hiddenByFolds, isFrame,
+  lookItems, pressResize, resizeByKeys, toggleFold, withContents,
+} from "./canvasframes.js";
+import { Minimap, layoutItems, openFind, viewMenu, zoomToSelection } from "./canvasboard.js";
+import { SNAP_DISTANCE, snapPosition } from "./canvaslayout.js";
 
 // One undo history per canvas in this window, shared by its panes (canvasops.js).
 const histories = new Map();
@@ -205,6 +221,9 @@ export class CanvasView {
     this.itemEls = new Map();
     this.connEls = new Map();    // connector id -> { line, handle }
     this.connecting = false;     // Connect mode: a press on an item draws a connector
+    this.sizes = new Map();      // item id -> its size when last drawn (for what a folded frame hides)
+    this.hidden = new Set();     // ids hidden in folded frames
+    this.resizing = null;        // a note or frame being resized by keys, not yet saved
     this.pendingView = null;
     this.relations = null;       // GET /relations, loaded while lines are shown
     this.hover = "";             // card id under the pointer, for lighting its lines
@@ -224,10 +243,11 @@ export class CanvasView {
     this.flusher = {
       flush: async () => {
         await view.flushNudge();
+        await flushResize(view);
         await view.flushView();
         await view.editor?.save();
       },
-      get pending() { return Boolean(view.pendingView) || view.nudged.size > 0 || Boolean(view.editor?.pending); },
+      get pending() { return Boolean(view.pendingView) || view.nudged.size > 0 || Boolean(view.resizing) || Boolean(view.editor?.pending); },
     };
     ctx.store.flushers.add(this.flusher);
 
@@ -280,6 +300,16 @@ export class CanvasView {
     this.connectButton = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "false", "aria-keyshortcuts": "C" },
       icon("connector", "icon small"), "Connect");
     this.connectButton.addEventListener("click", () => this.toggleConnect());
+    this.frameButton = h("button", { type: "button", class: "button ghost small", "aria-keyshortcuts": "Control+G" }, icon("columns", "icon small"), "Add frame");
+    this.frameButton.addEventListener("click", () => addFrame(this));
+    this.framesButton = h("button", { type: "button", class: "button ghost small", "aria-haspopup": "menu", "aria-expanded": "false", hidden: true },
+      "Frames", icon("chevron-down", "icon small"));
+    this.framesButton.addEventListener("click", () => framesMenu(this, this.framesButton));
+    this.viewButton = h("button", { type: "button", class: "button ghost small", "aria-haspopup": "menu", "aria-expanded": "false" },
+      "View", icon("chevron-down", "icon small"));
+    this.viewButton.addEventListener("click", () => viewMenu(this, this.viewButton));
+    this.findSlot = h("div", { class: "cv-find-slot" });
+    this.minimap = new Minimap(this);
 
     const zoomOut = iconButton("minus", "Zoom out", { class: "icon-button" });
     const zoomIn = iconButton("plus", "Zoom in", { class: "icon-button" });
@@ -315,19 +345,22 @@ export class CanvasView {
       h("p", {}, "Drag cards here from the sidebar, use ", h("strong", {}, "Add cards…"), " or ", h("strong", {}, "Add note"), ", or double-click anywhere."));
     const helpId = `${this.uid}-help`;
     this.surface = h("div", { class: "rel-canvas cv-surface", role: "group", "aria-label": "Canvas", "aria-describedby": helpId },
-      this.stage, this.band, this.empty, this.descriptions,
+      this.stage, this.band, this.empty, this.minimap.el, this.descriptions,
       h("p", { class: "visually-hidden", id: helpId },
         "Arrow keys move between cards and notes. Shift and an arrow moves one, Control and Shift moves it a little. "
         + "Enter opens a card or edits a note, Space selects it, Delete takes the selected ones off the canvas. N adds a note. Plus and minus zoom, 0 fits everything in view. "
         + "Control and Z undoes, Control and Y redoes. Control and C, V and D copy, paste and duplicate. Control, Shift and L locks or unlocks. "
         + "Control and the right or left square bracket bring forward or send backward, with Shift to the front or the back. Control and X cuts. "
-        + "C joins the two selected items with a connector. On a connector, Enter edits its label and F goes to its other end; on an item, F goes to its connectors."));
+        + "C joins the two selected items with a connector. On a connector, Enter edits its label and F goes to its other end; on an item, F goes to its connectors. "
+        + "Control and G puts a frame around the selected items; Enter on a frame edits its title. Alt, Shift and an arrow resizes a note or a frame. "
+        + "Control and F finds on this canvas; Shift and 2 zooms to the selection."));
     this.message = h("p", { class: "pane-message" }, "Loading…");
 
     this.root = h("div", { class: `cv-view${this.embed ? " is-embed" : ""}` },
-      h("div", { class: "rel-toolbar" }, this.addButton, this.noteButton, this.embed ? null : this.connectButton, this.linesButton, this.embed ? null : this.editTools,
+      h("div", { class: "rel-toolbar" }, this.addButton, this.noteButton, this.embed ? null : this.frameButton, this.embed ? null : this.connectButton,
+        this.linesButton, this.framesButton, this.embed ? null : this.viewButton, this.embed ? null : this.editTools,
         h("span", { class: "rel-spacer" }), this.zoomTools),
-      this.summary, this.message, this.surface);
+      this.findSlot, this.summary, this.message, this.surface);
     container.append(this.root);
     this.bind();
   }
@@ -372,6 +405,7 @@ export class CanvasView {
   }
 
   titleOf(item) {
+    if (isFrame(item)) return `the frame “${frameTitle(item)}”`;
     if (isConnector(item)) return `the connector${item.label ? ` “${item.label}”` : ""}`;
     if (isNote(item)) return `the note ${noteTitle(item.text) ? `“${noteTitle(item.text)}”` : "with no text"}`;
     return this.ctx.store.getDoc("card", item.card_id)?.title || "Missing card";
@@ -392,7 +426,10 @@ export class CanvasView {
 
   render() {
     if (!this.doc) return;
-    const items = this.items;
+    // What's in a folded frame isn't drawn (sizes are read from the last drawing).
+    for (const [id, el] of this.itemEls) if (el.offsetWidth && !el.classList.contains("cv-conn-handle")) this.sizes.set(id, { w: el.offsetWidth, h: el.offsetHeight });
+    this.hidden = hiddenByFolds(this, this.doc.data.items);
+    const items = this.items.filter((i) => !this.hidden.has(i.id));
     const ids = new Set(items.map((i) => i.id));
     this.selected = new Set([...this.selected].filter((id) => ids.has(id)));
     if (!ids.has(this.current)) this.current = items[0]?.id || "";
@@ -411,16 +448,21 @@ export class CanvasView {
         this.connEls.set(item.id, { line, handle });
         return [line, handle];
       }
+      if (isFrame(item)) {
+        const tile = frameTile(this, item, { selected: this.selected.has(item.id), current: item.id === this.current });
+        this.itemEls.set(item.id, tile);
+        return tile;
+      }
       if (isNote(item)) return this.noteTile(item);
       const doc = store.getDoc("card", item.card_id);
       const type = store.cardType(doc.type);
       const selected = this.selected.has(item.id);
       const tile = h("button", {
         type: "button",
-        class: `cv-tile${doc.thumb ? " has-image" : ""}${selected ? " is-selected" : ""}${doc.visible === false ? " is-hidden-card" : ""}${item.locked ? " is-locked" : ""}`,
+        class: `cv-tile${doc.thumb ? " has-image" : ""}${selected ? " is-selected" : ""}${doc.visible === false ? " is-hidden-card" : ""}${item.locked ? " is-locked" : ""}${item.size ? ` is-${item.size}` : ""}${item.tone ? " has-tone" : ""}`,
         tabindex: item.id === this.current ? "0" : "-1",
         dataset: { id: item.id, card: item.card_id },
-        style: { ...toneStyle(type), left: `${item.x}px`, top: `${item.y}px` },
+        style: { ...toneStyle(type), left: `${item.x}px`, top: `${item.y}px`, ...(item.tone ? { "--item-tone": `var(--tone-${item.tone})` } : {}) },
         "aria-describedby": `${this.uid}-rel-${item.id}`,
         "aria-label": `${doc.title}, ${type?.name || "card"}${item.locked ? ", locked" : ""}${selected ? ", selected" : ""}`,
         "aria-pressed": String(selected),
@@ -440,7 +482,8 @@ export class CanvasView {
     // Once they're in the page: the engine forgets what isn't connected.
     this.noteMarks = [...this.layer.querySelectorAll(".cv-note:not(.is-blank) .cv-note-text")].map((text) => markText(text, {}));
 
-    this.empty.hidden = items.length > 0;
+    this.empty.hidden = this.items.length > 0;
+    this.framesButton.hidden = !this.items.some(isFrame);
     this.renderSummary();
     this.connectButton.setAttribute("aria-pressed", String(this.connecting));
     this.connectButton.classList.toggle("is-on", this.connecting);
@@ -449,6 +492,9 @@ export class CanvasView {
     this.linesButton.classList.toggle("is-on", on);
     if (on && !this.relations) this.loadRelations();
     this.drawEdges();
+    drawResizeGrip(this);
+    this.minimap.update();
+    this.finder?.refresh();
   }
 
   // A note on the board. Not a <button>: its text is marked, and a name in it opens
@@ -460,10 +506,11 @@ export class CanvasView {
     const lock = item.locked ? icon("lock", "icon small cv-tile-flag cv-tile-lock") : null;
     const tile = h("div", {
       role: "button",
-      class: `cv-tile cv-note${item.text.trim() ? "" : " is-blank"}${selected ? " is-selected" : ""}${item.locked ? " is-locked" : ""}`,
+      class: `cv-tile cv-note${item.text.trim() ? "" : " is-blank"}${selected ? " is-selected" : ""}${item.locked ? " is-locked" : ""}${item.tone ? " has-tone" : ""}${item.w || item.h ? " is-sized" : ""}`,
       tabindex: item.id === this.current ? "0" : "-1",
       dataset: { id: item.id },
-      style: { left: `${item.x}px`, top: `${item.y}px` },
+      style: { left: `${item.x}px`, top: `${item.y}px`, ...(item.w ? { width: `${item.w}px` } : {}), ...(item.h ? { height: `${item.h}px` } : {}),
+        ...(item.tone ? { "--item-tone": `var(--tone-${item.tone})` } : {}) },
       "aria-describedby": `${this.uid}-rel-${item.id}`,
       "aria-label": `${title ? `Note: ${title}` : "Empty note"}${item.locked ? ", locked" : ""}${selected ? ", selected" : ""}`,
       "aria-pressed": String(selected),
@@ -475,9 +522,11 @@ export class CanvasView {
   renderSummary() {
     const notes = this.items.filter(isNote).length;
     const connectors = this.items.filter(isConnector).length;
-    const count = this.items.length - notes - connectors;
+    const frames = this.items.filter(isFrame).length;
+    const count = this.items.length - notes - connectors - frames;
     const parts = [plural(count, "card")];
     if (notes) parts.push(`, ${plural(notes, "note")}`);
+    if (frames) parts.push(`, ${plural(frames, "frame")}`);
     if (connectors) parts.push(`, ${plural(connectors, "connector")}`);
     if (this.selected.size) {
       const remove = h("button", { type: "button", class: "link-button" }, "Remove from canvas");
@@ -503,6 +552,7 @@ export class CanvasView {
     this.renderSummary();
     this.applyLit();
     drawConnectors(this);  // a selected connector shows its ends' grips
+    drawResizeGrip(this);  // ...and a selected note or frame its corner
     if (announceIt) announce(this.selected.size ? `${this.selected.size} selected.` : "Selection cleared.");
   }
 
@@ -650,6 +700,7 @@ export class CanvasView {
     this.surface.style.setProperty("--grid", `${24 * k}px`);
     this.surface.style.backgroundPosition = `${x}px ${y}px`;
     this.zoomButton.textContent = `${Math.round(k * 100)}%`;
+    this.minimap?.update();
     this.zoomButton.setAttribute("aria-label", `Zoom ${Math.round(k * 100)}%, choose a zoom`);
   }
 
@@ -761,6 +812,14 @@ export class CanvasView {
       if (event.button !== 0 || !this.view) return;
       this.suppressClick = false;  // a drag's click that never came doesn't eat this one
       if (event.target.closest(".cv-note-editor, .cv-conn-input")) return;  // its text, not the board
+      const corner = this.embed ? null : event.target.closest(".cv-resize");
+      if (corner) {
+        event.preventDefault();
+        event.stopPropagation();
+        pressResize(this, event, corner);
+        return;
+      }
+      if (event.target.closest(".cv-frame-input")) return;
       const grip = this.embed ? null : event.target.closest(".cv-conn-end");
       if (grip) {
         event.preventDefault();
@@ -801,7 +860,10 @@ export class CanvasView {
     this.layer.addEventListener("dblclick", (event) => {
       const tile = event.target.closest(".cv-tile");
       if (tile && this.embed) { if (tile.dataset.card) this.ctx.open("card", tile.dataset.card, { beside: true }); return; }
-      if (tile) this.openItem(tile.dataset.id);
+      if (tile?.dataset.frame && !this.embed && !event.target.closest(".cv-frame-title")) {
+        const { sx, sy } = this.pointIn(event);
+        this.addCards(this.toBoard(sx, sy));
+      } else if (tile) this.openItem(tile.dataset.id);
       else if (!this.embed && event.target.closest(".cv-conn[data-id]")) editLabel(this, event.target.closest(".cv-conn").dataset.id);
     });
     surface.addEventListener("dblclick", (event) => {
@@ -838,6 +900,13 @@ export class CanvasView {
     });
 
     surface.addEventListener("keydown", (event) => {
+      const resizeKeys = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
+      const on = event.target.closest?.(".cv-tile")?.dataset.id;
+      if (event.altKey && event.shiftKey && !event.ctrlKey && resizeKeys[event.key] && on && !this.embed && !event.target.closest(".cv-note-editor, input")) {
+        event.preventDefault();
+        resizeByKeys(this, on, ...resizeKeys[event.key]);
+        return;
+      }
       if (event.altKey) return;
       if (event.target.closest?.(".cv-note-editor, .cv-conn-input")) return;  // typing, not the board's keys
       const id = event.target.closest?.(".cv-tile")?.dataset.id;
@@ -878,6 +947,9 @@ export class CanvasView {
       } else if (event.key === "-") {
         event.preventDefault();
         this.zoomBy(1 / 1.25);
+      } else if (event.code === "Digit2" && event.shiftKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault();
+        zoomToSelection(this);
       } else if (event.key === "0") {
         event.preventDefault();
         this.fit({ announce: true });
@@ -932,6 +1004,8 @@ export class CanvasView {
     const startY = event.clientY;
     const k = this.view.k;
     let moving = null;
+    let going = new Set();
+    let snap = { x: 0, y: 0 };
     const move = (moveEvent) => {
       const dx = moveEvent.clientX - startX;
       const dy = moveEvent.clientY - startY;
@@ -939,14 +1013,40 @@ export class CanvasView {
       if (!moving) {
         if (!this.selected.has(id)) this.select(additive ? [...this.selected, id] : [id]);
         // Keep the drawing order, so the moved cards keep their stacking.
-        moving = this.items.filter((item) => this.selected.has(item.id) && !item.locked && !isConnector(item)).map((item) => ({ item, el: this.itemEls.get(item.id) }));
-        for (const { el } of moving) this.layer.append(el);  // on top while dragging
+        // A frame takes what's in it (hidden ones too, when it's folded).
+        going = new Set(withContents(this, [...this.selected]));
+        moving = this.doc.data.items.filter((item) => going.has(item.id) && !item.locked && !isConnector(item))
+          .map((item) => ({ item, el: this.itemEls.get(item.id) }));
+        const focused = document.activeElement;
+        for (const { el, item } of moving) if (el && !isFrame(item)) this.layer.append(el);  // on top while dragging (frames stay under)
+        if (focused?.isConnected && this.layer.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });  // moving it in the page dropped its focus
         this.dragging = true;
         this.surface.classList.add("is-dragging-node");
       }
+      // Snapping (P4): the pressed item (or the first moving) lands on the grid or
+      // lines up with another; the rest keep their places around it.
+      const lead = moving.find((m) => m.item.id === id) || moving[0];
+      snap = { x: 0, y: 0 };
+      this.guides?.forEach((g) => g.remove());
+      this.guides = [];
+      const { snap_grid: grid, snap_items: toItems } = this.doc.data;
+      if (lead && (grid || toItems)) {
+        const box = this.boxOf(lead.item);
+        const others = toItems ? this.items.filter((i) => !going.has(i.id) && !isConnector(i) && this.itemEls.has(i.id)).map((i) => this.boxOf(i)) : [];
+        const rawX = lead.item.x + dx / k;
+        const rawY = lead.item.y + dy / k;
+        const at = snapPosition(box, rawX, rawY, others, { grid, items: toItems, reach: SNAP_DISTANCE / k });
+        snap = { x: at.x - rawX, y: at.y - rawY };
+        for (const guide of at.guides) {
+          const line = h("div", { class: `cv-guide is-${guide.axis}`, "aria-hidden": "true", style: guide.axis === "x" ? { left: `${guide.at}px` } : { top: `${guide.at}px` } });
+          this.layer.append(line);
+          this.guides.push(line);
+        }
+      }
       for (const { item, el } of moving) {
-        el.style.left = `${item.x + dx / k}px`;
-        el.style.top = `${item.y + dy / k}px`;
+        if (!el) continue;
+        el.style.left = `${item.x + dx / k + snap.x}px`;
+        el.style.top = `${item.y + dy / k + snap.y}px`;
       }
       this.drawEdges();
     };
@@ -958,8 +1058,10 @@ export class CanvasView {
       this.surface.classList.remove("is-dragging-node");
       this.dragging = false;
       this.suppressClick = true;  // the click that ends a drag isn't a click on the card
-      const dx = (upEvent.clientX - startX) / k;
-      const dy = (upEvent.clientY - startY) / k;
+      this.guides?.forEach((g) => g.remove());
+      this.guides = [];
+      const dx = (upEvent.clientX - startX) / k + snap.x;
+      const dy = (upEvent.clientY - startY) / k + snap.y;
       this.commitMove(moving.map(({ item }) => ({ id: item.id, x: Math.round(item.x + dx), y: Math.round(item.y + dy) })));
     };
     window.addEventListener("pointermove", move);
@@ -1065,18 +1167,21 @@ export class CanvasView {
   // at once on screen; the run of moves saves together after a pause.
   nudge(id, dx, dy, amount) {
     if (this.embed) return;  // shown in a card's block: looked at, never edited
-    const ids = (this.selected.has(id) ? [...this.selected] : [id]).filter((itemId) => !this.item(itemId)?.locked && !isConnector(this.item(itemId)));
+    const ids = withContents(this, this.selected.has(id) ? [...this.selected] : [id]).filter((itemId) => !this.item(itemId)?.locked && !isConnector(this.item(itemId)));
     if (!ids.length) {
       announce(isConnector(this.item(id)) ? "A connector moves with its ends: move them, or drag an end." : `${this.titleOf(this.item(id))} is locked.`);
       return;
     }
     for (const itemId of ids) {
       const el = this.itemEls.get(itemId);
-      if (!el) continue;
-      const x = Math.round(parseFloat(el.style.left) + dx * amount);
-      const y = Math.round(parseFloat(el.style.top) + dy * amount);
-      el.style.left = `${x}px`;
-      el.style.top = `${y}px`;
+      const item = this.item(itemId);
+      const from = this.nudged.get(itemId) || (el ? { x: parseFloat(el.style.left), y: parseFloat(el.style.top) } : { x: item.x, y: item.y });
+      const x = Math.round(from.x + dx * amount);
+      const y = Math.round(from.y + dy * amount);
+      if (el) {
+        el.style.left = `${x}px`;
+        el.style.top = `${y}px`;
+      }
       this.nudged.set(itemId, { x, y });
     }
     this.drawEdges();
@@ -1115,16 +1220,16 @@ export class CanvasView {
 
   // --- actions ---
 
-  async commitMove(moves) {
+  async commitMove(moves, { label = "", said = "" } = {}) {
     if (this.embed) return;  // shown in a card's block: looked at, never edited
     // Where they were, for Undo; moving keeps the drawing order (§25).
     const before = moves.map((m) => this.item(m.id)).filter(Boolean).map(({ id, x, y }) => ({ id, x, y }));
     try {
-      this.apply((await api.post(`${this.url}/items/move`, { moves, front: false })).document);
+      for (const part of chunks(moves)) this.apply((await api.post(`${this.url}/items/move`, { moves: part, front: false })).document);
       const item = moves.length === 1 ? this.item(moves[0].id) : null;
       const what = item ? this.titleOf(item) : this.count(moves.map((m) => this.item(m.id) || {}));
-      this.record(`moving ${what}`, { op: "move", moves: before }, { op: "move", moves: moves.map((m) => ({ ...m })) });
-      announce(`Moved ${what}.`);
+      this.record(label || `moving ${what}`, { op: "move", moves: before }, { op: "move", moves: moves.map((m) => ({ ...m })) });
+      announce(said || `Moved ${what}.`);
     } catch (error) {
       this.ctx.notify(`Couldn't move ${moves.length === 1 ? "the card" : "the cards"}. ${error.message}`);
       this.render();  // back where they were
@@ -1396,8 +1501,11 @@ export class CanvasView {
       { label: allLocked ? "Unlock" : "Lock", icon: allLocked ? "unlock" : "lock", hint: "Ctrl+Shift+L", disabled: none, onSelect: () => this.toggleLock(ids) },
       ...(items.filter((i) => !isConnector(i)).length === 2 && items.length === 2
         ? [{ label: "Connect them", icon: "connector", hint: "C", onSelect: () => connectSelected(this) }] : []),
+      ...(forItems ? [] : [{ label: none ? "Add frame" : "Frame them", icon: "columns", hint: "Ctrl+G", onSelect: () => addFrame(this) }]),
       { separator: true },
       ...Object.entries(ARRANGE).map(([how, a]) => ({ label: a.label, hint: a.keys, disabled: none, onSelect: () => this.arrange(ids, how) })),
+      ...(layoutItems(this, ids).length ? [{ separator: true }, ...layoutItems(this, ids)] : []),
+      ...(none ? [] : [{ separator: true }, ...lookItems(this, ids)]),
     ];
   }
 
@@ -1425,20 +1533,40 @@ export class CanvasView {
   }
 
   // A change to an item's own fields, as one step (canvasconnectors.js).
-  async editItem(id, fields, label) {
+  async editItem(id, fields, label, { said = null } = {}) {
     if (this.embed) return false;
     try {
       const result = await api.patch(`${this.url}/items/${encodeURIComponent(id)}`, { fields });
       this.apply(result.document);
       this.record(label, { op: "edit", id, fields: result.before }, { op: "edit", id, fields: { ...fields } });
       const item = this.item(id);
-      announce(`${label[0].toUpperCase()}${label.slice(1)}: done.${item && isConnector(item) ? ` ${connectorName(this, item)}.` : ""}`);
+      if (said !== "") announce(said ?? `${label[0].toUpperCase()}${label.slice(1)}: done.${item && isConnector(item) ? ` ${connectorName(this, item)}.` : ""}`);
       return true;
     } catch (error) {
       this.ctx.notify(`Couldn't change it. ${error.message}`);
       this.render();
       return false;
     }
+  }
+
+  // The same change to several items, as one step (colour, tile size).
+  async editMany(ids, fieldsFor, label) {
+    if (this.embed || !ids.length) return;
+    const undo = [];
+    const redo = [];
+    try {
+      for (const id of ids) {
+        const fields = fieldsFor(this.item(id));
+        const result = await api.patch(`${this.url}/items/${encodeURIComponent(id)}`, { fields });
+        this.apply(result.document);
+        undo.unshift({ op: "edit", id, fields: result.before });
+        redo.push({ op: "edit", id, fields });
+      }
+      announce(`${label[0].toUpperCase()}${label.slice(1)}: done.`);
+    } catch (error) {
+      this.ctx.notify(`Couldn't change ${ids.length === 1 ? "it" : "them"}. ${error.message}`);
+    }
+    if (redo.length) this.record(label, { op: "batch", ops: undo }, { op: "batch", ops: redo });
   }
 
   // Connect mode: a press on an item draws a connector from it (Escape leaves).
@@ -1468,7 +1596,7 @@ export class CanvasView {
       at = { x: clip.origin.x + PASTE_STEP * n, y: clip.origin.y + PASTE_STEP * n };
     } else {
       // In the middle of the view.
-      const size = extent(clip, (i) => (i.card_id ? { w: TILE_W - 30, h: TILE_H - 20 } : { w: 2 * NOTE_OFFSET.x, h: 2 * NOTE_OFFSET.y }));
+      const size = extent(clip, (i) => (i.card_id ? { w: TILE_W - 30, h: TILE_H - 20 } : i.w ? { w: i.w, h: i.h || 2 * NOTE_OFFSET.y } : { w: 2 * NOTE_OFFSET.x, h: 2 * NOTE_OFFSET.y }));
       const middle = this.toBoard(this.surface.clientWidth / 2, this.surface.clientHeight / 2);
       at = { x: middle.x - size.w / 2, y: middle.y - size.h / 2 };
     }
@@ -1605,6 +1733,8 @@ export class CanvasView {
     } else if (key === "v" && !event.shiftKey) this.paste();
     else if (key === "d" && !event.shiftKey) this.duplicate();
     else if (key === "l" && event.shiftKey) this.toggleLock();
+    else if (key === "g" && !event.shiftKey) addFrame(this);
+    else if (key === "f" && !event.shiftKey) openFind(this);
     else if (event.code === "BracketRight") this.arrange(this.targets(), event.shiftKey ? "front" : "forward");
     else if (event.code === "BracketLeft") this.arrange(this.targets(), event.shiftKey ? "back" : "backward");
     else return false;
@@ -1614,7 +1744,8 @@ export class CanvasView {
   openItem(id, { focus = false } = {}) {
     const item = this.item(id);
     if (!item) return;
-    if (isConnector(item)) editLabel(this, id);
+    if (isFrame(item)) editTitle(this, id);
+    else if (isConnector(item)) editLabel(this, id);
     else if (isNote(item)) this.editNote(item);
     else this.ctx.open("card", item.card_id, { beside: true, focus });
   }
@@ -1640,6 +1771,12 @@ export class CanvasView {
     if (this.editor && !await this.editor.finish({ focus: true })) return;
     const tile = this.itemEls.get(item.id);
     const editor = new NoteEditor(this, { id: item.id, x: item.x, y: item.y, text: item.text });
+    if (item.w) editor.el.style.width = `${item.w}px`;
+    if (item.h) editor.el.style.minHeight = `${item.h}px`;
+    if (item.tone) {
+      editor.el.classList.add("has-tone");
+      editor.el.style.setProperty("--item-tone", `var(--tone-${item.tone})`);
+    }
     tile?.replaceWith(editor.el);
     this.itemEls.delete(item.id);
     this.openEditor(editor);
@@ -1687,6 +1824,19 @@ export class CanvasView {
     return connectorMenuItems(this, id);
   }
 
+  // What a frame holds, with frames in it and theirs (canvasframes.withContents).
+  contentsOfFrame(id) {
+    return withContents(this, [id]).filter((other) => other !== id);
+  }
+
+  frameMenu(id) {
+    const item = this.item(id);
+    return [
+      { label: "Rename", icon: "pen", hint: "Enter", disabled: Boolean(item?.locked), onSelect: () => editTitle(this, id) },
+      { label: item?.folded ? "Unfold" : "Fold", icon: item?.folded ? "chevron-down" : "chevron-right", disabled: Boolean(item?.locked), onSelect: () => toggleFold(this, id) },
+    ];
+  }
+
   // --- pane hooks ---
 
   // `target.item`: go to that item (a note found by Ctrl+K or under a card's
@@ -1695,6 +1845,14 @@ export class CanvasView {
     if (!this.doc) {
       this.focusWhenReady = target || true;
       return;
+    }
+    if (target?.item && this.hidden.has(target.item)) {
+      const frame = this.items.find((f) => isFrame(f) && f.folded && contentsOf(this, f).some((i) => i.id === target.item));
+      if (frame) {
+        goToFrame(this, frame.id);
+        announce(`It's in the folded frame “${frameTitle(frame)}”. Unfold it to see it.`);
+        return;
+      }
     }
     if (target?.item && this.itemEls.has(target.item)) {
       this.setCurrent(target.item);
