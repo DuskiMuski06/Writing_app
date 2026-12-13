@@ -128,7 +128,8 @@ class CanvasView(BaseModel):
 # told apart by `card_id`, so their `type` is implied and never written; the other
 # kinds write theirs. A kind is refused until its phase builds it.
 CANVAS_ITEM_TYPES = ("card", "note", "connector", "frame", "checklist", "stroke")
-CANVAS_LATER_TYPES: tuple[str, ...] = ("stroke",)  # built in P6
+CANVAS_LATER_TYPES: tuple[str, ...] = ()  # every kind is built (P6 the last)
+SHAPE_TOOLS = ("rect", "ellipse", "line", "arrow")  # two points: where the drag began and ended
 MAX_CANVAS_ITEMS = 1000    # everything but strokes (cards, notes, frames, checklists, connectors)
 MAX_CANVAS_STROKES = 3000  # pen lines and shapes, counted apart (the user's choice, §25)
 MAX_STROKE_POINTS = 1000   # after simplification
@@ -257,7 +258,27 @@ class CanvasItem(BaseModel):
             raise ValueError("A frame is at least 40 units wide and high.")
         if self.type == "note":
             self.format = fit_format(self.text, self.format)
+        if self.type == "stroke":
+            self._fit_stroke()
         return self
+
+    def _fit_stroke(self) -> None:
+        """A pen line has 1 to 1,000 points, a shape exactly 2; the points are moved so
+        the smallest x and y are 0 (x and y moving the other way), and w and h are
+        their extent, so the stroke's box is (x, y, w, h)."""
+        if self.tool in SHAPE_TOOLS:
+            if len(self.points) != 2:
+                raise ValueError("A shape has two points: where it starts and where it ends.")
+        elif not self.points:
+            raise ValueError("A pen stroke needs at least one point.")
+        mx = min(p[0] for p in self.points)
+        my = min(p[1] for p in self.points)
+        if mx or my:
+            self.points = [(px - mx, py - my) for px, py in self.points]
+            self.x = max(-MAX_COORD, min(MAX_COORD, self.x + mx))
+            self.y = max(-MAX_COORD, min(MAX_COORD, self.y + my))
+        self.w = min(MAX_CANVAS_SIZE, max(p[0] for p in self.points))
+        self.h = min(MAX_CANVAS_SIZE, max(p[1] for p in self.points))
 
     @model_serializer(mode="wrap")
     def _only_what_it_needs(self, handler):

@@ -3541,3 +3541,39 @@ li:hover > :is(.blk-item-handle, .blk-item-x), li:focus-within > :is(.blk-item-h
 .cv-label-edit { display: grid; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
 .cv-label-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px; }
 .cv-label-preview { min-width: 60px; }
+
+/* Canvas P6 (§25): drawing. A stroke is a tile of its box; only its line takes the pointer. */
+.cv-tile.cv-stroke {
+  min-width: 0; max-width: none; padding: 0; gap: 0;
+  background: transparent; box-shadow: none; pointer-events: none; color: var(--item-tone);
+  backdrop-filter: none; -webkit-backdrop-filter: none;  /* no frosted box behind a line (effects.css) */
+}
+.cv-tile.cv-stroke:hover, .cv-tile.cv-stroke.is-selected { background: transparent; box-shadow: none; }
+.cv-tile.cv-stroke.is-selected { outline: 1.5px dashed var(--select); outline-offset: 6px; }
+.cv-tile.cv-stroke:focus-visible { outline: 2px solid var(--focus); outline-offset: 6px; }
+.cv-tile.cv-stroke.is-culled { visibility: hidden; }
+.cv-stroke-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cv-stroke-line { stroke: currentColor; }
+.cv-stroke-hit { stroke: transparent; pointer-events: stroke; cursor: grab; }
+.cv-stroke.is-highlighter .cv-stroke-line { opacity: 0.4; }
+.cv-stroke.is-locked .cv-stroke-hit { cursor: default; }
+.cv-stroke.is-erasing .cv-stroke-line { opacity: 0.25; }
+.cv-draw-live { z-index: 6; }
+.cv-surface.is-drawing, .cv-surface.is-drawing .cv-tile, .cv-surface.is-drawing .cv-stroke-hit { cursor: crosshair; }
+.cv-surface.is-drawing.is-erasing, .cv-surface.is-drawing.is-erasing .cv-tile, .cv-surface.is-drawing.is-erasing .cv-stroke-hit { cursor: cell; }
+.cv-draw-slot { padding: 0 20px; }
+.cv-draw-slot:empty { display: none; }
+.cv-draw {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 8px; padding: 4px 8px;
+  border-radius: var(--radius); background: var(--surface); color: var(--text);
+}
+.cv-draw-group { display: inline-flex; align-items: center; gap: 2px; }
+.cv-draw-option {
+  min-height: 26px; padding: 0 8px; border: 0; border-radius: calc(var(--radius) - 2px);
+  background: transparent; color: var(--text-muted); font: inherit; font-size: var(--text-sm); cursor: pointer;
+}
+.cv-draw-option:hover { background: color-mix(in srgb, var(--accent-2) 14%, transparent); color: var(--text); }
+.cv-draw-option.is-on { background: color-mix(in srgb, var(--select) 22%, transparent); color: var(--text); }
+.cv-draw-option:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.cv-draw-option .cv-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--item-tone); vertical-align: middle; }
+.cv-draw-hint { color: var(--text-muted); font-size: var(--text-xs); }

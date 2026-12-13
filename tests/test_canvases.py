@@ -250,7 +250,7 @@ def test_items_are_typed_but_a_canvas_of_cards_and_notes_is_written_exactly_as_b
     assert canvases.item_type(card_item) == "card" and canvases.item_type(note_item) == "note"
     assert canvases.item_type({"type": "frame"}) == "frame" and not canvases.is_note({"type": "frame"})
 
-    # A kind not built yet is refused, by the model, so it can't sneak into a file.
+    # A malformed item is refused, by the model, so it can't sneak into a file (since P6 every kind is built: a stroke with no points is the case here).
     from app import doc_kinds
     import pytest
     with pytest.raises(doc_kinds.InvalidDocumentData):
@@ -559,3 +559,27 @@ def test_a_new_note_may_come_with_its_formatting(client, world):
     assert made.json()["document"]["data"]["items"][-1]["format"] == {"italic": [[0, 4]]}
     assert client.post(url + "/notes", json={"notes": [{"text": "x", "x": 0, "y": 0, "format": {"bold": "no"}}]}).status_code == 422
 
+
+# --- P6: drawing (§25) ---
+
+def test_a_stroke_is_saved_in_its_own_box(client, world, data_dir):
+    import json
+    canvas, url, _ = setup(client, world)
+    made = client.post(url + "/items/insert", json={"items": [
+        {"type": "stroke", "tool": "pen", "x": 100, "y": 100, "points": [[-10, 5], [20, -4], [30, 40]], "width": 4, "tone": 2},
+        {"type": "stroke", "tool": "arrow", "x": 0, "y": 0, "points": [[50, 50], [0, 0]], "dashed": True},
+    ]})
+    assert made.status_code == 201, made.text
+    pen, arrow = made.json()["item_ids"]
+    raw = json.loads((data_dir / world["id"] / "documents" / f"{canvas['id']}.json").read_text(encoding="utf-8"))
+    saved = {i["id"]: i for i in raw["data"]["items"]}
+    # The smallest point is 0,0: the box is (x, y, w, h); a shape keeps its direction.
+    assert saved[pen] == {"id": pen, "type": "stroke", "x": 90, "y": 96, "points": [[0, 9], [30, 0], [40, 44]], "w": 40, "h": 44, "width": 4, "tone": 2}
+    assert saved[arrow] == {"id": arrow, "type": "stroke", "x": 0, "y": 0, "tool": "arrow", "points": [[50, 50], [0, 0]], "w": 50, "h": 50, "dashed": True}
+    for bad in ({"tool": "rect", "points": [[0, 0]]}, {"tool": "pen", "points": []}, {"tool": "brush", "points": [[0, 0]]},
+                {"tool": "pen", "points": [[0, 0]] * 1001}, {"tool": "pen", "points": [[0, 0]], "width": 41}):
+        answer = client.post(url + "/items/insert", json={"items": [{"type": "stroke", "x": 0, "y": 0, **bad}]})
+        assert answer.status_code == 422, bad
+    # Strokes don't count among the 1,000 items, and aren't searched or exported.
+    assert client.get(api(world, "/search"), params={"q": "stroke"}).json()["total"] == 0
+    assert client.patch(f"{url}/items/{pen}", json={"fields": {"tone": 5, "dashed": True}}).status_code == 200

@@ -74,6 +74,7 @@ import {
 import { Minimap, layoutItems, openFind, viewMenu, zoomToSelection } from "./canvasboard.js";
 import { SNAP_DISTANCE, snapPosition } from "./canvaslayout.js";
 import { richNodes, sameFormat } from "./canvasrich.js";
+import { DrawBar, addShapeByKey, cullStrokes, isStroke, pressDraw, strokeName, strokeTile } from "./canvasdraw.js";
 import { addChecklist, checklistTile, checklistTitle, editChecklist, isChecklist, labelChips, labelItems, labelSuffix, tickFromTile } from "./canvaslists.js";
 
 // One undo history per canvas in this window, shared by its panes (canvasops.js).
@@ -223,6 +224,7 @@ export class CanvasView {
     this.itemEls = new Map();
     this.connEls = new Map();    // connector id -> { line, handle }
     this.connecting = false;     // Connect mode: a press on an item draws a connector
+    this.drawing = false;        // Draw mode (P6): a drag on the board draws
     this.sizes = new Map();      // item id -> its size when last drawn (for what a folded frame hides)
     this.hidden = new Set();     // ids hidden in folded frames
     this.resizing = null;        // a note or frame being resized by keys, not yet saved
@@ -304,6 +306,10 @@ export class CanvasView {
     this.connectButton = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "false", "aria-keyshortcuts": "C" },
       icon("connector", "icon small"), "Connect");
     this.connectButton.addEventListener("click", () => this.toggleConnect());
+    this.drawButton = h("button", { type: "button", class: "button ghost small cv-toggle", "aria-pressed": "false", "aria-keyshortcuts": "D" },
+      icon("pen", "icon small"), "Draw");
+    this.drawButton.addEventListener("click", () => this.toggleDraw());
+    this.drawSlot = h("div", { class: "cv-draw-slot" });
     this.frameButton = h("button", { type: "button", class: "button ghost small", "aria-keyshortcuts": "Control+G" }, icon("columns", "icon small"), "Add frame");
     this.frameButton.addEventListener("click", () => addFrame(this));
     this.framesButton = h("button", { type: "button", class: "button ghost small", "aria-haspopup": "menu", "aria-expanded": "false", hidden: true },
@@ -357,14 +363,14 @@ export class CanvasView {
         + "Control and the right or left square bracket bring forward or send backward, with Shift to the front or the back. Control and X cuts. "
         + "C joins the two selected items with a connector. On a connector, Enter edits its label and F goes to its other end; on an item, F goes to its connectors. "
         + "Control and G puts a frame around the selected items; Enter on a frame edits its title. Alt, Shift and an arrow resizes a note or a frame. "
-        + "Control and F finds on this canvas; Shift and 2 zooms to the selection. L adds a checklist; Enter on a checklist edits it."));
+        + "Control and F finds on this canvas; Shift and 2 zooms to the selection. L adds a checklist; Enter on a checklist edits it. D starts drawing: in the drawing tools, Enter on a shape adds it in the middle; Escape stops."));
     this.message = h("p", { class: "pane-message" }, "Loading…");
 
     this.root = h("div", { class: `cv-view${this.embed ? " is-embed" : ""}` },
-      h("div", { class: "rel-toolbar" }, this.addButton, this.noteButton, this.embed ? null : this.checklistButton, this.embed ? null : this.frameButton, this.embed ? null : this.connectButton,
+      h("div", { class: "rel-toolbar" }, this.addButton, this.noteButton, this.embed ? null : this.checklistButton, this.embed ? null : this.frameButton, this.embed ? null : this.connectButton, this.embed ? null : this.drawButton,
         this.linesButton, this.framesButton, this.embed ? null : this.viewButton, this.embed ? null : this.editTools,
         h("span", { class: "rel-spacer" }), this.zoomTools),
-      this.findSlot, this.summary, this.message, this.surface);
+      this.findSlot, this.drawSlot, this.summary, this.message, this.surface);
     container.append(this.root);
     this.bind();
   }
@@ -413,6 +419,7 @@ export class CanvasView {
     if (isConnector(item)) return `the connector${item.label ? ` “${item.label}”` : ""}`;
     if (isNote(item)) return `the note ${noteTitle(item.text) ? `“${noteTitle(item.text)}”` : "with no text"}`;
     if (isChecklist(item)) return `the checklist “${checklistTitle(item)}”`;
+    if (isStroke(item)) return `the ${strokeName(item).split(",")[0].toLowerCase()}`;
     return this.ctx.store.getDoc("card", item.card_id)?.title || "Missing card";
   }
 
@@ -459,6 +466,11 @@ export class CanvasView {
         return tile;
       }
       if (isNote(item)) return this.noteTile(item);
+      if (isStroke(item)) {
+        const tile = strokeTile(this, item, { selected: this.selected.has(item.id), current: item.id === this.current });
+        this.itemEls.set(item.id, tile);
+        return tile;
+      }
       if (isChecklist(item)) {
         const tile = checklistTile(this, item, { selected: this.selected.has(item.id), current: item.id === this.current });
         this.itemEls.set(item.id, tile);
@@ -504,6 +516,7 @@ export class CanvasView {
     if (on && !this.relations) this.loadRelations();
     this.drawEdges();
     drawResizeGrip(this);
+    cullStrokes(this);
     this.minimap.update();
     this.finder?.refresh();
   }
@@ -536,10 +549,12 @@ export class CanvasView {
     const connectors = this.items.filter(isConnector).length;
     const frames = this.items.filter(isFrame).length;
     const lists = this.items.filter(isChecklist).length;
-    const count = this.items.length - notes - connectors - frames - lists;
+    const strokes = this.items.filter(isStroke).length;
+    const count = this.items.length - notes - connectors - frames - lists - strokes;
     const parts = [plural(count, "card")];
     if (notes) parts.push(`, ${plural(notes, "note")}`);
     if (lists) parts.push(`, ${plural(lists, "checklist")}`);
+    if (strokes) parts.push(`, ${plural(strokes, "drawing")}`);
     if (frames) parts.push(`, ${plural(frames, "frame")}`);
     if (connectors) parts.push(`, ${plural(connectors, "connector")}`);
     if (this.selected.size) {
@@ -715,6 +730,7 @@ export class CanvasView {
     this.surface.style.backgroundPosition = `${x}px ${y}px`;
     this.zoomButton.textContent = `${Math.round(k * 100)}%`;
     this.minimap?.update();
+    if (!this.culling) this.culling = requestAnimationFrame(() => { this.culling = 0; cullStrokes(this); });
     this.zoomButton.setAttribute("aria-label", `Zoom ${Math.round(k * 100)}%, choose a zoom`);
   }
 
@@ -826,6 +842,11 @@ export class CanvasView {
       if (event.button !== 0 || !this.view) return;
       this.suppressClick = false;  // a drag's click that never came doesn't eat this one
       if (event.target.closest(".cv-note-editor, .cv-conn-input")) return;  // its text, not the board
+      if (this.drawing && !this.embed && !event.target.closest(".cv-checklist-editor, .cv-frame-input, .cv-minimap")) {
+        pressDraw(this, event);
+        this.suppressClick = true;
+        return;
+      }
       const corner = this.embed ? null : event.target.closest(".cv-resize");
       if (corner) {
         event.preventDefault();
@@ -940,6 +961,9 @@ export class CanvasView {
         event.preventDefault();
         if (event.shiftKey) this.nudge(id, ...arrows[event.key], event.ctrlKey || event.metaKey ? 1 : NUDGE);
         else this.step(id, ...arrows[event.key]);
+      } else if (event.key === "Enter" && this.drawing) {
+        event.preventDefault();
+        addShapeByKey(this);
       } else if (id && event.key === "Enter") {
         event.preventDefault();
         this.openItem(id, { focus: true });
@@ -954,6 +978,13 @@ export class CanvasView {
         if (!ids.length) return;
         event.preventDefault();
         this.remove(ids);
+      } else if (event.key === "Escape" && this.drawing) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.toggleDraw(false);
+      } else if ((event.key === "d" || event.key === "D") && !event.ctrlKey && !event.metaKey && !event.shiftKey && !this.embed) {
+        event.preventDefault();
+        this.toggleDraw();
       } else if (event.key === "Escape" && this.connecting) {
         event.preventDefault();
         event.stopPropagation();
@@ -1521,7 +1552,7 @@ export class CanvasView {
       { label: "Cut", icon: "scissors", hint: "Ctrl+X", disabled: none || allLocked, onSelect: () => this.cut(ids) },
       { label: "Copy", icon: "copy", hint: "Ctrl+C", disabled: none, onSelect: () => this.copy(ids) },
       ...(forItems ? [] : [{ label: "Paste", icon: "clipboard", hint: "Ctrl+V", onSelect: () => this.paste() }]),
-      ...(forItems && !items.some((i) => isNote(i) || isChecklist(i)) ? [] : [{ label: "Duplicate", icon: "copy", hint: "Ctrl+D", disabled: none, onSelect: () => this.duplicate(ids) }]),
+      ...(forItems && !items.some((i) => isNote(i) || isChecklist(i) || isStroke(i)) ? [] : [{ label: "Duplicate", icon: "copy", hint: "Ctrl+D", disabled: none, onSelect: () => this.duplicate(ids) }]),
       { label: allLocked ? "Unlock" : "Lock", icon: allLocked ? "unlock" : "lock", hint: "Ctrl+Shift+L", disabled: none, onSelect: () => this.toggleLock(ids) },
       ...(items.filter((i) => !isConnector(i)).length === 2 && items.length === 2
         ? [{ label: "Connect them", icon: "connector", hint: "C", onSelect: () => connectSelected(this) }] : []),
@@ -1593,9 +1624,30 @@ export class CanvasView {
     if (redo.length) this.record(label, { op: "batch", ops: undo }, { op: "batch", ops: redo });
   }
 
+  // Draw mode (P6): the drawing tools under the toolbar; a drag on the board draws.
+  toggleDraw(on = !this.drawing) {
+    if (this.embed) return;
+    if (on && this.connecting) this.toggleConnect(false);
+    this.drawing = on;
+    this.surface.classList.toggle("is-drawing", on);
+    this.drawButton.setAttribute("aria-pressed", String(on));
+    this.drawButton.classList.toggle("is-on", on);
+    if (on) {
+      this.drawBar ||= new DrawBar(this);
+      this.drawBar.sync();
+      this.drawSlot.replaceChildren(this.drawBar.el);
+    } else {
+      this.drawSlot.replaceChildren();
+      this.surface.classList.remove("is-erasing");
+    }
+    announce(on ? "Drawing. Drag on the board to draw; Escape stops." : "Stopped drawing.");
+    if (on && this.root.contains(document.activeElement)) this.drawBar.focus();  // from the keyboard: on to the tools
+  }
+
   // Connect mode: a press on an item draws a connector from it (Escape leaves).
   toggleConnect(on = !this.connecting) {
     if (this.embed) return;
+    if (on && this.drawing) this.toggleDraw(false);
     this.connecting = on;
     this.surface.classList.toggle("is-connecting", on);
     this.connectButton.setAttribute("aria-pressed", String(on));
