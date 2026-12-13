@@ -679,7 +679,7 @@ def readme_markdown(ex: WorldExport, when: str, files: list[Item], manuscripts: 
         lines += [ex.world.description, ""]
     lines += [f"Exported from Worldbuilder on {when}. Cards hidden from readers: "
               f"{'included' if ex.include_hidden else 'left out, with every reference to them'}. "
-              "A canvas is exported only if it has notes.", ""]
+              "A canvas is exported only if it has notes or checklists, as text; its frames, connectors, status labels and drawings aren't exported.", ""]
     lines += ["- [Reference: calendar, card types, relation types](<Reference.md>)", ""]
     for kind, heading in (("card", "Cards"), ("plan", "Plans"), ("timeline", "Timelines"), ("canvas", "Canvases"), ("language", "Dictionaries"), ("map", "Maps")):
         listed = [i for i in files if i.kind == kind]

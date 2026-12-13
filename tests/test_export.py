@@ -375,7 +375,7 @@ def test_a_canvas_is_exported_only_if_it_has_notes_and_the_readme_says_so(client
     canvases = [n for n in names if "/Canvases/" in n]
     assert canvases == ["Testworld/Canvases/With notes.md"]
     readme = texts(archive)["Testworld/README.md"]
-    assert "A canvas is exported only if it has notes." in readme
+    assert "A canvas is exported only if it has notes or checklists, as text; its frames, connectors, status labels and drawings aren't exported." in readme
     assert "## Canvases (1)" in readme and "With notes.md" in readme
     assert not broken_links(archive)
 
@@ -385,7 +385,7 @@ def test_a_world_with_no_canvas_notes_still_says_so_and_has_no_canvases_folder(c
     archive, _ = download(client, [world])
     assert not [n for n in archive.namelist() if "/Canvases/" in n]
     readme = texts(archive)["Testworld/README.md"]
-    assert "A canvas is exported only if it has notes." in readme and "## Canvases" not in readme
+    assert "A canvas is exported only if it has notes or checklists, as text; its frames, connectors, status labels and drawings aren't exported." in readme and "## Canvases" not in readme
 
 
 def test_a_canvas_file_holds_its_notes_as_typed_in_reading_order_and_its_cards(client, world):

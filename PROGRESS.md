@@ -7667,6 +7667,8 @@ Section 60 of `docs/manual-test-checklist.md`, 60.1 to 60.17.
 
 Requested 2026-12-13 in the project thread ("Expand the canvas feature"); the user's answers and list are in `CANVAS_PLAN.md`, the approved brief. Branch `canvas-plus` from `master` at `1b68da4` (after `planning-views` was merged); one commit per phase; merging is the user's call. **Interface only:** nothing writes or suggests story content; test text is placeholder filler, and tests never run against the user's worlds.
 
+> **Status (2026-12-13):** P1 to P7 built and committed on `canvas-plus`, P2 to P7 straight through on the user's instruction ("Do not pause until the end"). P3 and P4 share a commit (`703e1a9`). **Not merged**: that's the user's call. The final report is at the end of this section; every default chosen along the way is under **Assumptions**.
+
 ### The user's decisions (2026-12-13)
 - **Extra board content:** freehand drawing.
 - **Arrows:** canvas-only by default, with a "Make this a relation…" option.
@@ -7692,7 +7694,7 @@ Each is easy to change; say which you'd like otherwise.
 | P4. Layout and finding | 6, 10 | with P3, this commit | done |
 | P5. Text and status | 9, 14, 15 | this commit | done |
 | P6. Drawing | 8 | this commit | done |
-| P7. Wrap-up | full tier, checklist, README | | |
+| P7. Wrap-up | full tier, checklist, README | this commit | done |
 
 ### Module → tests and Edge checks (added to §20's map)
 | Module | pytest | Edge checks |
@@ -7825,6 +7827,19 @@ Measured here: checking and saving a canvas whose items each carry about 60 poin
 | Fast tier, once | 281 s | 1,400 passed (6 slow deselected) |
 
 **How P5 and P6 were committed apart:** P6's first changes to `canvas.js`, `itemmenus.js`, `doc_kinds.py` and `test_canvases.py` were made while P5's fast tier ran. P5's commit holds those four files as P5 left them (P6's changes taken out, the canvas tests run on that state: 32 passed), and P6's commit adds them back. P5's Edge checks all ran before any P6 change.
+
+### P7: the wrap-up
+- **The export's README** now says: "A canvas is exported only if it has notes or checklists, as text; its frames, connectors, status labels and drawings aren't exported." (`app/export.py`, its two tests updated.)
+- **Manual checklist:** section **61** in `docs/manual-test-checklist.md` (27 items, one part per phase).
+- **The full tier, once:** 1,406 passed (the slow ones included), 523 s, on P7's code.
+
+### Final report
+**Built (the user's list):** 1 connectors (with "Make this a relation…"), 2 frames, 3 colours and sizes, 5 undo/redo for every canvas action, 6 snap, align, distribute and arrange, 8 freehand pen, highlighter, eraser and shapes, 9 formatting in notes, 10 minimap, zoom to selection and find on the canvas, 11 copy, cut, paste and duplicate (also between canvases), 12 lock and drawing order, 14 checklists, 15 status labels. Not built, kept for later as asked: 4, 7, 13, 16, 17, 18, 19.
+**Commits on `canvas-plus`:** P1 `833c7ee`, P2 `4936fb6`, P3 and P4 `703e1a9`, P5 `bf170fa`, P6 `cb2a1aa`, P7 this one. Nothing merged.
+**Kept as promised:** old canvases load unchanged, and a canvas of only cards and notes is written byte for byte as before (tested); every new field has a default and is written only when set; all writes go through `atomic.write_json` and item endpoints, and a refused change leaves the canvas as it was; colours come only from the theme tokens and tones (the one font name added, for the Italic button, isn't a colour); every new surface was checked for names and contrast in all six styles; no new Python dependency and no JavaScript library (the one allowed wasn't needed).
+**Edge checks added:** `cp1_edit` 57, `cp2_connectors` 58, `cp3_frames` 41, `cp4_layout` 29, `cp5_text` 29, `cp6_draw` 26, all passing at the end; `p2_notes` 63, `pa2_context` 114 (updated for the longer tile menus), `cb5_embeds` 35 still pass.
+**Worth a look by hand:** the drawing feel with a pen or touch screen (checked only with a mouse in Edge); a canvas with thousands of strokes (culling is in, but only the arithmetic and a few strokes were tested); screen-reader wording of labels and checklists (checked by names, not by listening).
+**Assumptions:** see the list above, P2 to P6; each is easy to change.
 
 ### Proposals for later phases (not built)
 - ~~Ctrl+A and Ctrl+X~~: Ctrl+X built in P2 (answer 2); **Ctrl+A** stays for later.

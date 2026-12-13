@@ -1432,3 +1432,48 @@ Do these on a copy of a world, never the real data. Use a world with a few gener
 **Both**
 - [ ] **60.16** Check the toolbar, badges, Leader lines and dashed lines in each style you use, at 100% and 150% Windows scaling. Everything should be readable and nothing should overlap.
 - [ ] **60.17** Old relation trees and graphs open exactly as before.
+
+## 61. Canvas expansion: connectors, frames, layout, text, drawing (§25)
+
+Do these on a copy of a world, never the real data. Use a canvas with a few cards, two notes and room to spare. Check each part in the styles you use, at 100% and 150% Windows scaling: nothing should be hard to read or overlap.
+
+**Editing (P1)**
+- [ ] **61.1** Move, remove, lock, reorder, copy, paste and duplicate items. Each step undoes with Ctrl+Z and redoes with Ctrl+Y. A locked item can't be moved, cut or deleted, and its menu says why.
+- [ ] **61.2** Copy items on one canvas and paste them on another. Cards that are already there are skipped, and you're told so.
+- [ ] **61.3** Change the canvas in a second window. The first window's Undo list is cleared, and it says so.
+
+**Connectors (P2)**
+- [ ] **61.4** Select two items and press C. A line with an arrow joins them, and it follows either item when you move it.
+- [ ] **61.5** In Connect mode, drag from an item to empty space. The line ends at that point. Drag its grip onto another item to attach it.
+- [ ] **61.6** On a connector, Enter edits its label and F jumps to its other end. Its menu changes the arrows, shape, dashes and colour.
+- [ ] **61.7** Between two cards, "Make this a relation…" asks which way round it reads. The relation then shows on both cards. One Ctrl+Z takes it back.
+- [ ] **61.8** Delete a card that has connectors. The connectors stay, with their ends left where the card was.
+
+**Frames, colours and sizes (P3)**
+- [ ] **61.9** Select some items and press Ctrl+G. A frame goes around them, and you type its title. Moving the frame moves what's inside it, but not locked items.
+- [ ] **61.10** Fold the frame. What's inside is hidden, and the Frames menu and Ctrl+K still go to it.
+- [ ] **61.11** Resize a note and a frame from the corner, then with Alt+Shift+arrows. Give tiles a colour and make card tiles Small and Large.
+
+**Layout and finding (P4)**
+- [ ] **61.12** Turn on Snap to grid and drag an item: it lands on the grid. Turn on Snap to items and drag near another item: a guide line shows and the edges line up.
+- [ ] **61.13** With three items selected, try each Align, Distribute and Arrange command. Each one undoes in a single step, and locked items stay where they are.
+- [ ] **61.14** Turn on the minimap. A click on it moves the view. Shift+2 zooms to the selection.
+- [ ] **61.15** Ctrl+F finds cards, notes, frame titles and connector labels. Enter and Shift+Enter step through them, the count is read out, and Escape focuses the current match.
+
+**Text and status (P5)**
+- [ ] **61.16** Edit a note. Use Ctrl+B, Ctrl+I, Ctrl+Alt+1 (heading) and Ctrl+Shift+8 (bullets), then the buttons above the text. Each button shows whether it's on. Enter carries bullets on, and Enter on an empty bullet ends the list.
+- [ ] **61.17** Leave the note. The tile shows the formatting. Search and an export read the words without any markers.
+- [ ] **61.18** Notes written before this update look exactly as they did.
+- [ ] **61.19** Press L. Type a title and some lines, using Enter to add a line and Backspace on an empty line to take it away. Click a box on the tile to tick it. Ctrl+Z unticks it.
+- [ ] **61.20** Make two status labels in "Manage labels…", one with a colour. Put them on a card tile, a note and a checklist. A screen reader reads them as part of the tile's name. Rename one: the tiles follow.
+
+**Drawing (P6)**
+- [ ] **61.21** Press D. Draw with the pen, a highlighter in a colour, and each shape. Shift keeps a shape square or a line at 45°. Dashed applies to the next stroke.
+- [ ] **61.22** Drag the eraser across a few strokes. Only strokes go, and one Ctrl+Z brings them all back.
+- [ ] **61.23** From the keyboard: in the drawing tools, arrow to Rectangle and press Enter. A rectangle appears in the middle, focused, and Shift+arrows move it.
+- [ ] **61.24** Leave draw mode. A click on a line selects the stroke. Copy, paste, lock and delete work on it as on other items.
+- [ ] **61.25** Draw a lot (a few hundred strokes), then pan and zoom. Everything should stay smooth.
+
+**Both old and new**
+- [ ] **61.26** An old canvas with only cards and notes opens exactly as before. Saved again, its file is unchanged apart from what you changed.
+- [ ] **61.27** Export the world as Markdown. Notes and checklists are there as text. Frames, connectors, labels and drawings aren't, and the export's README says so.
