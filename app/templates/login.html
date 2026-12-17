@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Worldbuilder{% endblock %}
+
+{% block content %}
+<section class="page-head">
+  <div>
+    <h1>Sign in</h1>
+    <p class="sub">Enter your password to open your worlds.</p>
+  </div>
+</section>
+<form method="post" action="/login" class="login-form" style="display:flex;flex-direction:column;gap:0.75rem;max-width:22rem">
+  <input type="hidden" name="next" value="{{ next }}">
+  <label>Password
+    <input type="password" name="password" autocomplete="current-password" autofocus required style="display:block;width:100%">
+  </label>
+  {% if failed %}<p class="sub" role="alert">That password is not right.</p>{% endif %}
+  <button type="submit" class="primary">Sign in</button>
+</form>
+{% endblock %}

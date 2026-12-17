@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app import migrations
+from app import auth, migrations
 from app.routes import api, backups as backup_routes, export as export_routes, history as history_routes, images, manuscript as manuscript_routes, lexicon, maps as map_routes, pages, plans, properties as property_routes, trash as trash_routes, types
 from app.storage import atomic, backups, maps as map_store, paths, restore
 from app.storage.paths import InvalidId
@@ -74,6 +74,8 @@ class WorldGate:
 
 app = FastAPI(title="Worldbuilder", lifespan=lifespan)
 app.add_middleware(WorldGate)
+app.add_middleware(auth.LoginGate)  # added last, so it runs first: nothing is reached without signing in
+app.include_router(auth.router)
 app.mount("/static", RevalidatedStaticFiles(directory=str(STATIC_DIR)), name="static")
 app.include_router(pages.router)
 app.include_router(types.router)
