@@ -1667,6 +1667,7 @@ select.rel-pick-select { font-size: var(--text-sm); max-width: 16ch; }
 .cv-view .rel-toolbar { padding: 12px 18px 6px; }
 .cv-view .rel-summary { padding: 0 20px 8px; }
 .cv-view > .pane-message { padding: 0 20px; }
+.cv-surface:focus { outline: none; }  /* only ever focused in place of something that went */
 .cv-surface.is-drop-target { box-shadow: inset 0 0 0 2px var(--accent); }
 .cv-items { position: absolute; left: 0; top: 0; }
 .cv-zoom-button { padding: 4px 2px; border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer; font: inherit; font-size: var(--text-sm); }
@@ -3577,3 +3578,6 @@ li:hover > :is(.blk-item-handle, .blk-item-x), li:focus-within > :is(.blk-item-h
 .cv-draw-option:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .cv-draw-option .cv-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--item-tone); vertical-align: middle; }
 .cv-draw-hint { color: var(--text-muted); font-size: var(--text-xs); }
+
+/* Panning (the board, or the middle button over anything): one cursor throughout. */
+.cv-surface.is-panning, .cv-surface.is-panning * { cursor: grabbing !important; }

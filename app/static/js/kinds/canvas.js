@@ -354,7 +354,7 @@ export class CanvasView {
       h("p", {}, "This canvas is empty."),
       h("p", {}, "Drag cards here from the sidebar, use ", h("strong", {}, "Add cards…"), " or ", h("strong", {}, "Add note"), ", or double-click anywhere."));
     const helpId = `${this.uid}-help`;
-    this.surface = h("div", { class: "rel-canvas cv-surface", role: "group", "aria-label": "Canvas", "aria-describedby": helpId },
+    this.surface = h("div", { class: "rel-canvas cv-surface", role: "group", "aria-label": "Canvas", "aria-describedby": helpId, ...(this.embed ? {} : { tabindex: "-1" }) },
       this.stage, this.band, this.empty, this.minimap.el, this.descriptions,
       h("p", { class: "visually-hidden", id: helpId },
         "Arrow keys move between cards and notes. Shift and an arrow moves one, Control and Shift moves it a little. "
@@ -436,6 +436,23 @@ export class CanvasView {
     else this.render();
   }
 
+  // Of the items staying, the one last drawn nearest to one that's gone ("" if it
+  // wasn't drawn): where the arrows and Tab go on from.
+  nearestTo(goneId, staying) {
+    const gone = this.itemEls.get(goneId);
+    if (!gone) return "";
+    const at = this.centreOf(gone);
+    let best = "";
+    let least = Infinity;
+    for (const [id, el] of this.itemEls) {
+      if (!staying.has(id) || el.classList.contains("cv-conn-handle")) continue;
+      const to = this.centreOf(el);
+      const far = Math.hypot(to.x - at.x, to.y - at.y);
+      if (far < least) [best, least] = [id, far];
+    }
+    return best;
+  }
+
   render() {
     if (!this.doc) return;
     // What's in a folded frame isn't drawn (sizes are read from the last drawing).
@@ -444,7 +461,7 @@ export class CanvasView {
     const items = this.items.filter((i) => !this.hidden.has(i.id));
     const ids = new Set(items.map((i) => i.id));
     this.selected = new Set([...this.selected].filter((id) => ids.has(id)));
-    if (!ids.has(this.current)) this.current = items[0]?.id || "";
+    if (!ids.has(this.current)) this.current = this.nearestTo(this.current, ids) || items[0]?.id || "";
     const hadFocus = this.layer.contains(document.activeElement) ? document.activeElement.dataset.id : "";
 
     const { store } = this.ctx;
@@ -838,6 +855,16 @@ export class CanvasView {
       else this.setView({ ...this.view, x: this.view.x - event.deltaX, y: this.view.y - event.deltaY });
     }, { passive: false });
 
+    // The middle button, held, pans from anywhere: over items, in draw and Connect
+    // mode, while a note is written. Caught on the way down, before anything on the
+    // board sees it; the browser's autoscroll (and paste) on that button is off.
+    surface.addEventListener("pointerdown", (event) => {
+      if (event.button !== 1 || !this.view) return;
+      event.stopPropagation();
+      this.pressPan(event);
+    }, true);
+    surface.addEventListener("mousedown", (event) => { if (event.button === 1) event.preventDefault(); }, true);
+    surface.addEventListener("auxclick", (event) => { if (event.button === 1) event.preventDefault(); }, true);
     surface.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || !this.view) return;
       this.suppressClick = false;  // a drag's click that never came doesn't eat this one
@@ -956,7 +983,10 @@ export class CanvasView {
       // Read-only: no moving, removing or adding; Enter opens a card, not a note.
       if (this.embed && (event.key === "Delete" || event.key === "Backspace" || /^[nN]$/.test(event.key)
         || (event.shiftKey && arrows[event.key]) || (event.key === "Enter" && !event.target.closest?.(".cv-tile")?.dataset.card))) return;
-      if (id && arrows[event.key]) {
+      if (!id && arrows[event.key] && event.target === surface && !event.shiftKey && !event.ctrlKey && !event.metaKey && this.itemEls.has(this.current)) {
+        event.preventDefault();  // from the board itself (after a removal): back to the items
+        this.itemEls.get(this.current).focus();
+      } else if (id && arrows[event.key]) {
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey) return;
         event.preventDefault();
         if (event.shiftKey) this.nudge(id, ...arrows[event.key], event.ctrlKey || event.metaKey ? 1 : NUDGE);
@@ -1147,6 +1177,32 @@ export class CanvasView {
       if (panning) this.saveView();
       else if (this.selected.size) this.select([]);  // a plain click on the board clears the selection
     };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  }
+
+  // The middle button held: the view follows the pointer, whatever is under it.
+  pressPan(event) {
+    let { clientX, clientY } = event;
+    let moved = false;
+    const move = (moveEvent) => {
+      const dx = moveEvent.clientX - clientX;
+      const dy = moveEvent.clientY - clientY;
+      if (!dx && !dy) return;
+      ({ clientX, clientY } = moveEvent);
+      moved = true;
+      // From where the view is now, so the wheel can zoom on the way.
+      this.setView({ ...this.view, x: this.view.x + dx, y: this.view.y + dy }, { persist: false });
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      this.surface.classList.remove("is-panning");
+      if (moved) this.saveView();
+    };
+    this.surface.classList.add("is-panning");
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", end);
@@ -1353,8 +1409,6 @@ export class CanvasView {
       announce(locked.length === 1 ? `${this.titleOf(this.item(locked[0]))} is locked. Unlock it to take it off.` : "They're locked. Unlock them to take them off.");
       return;
     }
-    const order = this.items.map((i) => i.id);
-    const next = order.find((id, i) => !ids.includes(id) && i > order.indexOf(ids[0])) || order.find((id) => !ids.includes(id));
     const hadFocus = this.root.contains(document.activeElement);
     // With their places in the drawing order, for Undo; everything, as the
     // connectors joined to them go too.
@@ -1367,7 +1421,9 @@ export class CanvasView {
         removed.push(...result.removed);
       }
       if (!removed.length) return;
-      if (hadFocus) (next && this.itemEls.get(next) || this.addButton).focus();
+      // The board keeps the focus, and the view stays put: no other item is picked.
+      // The arrows (or Tab) go on from the item nearest to what went (render).
+      if (hadFocus) this.focusBoard();
       const gone = new Set(removed.map((i) => i.id));
       const notes = removed.filter(isNote);
       const kept = locked.length ? ` ${plural(locked.length, "locked item")} stayed.` : "";
@@ -1902,9 +1958,16 @@ export class CanvasView {
     return step;
   }
 
-  // After a note left empty: the next item, or the button when there's none.
+  // Focus on the board itself, when what had it is gone: the canvas's keys still
+  // work, no item is picked and the view doesn't move. The long help isn't read out
+  // again each time (it would talk over what just happened).
   focusBoard() {
-    (this.itemEls.get(this.current) || this.noteButton).focus();
+    const help = this.surface.getAttribute("aria-describedby");
+    if (help && document.activeElement !== this.surface) {
+      this.surface.removeAttribute("aria-describedby");
+      this.surface.addEventListener("blur", () => this.surface.setAttribute("aria-describedby", help), { once: true });
+    }
+    this.surface.focus({ preventScroll: true });
   }
 
   connectorMenu(id) {

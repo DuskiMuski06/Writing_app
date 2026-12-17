@@ -7669,6 +7669,12 @@ Requested 2026-12-13 in the project thread ("Expand the canvas feature"); the us
 
 > **Status (2026-12-13):** P1 to P7 built and committed on `canvas-plus`, P2 to P7 straight through on the user's instruction ("Do not pause until the end"). P3 and P4 share a commit (`703e1a9`). **Merged** into `master` at the user's word ("merge", 2026-12-13), a fast-forward to P7's commit `c94b47f`; `canvas-plus` is kept. The final report is at the end of this section; every default chosen along the way is under **Assumptions**.
 
+> **Fixes after the merge (2026-12-17, branch `canvas-fixes`), both asked for by the user:**
+> 1. The middle mouse button, held, pans the canvas from anywhere: over any item, in draw and Connect mode, while a note is written (`pressPan`, caught in the capture phase; autoscroll and paste on that button are off). Maps had this already; the relations view doesn't.
+> 2. Removing items no longer focuses another item or moves the view. `focusBoard` now focuses the board itself (`tabindex="-1"`, `preventScroll`), so Ctrl+Z and the canvas's keys still work; the arrows and Tab go on from the item nearest to what went (`nearestTo`). The same holds for an empty note left and a redone removal. A click on empty board now gives it the keys too (P5 had noted that it didn't).
+>
+> Check: `tests/browser/cp7_panfocus.py` (33). Manual checklist 61.28 and 61.29.
+
 ### The user's decisions (2026-12-13)
 - **Extra board content:** freehand drawing.
 - **Arrows:** canvas-only by default, with a "Make this a relation…" option.

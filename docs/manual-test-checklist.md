@@ -1477,3 +1477,7 @@ Do these on a copy of a world, never the real data. Use a canvas with a few card
 **Both old and new**
 - [ ] **61.26** An old canvas with only cards and notes opens exactly as before. Saved again, its file is unchanged apart from what you changed.
 - [ ] **61.27** Export the world as Markdown. Notes and checklists are there as text. Frames, connectors, labels and drawings aren't, and the export's README says so.
+
+**Panning and removing (canvas-fixes)**
+- [ ] **61.28** Hold the middle mouse button and drag: the view pans, over empty board and over any item, in draw mode and Connect mode too. Nothing moves, and no autoscroll icon shows.
+- [ ] **61.29** Scroll far from the first item you added, then delete something (Delete, Ctrl+X, the menu, the eraser). The view stays where it was and no other item is focused. Ctrl+Z brings it back.

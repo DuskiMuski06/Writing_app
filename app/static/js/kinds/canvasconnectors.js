@@ -481,8 +481,10 @@ export function makeRelation(view, id) {
   });
   // Back on the board: the line if it's kept, else the card it started from.
   dialog.addEventListener("close", () => setTimeout(() => {
-    if (view.root.contains(document.activeElement)) return;
-    (view.itemEls.get(id) || view.itemEls.get(from.id))?.focus({ preventScroll: true }) ?? view.focusBoard();
+    if (view.root.contains(document.activeElement) && document.activeElement !== view.surface) return;
+    const back = view.itemEls.get(id) || view.itemEls.get(from.id);
+    if (back) back.focus({ preventScroll: true });
+    else view.focusBoard();
   }, 0));
   dialog.append(form);
   document.body.append(dialog);
